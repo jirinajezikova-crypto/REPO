@@ -708,3 +708,24 @@ test('IPTV programme windows reuse sorted data and preserve overlapping custom l
     data = [[0, 9000, 'Overlapping'], [1800, 3600, 'Earlier'], [3600, 5400, 'Visible']];
     assert.deepEqual(windowTitles(3600, 5400), ['Overlapping', 'Visible']);
 });
+
+test('IPTV live status reads only the first matching programmes and handles a gap', () => {
+    const now = Date.now() / 1000;
+    const entries = Array.from({length: 1000}, (_, i) =>
+        [now + (i - 500) * 120, now + (i - 500) * 120 + 60, 'Programme ' + i]);
+    let reads = 0;
+    const data = new Proxy(entries, {get(target, key) {
+        if (/^\d+$/.test(String(key))) reads++;
+        return target[key];
+    }});
+    const tv = boot('First', {cachedIds: ['First'], programs: () => data});
+    tv.prepared[0].ready();
+    reads = 0;
+    assert.equal(tv.remote.getState().title, 'Programme 500');
+    assert.equal(tv.ctx.liveData().next[2], 'Programme 501');
+    assert.ok(reads < 50, 'reporting TV state does not copy the remaining weekly schedule');
+    tv.flush(90000);
+    assert.equal(tv.remote.getState().title, 'First');
+    assert.equal(tv.ctx.liveData().current, null);
+    assert.equal(tv.ctx.liveData().next[2], 'Programme 501');
+});

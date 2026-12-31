@@ -31,12 +31,11 @@ function notice(s){clearTimeout(nt);$('#notice').textContent=s;$('#notice').styl
 function current(){return rows[pos]}
 function fav(v){return favorites.indexOf(v.key)>=0}
 function statusBar(){$('#clock').textContent=time(Date.now()/1000);$('#state').textContent=(names[urls.indexOf(source)]||'Vlastní playlist')+'   ·   '+all.length+' stanic   ·   '+refresh+'   ·   '+(epgStatus||'EPG z paměti')}
-function programs(v){var now=Date.now()/1000;return epgPrograms(v).filter(function(a){return a[1]>now})}
 function panel(){
     var p=$('article'),v=current(),now=Date.now()/1000;p.innerHTML='';
     if(!v){node(p,'p','').innerHTML='<b class="keycap">[ <b class="kyellow">OBLÍBENÉ</b> ]</b>　Přidat stanici';return}
     node(p,'h2',v.name);node(p,'small',v.g+(/hevc|4k/i.test(v.url+v.name)?'   ·   HEVC / UHD':''));
-    var a=programs(v),c=a[0];node(p,'label','PRÁVĚ BĚŽÍ');
+    var a=epgProgsInWin(v,now,Infinity,4),c=a[0];node(p,'label','PRÁVĚ BĚŽÍ');
     if(c&&c[0]<=now){var tp=node(p,'p',c[2]);if(c[3])node(tp,'span',c[3],'epBadge');node(p,'small',time(c[0])+' – '+time(c[1]));node(node(p,'div','','track'),'div').style.width=100*(now-c[0])/(c[1]-c[0])+'%';a.shift()}
     else node(p,'p','Program není k dispozici');
     if(a.length)node(p,'label','NÁSLEDUJE');
@@ -337,7 +336,7 @@ function openTube(cmd){
     leaveIptvPage('tube.html');
 }
 function liveData(){
-    var v=current(),a=v?programs(v):[],now=Date.now()/1000;
+    var v=current(),now=Date.now()/1000,a=v?epgProgsInWin(v,now,Infinity,2):[];
     var c=a[0]&&a[0][0]<=now&&a[0][1]>now?a.shift():null;
     return {current:c,next:a[0],now:now}
 }
@@ -399,7 +398,7 @@ function epgDayLabel(ts){
     return dn+' '+d.getDate()+'. '+(d.getMonth()+1)+'.';
 }
 
-function epgProgsInWin(v, wStart, wEnd){
+function epgProgsInWin(v, wStart, wEnd, limit){
     var allP = epgPrograms(v), out = [], first = 0, last = allP.length, i;
     // Verify order once per programme array. Custom guides can contain overlapping
     // entries with unsorted end times; those still use the original full scan.
@@ -419,11 +418,11 @@ function epgProgsInWin(v, wStart, wEnd){
             var mid=(first+hi)>>>1;
             if(allP[mid][1]<=wStart)first=mid+1;else hi=mid;
         }
-        for(i=first;i<last&&allP[i][0]<wEnd;i++){
+        for(i=first;i<last&&allP[i][0]<wEnd&&(!limit||out.length<limit);i++){
             if(allP[i][1]>wStart)out.push(allP[i]);
         }
     }else{
-        for(i=0;i<last;i++){
+        for(i=0;i<last&&(!limit||out.length<limit);i++){
             if(allP[i][1]>wStart&&allP[i][0]<wEnd)out.push(allP[i]);
         }
     }
