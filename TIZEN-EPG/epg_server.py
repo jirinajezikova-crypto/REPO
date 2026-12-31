@@ -1213,11 +1213,14 @@ def channel_badge_png(number):
 image_fetch_lock = threading.Lock()
 image_fetch_inflight = {}
 image_download_slots = threading.BoundedSemaphore(4)
+IMAGE_FRESH_AGE = 7 * 86400
+IMAGE_STALE_AGE = 30 * 86400
+IMAGE_RETRY_AGE = 300
 
 
 def fetch_cached_image(url, *, timeout=10):
     if not url or not url.startswith(("http://", "https://")):
-        return None, ""
+        return None, "", 0
     cache_dir = os.path.join(DATA_DIR, "img_cache")
     key = (cache_dir, url)
     with image_fetch_lock:
@@ -1229,7 +1232,7 @@ def fetch_cached_image(url, *, timeout=10):
         try:
             return pending.result(timeout=timeout)
         except TimeoutError:
-            return None, ""
+            return None, "", 0
     try:
         result = read_or_download_image(url, cache_dir, timeout)
     except Exception as exc:
@@ -1247,39 +1250,45 @@ def read_or_download_image(url, cache_dir, timeout):
     h = hashlib.sha1(url.encode("utf-8")).hexdigest()
     data_path = os.path.join(cache_dir, h + ".bin")
     meta_path = os.path.join(cache_dir, h + ".meta")
-    if os.path.exists(data_path) and os.path.exists(meta_path):
-        try:
-            if (time.time() - os.path.getmtime(data_path)) < 7 * 86400:
-                with open(data_path, "rb") as f:
-                    data = f.read()
-                with open(meta_path, "r", encoding="utf-8") as f:
-                    ctype = f.read().strip() or "image/jpeg"
-                if data:
-                    return data, ctype
-        except Exception:
-            pass
+    stale = (None, "", 0)
+    try:
+        age = time.time() - os.path.getmtime(data_path)
+        if age < IMAGE_STALE_AGE:
+            with open(data_path, "rb") as f:
+                data = f.read()
+            with open(meta_path, "r", encoding="utf-8") as f:
+                ctype = f.read().strip() or "image/jpeg"
+            if data and ctype.lower().startswith("image/") and "svg" not in ctype.lower():
+                if age < IMAGE_FRESH_AGE:
+                    return data, ctype, 86400
+                stale = (data, ctype, IMAGE_RETRY_AGE)
+    except (OSError, UnicodeError):
+        pass
     hdrs = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
     if "pmgstatic.com" in url:
         hdrs["Referer"] = "https://www.csfd.cz/"
     try:
         req = urllib.request.Request(url, headers=hdrs)
         if not image_download_slots.acquire(blocking=False):
-            return None, ""
+            return stale
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 data = resp.read()
                 ctype = resp.headers.get("Content-Type") or ""
         finally:
             image_download_slots.release()
-        if not data or "svg" in ctype.lower():
-            return None, ""
-        if not ctype or "octet-stream" in ctype:
+        ctype = ctype.partition(";")[0].strip().lower()
+        if not data:
+            return stale
+        if not ctype or ctype == "application/octet-stream":
             if data[:8] == b"\x89PNG\r\n\x1a\n":
                 ctype = "image/png"
             elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
                 ctype = "image/webp"
-            else:
+            elif data.startswith(b"\xff\xd8\xff"):
                 ctype = "image/jpeg"
+        if not ctype.startswith("image/") or "svg" in ctype:
+            return stale
         try:
             os.makedirs(cache_dir, exist_ok=True)
             with open(data_path, "wb") as f:
@@ -1289,9 +1298,9 @@ def read_or_download_image(url, cache_dir, timeout):
         except OSError:
             # The downloaded artwork can still be served when disk caching is unavailable.
             pass
-        return data, ctype
+        return data, ctype, 86400
     except Exception:
-        return None, ""
+        return stale
 
 
 # ==============================================================================
@@ -1583,9 +1592,9 @@ def fetch_channel_art(route):
     channel = next((item for item in load_lan_channels() if item["num"] == int(number)), None)
     logo = channel_logo_url(channel) if channel and revision else ""
     if logo and channel_logo_revision(logo) == revision:
-        data, ctype = fetch_cached_image(logo, timeout=3)
+        data, ctype, max_age = fetch_cached_image(logo, timeout=3)
         if data and ctype.startswith("image/"):
-            return data, ctype, 86400
+            return data, ctype, max_age
     group = str(channel.get("group") or "").strip().lower() if channel else ""
     name = group if group in IPTV_ART_GROUPS else "undefined"
     category = load_iptv_category_art(name) if group else b""
@@ -2955,8 +2964,7 @@ class Handler(BaseHTTPRequestHandler):
             if channel_logo:
                 data, ctype, max_age = fetch_channel_art(channel_logo)
             else:
-                data, ctype = fetch_cached_image(img_url)
-                max_age = 86400
+                data, ctype, max_age = fetch_cached_image(img_url)
             if not data:
                 self.send_response(404)
                 self.send_cors()

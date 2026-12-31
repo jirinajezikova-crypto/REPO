@@ -1,5 +1,6 @@
 import io
 import json
+import os
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 import tempfile
@@ -173,7 +174,7 @@ class PlaybackTest(unittest.TestCase):
         channels = [{"num": 5, "name": "News", "key": "news", "epg": "news", "logo": logo}]
         with (patch.object(bridge, "load_lan_channels", return_value=channels),
               patch.object(bridge, "load_lan_epg", return_value={}),
-              patch.object(bridge, "fetch_cached_image", side_effect=[(None, ""), (b"image-data", "image/png")]) as fetch,
+              patch.object(bridge, "fetch_cached_image", side_effect=[(None, "", 0), (b"image-data", "image/png", 86400)]) as fetch,
               bridge.Server(("127.0.0.1", 0), bridge.Handler) as server):
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -293,12 +294,12 @@ class PlaybackTest(unittest.TestCase):
                 same = workers.submit(bridge.fetch_cached_image, logo)
                 self.assertTrue(follower.wait(2))
                 another = workers.submit(bridge.fetch_cached_image, other)
-                self.assertEqual(another.result(timeout=2), (b"image-two", "image/png"))
+                self.assertEqual(another.result(timeout=2), (b"image-two", "image/png", 86400))
             finally:
                 release.set()
-            self.assertEqual(first.result(timeout=2), (b"image-one", "image/png"))
-            self.assertEqual(same.result(timeout=2), (b"image-one", "image/png"))
-            self.assertEqual(bridge.fetch_cached_image(logo), (b"image-one", "image/png"))
+            self.assertEqual(first.result(timeout=2), (b"image-one", "image/png", 86400))
+            self.assertEqual(same.result(timeout=2), (b"image-one", "image/png", 86400))
+            self.assertEqual(bridge.fetch_cached_image(logo), (b"image-one", "image/png", 86400))
             self.assertEqual([call.args[0].full_url for call in upstream.call_args_list], [logo, other])
 
     def test_saturated_image_downloads_leave_cached_art_and_core_controls_available(self):
@@ -314,13 +315,40 @@ class PlaybackTest(unittest.TestCase):
             response = io.BytesIO(cached_png)
             response.headers = {"Content-Type": "image/png"}
             upstream.return_value = response
-            self.assertEqual(bridge.fetch_cached_image(cached_logo), (cached_png, "image/png"))
+            self.assertEqual(bridge.fetch_cached_image(cached_logo), (cached_png, "image/png", 86400))
             upstream.reset_mock()
             with slots:
                 route = bridge.CHANNEL_ART.fullmatch(bridge.decode_kodi_image_path(bridge.kodi_channel_art(channels[0])))
                 art, mime, max_age = bridge.fetch_channel_art(route)
                 self.assertEqual((mime, max_age), ("image/png", 300))
                 self.assertEqual(art, bridge.load_iptv_category_art("news"))
-                self.assertEqual(bridge.fetch_cached_image(cached_logo), (cached_png, "image/png"))
+                self.assertEqual(bridge.fetch_cached_image(cached_logo), (cached_png, "image/png", 86400))
                 self.assertEqual(bridge.handle_jsonrpc_one({"id": 1, "method": "JSONRPC.Ping"})["result"], "pong")
                 upstream.assert_not_called()
+
+    def test_expired_logo_uses_short_lived_last_good_image_until_provider_recovers(self):
+        logo = "https://art.test/flaky.png"
+        channel = {"num": 6, "group": "News", "logo": logo}
+        original, replacement = bridge.channel_badge_png("6"), bridge.channel_badge_png("7")
+
+        def response(data, ctype="image/png"):
+            image = io.BytesIO(data)
+            image.headers = {"Content-Type": ctype}
+            return image
+
+        with (tempfile.TemporaryDirectory() as folder, patch.object(bridge, "DATA_DIR", folder),
+              patch.object(bridge, "load_lan_channels", return_value=[channel]),
+              patch.object(bridge.urllib.request, "urlopen", side_effect=[
+                  response(original), OSError("offline"), response(b"Error", "text/html"), response(replacement)
+              ]) as upstream):
+            route = bridge.CHANNEL_ART.fullmatch(bridge.decode_kodi_image_path(bridge.kodi_channel_art(channel)))
+            self.assertEqual(bridge.fetch_channel_art(route), (original, "image/png", 86400))
+            cached, = Path(folder, "img_cache").glob("*.bin")
+            expired_at = bridge.time.time() - 8 * 86400
+            os.utime(cached, (expired_at, expired_at))
+            self.assertEqual(bridge.fetch_channel_art(route), (original, "image/png", 300))
+            self.assertEqual(bridge.fetch_channel_art(route), (original, "image/png", 300))
+            self.assertEqual(cached.read_bytes(), original)
+            self.assertEqual(bridge.fetch_channel_art(route), (replacement, "image/png", 86400))
+            self.assertEqual(bridge.fetch_channel_art(route), (replacement, "image/png", 86400))
+            self.assertEqual(upstream.call_count, 4)
