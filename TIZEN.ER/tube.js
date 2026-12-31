@@ -435,9 +435,10 @@
     function step(delta, end) {
         if (blockPending) return;
         var newPosition = position + delta;
-        if (newPosition >= 0 && newPosition < queue.length) return begin(newPosition, 0, false);
+        if (newPosition >= 0 && newPosition < queue.length) return begin(newPosition, 0, end ? false : wantPause);
         var target = queueStart + newPosition;
         if (queueId && target >= 0 && target < queueSize) {
+            if (end) wantPause = false;
             clearPlayer();
             blockPending = true;
             var token = serial;
@@ -446,7 +447,7 @@
                 if (token !== serial) return;
                 request = null;
                 if (next && next.continuation === true && next.queueId === queueId &&
-                    next.queueStart + next.position === target && playCommand(next)) return;
+                    next.queueStart + next.position === target && playCommand(next, false, wantPause)) return;
                 stop('Další část fronty nelze načíst.');
             });
         } else if (end) stop('Konec seznamu.', true);
@@ -503,11 +504,12 @@
         reveal();
     }
 
-    function playCommand(cmd, fromCast) {
+    function playCommand(cmd, fromCast, keepPaused) {
         if (!Array.isArray(cmd.items) || cmd.items.length > 500 || !cmd.items[cmd.position] ||
             !cmd.items.every(function (row) { return row && idPattern.test(row.id); }) ||
             (cmd.kind !== 'music' && cmd.kind !== 'video')) return;
         if (cmd.continuation && (!playing || cmd.queueId !== queueId)) return;
+        if (cmd.continuation && typeof keepPaused !== 'boolean') keepPaused = wantPause;
         if (searching) closeSearch();
         if (!tubeMedia.bridgeBase(cfg.address, cfg.code)) {
             pending = cmd;
@@ -523,7 +525,7 @@
         queueStart = queueId && typeof cmd.queueStart === 'number' ? cmd.queueStart : 0;
         queueSize = queueId && typeof cmd.queueSize === 'number' ? cmd.queueSize : queue.length;
         castPlaying = fromCast === true;
-        begin(cmd.position, castPlaying ? cmd.start : 0, castPlaying && cmd.paused);
+        begin(cmd.position, castPlaying ? cmd.start : 0, castPlaying ? cmd.paused : !!keepPaused);
         return true;
     }
 
@@ -700,7 +702,7 @@
             if (typeof cmd.position === 'number') {
                 if (cmd.queueId && cmd.queueId !== queueId) return;
                 var index = cmd.position - (cmd.queueId ? queueStart : 0);
-                if (queue[index]) return begin(index, 0, false);
+                if (queue[index]) return begin(index, 0, wantPause);
                 return;
             }
             return step(cmd.delta, false);

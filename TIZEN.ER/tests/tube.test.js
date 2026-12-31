@@ -149,6 +149,7 @@ test('TubeHaus requests the next queue block when the current one finishes', () 
     tv.respond({adaptiveFormats: [audio]});
     assert.equal(tv.remote.getState().item.title, 'Two');
     assert.equal(tv.remote.getState().position, 500);
+    assert.equal(tv.remote.getState().paused, false);
     const count = tv.requests.length;
     tv.complete();
     assert.equal(tv.requests.length, count);
@@ -456,4 +457,60 @@ test('an Android or TV remote jump uses the target of an unfinished AVPlay seek'
     assert.equal(tv.remote.getState().seekPending, true);
     tv.seekCallbacks[1]();
     assert.equal(tv.remote.getState().seekPending, false);
+});
+
+
+test('Android pause survives next while the first music item is still resolving', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 10, cmds: [
+        {cmd: {type: 'music', queue: items.map(row => row.id), index: 0}},
+        {cmd: {type: 'pause'}},
+        {cmd: {type: 'next'}},
+    ]});
+    const first = tv.requests.find(req => req.x.url.includes('/videos/abcdefghi01?'));
+    const second = tv.requests.find(req => req.x.url.includes('/videos/abcdefghi02?'));
+    assert.equal(first.x.onload, null);
+    tv.respond({adaptiveFormats: [audio]}, second);
+    assert.equal(tv.remote.getState().paused, true);
+    assert.equal(tv.remote.getState().item.title, 'TubeHaus');
+});
+
+test('Yatse and the Samsung remote keep pause through track changes and a queue block', () => {
+    const tv = screen();
+    const cmd = {action: 'tube_play', kind: 'video', queueId: 'q1', queueStart: 0, queueSize: 3,
+        position: 0, items};
+    tv.remote.onCmd(cmd);
+    tv.respond({formatStreams: [progressive]});
+    tv.press(19);
+    assert.equal(tv.remote.getState().paused, true);
+    tv.remote.onCmd({action: 'tube_step', position: 1, queueId: 'q1'});
+    tv.respond({formatStreams: [progressive]});
+    assert.equal(tv.remote.getState().paused, true);
+    tv.press(427);
+    const block = tv.requests.at(-1);
+    assert.equal(block.body.method, 'TubeHaus.GetQueueBlock');
+    // Resume while the next block is being fetched, then pause again.
+    tv.press(415);
+    tv.press(19);
+    tv.respond({result: {...cmd, queueStart: 2, continuation: true, items: [items[0]]}}, block);
+    tv.respond({formatStreams: [progressive]});
+    assert.equal(tv.remote.getState().position, 2);
+    assert.equal(tv.remote.getState().paused, true);
+    tv.press(415);
+    assert.equal(tv.remote.getState().paused, false);
+});
+
+
+test('a matching remote queue continuation keeps the current pause', () => {
+    const tv = screen();
+    const cmd = {action: 'tube_play', kind: 'music', queueId: 'q1', queueStart: 0,
+        queueSize: 2, position: 0, items: [items[0]]};
+    tv.remote.onCmd(cmd);
+    tv.respond({adaptiveFormats: [audio]});
+    tv.press(19);
+    tv.remote.onCmd({...cmd, queueStart: 1, items: [items[1]], continuation: true});
+    tv.respond({adaptiveFormats: [audio]});
+    assert.equal(tv.remote.getState().paused, true);
+    assert.equal(tv.remote.getState().position, 1);
 });
