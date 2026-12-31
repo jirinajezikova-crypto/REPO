@@ -919,6 +919,7 @@
     var db = w.libraryData.slice(0, 4).concat([[], [], [], [], []]);
     var ci = 0, cp = 0, inCat = false, fromCat = false, season = 1, episode = 1, part = 0, modal = '', maxP = 1080, extra = null, delay = 0, selected = null, year = '', fallbacks = [], normalFooter = el('footer').innerHTML;
     var cat = el('#catalog'), titles = el('#titles'), pop = el('#pop'), summary = el('#summary'), limit = el('#limit');
+    var catCounter = null, detailRevision = 0, CAT_PAGE_SIZE = 7;
     var traktLoading = {}, traktErr = {}, traktLoaded = {};
     var TAB_NAMES = ['Nejlepší filmy', 'Nejlepší seriály', 'Populární filmy', 'Populární seriály', '★ Moje oblíbené', 'Trakt: Rozkoukáno', 'Trakt: Oblíbené', 'Trakt: Watchlist', 'Trakt: Doporučené'];
     try {
@@ -934,7 +935,7 @@
     setLimit();
     function add(n, tag, text, id) { var a = d.createElement(tag); a.textContent = text; if (id)
         a.id = id; n.appendChild(a); return a; }
-        function quiet() { clearTimeout(delay); if (extra) {
+        function quiet() { detailRevision++; clearTimeout(delay); if (extra) {
             extra.onload = extra.onerror = null;
             extra.abort();
             extra = null;
@@ -953,6 +954,7 @@
         }
         function details() {
             quiet();
+            var revision = detailRevision;
             var v = db[ci][cp];
             if (!v) return;
             summary.innerHTML = '';
@@ -988,18 +990,22 @@
                 var imgUrl = csfdImg ? ('https://image.pmgstatic.com' + csfdImg) : (v.poster || '');
                 if (imgUrl) {
                     var img = new Image();
-                    img.onload = function () { cover.innerHTML = ''; cover.appendChild(img); };
+                    img.onload = function () {
+                        if (revision !== detailRevision) return;
+                        cover.innerHTML = '';
+                        cover.appendChild(img);
+                    };
                     img.src = imgUrl;
                 }
                 if (v.traktIds && typeof trakt !== 'undefined') {
                     trakt.getCzTranslation(v, function (tr) {
-                        if (!tr || !inCat || db[ci][cp] !== v) return;
+                        if (!tr || revision !== detailRevision || !inCat || db[ci][cp] !== v) return;
                         if (tr.title && tr.title !== v.n) {
                             v.csTitle = tr.title;
                             v.n = tr.title;
                             h2.textContent = tr.title;
                             score.textContent = (v.r ? '★ ' + v.r + '   ·   ' : '') + v.y + (v.origTitle && v.origTitle !== tr.title ? '   ·   ' + v.origTitle : '');
-                            var curBtn = titles.children[cp % 7];
+                            var curBtn = titles.children[cp % CAT_PAGE_SIZE];
                             if (curBtn && curBtn.lastChild && curBtn.lastChild.nodeType === 3) {
                                 curBtn.lastChild.nodeValue = (cp + 1) + '.  ' + tr.title;
                             }
@@ -1088,7 +1094,7 @@
             if(ci!==4||read('fav').length)el('footer').innerHTML+='　<b class="keycap">[ <b class="kgreen">'+(ci===4?'STARÁ VIDEA':'OBNOVIT')+'</b> ]</b>';
             var a = db[ci], nav = el('#types');
             nav.innerHTML = '';
-            add(nav, 'small', (ci >= 5 ? 'Trakt' : 'ČSFD') + '   ·   ' + (a.length?cp + 1:0) + ' / ' + a.length);
+            catCounter = add(nav, 'small', catCount());
             var tabStart = Math.max(0, Math.min(ci - 2, TAB_NAMES.length - 5));
             if (tabStart > 0) add(nav, 'b', '‹').onclick = function () { ci = Math.max(0, ci - 1); cp = 0; showCat(); };
             TAB_NAMES.slice(tabStart, tabStart + 5).forEach(function (n, offsetIdx) {
@@ -1129,8 +1135,8 @@
                 if(read('fav').length)add(summary,'p','[ ZELENÉ ] Původní uložená videa');
                 var empty=add(titles,'button','Otevřít katalog ČSFD');empty.className='nofav';empty.onclick=function(){ci=0;cp=0;showCat();};empty.focus();return;
             }
-            var start = Math.floor(cp / 7) * 7;
-            a.slice(start, start + 7).forEach(function (v, i) {
+            var start = Math.floor(cp / CAT_PAGE_SIZE) * CAT_PAGE_SIZE;
+            a.slice(start, start + CAT_PAGE_SIZE).forEach(function (v, i) {
                 var b = add(titles, 'button', '');
                 if(ci < 5 && storedTitle(v))b.className='star';
                 var tagTxt = '';
@@ -1144,18 +1150,33 @@
                 add(b, 'small', tagTxt);
                 b.appendChild(d.createTextNode((start + i + 1) + '.  ' + v.n));
                 b.onclick = function () {
-                    if (cp !== start + i) { cp = start + i; showCat(); }
+                    if (cp !== start + i) moveCat(start + i);
                     else pick();
                 };
             });
-            titles.children[cp - start].focus();
+            focusCat();
+        }
+        function catCount() {
+            var total = db[ci].length;
+            return (ci >= 5 ? 'Trakt' : 'ČSFD') + '   ·   ' + (total ? cp + 1 : 0) + ' / ' + total;
+        }
+        function focusCat() {
+            catCounter.textContent = catCount();
+            titles.children[cp % CAT_PAGE_SIZE].focus();
             details();
+        }
+        function moveCat(next) {
+            var old = cp;
+            cp = Math.max(0, Math.min(next, db[ci].length - 1));
+            if (cp === old) return;
+            if (Math.floor(old / CAT_PAGE_SIZE) === Math.floor(cp / CAT_PAGE_SIZE)) focusCat();
+            else showCat();
         }
         function pad(n) { return (n < 10 ? '0' : '') + n; }
         function closePop() { pop.style.display = 'none'; pop.innerHTML = ''; var was = modal; modal = ''; if (was === 'limit')
             limit.focus();
-            else if (titles.children[cp % 7])
-                titles.children[cp % 7].focus();
+            else if (titles.children[cp % CAT_PAGE_SIZE])
+                titles.children[cp % CAT_PAGE_SIZE].focus();
             else tabs[6].focus(); }
             function limitMenu() {
                 modal = 'limit';
@@ -1317,7 +1338,7 @@
                 }
                 if (i >= 0) {
                     if (k === 40) {
-                        var bt = titles.children[cp % 7] || titles.children[0];
+                        var bt = titles.children[cp % CAT_PAGE_SIZE] || titles.children[0];
                         if (bt) bt.focus();
                         return true;
                     }
@@ -1340,8 +1361,7 @@
                 }
                 if (k === 38 || k === 40 || k === 427 || k === 428) {
                     if (db[ci].length) {
-                        cp = Math.max(0, Math.min(db[ci].length - 1, cp + (k === 38 ? -1 : k === 40 ? 1 : k === 427 ? 7 : -7)));
-                        showCat();
+                        moveCat(cp + (k === 38 ? -1 : k === 40 ? 1 : k === 427 ? CAT_PAGE_SIZE : -CAT_PAGE_SIZE));
                     }
                 }
                 return true;
