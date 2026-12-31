@@ -16,7 +16,12 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         stored.playlistChecked = Date.now() - age;
     }
     let remote;
-    const node = () => ({style: {}, appendChild() {}, pause() {}, load() {}, removeAttribute() {}});
+    const node = () => ({
+        style: {}, children: [], textContent: '',
+        set innerHTML(_value) { this.children = []; },
+        appendChild(child) { this.children.push(child); },
+        pause() {}, load() {}, removeAttribute() {},
+    });
     function XHR() {
         this.open = () => {};
         this.send = () => requests.push(this);
@@ -28,10 +33,11 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
     const ctx = vm.createContext({
         document: {
             querySelector: id => {
+                if (id === '#list .selected') return nodes.get('#list')?.children.find(el => el.className === 'row selected');
                 if (!nodes.has(id)) nodes.set(id, node());
                 return nodes.get(id);
             },
-            addEventListener() {}, createElement: node, createTextNode: node,
+            addEventListener() {}, createElement: node, createTextNode: text => ({nodeValue: text}),
         },
         window: {webapis: {avplay}}, location: {hash: key ? '#remote=1' : ''},
         LAN_EPG_BASE: 'http://epg.invalid', builtin: playlist('First'),
@@ -93,4 +99,22 @@ test('opening IPTV.ER refreshes an expired, empty or unrelated cached playlist',
     assert.equal(boot(null, {cachedIds: ['Known'], age: 7 * 3600000}).requests.length, 1);
     assert.equal(boot(null, {cachedIds: []}).requests.length, 1);
     assert.equal(boot(null, {cachedIds: ['Known'], cacheUrl: 'https://old.invalid/playlist'}).requests.length, 1);
+});
+
+test('IPTV channel rows are reused when paging, stay selectable, and hide unused slots', () => {
+    const tv = boot(null, {cachedIds: Array.from({length: 9}, (_, i) => 'Station' + (i + 1))});
+    const list = tv.nodes.get('#list');
+    const firstPage = list.children.slice();
+    assert.equal(firstPage.length, 7);
+    tv.remote.onCmd({action: 'key', code: 40});
+    assert.equal(list.children[1].className, 'row selected');
+
+    tv.remote.onCmd({action: 'key', code: 427});
+    assert.equal(tv.nodes.get('#count').textContent, '9 / 9');
+    assert.equal(list.children[1].className, 'row selected');
+    assert.equal(list.children[1].children.at(-1).nodeValue, 'Station9');
+    firstPage.forEach((row, i) => assert.equal(list.children[i], row));
+    assert.equal(list.children[2].style.display, 'none');
+    list.children[0].onclick();
+    assert.deepEqual(tv.opened, ['https://stream.invalid/Station8.m3u8']);
 });

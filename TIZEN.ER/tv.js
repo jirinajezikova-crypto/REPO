@@ -47,15 +47,44 @@ function badge(v){
     if(!a||a.length>6||!/^[a-zA-Z0-9À-ž +:.]+$/.test(a))a='TV';
     return a
 }
-function draw(){
-    var list=$('#list'),nav=$('nav');list.innerHTML=nav.innerHTML='';
-    var start=Math.max(0,Math.min(group-2,groups.length-6));groups.slice(start,start+6).forEach(function(g,i){node(nav,'span',g.slice(0,13),start+i===group?'on':'')});
-    pos=Math.max(0,Math.min(pos,rows.length-1));var base=Math.floor(pos/7)*7;
-    rows.slice(base,base+7).forEach(function(v,i){
-        var r=node(list,'div','','row'+(pos===base+i?' selected':''));if(fav(v))node(r,'b','★');node(r,'small',String(v.num));var l=node(r,'span',badge(v),'logo');if(l.textContent.length>4)l.style.fontSize='14px';
-        r.appendChild(document.createTextNode(v.name));r.onclick=function(){pos=base+i;play()}
+var channelSlots=[],channelRows=null,channelBase=-1,channelPageSize=7;
+function paintChannelRows(force){
+    pos=Math.max(0,Math.min(pos,rows.length-1));
+    var base=Math.floor(pos/channelPageSize)*channelPageSize, changed=force||channelRows!==rows||channelBase!==base;
+    if(!channelSlots.length){
+        var list=$('#list');
+        for(var i=0;i<channelPageSize;i++){
+            var r=node(list,'div','','row'),star=node(r,'b','★'),num=node(r,'small',''),logo=node(r,'span','','logo');
+            var title=document.createTextNode('');r.appendChild(title);
+            r.onclick=function(){if(rows[this.rowIndex]){pos=this.rowIndex;play()}};
+            channelSlots.push({row:r,star:star,num:num,logo:logo,title:title})
+        }
+    }
+    channelSlots.forEach(function(slot,i){
+        var index=base+i,v=rows[index];
+        if(changed){
+            slot.row.style.display=v?'':'none';
+            slot.row.rowIndex=v?index:-1;
+            if(v){
+                var label=badge(v);
+                slot.star.style.display=fav(v)?'':'none';
+                slot.num.textContent=String(v.num);
+                slot.logo.textContent=label;
+                slot.logo.style.fontSize=label.length>4?'14px':'';
+                slot.title.nodeValue=v.name
+            }
+        }
+        var cls=v&&index===pos?'row selected':'row';
+        if(slot.row.className!==cls)slot.row.className=cls
     });
-    $('#count').textContent=(rows.length?pos+1:0)+' / '+rows.length;panel();statusBar();
+    channelRows=rows;channelBase=base;
+    $('#count').textContent=(rows.length?pos+1:0)+' / '+rows.length;
+    return changed
+}
+function draw(){
+    var nav=$('nav');nav.innerHTML='';
+    var start=Math.max(0,Math.min(group-2,groups.length-6));groups.slice(start,start+6).forEach(function(g,i){node(nav,'span',g.slice(0,13),start+i===group?'on':'')});
+    paintChannelRows(true);panel();statusBar();
     if(menu==='guide')renderEpg();
 }
 function select(g,key){
@@ -607,7 +636,13 @@ function play(html){
         }catch(e){failed()}
     }else{vid.style.display='block';vid.onerror=vid.onended=failed;vid.onplaying=ready;vid.src=v.url;try{var p=vid.play();if(p&&p.catch)p.catch(failed)}catch(e){failed()}}
 }
-function move(n){if(rows.length){var oldPos=pos;pos=(pos+n+rows.length*10)%rows.length;if(playing)play();else if($('#list .selected')&&Math.floor(oldPos/7)===Math.floor(pos/7)){$('#list .selected').className='row';$('#list').children[pos%7].className='row selected';$('#count').textContent=(pos+1)+' / '+rows.length;panel()}else draw()}}
+function move(n){
+    if(!rows.length)return;
+    pos=(pos+n+rows.length*10)%rows.length;
+    if(playing){play();return}
+    if(paintChannelRows(false))statusBar();
+    panel()
+}
 function toggle(){var v=current();if(!v)return;var i=favorites.indexOf(v.key);if(i>=0)favorites.splice(i,1);else favorites.push(v.key);save('iptv.fav',favorites);notice(i<0?'Přidáno do oblíbených':'Odebráno z oblíbených');if(!playing){if(group===1)select(1);else draw()}}
 
 function handleEpgKey(k, back, repeat){
@@ -703,7 +738,7 @@ function handleKey(k, repeat, e){
             }
             if(k===37||k===39)return select(group+(k===37?-1:1));
             if(k===38||k===40)return move(k===38?-1:1);
-            if(k===427||k===428)return move(k===427?7:-7);
+            if(k===427||k===428)return move(k===427?channelPageSize:-channelPageSize);
             if(k===13||k===415)return play();
             if(k===405||k===89)return toggle();
             if(k===404||k===71)return sources();
