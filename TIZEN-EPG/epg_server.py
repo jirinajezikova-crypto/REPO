@@ -1104,16 +1104,24 @@ def decode_kodi_image_path(path):
     return normalize_image_url(raw)
 
 
-CHANNEL_ART = re.compile(r"tizen://channel-art/([1-9][0-9]{0,4})[.]png")
+CHANNEL_ART = re.compile(r"tizen://channel-art/([1-9][0-9]{0,4})(?:-([0-9a-f]{8}))?[.]png")
 
 
-def kodi_channel_art(channel):
+def channel_logo_url(channel):
     logo = str(channel.get("logo") or "").strip()
     if logo.startswith("//"):
         logo = "https:" + logo
-    if not logo.lower().startswith(("http://", "https://")):
-        logo = f"tizen://channel-art/{channel['num']}.png"
-    return kodi_image_uri(logo)
+    return normalize_image_url(logo) if logo.startswith(("http://", "https://")) else ""
+
+
+def channel_logo_revision(logo):
+    return f"{zlib.crc32(logo.encode('utf-8')):08x}"
+
+
+def kodi_channel_art(channel):
+    logo = channel_logo_url(channel)
+    revision = f"-{channel_logo_revision(logo)}" if logo else ""
+    return kodi_image_uri(f"tizen://channel-art/{channel['num']}{revision}.png")
 
 
 @lru_cache(maxsize=128)
@@ -1145,7 +1153,7 @@ def channel_badge_png(number):
             + chunk(b"IDAT", zlib.compress(b"".join(b"\0" + row for row in pixels))) + chunk(b"IEND", b""))
 
 
-def fetch_cached_image(url):
+def fetch_cached_image(url, *, timeout=10):
     if not url or not url.startswith(("http://", "https://")):
         return None, ""
     cache_dir = os.path.join(DATA_DIR, "img_cache")
@@ -1169,7 +1177,7 @@ def fetch_cached_image(url):
         hdrs["Referer"] = "https://www.csfd.cz/"
     try:
         req = urllib.request.Request(url, headers=hdrs)
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             data = resp.read()
             ctype = resp.headers.get("Content-Type") or ""
         if not data or "svg" in ctype.lower():
@@ -1434,15 +1442,32 @@ def event_server_loop():
             print(f"[es] error: {e}")
 
 
+@lru_cache(maxsize=2)
+def read_lan_channels(path, fingerprint):
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        return parse_m3u(f.read())
+
+
 def load_lan_channels():
     path = os.path.join(DATA_DIR, "ces.m3u")
-    if not os.path.exists(path):
-        return []
     try:
-        with open(path, "r", encoding="utf-8", errors="replace") as f:
-            return parse_m3u(f.read())
-    except Exception:
+        stat = os.stat(path)
+        # Playlist updates replace the file atomically; check the identity before reusing its parsed rows.
+        return read_lan_channels(path, (stat.st_ino, stat.st_mtime_ns, stat.st_size))
+    except OSError:
         return []
+
+
+def fetch_channel_art(route):
+    number, revision = route.groups()
+    if revision:
+        channel = next((item for item in load_lan_channels() if item["num"] == int(number)), None)
+        logo = channel_logo_url(channel) if channel else ""
+        if logo and channel_logo_revision(logo) == revision:
+            data, ctype = fetch_cached_image(logo, timeout=3)
+            if data and ctype.startswith("image/"):
+                return data, ctype, 86400
+    return channel_badge_png(number), "image/png", 300 if revision else 86400
 
 
 def load_lan_epg():
@@ -2797,9 +2822,10 @@ class Handler(BaseHTTPRequestHandler):
             img_url = decode_kodi_image_path(path)
             channel_logo = CHANNEL_ART.fullmatch(img_url)
             if channel_logo:
-                data, ctype = channel_badge_png(channel_logo[1]), "image/png"
+                data, ctype, max_age = fetch_channel_art(channel_logo)
             else:
                 data, ctype = fetch_cached_image(img_url)
+                max_age = 86400
             if not data:
                 self.send_response(404)
                 self.send_cors()
@@ -2808,7 +2834,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "public, max-age=86400")
+            self.send_header("Cache-Control", f"public, max-age={max_age}")
             self.end_headers()
             self.wfile.write(data)
             return

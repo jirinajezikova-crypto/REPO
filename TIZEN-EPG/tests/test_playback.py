@@ -1,4 +1,6 @@
 import json
+from pathlib import Path
+import tempfile
 import threading
 import unittest
 import urllib.request
@@ -148,7 +150,8 @@ class PlaybackTest(unittest.TestCase):
 
                 pvr = rpc("PVR.GetChannels")["channels"]
                 files = rpc("Files.GetDirectory", directory="tizen://dir/iptv")["files"]
-                self.assertEqual(pvr[0]["icon"], bridge.kodi_image_uri(channels[0]["logo"]))
+                self.assertEqual(pvr[0]["icon"], files[0]["art"]["icon"])
+                self.assertRegex(bridge.decode_kodi_image_path(pvr[0]["icon"]), r"^tizen://channel-art/1-[0-9a-f]{8}[.]png$")
                 self.assertEqual(pvr[1]["icon"], files[1]["art"]["icon"])
                 self.assertEqual(pvr[1]["thumbnail"], files[1]["thumbnail"])
                 route = rpc("Files.PrepareDownload", path=pvr[1]["icon"])["details"]["path"]
@@ -162,3 +165,50 @@ class PlaybackTest(unittest.TestCase):
             finally:
                 server.shutdown()
                 thread.join(2)
+
+    def test_a_broken_playlist_logo_falls_back_temporarily_then_recovers(self):
+        logo = "https://example.test/station.png"
+        channels = [{"num": 5, "name": "News", "key": "news", "epg": "news", "logo": logo}]
+        with (patch.object(bridge, "load_lan_channels", return_value=channels),
+              patch.object(bridge, "load_lan_epg", return_value={}),
+              patch.object(bridge, "fetch_cached_image", side_effect=[(None, ""), (b"image-data", "image/png")]) as fetch,
+              bridge.Server(("127.0.0.1", 0), bridge.Handler) as server):
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                def rpc(method, **params):
+                    return bridge.handle_jsonrpc_one({"id": 1, "method": method, "params": params})["result"]
+
+                art = rpc("PVR.GetChannels")["channels"][0]["icon"]
+                route = rpc("Files.PrepareDownload", path=art)["details"]["path"]
+                url = f"http://127.0.0.1:{server.server_port}/" + route
+                with urllib.request.urlopen(url, timeout=2) as response:
+                    self.assertEqual(response.read(), bridge.channel_badge_png("5"))
+                    self.assertEqual(response.headers.get("Cache-Control"), "public, max-age=300")
+                with urllib.request.urlopen(url, timeout=2) as response:
+                    self.assertEqual(response.read(), b"image-data")
+                    self.assertEqual(response.headers.get("Cache-Control"), "public, max-age=86400")
+                self.assertEqual([call.args[0] for call in fetch.call_args_list], [logo, logo])
+                channels[0]["logo"] = "https://example.test/new.png"
+                self.assertNotEqual(rpc("PVR.GetChannels")["channels"][0]["icon"], art)
+                with urllib.request.urlopen(url, timeout=2) as response:
+                    self.assertEqual(response.read(), bridge.channel_badge_png("5"))
+                self.assertEqual(fetch.call_count, 2)
+            finally:
+                server.shutdown()
+                thread.join(2)
+
+    def test_channel_cache_reuses_parsed_playlist_until_the_file_is_replaced(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(bridge, "DATA_DIR", folder), \
+                patch.object(bridge, "parse_m3u", wraps=bridge.parse_m3u) as parse:
+            playlist = Path(folder, "ces.m3u")
+            template = '#EXTM3U\n#EXTINF:-1,{name}\nhttps://stream.invalid/live.m3u8\n'
+            playlist.write_text(template.format(name="News"))
+            self.assertEqual(bridge.load_lan_channels()[0]["name"], "News")
+            self.assertEqual(bridge.load_lan_channels()[0]["name"], "News")
+            parse.assert_called_once()
+            replacement = Path(folder, "new.m3u")
+            replacement.write_text(template.format(name="Film"))
+            replacement.replace(playlist)
+            self.assertEqual(bridge.load_lan_channels()[0]["name"], "Film")
+            self.assertEqual(parse.call_count, 2)
