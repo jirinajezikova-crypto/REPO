@@ -25,7 +25,7 @@ test('music stays audio even when TubeHaus also returns video representations', 
     assert.equal(ctx.tubeMedia.bridgeBase('http://example.test:58081', '../bad'), '');
 });
 
-function screen({paired = true, launch = null, deferSeek = false} = {}) {
+function screen({paired = true, launch = null, deferSeek = false, rejectFirstFormat = false} = {}) {
     const nodes = new Map(), requests = [], played = [], seeks = [], seekCallbacks = [], redirects = [], reports = [], listeners = {}, timers = new Map();
     let timerId = 0, now = Date.now(), failRequest = false;
     function element() {
@@ -51,7 +51,10 @@ function screen({paired = true, launch = null, deferSeek = false} = {}) {
     let playerListener;
     const av = {
         open(url) { played.push(url); }, setListener(listener) { playerListener = listener; }, setDisplayRect() {},
-        prepareAsync(done) { done(); }, play() {}, pause() {}, stop() {}, close() {}, getCurrentTime() { return 30000; },
+        prepareAsync(done, fail) {
+            if (rejectFirstFormat && played.length === 1) fail();
+            else done();
+        }, play() {}, pause() {}, stop() {}, close() {}, getCurrentTime() { return 30000; },
         seekTo(ms, done) {
             seeks.push(ms);
             if (done && deferSeek) seekCallbacks.push(done);
@@ -1158,4 +1161,17 @@ test('TubeHaus accepts width-by-height metadata and keeps the old TV video limit
     const tooTall = {...progressive, resolution: '2560x1440', qualityLabel: '1080p'};
     assert.equal(ctx.tubeMedia.selectFormat({formatStreams: [tooFast, tooTall, direct]}, 'video').path, direct.url);
     assert.equal(ctx.tubeMedia.selectFormat({formatStreams: [tooFast, tooTall]}, 'video'), null);
+});
+
+test('TubeHaus tries the joined video after AVPlay rejects the direct format', () => {
+    const tv = screen({rejectFirstFormat: true});
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[0].id, t: 25}}]});
+    const media = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+    tv.respond({formatStreams: [progressive], adaptiveFormats: [audio, separateVideo], lengthSeconds: 100}, media);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 1);
+    assert.equal(tv.played.length, 2);
+    assert.ok(tv.played[0].endsWith(progressive.url));
+    assert.match(tv.played[1], /\/join\/.*\?start=25$/);
+    assert.equal(tv.remote.getState().playing, true);
 });

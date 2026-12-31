@@ -420,6 +420,16 @@
         timeout = setTimeout(fail, 45000);
         function openStream(format, length) {
             source = format;
+            function currentFormat() { return token === serial && source === format; }
+            function streamFailed() {
+                if (!currentFormat()) return;
+                if (ready || !format.fallback) return fail();
+                source = null;
+                try { av.stop(); } catch (e) {}
+                try { av.close(); } catch (e) {}
+                if (cachedStream) cachedStream.format = format.fallback;
+                openStream(format.fallback, length);
+            }
             duration = length || duration;
             if (seekTarget !== null) {
                 // Apply a seek queued during metadata loading before opening AVPlay.
@@ -437,11 +447,11 @@
                 }
                 av.setListener({
                     onstreamcompleted: function () { setTimeout(function () {
-                        if (token === serial) step(1, true);
+                        if (currentFormat()) step(1, true);
                     }, 0); },
-                    onerror: function () { setTimeout(fail, 0); },
+                    onerror: function () { setTimeout(streamFailed, 0); },
                     oncurrentplaytime: function (ms) {
-                        if (token !== serial || !ready || !(ms > 0) || !isFinite(ms)) return;
+                        if (!currentFormat() || !ready || !(ms > 0) || !isFinite(ms)) return;
                         var current = offset + ms / 1000, now = Date.now();
                         if (lastPosition === null || current < lastPosition) healthySince = now;
                         else if (current > lastPosition && retry && now - healthySince >= 60000) retry = 0;
@@ -449,7 +459,7 @@
                     }
                 });
                 av.prepareAsync(function () {
-                    if (token !== serial) return;
+                    if (!currentFormat()) return;
                     try {
                         av.play();
                         if (!source.joined) {
@@ -460,9 +470,9 @@
                         ready = true;
                         show('stage', playbackKind === 'music');
                         setPaused(wantPause);
-                    } catch (e) { fail(); }
-                }, fail);
-            } catch (e) { fail(); }
+                    } catch (e) { streamFailed(); }
+                }, streamFailed);
+            } catch (e) { streamFailed(); }
         }
         if (cached) return openStream(cachedStream.format, cachedStream.length);
         request = xhr('GET', base + '/api/v1/videos/' + row.id + '?local=true&fast=1', null, 18000, function (info, status) {

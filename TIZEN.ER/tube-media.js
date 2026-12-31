@@ -27,9 +27,11 @@ var tubeMedia = (function () {
             }
         });
         if (kind === 'music') return audio ? { path: audio.url + '/audio.ts', joined: true } : null;
-        if (progressive) return { path: progressive.url, joined: false };
-        if (audio && video) return { path: '/join/' + video.url.slice(7) + '/' + audio.url.slice(7) + '/stream.ts', joined: true };
-        return null;
+        var joined = audio && video ? {
+            path: '/join/' + video.url.slice(7) + '/' + audio.url.slice(7) + '/stream.ts', joined: true
+        } : null;
+        if (progressive) return { path: progressive.url, joined: false, fallback: joined };
+        return joined;
     }
 
     function bridgeBase(address, code) {
