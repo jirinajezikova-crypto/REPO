@@ -406,3 +406,23 @@ test('cancelling a new Yatse search cannot revive the old results through paging
     searchResult(tv.requests.at(-1), [{title: 'Next title', href: '/next'}]);
     assert.match(tv.nodes.get('#status').textContent, /Next title/);
 });
+
+test('automatic playback skips removed versions without retrying a rate-limited source', () => {
+    for (const status of [404, 410, 429]) {
+        const tv = openCatalog({remoteEnabled: true});
+        tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+        searchResult(tv.requests[0], [
+            resultRow('01'), {title: 'Other S02E01', href: '/wrong'}, {...resultRow('01'), href: '/fallback'},
+        ]);
+        tv.requests[1].status = status;
+        tv.requests[1].onload();
+        if (status === 429) {
+            assert.equal(tv.requests.length, 2);
+            assert.match(tv.nodes.get('#status').textContent, /Limit/);
+        } else {
+            assert.match(tv.requests[2]?.url || '', /\/fallback$/);
+            videoDetail(tv.requests[2], 'videos.push({src:"https://video.prehrajto.cz/right.mp4",label:"720p"});');
+            assert.deepEqual(tv.opened, ['https://video.prehrajto.cz/right.mp4']);
+        }
+    }
+});

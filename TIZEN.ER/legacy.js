@@ -24,7 +24,7 @@
         if(x)try{x.abort();}catch(e){}
     }
     function isLocalPath(path){return typeof path==='string'&&/^\/(?!\/)/.test(path)&&!/\\/.test(path)}
-    function get(path,done){
+    function get(path,done,onMissing){
         cancel();
         if(!isLocalPath(path)){msg.textContent='Neplatný odkaz.';return;}
         var id=netId;
@@ -49,6 +49,10 @@
                 x.onload=function(){
                     if(id!==netId||x!==pending)return;
                     if(!x.status||((x.status===401||x.status===403)&&auth))return fail();
+                    if(onMissing&&(x.status===404||x.status===410)){
+                        pending=null;clearTimeout(netTimer);
+                        return onMissing();
+                    }
                     if(x.status!==200)return error(x.status===429?'Limit Přehraj.to. Zkus to za minutu.':'Přehraj.to · HTTP '+x.status);
                     pending=null;clearTimeout(netTimer);
                     try{done(x.responseText);}catch(e){error('Odpověď Přehraj.to nelze přečíst.');}
@@ -447,7 +451,7 @@
         function attempt(index) {
             pos = candidates[index];
             draw();
-            // Only a confirmed detail page without a compatible stream advances the list.
+            // Skip confirmed missing details or details without a compatible stream.
             detail(index + 1 < candidates.length ? function () { attempt(index + 1); } : null, true);
         }
         attempt(0);
@@ -475,7 +479,7 @@
                 remoteSearch.progress = 0;
             }
             play(urls[best], automatic);
-        });
+        }, onUnavailable);
     }
     function hint(s) { hud.textContent = s; hud.style.display = 'block'; clearTimeout(timer); timer = w.setTimeout(function () { hud.style.display = 'none'; }, 2700); }
     var panel=el('#transport'), buttons=el('#actions').children,rail=el('#rail'),visible=false,ready=false,focusIndex=-1,clockTimer,hideTimer,seekTimer,seekLimit,goal=-1,busySeek=false,seekId=0;
