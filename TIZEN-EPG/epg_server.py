@@ -1,0 +1,2270 @@
+#!/usr/bin/env python3
+
+import calendar
+import gzip
+import hashlib
+import html as html_lib
+import io
+import json
+import os
+import random
+import re
+import socket
+import struct
+import threading
+import time
+import unicodedata
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+import zlib
+
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+
+
+
+PORT = int(os.environ.get("PORT", "58082"))
+ES_PORT = int(os.environ.get("ES_PORT", "9777"))
+
+INTERVAL_SEC = int(os.environ.get("INTERVAL_SEC", "14400"))
+HOURS_AHEAD = int(os.environ.get("HOURS_AHEAD", "48"))
+
+DATA_DIR = "/app/data"
+
+UA = "Mozilla/5.0 (compatible; TizenER-EPG/1.0)"
+
+TRAKT_CLIENT_ID = os.environ.get("TRAKT_CLIENT_ID", "gU_-4K9PZ16ucM0hDbXa_y_Yy9wWPLI8xL7rUync24o")
+TRAKT_CLIENT_SECRET = os.environ.get("TRAKT_CLIENT_SECRET", "")
+
+
+
+
+
+SOURCES = {
+    "cz": {
+        "m3u": [
+            "https://iptv-org.github.io/iptv/languages/ces.m3u",
+            "https://iptv-org.github.io/iptv/countries/cz.m3u",
+        ],
+        "skip": {
+            "iHypnosisTV.uk@SD",
+            "EbS.be@SD",
+            "EbSPlus.be@SD",
+            "MISATV.ro@Czech",
+            "InvestigationDiscovery.hu@SD",
+        },
+        "epg": [
+            "https://iptv-epg.org/files/epg-cz.xml.gz",
+            "https://epgshare01.online/epgshare01/epg_ripper_CZ1.xml.gz",
+            "https://epgshare01.online/epgshare01/epg_ripper_SK1.xml.gz",
+            "https://www.open-epg.com/files/czech.xml.gz",
+        ],
+        "epg_out": "epg.json",
+        "m3u_out": "ces.m3u",
+        "missing_out": "missing-cz.json",
+    },
+    "sk": {
+        "m3u": [
+            "https://iptv-org.github.io/iptv/languages/slk.m3u",
+        ],
+        "skip": set(),
+        "epg": [
+            "https://epgshare01.online/epgshare01/epg_ripper_SK1.xml.gz",
+            "https://epgshare01.online/epgshare01/epg_ripper_CZ1.xml.gz",
+            "https://www.open-epg.com/files/czech.xml.gz",
+        ],
+        "epg_out": "epg-sk.json",
+        "m3u_out": "slk.m3u",
+        "missing_out": "missing-sk.json",
+    },
+}
+
+
+MAPPING = {
+    "AMCEurope.uk": "AMC.cz",
+    "AnimalPlanet.cz": "Animal.Planet.cz",
+    "ArenaSport1.sk": "Arena.Sport.1.HD.sk",
+    "AXNBlack.us": "AXN.Black.cz",
+    "AXNCEE.es": "AXN.cz",
+    "AXNWhite.us": "AXN.White.cz",
+    "BarrandovKrimi.cz": "Barrandov.Krimi.cz",
+    "CanalPlusActionEurope.nl": "Canal+.Action.cz",
+    "CanalPlusCesko.cz": "Canal+.cz",
+    "CanalPlusSport1.cz": "Canal+.Sport.cz",
+    "CartoonNetworkCEE.uk": "Cartoon.Network.cz",
+    "CartoonitoCEE.uk": "Cartoonito.cz",
+    "Cinemax2.cz": "Cinemax.2.cz",
+    "Cinemax.cz": "Cinemax.cz",
+    "CNNPrimaNews.cz": "CNN.Prima.News.cz",
+    "CT1.cz": "ČT1.cz",
+    "CT2.cz": "ČT2.cz",
+    "CT24.cz": "ČT24.cz",
+    "CTDecko.cz": "ČT.:D.cz",
+    "CTSport.cz": "ČT.sport.cz",
+    "DiscoveryChannel.cz": "Discovery.Channel.cz",
+    "DisneyChannel.cz": "Disney.Channel.cz",
+    "DisneyChannel.hu": "Disney.Channel.cz",
+    "DisneyJunior.cz": "Disney.Junior.cz",
+    "Eurosport1.fr": "Eurosport.1.cz",
+    "Eurosport2.fr": "Eurosport.2.cz",
+    "FilmPlus.cz": "Film+.cz",
+    "FoodNetwork.cz": "Food.Network.cz",
+    "GolfChannel.cz": "Golf.Channel.cz",
+    "HBO2.cz": "HBO2.cz",
+    "HBO3.cz": "HBO3.cz",
+    "HBO.cz": "HBO.cz",
+    "HGTV.cz": "HGTV.cz",
+    "History.cz": "History.Channel.cz",
+    "InvestigationDiscovery.cz": "ID.cz",
+    "Jihoceskatelevize.cz": "Jihočeská.televize.cz",
+    "JimJam.hu": "Jim.Jam.cz",
+    "JimJamEurope.uk": "Jim.Jam.cz",
+    "KinoBarrandov.cz": "Barrandov.Kino.cz",
+    "LoveNature.ca": "Love.Nature.cz",
+    "MinimaxCEE.cz": "Minimax.cz",
+    "MnauTV.cz": "Mňau.TV.cz",
+    "NationalGeographic.cz": "National.Geographic.cz",
+    "NationalGeographicWild.cz": "National.Geographic.Wild.cz",
+    "Nickelodeon.cz": "Nickelodeon.cz",
+    "Nicktoons.cz": "Nicktoons.cz",
+    "Ocko.cz": "Óčko.cz",
+    "OckoBlack.cz": "Óčko.Black.cz",
+    "OckoExpres.cz": "Óčko.Expres.cz",
+    "OckoStar.cz": "Óčko.Star.cz",
+    "PolarTV.cz": "POLAR.cz",
+    "Prima.cz": "Prima.cz",
+    "PrimaCool.cz": "Prima.Cool.cz",
+    "PrimaKrimi.cz": "Prima.Krimi.cz",
+    "PrimaLove.cz": "Prima.LOVE.cz",
+    "PrimaMax.cz": "Prima.MAX.cz",
+    "PrimaShow.cz": "Prima.Show.cz",
+    "PrimaStar.cz": "Prima.Star.cz",
+    "PrimaZoom.cz": "Prima.ZOOM.cz",
+    "RetroMusicTV.cz": "Retro.Music.TV.cz",
+    "SlagerMuzika.cz": "Šlágr.Muzika.cz",
+    "SlagerOriginal.cz": "Šlágr.Originál.cz",
+    "Spektrum.cz": "Spektrum.cz",
+    "SpektrumHome.cz": "Spektrum.Home.cz",
+    "Sport1.cz": "Sport1.cz",
+    "Sport2.cz": "Sport2.cz",
+    "SportyTV.cz": "Sporty.TV.cz",
+    "TelevizePrerov.cz": "Televize.Přerov.cz",
+    "TelevizeSeznam.cz": "Seznam.cz.TV.cz",
+    "TheFishingHuntingChannel.hu": "Fishing.&.Hunting.cz",
+    "TLC.cz": "TLC.cz",
+    "TravelChannel.cz": "Travel.Channel.cz",
+    "Travelxp.in": "Travelxp.HD.cz",
+    "TVBarrandov.cz": "Barrandov.cz",
+    "TVBrno1.cz": "TV.Brno.1.cz",
+    "TVNoe.cz": "Noe.cz",
+    "TVNoePlus.cz": "Noe+.cz",
+    "TVPaprika.cz": "TV.Paprika.cz",
+    "UTV.cz": "ÚTV.cz",
+    "ViasatEpicDrama.uk": "Epic.Drama.cz",
+    "ViasatExplore.cz": "Viasat.Explore.cz",
+    "ViasatHistory.cz": "Viasat.History.cz",
+    "ViasatNature.cz": "Viasat.Nature.cz",
+    "WarnerTV.cz": "Warner.TV.cz",
+    "YachtingTV.cz": "Yachting.TV.cz",
+}
+
+
+STAMP_RE = re.compile(
+    r"^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(?:\s*([+-])(\d{2}):?(\d{2}))?"
+)
+ATTR_RE = re.compile(r'([\w-]+)="([^"]*)"')
+SUFFIX_RE = re.compile(
+    r"\s+(?:fhd|uhd|hd|sd|hevc|4k|cz|sk|czechia|czech\s+republic|czech)$", re.I
+)
+ONSCREEN_EP_RE = re.compile(r"\bS(\d{1,2})\s*E(\d{1,3})\b|\b(\d{1,2})x(\d{1,3})\b", re.I)
+
+
+status = {"cz": {}, "sk": {}}
+lock = threading.Lock()
+last_manual_refresh = 0.0
+
+
+def norm_key(s):
+    s = unicodedata.normalize("NFKD", str(s or ""))
+    s = "".join(ch for ch in s if not unicodedata.combining(ch)).lower()
+    return re.sub(r"[^a-z0-9]", "", s)
+
+
+def strip_base(s):
+    return re.sub(r"\.(cz|sk)$", "", str(s or "").split("@")[0], flags=re.I)
+
+
+def strip_suffix(s):
+    return SUFFIX_RE.sub("", str(s or "")).strip()
+
+
+def parse_stamp(s):
+    m = STAMP_RE.match((s or "").strip())
+    if not m:
+        return None
+    y, mo, d, h, mi, sec = [int(x) for x in m.groups()[:6]]
+    ts = calendar.timegm((y, mo, d, h, mi, sec, 0, 0, 0))
+    if m.group(7):
+        off = (int(m.group(8)) * 60 + int(m.group(9))) * (-1 if m.group(7) == "-" else 1)
+        ts -= off * 60
+    return ts
+
+
+def extract_ep(elem):
+    for ep_el in elem.findall("episode-num"):
+        sys_name = (ep_el.attrib.get("system") or "").lower()
+        txt = (ep_el.text or "").strip()
+        if not txt:
+            continue
+        if sys_name == "xmltv_ns":
+            parts = txt.split(".")
+            if len(parts) >= 2:
+                s_part = parts[0].split("/")[0].strip()
+                e_part = parts[1].split("/")[0].strip()
+                if s_part.isdigit() and e_part.isdigit():
+                    s_num = int(s_part) + 1
+                    e_num = int(e_part) + 1
+                    if 1 <= s_num <= 99 and 1 <= e_num <= 999:
+                        return f"S{s_num:02d}E{e_num:02d}"
+        else:
+            m = ONSCREEN_EP_RE.search(txt)
+            if m:
+                s_num = int(m.group(1) or m.group(3))
+                e_num = int(m.group(2) or m.group(4))
+                if 1 <= s_num <= 99 and 1 <= e_num <= 999:
+                    return f"S{s_num:02d}E{e_num:02d}"
+    return ""
+
+
+def fetch_bytes(url, timeout=90, headers=None):
+    hdrs = {"User-Agent": UA}
+    if headers:
+        hdrs.update(headers)
+    req = urllib.request.Request(url, headers=hdrs)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def atomic_write(filename, content_bytes):
+    os.makedirs(DATA_DIR, exist_ok=True)
+    path = os.path.join(DATA_DIR, filename)
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(content_bytes)
+    os.replace(tmp, path)
+
+
+def read_json_file(filename, default):
+    path = os.path.join(DATA_DIR, filename)
+    if not os.path.exists(path):
+        return default
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+def write_json_file(filename, obj):
+    try:
+        atomic_write(filename, json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        return True
+    except Exception:
+        return False
+
+
+def merge_m3u(texts, skip_ids=None):
+    skip_ids = skip_ids or set()
+    seen = set()
+    lines = ["#EXTM3U"]
+    for text in texts:
+        block, tid = [], ""
+        for raw_line in text.splitlines():
+            l = raw_line.strip()
+            if not l or l.startswith("#EXTM3U"):
+                continue
+            if l.startswith("#EXTINF:"):
+                block = [l]
+                tid = dict(ATTR_RE.findall(l)).get("tvg-id", "")
+            elif l.startswith("#"):
+                if block:
+                    block.append(l)
+            elif re.match(r"^https?://", l, re.I):
+                if block:
+                    block.append(l)
+                    key = tid or l
+                    if key not in seen and tid not in skip_ids:
+                        seen.add(key)
+                        lines.append("\n".join(block))
+                    block, tid = [], ""
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+def parse_m3u(text):
+    channels = []
+    block_attrs = None
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith("#EXTINF:"):
+            attrs = dict(ATTR_RE.findall(line))
+            tid = attrs.get("tvg-id", "")
+            base_id = tid.split("@")[0] if tid else ""
+            no_quotes = re.sub(r'"[^"]*"', "", line)
+            parts = no_quotes.split(",", 1)
+            name = parts[1].strip() if len(parts) > 1 else attrs.get("tvg-name", tid)
+            name = re.sub(r" \(Czech Republic\)| \(\d+[pi]\)", "", name)
+            name = re.sub(r"^CT(\d)", r"ČT\1", name)
+            name = re.sub(r"^CT Sport", "ČT sport", name)
+            name = re.sub(r"^CT Decko", "ČT :D", name)
+            name = re.sub(r"^Ocko", "Óčko", name)
+            block_attrs = {
+                "id": tid,
+                "base": base_id,
+                "name": name,
+                "logo": attrs.get("tvg-logo", ""),
+                "group": (attrs.get("group-title") or "Ostatní").split(";")[0],
+            }
+        elif re.match(r"^https?://", line, re.I) and block_attrs is not None:
+            block_attrs["url"] = line
+            block_attrs["key"] = block_attrs["id"] or line
+            block_attrs["epg"] = MAPPING.get(block_attrs["base"]) or block_attrs["id"] or block_attrs["name"]
+            block_attrs["num"] = len(channels) + 1
+            channels.append(block_attrs)
+            block_attrs = None
+    return channels
+
+
+def build_wanted(channels, use_mapping):
+    exact = {}
+    norm = {}
+    names = {}
+
+    def add_key(raw, target):
+        if not raw:
+            return
+        exact[raw] = target
+        nk = norm_key(raw)
+        if len(nk) >= 2 and nk not in norm:
+            norm[nk] = target
+        nb = norm_key(strip_base(raw))
+        if len(nb) >= 2 and nb not in norm:
+            norm[nb] = target
+
+    if use_mapping:
+        for src_id, dst_id in MAPPING.items():
+            add_key(src_id, dst_id)
+            add_key(dst_id, dst_id)
+
+    for ch in channels:
+        base = ch["base"]
+        target = (MAPPING.get(base) if use_mapping else None) or base or ch["name"]
+        if base:
+            add_key(base, target)
+        if ch["id"]:
+            add_key(ch["id"], target)
+        nm = ch["name"]
+        if nm:
+            nn = norm_key(nm)
+            if len(nn) >= 2 and nn not in names:
+                names[nn] = target
+            ns = norm_key(strip_suffix(nm))
+            if len(ns) >= 3 and ns not in names:
+                names[ns] = target
+
+    return exact, norm, names
+
+
+def match_id(cid, exact, norm):
+    if cid in exact:
+        return exact[cid]
+    nc = norm_key(cid)
+    if nc in norm:
+        return norm[nc]
+    nb = norm_key(strip_base(cid))
+    if len(nb) >= 2 and nb in norm:
+        return norm[nb]
+    return None
+
+
+def parse_xmltv(raw_bytes, wanted, now, skip_targets=None):
+    exact, norm, names = wanted
+    skip_targets = skip_targets or set()
+    min_stop = now - 600
+    max_start = now + HOURS_AHEAD * 3600
+    cid_to_target = {}
+    db = {}
+    ep_count = 0
+
+    bio = io.BytesIO(raw_bytes)
+    stream = gzip.GzipFile(fileobj=bio) if raw_bytes[:2] == b"\x1f\x8b" else bio
+    try:
+        ctx = ET.iterparse(stream, events=("start", "end"))
+        _, root = next(ctx)
+        for event, elem in ctx:
+            if event != "end":
+                continue
+            if elem.tag == "channel":
+                cid = elem.attrib.get("id", "")
+                if cid:
+                    target = match_id(cid, exact, norm)
+                    if not target:
+                        for dn_el in elem.findall("display-name"):
+                            dn = (dn_el.text or "").strip()
+                            if not dn:
+                                continue
+                            nd = norm_key(dn)
+                            ns = norm_key(strip_suffix(dn))
+                            if nd in names:
+                                target = names[nd]
+                                break
+                            if len(ns) >= 3 and ns in names:
+                                target = names[ns]
+                                break
+                    if target and target not in skip_targets:
+                        cid_to_target[cid] = target
+                elem.clear()
+                root.clear()
+            elif elem.tag == "programme":
+                cid = elem.attrib.get("channel", "")
+                target = cid_to_target.get(cid) or match_id(cid, exact, norm)
+                if target and target not in skip_targets:
+                    start = parse_stamp(elem.attrib.get("start"))
+                    stop = parse_stamp(elem.attrib.get("stop"))
+                    if start is not None and stop is not None and stop > min_stop and start <= max_start:
+                        title_el = elem.find("title")
+                        title = re.sub(r"\s+", " ", (title_el.text or "")).strip() if title_el is not None else ""
+                        if title:
+                            ep = extract_ep(elem)
+                            if ep:
+                                ep_count += 1
+                                db.setdefault(target, []).append([start, stop, title, ep])
+                            else:
+                                db.setdefault(target, []).append([start, stop, title])
+                elem.clear()
+                root.clear()
+    finally:
+        if stream is not bio:
+            stream.close()
+
+    for k, arr in list(db.items()):
+        arr.sort(key=lambda x: x[0])
+        clean = []
+        for item in arr:
+            if not clean or clean[-1][0] != item[0] or clean[-1][2] != item[2]:
+                clean.append(item)
+        db[k] = clean
+
+    return db, ep_count
+
+
+def update_lang(lang):
+    cfg = SOURCES[lang]
+    now = time.time()
+    channels = []
+    info = {
+        "updated": int(now),
+        "m3u_ok": False,
+        "epg_ok": False,
+        "epg_sources": {},
+        "channels": 0,
+        "missing_count": 0,
+        "episodes_found": 0,
+        "bytes": 0,
+        "error": None,
+    }
+
+    try:
+        m3u_urls = cfg["m3u"] if isinstance(cfg["m3u"], list) else [cfg["m3u"]]
+        m3u_texts = []
+        for m_url in m3u_urls:
+            try:
+                m3u_texts.append(fetch_bytes(m_url, timeout=30).decode("utf-8", errors="replace"))
+            except Exception as me:
+                print(f"[{lang}] M3U failed ({m_url}): {me}")
+        if not m3u_texts:
+            raise RuntimeError("no M3U source fetched")
+        m3u_bytes = merge_m3u(m3u_texts, cfg.get("skip"))
+        m3u_text = m3u_bytes.decode("utf-8", errors="replace")
+        channels = parse_m3u(m3u_text)
+        if channels:
+            atomic_write(cfg["m3u_out"], m3u_bytes)
+            info["m3u_ok"] = True
+            info["m3u_channels"] = len(channels)
+    except Exception as e:
+        info["error"] = f"m3u: {e}"
+        print(f"[{lang}] M3U failed: {e}")
+
+    wanted = build_wanted(channels, use_mapping=(lang == "cz"))
+    merged = {}
+    total_eps = 0
+    errors = []
+
+    for url in cfg["epg"]:
+        try:
+            print(f"[{lang}] Fetching EPG: {url}")
+            raw = fetch_bytes(url, timeout=90)
+            part, eps = parse_xmltv(raw, wanted, now, skip_targets=set(merged.keys()))
+            added = 0
+            for k, arr in part.items():
+                if k not in merged and arr:
+                    merged[k] = arr
+                    added += 1
+            total_eps += eps
+            info["epg_sources"][url] = added
+            print(f"[{lang}] +{added} channels ({eps} eps) from {url}")
+        except Exception as e:
+            errors.append(f"{url}: {e}")
+            print(f"[{lang}] EPG failed ({url}): {e}")
+
+    merged_norm = set()
+    for k in merged.keys():
+        merged_norm.add(norm_key(k))
+        merged_norm.add(norm_key(strip_base(k)))
+
+    missing = []
+    for ch in channels:
+        base = ch["base"]
+        target = (MAPPING.get(base) if lang == "cz" else None) or base or ch["name"]
+        ok = (
+            target in merged
+            or norm_key(target) in merged_norm
+            or norm_key(strip_base(target)) in merged_norm
+            or (base and norm_key(strip_base(base)) in merged_norm)
+            or norm_key(ch["name"]) in merged_norm
+            or norm_key(strip_suffix(ch["name"])) in merged_norm
+        )
+        if not ok:
+            missing.append({"id": ch["id"], "name": ch["name"]})
+
+    if len(merged) >= 3:
+        payload = json.dumps(merged, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        atomic_write(cfg["epg_out"], payload)
+        atomic_write(cfg["missing_out"], json.dumps(missing, ensure_ascii=False, indent=2).encode("utf-8"))
+        info["epg_ok"] = True
+        info["channels"] = len(merged)
+        info["missing_count"] = len(missing)
+        info["episodes_found"] = total_eps
+        info["bytes"] = len(payload)
+        info["error"] = "; ".join(errors) if errors else None
+        print(f"[{lang}] MERGED OK: {len(merged)} channels, {len(missing)} missing, {total_eps} episodes, {len(payload)} bytes")
+    else:
+        info["error"] = "; ".join(errors) or f"too few channels matched ({len(merged)})"
+
+    status[lang] = info
+    return info["epg_ok"]
+
+
+def update_all():
+    with lock:
+        ok_cz = update_lang("cz")
+        ok_sk = update_lang("sk")
+        return ok_cz and ok_sk
+
+
+def bg_loop():
+    while True:
+        try:
+            ok = update_all()
+            time.sleep(INTERVAL_SEC if ok else 300)
+        except Exception as e:
+            print(f"[loop] error: {e}")
+            time.sleep(300)
+
+
+# ==============================================================================
+# TRAKT.TV PROXY, COMPACT LIST BUILDER & SERVER-SIDE TRANSLATION CACHE
+# ==============================================================================
+
+
+trakt_lock = threading.Lock()
+trakt_trans_mem = None
+trakt_img_mem = None
+trakt_list_mem = {}
+GENRE_CS = {
+    "action": "Akční", "adventure": "Dobrodružný", "animation": "Animovaný", "anime": "Anime",
+    "comedy": "Komedie", "crime": "Krimi", "documentary": "Dokumentární", "drama": "Drama",
+    "family": "Rodinný", "fantasy": "Fantasy", "history": "Historický", "horror": "Horor",
+    "music": "Hudební", "musical": "Muzikál", "mystery": "Mysteriózní", "romance": "Romantický",
+    "science-fiction": "Sci-Fi", "sci-fi": "Sci-Fi", "sport": "Sportovní", "sports": "Sportovní",
+    "thriller": "Thriller", "war": "Válečný", "western": "Western", "biography": "Životopisný",
+}
+
+
+def get_trakt_session():
+    return read_json_file("trakt_session.json", None)
+
+
+def save_trakt_session(sess):
+    if sess is None:
+        p = os.path.join(DATA_DIR, "trakt_session.json")
+        if os.path.exists(p):
+            try:
+                os.remove(p)
+            except Exception:
+                pass
+        return
+    write_json_file("trakt_session.json", sess)
+
+
+def get_trakt_trans_cache():
+    global trakt_trans_mem
+    if trakt_trans_mem is None:
+        trakt_trans_mem = read_json_file("trakt_trans.json", {})
+    return trakt_trans_mem
+
+
+def get_trakt_img_cache():
+    global trakt_img_mem
+    if trakt_img_mem is None:
+        trakt_img_mem = read_json_file("trakt_images.json", {})
+    return trakt_img_mem
+
+
+def trakt_http(kind, path, method="GET", body=None, token="", client_id="", timeout=15):
+    base = "https://auth.trakt.tv" if kind == "auth" else "https://api.trakt.tv"
+    url = base + path
+    cid = client_id or (get_trakt_session() or {}).get("client_id") or TRAKT_CLIENT_ID
+    hdrs = {
+        "User-Agent": "TizenER/1.0",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "trakt-api-version": "2",
+        "trakt-api-key": cid,
+    }
+    if token:
+        hdrs["Authorization"] = f"Bearer {token}"
+    raw_body = json.dumps(body).encode("utf-8") if isinstance(body, (dict, list)) else body
+    req = urllib.request.Request(url, data=raw_body, headers=hdrs, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, resp.read()
+    except urllib.error.HTTPError as he:
+        return he.code, he.read()
+
+
+def refresh_trakt_session_if_needed():
+    sess = get_trakt_session()
+    if not sess or not sess.get("access_token"):
+        return None
+    now = int(time.time())
+    exp = int(sess.get("created_at") or 0) + int(sess.get("expires_in") or 86400)
+    if now < exp - 600:
+        return sess
+    rt = sess.get("refresh_token")
+    cid = sess.get("client_id") or TRAKT_CLIENT_ID
+    csec = sess.get("client_secret") or TRAKT_CLIENT_SECRET
+    if not rt or not cid:
+        return sess
+    with trakt_lock:
+        sess2 = get_trakt_session()
+        if not sess2:
+            return None
+        exp2 = int(sess2.get("created_at") or 0) + int(sess2.get("expires_in") or 86400)
+        if now < exp2 - 600:
+            return sess2
+        for redir in [sess2.get("redirect_uri") or "http://localhost", "urn:ietf:wg:oauth:2.0:oob", "http://localhost"]:
+            payload = {
+                "refresh_token": rt,
+                "client_id": cid,
+                "redirect_uri": redir,
+                "grant_type": "refresh_token",
+            }
+            if csec:
+                payload["client_secret"] = csec
+            st, raw = trakt_http("auth", "/oauth/token", "POST", payload, client_id=cid)
+            if st == 200:
+                try:
+                    d = json.loads(raw.decode("utf-8"))
+                    sess2["access_token"] = d.get("access_token", sess2["access_token"])
+                    sess2["refresh_token"] = d.get("refresh_token") or rt
+                    sess2["expires_in"] = d.get("expires_in") or 86400
+                    sess2["created_at"] = d.get("created_at") or now
+                    sess2["redirect_uri"] = redir
+                    save_trakt_session(sess2)
+                    return sess2
+                except Exception:
+                    pass
+            elif st in (401, 403):
+                break
+    return sess
+
+
+def trakt_api_json(path, method="GET", body=None, auth=False, client_id="", timeout=12):
+    tok = ""
+    if auth:
+        sess = refresh_trakt_session_if_needed()
+        if not sess or not sess.get("access_token"):
+            return 401, {"error": "Trakt.tv není přihlášen"}
+        tok = sess["access_token"]
+        client_id = client_id or sess.get("client_id") or TRAKT_CLIENT_ID
+    try:
+        st, raw = trakt_http("api", path, method, body, token=tok, client_id=client_id, timeout=timeout)
+        if st == 401 and auth:
+            sess = refresh_trakt_session_if_needed()
+            if sess and sess.get("access_token"):
+                st, raw = trakt_http("api", path, method, body, token=sess["access_token"], client_id=client_id, timeout=timeout)
+        data = json.loads(raw.decode("utf-8")) if raw else None
+        return st, data
+    except Exception:
+        return 0, None
+
+
+def clean_ids(ids):
+    if not isinstance(ids, dict):
+        return {}
+    return {k: ids[k] for k in ("trakt", "slug", "imdb", "tmdb", "tvdb") if ids.get(k)}
+
+
+def map_genres_cs(genres):
+    out = []
+    for g in (genres or [])[:3]:
+        gl = str(g).lower()
+        out.append(GENRE_CS.get(gl, gl.capitalize()))
+    return ", ".join(out)
+
+
+def shorten(text, limit=200):
+    s = re.sub(r"\s+", " ", str(text or "")).strip()
+    if len(s) > limit:
+        s = s[: limit - 3].rsplit(" ", 1)[0] + "…"
+    return s
+
+
+def extract_img_url(media, key):
+    imgs = (media or {}).get("images") or {}
+    val = imgs.get(key)
+    raw = ""
+    if isinstance(val, list) and val:
+        raw = str(val[0] or "")
+    elif isinstance(val, dict):
+        raw = str(val.get("medium") or val.get("thumb") or val.get("full") or "")
+    elif isinstance(val, str):
+        raw = val
+    raw = raw.strip()
+    if not raw:
+        return ""
+    return raw if raw.startswith(("http://", "https://")) else ("https://" + raw.lstrip("/"))
+
+
+def lookup_cs_translation(mtype, ids):
+    tid = ids.get("trakt") or ids.get("slug")
+    if not tid:
+        return None
+    key = f"/trakt/{mtype}/{tid}"
+    with trakt_lock:
+        cache = get_trakt_trans_cache()
+        if key in cache:
+            return cache[key]
+    ep = f"/{'shows' if mtype == 'show' else 'movies'}/{urllib.parse.quote(str(ids.get('slug') or tid))}/translations/cs"
+    st, data = trakt_api_json(ep, auth=False, timeout=8)
+    res = {}
+    if st == 200 and isinstance(data, list) and data:
+        t = data[0]
+        res = {
+            "title": (t.get("title") or "").strip(),
+            "overview": shorten(t.get("overview") or "", 200),
+        }
+    with trakt_lock:
+        cache = get_trakt_trans_cache()
+        cache[key] = res
+        if len(cache) > 500:
+            for k in list(cache.keys())[:150]:
+                del cache[k]
+        write_json_file("trakt_trans.json", cache)
+    return res
+
+
+def lookup_trakt_images(mtype, ids, fetch_missing=True):
+    tid = ids.get("trakt") or ids.get("slug")
+    if not tid:
+        return {}
+    key = f"/trakt/{mtype}/{tid}"
+    with trakt_lock:
+        cache = get_trakt_img_cache()
+        if key in cache:
+            return cache[key]
+    if not fetch_missing:
+        return {}
+    ep = f"/{'shows' if mtype == 'show' else 'movies'}/{urllib.parse.quote(str(ids.get('slug') or tid))}?extended=images"
+    st, data = trakt_api_json(ep, auth=False, timeout=8)
+    res = {}
+    if st == 200 and isinstance(data, dict):
+        p = extract_img_url(data, "poster")
+        f = extract_img_url(data, "fanart")
+        if p or f:
+            res = {"poster": p, "fanart": f or p}
+    with trakt_lock:
+        cache = get_trakt_img_cache()
+        cache[key] = res
+        if len(cache) > 600:
+            for k in list(cache.keys())[:150]:
+                del cache[k]
+        write_json_file("trakt_images.json", cache)
+    return res
+
+
+def normalize_trakt_item(mtype, media, extra=None):
+    extra = extra or {}
+    ids = clean_ids(media.get("ids"))
+    tid = ids.get("trakt") or ids.get("slug") or urllib.parse.quote(media.get("title") or "x")
+    key = f"/trakt/{mtype}/{tid}"
+    tr = get_trakt_trans_cache().get(key) or {}
+    im_cached = get_trakt_img_cache().get(key) or {}
+    cs_title = extra.get("csTitle") or tr.get("title") or ""
+    overview = tr.get("overview") or shorten(media.get("overview") or "", 200)
+    rating = media.get("rating")
+    poster = extract_img_url(media, "poster") or im_cached.get("poster") or ""
+    fanart = extract_img_url(media, "fanart") or im_cached.get("fanart") or poster
+    if not poster:
+        cp_url = csfd_poster_for_title(cs_title, media.get("title") or "", media.get("year") or "")
+        if cp_url:
+            poster = cp_url
+            fanart = fanart or cp_url
+    elif not im_cached:
+        with trakt_lock:
+            ic = get_trakt_img_cache()
+            ic[key] = {"poster": poster, "fanart": fanart}
+    return {
+        "u": key,
+        "n": cs_title or media.get("title") or "Neznámý titul",
+        "origTitle": media.get("title") or "",
+        "csTitle": cs_title,
+        "alt": media.get("title") or "",
+        "y": str(media.get("year") or ""),
+        "r": f"{round(rating * 10)}%" if rating else "",
+        "g": map_genres_cs(media.get("genres")),
+        "i": "",
+        "poster": poster,
+        "fanart": fanart,
+        "c": overview,
+        "overview": overview,
+        "series": mtype == "show",
+        "traktType": mtype,
+        "traktIds": ids,
+        "season": int(extra.get("season") or 0),
+        "episode": int(extra.get("episode") or 0),
+        "epTitle": extra.get("epTitle") or "",
+        "progress": int(extra.get("progress") or 0),
+        "playbackId": int(extra.get("playbackId") or 0),
+        "isNextEp": bool(extra.get("isNextEp")),
+        "listedAt": extra.get("listedAt") or "",
+    }
+
+
+def enrich_cs_titles(items, max_fetch=10):
+    cache = get_trakt_trans_cache()
+    fetched = 0
+    for it in items:
+        if it["u"] not in cache and fetched < max_fetch:
+            tr = lookup_cs_translation(it["traktType"], it["traktIds"])
+            fetched += 1
+        else:
+            tr = cache.get(it["u"])
+        if tr:
+            if tr.get("title"):
+                it["csTitle"] = tr["title"]
+                it["n"] = tr["title"]
+            if tr.get("overview"):
+                it["overview"] = tr["overview"]
+                it["c"] = tr["overview"]
+        if not it.get("poster"):
+            cp_url = csfd_poster_for_title(it.get("csTitle") or it.get("n"), it.get("origTitle") or "", it.get("y") or "")
+            if cp_url:
+                it["poster"] = cp_url
+                it["fanart"] = it.get("fanart") or cp_url
+    return items
+
+
+def enrich_trakt_images_bg(items, max_fetch=25):
+    missing = [it for it in items if not it.get("poster") and (it.get("traktIds") or {}).get("trakt")]
+    if not missing:
+        return
+    def _worker():
+        for it in missing[:max_fetch]:
+            im = lookup_trakt_images(it["traktType"], it["traktIds"], fetch_missing=True)
+            if im and im.get("poster"):
+                it["poster"] = im["poster"]
+                it["fanart"] = im.get("fanart") or im["poster"]
+    threading.Thread(target=_worker, daemon=True).start()
+
+
+def build_trakt_list(tab, force=False):
+    now = time.time()
+    ttl = 90 if tab == 5 else (180 if tab in (6, 7) else 300)
+    cached = trakt_list_mem.get(tab)
+    if not force and cached and (now - cached["at"]) < ttl:
+        return 200, cached["items"]
+
+    if tab == 5:
+        st_m, pm = trakt_api_json("/sync/playback/movies?limit=25&extended=full,images", auth=True, timeout=10)
+        if st_m == 401:
+            return 401, {"error": "Přihlas se k Trakt.tv"}
+        st_e, pe = trakt_api_json("/sync/playback/episodes?limit=25&extended=full,images", auth=True, timeout=10)
+        st_w, ws = trakt_api_json("/sync/watched/shows?extended=noseasons", auth=True, timeout=10)
+        out = []
+        seen_show = set()
+        for row in (pm if isinstance(pm, list) else []):
+            if isinstance(row, dict) and row.get("movie"):
+                out.append(normalize_trakt_item("movie", row["movie"], {
+                    "progress": round(row.get("progress") or 0),
+                    "playbackId": row.get("id") or 0,
+                    "listedAt": row.get("paused_at") or "",
+                }))
+        for row in (pe if isinstance(pe, list) else []):
+            if isinstance(row, dict) and row.get("show") and row.get("episode"):
+                sid = (row["show"].get("ids") or {}).get("trakt")
+                if sid:
+                    seen_show.add(sid)
+                out.append(normalize_trakt_item("show", row["show"], {
+                    "season": row["episode"].get("season"),
+                    "episode": row["episode"].get("number"),
+                    "epTitle": row["episode"].get("title") or "",
+                    "progress": round(row.get("progress") or 0),
+                    "playbackId": row.get("id") or 0,
+                    "listedAt": row.get("paused_at") or "",
+                }))
+        ws_list = [x for x in (ws if isinstance(ws, list) else []) if isinstance(x, dict)]
+        ws_sorted = sorted(ws_list, key=lambda x: str(x.get("last_watched_at") or ""), reverse=True)
+        added_next = 0
+        for row in ws_sorted:
+            if added_next >= 3:
+                break
+            sh = row.get("show") or {}
+            sid = (sh.get("ids") or {}).get("trakt")
+            if not sid or sid in seen_show:
+                continue
+            st_p, prog = trakt_api_json(f"/shows/{sid}/progress/watched?hidden=false&specials=false&count_specials=false", auth=True, timeout=8)
+            if st_p == 200 and isinstance(prog, dict) and prog.get("next_episode") and (prog.get("completed", 0) < prog.get("aired", 0)):
+                ne = prog["next_episode"]
+                out.append(normalize_trakt_item("show", sh, {
+                    "season": ne.get("season"),
+                    "episode": ne.get("number"),
+                    "epTitle": ne.get("title") or "",
+                    "isNextEp": True,
+                    "listedAt": row.get("last_watched_at") or "",
+                }))
+                added_next += 1
+        out.sort(key=lambda x: str(x.get("listedAt") or ""), reverse=True)
+        out = enrich_cs_titles(out[:40], max_fetch=8)
+        enrich_trakt_images_bg(out, max_fetch=15)
+        trakt_list_mem[tab] = {"at": now, "items": out}
+        return 200, out
+
+    if tab in (6, 7):
+        kind = "favorites" if tab == 6 else "watchlist"
+        st_m, mv = trakt_api_json(f"/sync/{kind}/movies?page=1&limit=45&extended=full,images", auth=True, timeout=10)
+        if st_m == 401:
+            return 401, {"error": "Přihlas se k Trakt.tv"}
+        st_s, sh = trakt_api_json(f"/sync/{kind}/shows?page=1&limit=45&extended=full,images", auth=True, timeout=10)
+        out = []
+        for row in (mv if isinstance(mv, list) else []):
+            if isinstance(row, dict) and row.get("movie"):
+                out.append(normalize_trakt_item("movie", row["movie"], {"listedAt": row.get("listed_at") or ""}))
+        for row in (sh if isinstance(sh, list) else []):
+            if isinstance(row, dict) and row.get("show"):
+                out.append(normalize_trakt_item("show", row["show"], {"listedAt": row.get("listed_at") or ""}))
+        out.sort(key=lambda x: str(x.get("listedAt") or ""), reverse=True)
+        out = enrich_cs_titles(out[:80], max_fetch=12)
+        enrich_trakt_images_bg(out, max_fetch=25)
+        trakt_list_mem[tab] = {"at": now, "items": out}
+        return 200, out
+
+    pg = random.randint(1, 5)
+    buckets = []
+    if get_trakt_session():
+        _, rm = trakt_api_json("/recommendations/movies?limit=20&ignore_collected=false&extended=full,images", auth=True, timeout=10)
+        _, rs = trakt_api_json("/recommendations/shows?limit=20&ignore_collected=false&extended=full,images", auth=True, timeout=10)
+        for m in (rm if isinstance(rm, list) else []):
+            if isinstance(m, dict) and m.get("ids"):
+                buckets.append(normalize_trakt_item("movie", m))
+        for s in (rs if isinstance(rs, list) else []):
+            if isinstance(s, dict) and s.get("ids"):
+                buckets.append(normalize_trakt_item("show", s))
+    _, tm = trakt_api_json(f"/movies/trending?page={pg}&limit=16&extended=full,images", auth=False, timeout=10)
+    _, ts = trakt_api_json(f"/shows/trending?page={pg}&limit=16&extended=full,images", auth=False, timeout=10)
+    for row in (tm if isinstance(tm, list) else []):
+        if isinstance(row, dict) and row.get("movie"):
+            buckets.append(normalize_trakt_item("movie", row["movie"]))
+    for row in (ts if isinstance(ts, list) else []):
+        if isinstance(row, dict) and row.get("show"):
+            buckets.append(normalize_trakt_item("show", row["show"]))
+    random.shuffle(buckets)
+    seen, out = set(), []
+    for it in buckets:
+        if it["u"] not in seen:
+            seen.add(it["u"])
+            out.append(it)
+    out = enrich_cs_titles(out[:50], max_fetch=12)
+    enrich_trakt_images_bg(out, max_fetch=25)
+    trakt_list_mem[tab] = {"at": now, "items": out}
+    return 200, out
+
+
+# ==============================================================================
+# CSFD CACHE & KODI IMAGE PROXY (ARTWORK FOR YATSE)
+# ==============================================================================
+
+csfd_mem = None
+csfd_title_idx = None
+
+
+def get_csfd_cache():
+    global csfd_mem
+    if csfd_mem is None:
+        csfd_mem = read_json_file("csfd_cache.json", {"charts": [[], [], [], []], "favs": []})
+    return csfd_mem
+
+
+def rebuild_csfd_title_idx():
+    global csfd_title_idx
+    idx = {}
+    csfd = get_csfd_cache()
+    for arr in [csfd.get("favs") or []] + list(csfd.get("charts") or []):
+        for it in (arr or []):
+            p = csfd_poster_url(it)
+            if not p:
+                continue
+            yr = str(it.get("y") or "")
+            for field in (it.get("n"), it.get("alt"), it.get("origTitle")):
+                nk = norm_key(field)
+                if nk:
+                    idx.setdefault((nk, yr), p)
+                    idx.setdefault((nk, ""), p)
+    csfd_title_idx = idx
+    return idx
+
+
+def csfd_poster_for_title(title, orig_title="", year=""):
+    idx = csfd_title_idx if csfd_title_idx is not None else rebuild_csfd_title_idx()
+    yr = str(year or "")
+    for t in (title, orig_title):
+        nk = norm_key(t)
+        if not nk:
+            continue
+        if (nk, yr) in idx:
+            return idx[(nk, yr)]
+        if (nk, "") in idx:
+            return idx[(nk, "")]
+    return ""
+
+
+def csfd_poster_url(it):
+    i = (it or {}).get("i") or ""
+    if not i:
+        return ""
+    return i if i.startswith(("http://", "https://")) else ("https://image.pmgstatic.com" + i)
+
+
+def normalize_image_url(url):
+    u = str(url or "").strip()
+    if not u:
+        return ""
+    m = re.match(r"^https?://upload\.wikimedia\.org/wikipedia/commons/([0-9a-f]/[0-9a-f]{2})/([^/?#]+\.svg)(?:\?.*)?$", u, re.I)
+    if m:
+        return f"https://upload.wikimedia.org/wikipedia/commons/thumb/{m.group(1)}/{m.group(2)}/320px-{m.group(2)}.png"
+    return u
+
+
+def kodi_image_uri(url):
+    u = normalize_image_url(url)
+    if not u:
+        return ""
+    if u.startswith("image://"):
+        return u
+    return "image://" + urllib.parse.quote(u, safe="") + "/"
+
+
+def decode_kodi_image_path(path):
+    raw = str(path or "")
+    for prefix in ("/image/", "/images/", "image/", "images/"):
+        if raw.startswith(prefix):
+            raw = raw[len(prefix):]
+            break
+    for _ in range(3):
+        dec = urllib.parse.unquote(raw)
+        if dec == raw:
+            break
+        raw = dec
+    if raw.startswith("image://"):
+        raw = raw[len("image://"):]
+        if raw.endswith("/"):
+            raw = raw[:-1]
+        raw = urllib.parse.unquote(raw)
+    return normalize_image_url(raw)
+
+
+def fetch_cached_image(url):
+    if not url or not url.startswith(("http://", "https://")):
+        return None, ""
+    cache_dir = os.path.join(DATA_DIR, "img_cache")
+    os.makedirs(cache_dir, exist_ok=True)
+    h = hashlib.sha1(url.encode("utf-8")).hexdigest()
+    data_path = os.path.join(cache_dir, h + ".bin")
+    meta_path = os.path.join(cache_dir, h + ".meta")
+    if os.path.exists(data_path) and os.path.exists(meta_path):
+        try:
+            if (time.time() - os.path.getmtime(data_path)) < 7 * 86400:
+                with open(data_path, "rb") as f:
+                    data = f.read()
+                with open(meta_path, "r", encoding="utf-8") as f:
+                    ctype = f.read().strip() or "image/jpeg"
+                if data:
+                    return data, ctype
+        except Exception:
+            pass
+    hdrs = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+    if "pmgstatic.com" in url:
+        hdrs["Referer"] = "https://www.csfd.cz/"
+    try:
+        req = urllib.request.Request(url, headers=hdrs)
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = resp.read()
+            ctype = resp.headers.get("Content-Type") or ""
+        if not data or "svg" in ctype.lower():
+            return None, ""
+        if not ctype or "octet-stream" in ctype:
+            if data[:8] == b"\x89PNG\r\n\x1a\n":
+                ctype = "image/png"
+            elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+                ctype = "image/webp"
+            else:
+                ctype = "image/jpeg"
+        with open(data_path, "wb") as f:
+            f.write(data)
+        with open(meta_path, "w", encoding="utf-8") as f:
+            f.write(ctype)
+        return data, ctype
+    except Exception:
+        return None, ""
+
+
+def csfd_item_to_kodi(it, is_series):
+    tid = (zlib.crc32(str(it.get("u") or it.get("n") or "").encode("utf-8")) & 0x7FFFFFFF) + 100000000
+    k_poster = kodi_image_uri(csfd_poster_url(it))
+    qs = urllib.parse.urlencode({
+        "title": it.get("n") or "",
+        "alt": it.get("alt") or it.get("origTitle") or "",
+        "year": it.get("y") or "",
+        "series": "1" if is_series else "0",
+        "season": "0",
+        "episode": "0",
+    })
+    year_i = int(it["y"]) if str(it.get("y") or "").isdigit() else 0
+    return {
+        "id": tid,
+        "label": it.get("n") or "",
+        "title": it.get("n") or "",
+        "originaltitle": it.get("alt") or it.get("n") or "",
+        "year": year_i,
+        "plot": it.get("c") or "",
+        "genre": [g.strip() for g in str(it.get("g") or "").split(",") if g.strip()],
+        "thumbnail": k_poster,
+        "art": {"poster": k_poster, "thumb": k_poster, "fanart": k_poster} if k_poster else {},
+        "file": f"tizen://play?{qs}",
+        "_raw": it,
+    }
+
+
+# ==============================================================================
+# TV REMOTE BRIDGE + SHARE RESOLVER + KODI JSON-RPC & UDP EVENTSERVER FOR YATSE
+# ==============================================================================
+
+tv_cond = threading.Condition()
+tv_cmd_seq = 0
+tv_cmds = []
+tv_state = {
+    "page": "iptv",
+    "playing": False,
+    "paused": False,
+    "title": "",
+    "show": "",
+    "time": 0,
+    "duration": 0,
+    "channel": "",
+    "channelKey": "",
+    "updated": 0,
+}
+kodi_playlist = []
+
+KEY_NAME_TO_CODE = {
+    "up": 38, "dpad_up": 38, "moveup": 38,
+    "down": 40, "dpad_down": 40, "movedown": 40,
+    "left": 37, "dpad_left": 37, "moveleft": 37, "stepback": 37, "smallstepback": 37,
+    "right": 39, "dpad_right": 39, "moveright": 39, "stepforward": 39,
+    "select": 13, "enter": 13, "return": 13, "dpad_center": 13, "osd": 13, "showosd": 13, "a": 13,
+    "back": 10009, "backspace": 10009, "escape": 10009, "browser_back": 10009,
+    "previousmenu": 10009, "parentdir": 10009, "close": 10009, "b": 10009,
+    "info": 457, "display": 457, "i": 457, "codecinfo": 457, "playerprocessinfo": 457,
+    "contextmenu": 404, "showvideomenu": 404, "menu": 404, "title": 404, "c": 404, "m": 404,
+    "guide": 406, "epg": 406, "blue": 406,
+    "home": 403, "red": 403, "start": 403,
+    "green": 404, "yellow": 405,
+    "play": 415, "pause": 19, "playpause": 10252, "play_pause": 10252, "space": 10252,
+    "stop": 413, "x": 413,
+    "fastforward": 417, "forward": 417, "f": 417,
+    "rewind": 412, "reverse": 412, "r": 412,
+    "pageup": 427, "pageplus": 427, "channelup": 427, "plus": 427, "bigstepforward": 427,
+    "pagedown": 428, "pageminus": 428, "channeldown": 428, "minus": 428, "bigstepback": 428,
+    "chapterorbigstepforward": 39, "chapterorbigstepback": 37,
+    "skipnext": 39, "next": 39, "skipplus": 39, "period": 39,
+    "skipprevious": 37, "previous": 37, "skipminus": 37, "comma": 37,
+    "0": 48, "zero": 48, "numpadzero": 48, "number0": 48,
+    "1": 49, "one": 49, "numpadone": 49, "number1": 49,
+    "2": 50, "two": 50, "numpadtwo": 50, "number2": 50,
+    "3": 51, "three": 51, "numpadthree": 51, "number3": 51,
+    "4": 52, "four": 52, "numpadfour": 52, "number4": 52,
+    "5": 53, "five": 53, "numpadfive": 53, "number5": 53,
+    "6": 54, "six": 54, "numpadsix": 54, "number6": 54,
+    "7": 55, "seven": 55, "numpadseven": 55, "number7": 55,
+    "8": 56, "eight": 56, "numpadeight": 56, "number8": 56,
+    "9": 57, "nine": 57, "numpadnine": 57, "number9": 57,
+}
+
+
+def push_tv_cmd(cmd):
+    global tv_cmd_seq
+    with tv_cond:
+        tv_cmd_seq += 1
+        entry = dict(cmd)
+        entry["seq"] = tv_cmd_seq
+        entry["ts"] = time.time()
+        tv_cmds.append(entry)
+        if len(tv_cmds) > 40:
+            del tv_cmds[:-20]
+        tv_cond.notify_all()
+        return entry
+
+
+def dispatch_kodi_action_or_button(name):
+    low = str(name or "").strip().lower()
+    if not low:
+        return False
+    m_act = re.match(r"^(?:xbmc\.)?action\(([^,)]+)", low)
+    if m_act:
+        low = m_act.group(1).strip()
+    if "activatewindow" in low:
+        if "tv" in low or "pvr" in low:
+            push_tv_cmd({"action": "nav", "target": "iptv"})
+            return True
+        if "video" in low or "movie" in low:
+            push_tv_cmd({"action": "nav", "target": "play"})
+            return True
+    if low.startswith("playercontrol("):
+        low = low[len("playercontrol("):].rstrip(")")
+    if low in KEY_NAME_TO_CODE:
+        push_tv_cmd({"action": "key", "code": KEY_NAME_TO_CODE[low]})
+        return True
+    return False
+
+
+def event_server_loop():
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("0.0.0.0", ES_PORT))
+        print(f"Kodi UDP EventServer listening on 0.0.0.0:{ES_PORT}")
+    except Exception as e:
+        print(f"[es] Failed to bind UDP port {ES_PORT}: {e}")
+        return
+
+    while True:
+        try:
+            data, addr = sock.recvfrom(2048)
+            if len(data) < 32 or data[:4] != b"XBMC":
+                continue
+            ptype = struct.unpack("!H", data[6:8])[0]
+            psize = struct.unpack("!H", data[16:18])[0]
+            payload = data[32:32 + psize] if psize else data[32:]
+            if ptype in (0x01, 0x02, 0x05):
+                continue
+            if ptype == 0x03 and len(payload) >= 6:
+                code, flags, _amt = struct.unpack("!HHH", payload[:6])
+                if (flags & 0x04) and not (flags & 0x02):
+                    continue
+                rest = payload[6:].split(b"\x00")
+                _map_name = rest[0].decode("utf-8", errors="replace") if len(rest) > 0 else ""
+                btn_name = rest[1].decode("utf-8", errors="replace").strip() if len(rest) > 1 else ""
+                handled = dispatch_kodi_action_or_button(btn_name) if btn_name else False
+                if not handled and code in {13: 13, 27: 10009, 8: 10009, 37: 37, 38: 38, 39: 39, 40: 40}:
+                    push_tv_cmd({"action": "key", "code": {13: 13, 27: 10009, 8: 10009, 37: 37, 38: 38, 39: 39, 40: 40}[code]})
+                    handled = True
+                print(f"[es] BUTTON from {addr[0]} map={_map_name!r} btn={btn_name!r} code={code} flags={flags:#x} -> {handled}")
+            elif ptype == 0x0A and len(payload) >= 2:
+                msg = payload[1:].split(b"\x00", 1)[0].decode("utf-8", errors="replace").strip()
+                handled = dispatch_kodi_action_or_button(msg)
+                print(f"[es] ACTION from {addr[0]} msg={msg!r} -> {handled}")
+        except Exception as e:
+            print(f"[es] error: {e}")
+
+
+def load_lan_channels():
+    path = os.path.join(DATA_DIR, "ces.m3u")
+    if not os.path.exists(path):
+        return []
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            return parse_m3u(f.read())
+    except Exception:
+        return []
+
+
+def load_lan_epg():
+    return read_json_file("epg.json", {})
+
+
+def resolve_share_uri(uri):
+    uri = (uri or "").strip()
+    if not uri:
+        return None
+    if uri.startswith("tizen://channel/"):
+        key = urllib.parse.unquote(uri[len("tizen://channel/"):])
+        return {"action": "tune", "key": key}
+    if uri.startswith("tizen://play?"):
+        qs = urllib.parse.parse_qs(uri.split("?", 1)[1])
+        return {
+            "action": "search",
+            "title": (qs.get("title") or [""])[0],
+            "altTitle": (qs.get("alt") or [""])[0],
+            "year": (qs.get("year") or [""])[0],
+            "isSeries": (qs.get("series") or ["0"])[0] == "1",
+            "season": int((qs.get("season") or ["0"])[0] or 0),
+            "episode": int((qs.get("episode") or ["0"])[0] or 0),
+        }
+    m_csfd = re.search(r"csfd\.(?:cz|sk)/film/(\d+[^/?#\s]*)", uri, re.I)
+    if m_csfd:
+        try:
+            page_url = f"https://www.csfd.cz/film/{m_csfd.group(1)}/prehled/"
+            html = fetch_bytes(page_url, timeout=10).decode("utf-8", errors="replace")
+            h1 = re.search(r"<h1[^>]*>([\s\S]*?)</h1>", html)
+            title = html_lib.unescape(re.sub(r"<[^>]+>", "", h1.group(1))).strip() if h1 else ""
+            title = re.sub(r"\s*\(seriál\)\s*$", "", title, flags=re.I).strip()
+            is_series = bool(re.search(r'\(seriál\)|"type"\s*:\s*"TVSeries"', html, re.I))
+            yr_m = re.search(r'class="origin"[^>]*>[\s\S]*?\b(19\d{2}|20[0-3]\d)\b', html)
+            year = yr_m.group(1) if yr_m else ""
+            orig_m = re.search(r'class="flag" title="(?:USA|Velká Británie|Kanada|Austrália)"[^>]*>\s*([^<\n]+)', html)
+            alt_title = html_lib.unescape(orig_m.group(1).strip()) if orig_m else ""
+            if title:
+                return {"action": "search", "title": title, "altTitle": alt_title, "year": year, "isSeries": is_series, "season": 0, "episode": 0}
+        except Exception:
+            slug = re.sub(r"^\d+-", "", m_csfd.group(1)).replace("-", " ").strip()
+            if slug:
+                return {"action": "search", "title": slug, "altTitle": "", "year": "", "isSeries": False, "season": 0, "episode": 0}
+    m_trakt = re.search(r"trakt\.tv/(movies|shows)/([^/?#\s]+)(?:/seasons/(\d+)/episodes/(\d+))?", uri, re.I)
+    if m_trakt:
+        kind = "movie" if m_trakt.group(1).lower() == "movies" else "show"
+        slug = m_trakt.group(2)
+        season, episode = int(m_trakt.group(3) or 0), int(m_trakt.group(4) or 0)
+        st, data = trakt_api_json(f"/{'movies' if kind == 'movie' else 'shows'}/{urllib.parse.quote(slug)}", auth=False)
+        if st == 200 and isinstance(data, dict):
+            ids = clean_ids(data.get("ids"))
+            tr = lookup_cs_translation(kind, ids) or {}
+            orig = data.get("title") or slug.replace("-", " ")
+            return {"action": "search", "title": tr.get("title") or orig, "altTitle": orig, "year": str(data.get("year") or ""), "isSeries": kind == "show", "season": season, "episode": episode, "traktIds": ids}
+    m_tmdb = re.search(r"themoviedb\.org/(movie|tv)/(\d+)(?:[^?#\s]*?/season/(\d+)/episode/(\d+))?", uri, re.I)
+    if m_tmdb:
+        kind = "movie" if m_tmdb.group(1).lower() == "movie" else "show"
+        tmdb_id, season, episode = m_tmdb.group(2), int(m_tmdb.group(3) or 0), int(m_tmdb.group(4) or 0)
+        st, data = trakt_api_json(f"/search/tmdb/{tmdb_id}?type={kind}", auth=False)
+        if st == 200 and isinstance(data, list) and data:
+            obj = data[0].get(kind) or data[0].get("movie") or data[0].get("show") or {}
+            ids = clean_ids(obj.get("ids"))
+            tr = lookup_cs_translation(kind, ids) or {}
+            orig = obj.get("title") or ""
+            if orig:
+                return {"action": "search", "title": tr.get("title") or orig, "altTitle": orig, "year": str(obj.get("year") or ""), "isSeries": kind == "show", "season": season, "episode": episode, "traktIds": ids}
+    m_imdb = re.search(r"(tt\d{6,9})", uri, re.I)
+    if m_imdb:
+        st, data = trakt_api_json(f"/search/imdb/{m_imdb.group(1)}", auth=False)
+        if st == 200 and isinstance(data, list) and data:
+            row = data[0]
+            kind = "show" if row.get("type") == "show" else "movie"
+            obj = row.get(kind) or {}
+            ids = clean_ids(obj.get("ids"))
+            tr = lookup_cs_translation(kind, ids) or {}
+            orig = obj.get("title") or ""
+            if orig:
+                return {"action": "search", "title": tr.get("title") or orig, "altTitle": orig, "year": str(obj.get("year") or ""), "isSeries": kind == "show", "season": 0, "episode": 0, "traktIds": ids}
+    if re.match(r"^https?://\S+\.(mp4|m3u8)(\?\S*)?$", uri, re.I):
+        return {"action": "play_url", "url": uri, "title": uri.rsplit("/", 1)[-1].split("?")[0]}
+    m_yt = re.search(r"(?:video_id=|youtu\.be/|youtube\.com/watch\?v=)([A-Za-z0-9_-]{6,})", uri)
+    if m_yt:
+        try:
+            yt_html = fetch_bytes(f"https://www.youtube.com/watch?v={m_yt.group(1)}", timeout=8).decode("utf-8", errors="replace")
+            tm = re.search(r"<title>(.*?)</title>", yt_html, re.I | re.S)
+            if tm:
+                t = html_lib.unescape(tm.group(1)).replace(" - YouTube", "").strip()
+                if t:
+                    return {"action": "search", "title": t, "altTitle": "", "year": "", "isSeries": False, "season": 0, "episode": 0}
+        except Exception:
+            pass
+    m_url = re.search(r"(https?://\S+)", uri, re.I)
+    if m_url:
+        try:
+            raw = fetch_bytes(m_url.group(1), timeout=8).decode("utf-8", errors="replace")
+            tm = re.search(r"<title[^>]*>([\s\S]*?)</title>", raw, re.I)
+            if tm:
+                t = html_lib.unescape(re.sub(r"\s+", " ", tm.group(1))).strip()
+                t = re.split(r"\s*[|—–-]\s*(?:ČSFD|IMDb|TMDB|Trakt|The Movie Database)", t, 1)[0].strip()
+                if t:
+                    return {"action": "search", "title": t, "altTitle": "", "year": "", "isSeries": False, "season": 0, "episode": 0}
+        except Exception:
+            pass
+    return {"action": "search", "title": uri[:100], "altTitle": "", "year": "", "isSeries": False, "season": 0, "episode": 0}
+
+
+def build_kodi_library_items():
+    movies, shows = [], []
+    seen_m, seen_s = set(), set()
+
+    for tab in (6, 7, 5, 8):
+        if tab not in trakt_list_mem:
+            if tab in (6, 7, 5) and get_trakt_session():
+                build_trakt_list(tab, False)
+            elif tab == 8:
+                build_trakt_list(tab, False)
+        for it in (trakt_list_mem.get(tab) or {}).get("items") or []:
+            ids = it.get("traktIds") or {}
+            tid = int(ids.get("trakt") or 0) or (zlib.crc32(it["u"].encode("utf-8")) & 0x7FFFFFFF)
+            qs = urllib.parse.urlencode({
+                "title": it.get("n") or "",
+                "alt": it.get("origTitle") or "",
+                "year": it.get("y") or "",
+                "series": "1" if it.get("series") else "0",
+                "season": str(it.get("season") or 0),
+                "episode": str(it.get("episode") or 0),
+            })
+            vfile = f"tizen://play?{qs}"
+            year_i = int(it["y"]) if str(it.get("y") or "").isdigit() else 0
+            raw_poster = it.get("poster") or csfd_poster_for_title(it.get("csTitle") or it.get("n"), it.get("origTitle") or "", it.get("y") or "")
+            raw_fanart = it.get("fanart") or raw_poster
+            k_poster = kodi_image_uri(raw_poster)
+            k_fanart = kodi_image_uri(raw_fanart)
+            art = {}
+            if k_poster:
+                art["poster"] = k_poster
+                art["thumb"] = k_poster
+            if k_fanart:
+                art["fanart"] = k_fanart
+            if it.get("series"):
+                if tid in seen_s:
+                    continue
+                seen_s.add(tid)
+                shows.append({
+                    "tvshowid": tid, "label": it["n"], "title": it["n"],
+                    "originaltitle": it.get("origTitle") or it["n"], "year": year_i,
+                    "plot": it.get("overview") or "",
+                    "genre": [g.strip() for g in (it.get("g") or "").split(",") if g.strip()],
+                    "thumbnail": k_poster, "art": art, "file": vfile, "_raw": it,
+                })
+            else:
+                if tid in seen_m:
+                    continue
+                seen_m.add(tid)
+                movies.append({
+                    "movieid": tid, "label": it["n"], "title": it["n"],
+                    "originaltitle": it.get("origTitle") or it["n"], "year": year_i,
+                    "plot": it.get("overview") or "",
+                    "genre": [g.strip() for g in (it.get("g") or "").split(",") if g.strip()],
+                    "thumbnail": k_poster, "art": art, "file": vfile,
+                    "resume": {"position": 0, "total": 0}, "_raw": it,
+                })
+
+    csfd = get_csfd_cache()
+    for it in csfd.get("favs") or []:
+        is_ser = bool(it.get("series"))
+        k = csfd_item_to_kodi(it, is_ser)
+        if is_ser:
+            if k["id"] not in seen_s:
+                seen_s.add(k["id"])
+                k["tvshowid"] = k.pop("id")
+                shows.append(k)
+        else:
+            if k["id"] not in seen_m:
+                seen_m.add(k["id"])
+                k["movieid"] = k.pop("id")
+                k["resume"] = {"position": 0, "total": 0}
+                movies.append(k)
+
+    for ci_idx, chart in enumerate(csfd.get("charts") or []):
+        is_ser = (ci_idx % 2 == 1)
+        for it in chart[:60]:
+            k = csfd_item_to_kodi(it, is_ser)
+            if is_ser:
+                if k["id"] not in seen_s:
+                    seen_s.add(k["id"])
+                    k["tvshowid"] = k.pop("id")
+                    shows.append(k)
+            else:
+                if k["id"] not in seen_m:
+                    seen_m.add(k["id"])
+                    k["movieid"] = k.pop("id")
+                    k["resume"] = {"position": 0, "total": 0}
+                    movies.append(k)
+
+    return movies, shows
+
+
+def make_broadcast(cid, idx, p, now):
+    dur = max(1, p[1] - p[0])
+    elapsed = max(0, min(dur, now - p[0])) if p[0] <= now else 0
+    pct = round(elapsed * 100.0 / dur, 2) if p[0] <= now < p[1] else (100.0 if p[1] <= now else 0.0)
+    return {
+        "broadcastid": cid * 10000 + idx,
+        "title": p[2],
+        "episodename": p[3] if len(p) > 3 else "",
+        "plot": "",
+        "plotoutline": "",
+        "starttime": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(p[0])),
+        "endtime": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(p[1])),
+        "runtime": max(1, int(round(dur / 60.0))),
+        "progress": int(elapsed),
+        "progresspercentage": pct,
+        "isactive": bool(p[0] <= now < p[1]),
+        "wasactive": bool(p[1] <= now),
+    }
+
+
+def kodi_time_obj(sec):
+    sec = max(0, int(sec or 0))
+    return {"hours": sec // 3600, "minutes": (sec % 3600) // 60, "seconds": sec % 60, "milliseconds": 0}
+
+
+def handle_jsonrpc_one(req):
+    if not isinstance(req, dict):
+        return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}
+    rid = req.get("id")
+    method = req.get("method") or ""
+    params = req.get("params") or {}
+
+    def ok(result):
+        return {"jsonrpc": "2.0", "id": rid, "result": result}
+
+    def err(code, msg):
+        return {"jsonrpc": "2.0", "id": rid, "error": {"code": code, "message": msg}}
+
+    if method == "JSONRPC.Ping":
+        return ok("pong")
+    if method == "JSONRPC.Version":
+        return ok({"version": {"major": 13, "minor": 5, "patch": 0}})
+    if method == "JSONRPC.Permission":
+        return ok({k: True for k in ("controlgui", "controlnotify", "controlplayback", "controlpower", "controlpvr", "navigate", "readdata", "removedata", "updatedata", "writefile")})
+    if method == "JSONRPC.Introspect":
+        methods = {}
+        for mname in (
+            "JSONRPC.Ping", "JSONRPC.Version", "JSONRPC.Permission", "JSONRPC.Introspect",
+            "Settings.GetSettingValue", "Settings.SetSettingValue",
+            "Application.GetProperties", "Application.SetVolume", "Application.SetMute",
+            "XBMC.GetInfoBooleans", "XBMC.GetInfoLabels", "System.GetProperties",
+            "GUI.GetProperties", "GUI.ShowNotification", "GUI.ActivateWindow",
+            "Input.Up", "Input.Down", "Input.Left", "Input.Right", "Input.Select",
+            "Input.Back", "Input.Home", "Input.Info", "Input.ContextMenu", "Input.ShowOSD",
+            "Input.ExecuteAction", "Input.ButtonEvent", "Input.SendText",
+            "Player.GetActivePlayers", "Player.GetPlayers", "Player.GetProperties",
+            "Player.GetItem", "Player.Open", "Player.PlayPause", "Player.Stop", "Player.Seek", "Player.GoTo",
+            "Playlist.GetPlaylists", "Playlist.GetItems", "Playlist.Clear", "Playlist.Add", "Playlist.Insert",
+            "VideoLibrary.GetMovies", "VideoLibrary.GetMovieDetails", "VideoLibrary.GetTVShows",
+            "VideoLibrary.GetTVShowDetails", "VideoLibrary.GetSeasons", "VideoLibrary.GetEpisodes",
+            "VideoLibrary.GetRecentlyAddedMovies", "VideoLibrary.GetRecentlyAddedEpisodes",
+            "PVR.GetProperties", "PVR.GetChannelGroups", "PVR.GetChannels", "PVR.GetBroadcasts",
+            "Files.GetSources", "Files.GetDirectory", "Files.PrepareDownload",
+        ):
+            methods[mname] = {"type": "method", "description": mname}
+        return ok({"id": "TizenER", "version": "13.5.0", "methods": methods, "types": {}})
+
+    if method == "Settings.GetSettingValue":
+        s = str(params.get("setting") or "")
+        if "esenabled" in s or "esallinterfaces" in s:
+            return ok({"value": True})
+        if "esport" in s:
+            return ok({"value": ES_PORT})
+        if "webserver" in s:
+            return ok({"value": True})
+        return ok({"value": ""})
+    if method == "Settings.SetSettingValue":
+        return ok(True)
+
+    if method == "Application.GetProperties":
+        props = params.get("properties") or []
+        res = {"volume": 100, "muted": False, "name": "TizenER", "version": {"major": 21, "minor": 1, "revision": "20261231", "tag": "stable"}}
+        return ok({k: res[k] for k in props if k in res} if props else res)
+
+    if method == "Application.SetVolume":
+        v = params.get("volume", 100)
+        return ok(int(v) if isinstance(v, (int, float)) else 100)
+
+    if method == "Application.SetMute":
+        return ok(False)
+
+    if method == "System.GetProperties":
+        return ok({"canhibernate": False, "canreboot": False, "canshutdown": False, "cansuspend": False})
+
+    if method == "XBMC.GetInfoBooleans":
+        bools = params.get("booleans") or []
+        is_pl = bool(tv_state.get("playing"))
+        is_pa = bool(tv_state.get("paused"))
+        vals = {
+            "System.ScreenSaverActive": False,
+            "Player.HasMedia": is_pl, "Player.HasVideo": is_pl, "Player.HasAudio": False,
+            "Player.Playing": is_pl and not is_pa, "Player.Paused": is_pl and is_pa,
+            "Pvr.IsPlayingTv": is_pl and tv_state.get("page") == "iptv",
+        }
+        return ok({b: vals.get(b, False) for b in bools})
+
+    if method == "XBMC.GetInfoLabels":
+        labels = params.get("labels") or []
+        t = tv_state.get("title") or tv_state.get("channel") or "Tizen.ER"
+        vals = {"System.FriendlyName": "Tizen.ER TV", "Player.Title": t, "VideoPlayer.Title": t, "VideoPlayer.TVShowTitle": tv_state.get("show") or ""}
+        return ok({lb: vals.get(lb, "") for lb in labels})
+
+    if method == "GUI.GetProperties":
+        return ok({
+            "currentwindow": {"id": 10025 if tv_state.get("page") == "play" else 10000, "label": tv_state.get("page") or "Home"},
+            "currentcontrol": {"label": ""},
+            "fullscreen": bool(tv_state.get("playing")),
+            "stereoscopicmode": {"label": "Off", "mode": "off"},
+        })
+
+    if method == "GUI.ShowNotification":
+        push_tv_cmd({"action": "notice", "text": str(params.get("message") or params.get("title") or "")[:120]})
+        return ok("OK")
+
+    if method == "GUI.ActivateWindow":
+        win = str(params.get("window") or "").lower()
+        print(f"[jsonrpc] GUI.ActivateWindow win={win!r}")
+        if "tv" in win or "pvr" in win:
+            push_tv_cmd({"action": "nav", "target": "iptv"})
+        elif "video" in win or "movie" in win:
+            push_tv_cmd({"action": "nav", "target": "play"})
+        return ok("OK")
+
+    key_map = {
+        "Input.Up": 38, "Input.Down": 40, "Input.Left": 37, "Input.Right": 39,
+        "Input.Select": 13, "Input.Back": 10009, "Input.Home": 403,
+        "Input.Info": 457, "Input.ContextMenu": 404, "Input.ShowOSD": 13,
+    }
+    if method in key_map:
+        print(f"[jsonrpc] {method} -> key {key_map[method]}")
+        push_tv_cmd({"action": "key", "code": key_map[method]})
+        return ok("OK")
+
+    if method == "Input.ExecuteAction":
+        act = str(params.get("action") or "").strip()
+        handled = dispatch_kodi_action_or_button(act)
+        print(f"[jsonrpc] Input.ExecuteAction action={act!r} -> {handled}")
+        return ok("OK")
+
+    if method == "Input.ButtonEvent":
+        btn = str(params.get("button") or "").strip()
+        handled = dispatch_kodi_action_or_button(btn)
+        print(f"[jsonrpc] Input.ButtonEvent button={btn!r} keymap={params.get('keymap')!r} -> {handled}")
+        return ok("OK")
+
+    if method == "Input.SendText":
+        txt = str(params.get("text") or "").strip()
+        if txt:
+            push_tv_cmd({"action": "search", "title": txt, "altTitle": "", "year": "", "isSeries": False, "season": 0, "episode": 0})
+        return ok("OK")
+
+    if method == "Player.GetActivePlayers":
+        return ok([{"playerid": 1, "playertype": "internal", "type": "video"}]) if tv_state.get("playing") else ok([])
+
+    if method == "Player.GetPlayers":
+        return ok([{"name": "TizenAVPlay", "playerid": 1, "playsaudio": True, "playsvideo": True, "type": "internal"}])
+
+    if method == "Player.GetProperties":
+        t, d = float(tv_state.get("time") or 0), float(tv_state.get("duration") or 0)
+        pct = (t * 100.0 / d) if d > 0 else 0.0
+        return ok({
+            "audiostreams": [], "canrepeat": False, "canseek": d > 0, "canshuffle": False,
+            "currentaudiostream": {}, "currentsubtitle": {}, "partymode": False,
+            "percentage": round(pct, 2), "playlistid": 1, "position": 0, "repeat": "off", "shuffled": False,
+            "speed": 0 if tv_state.get("paused") else (1 if tv_state.get("playing") else 0),
+            "subtitleenabled": False, "subtitles": [],
+            "time": kodi_time_obj(t), "totaltime": kodi_time_obj(d), "type": "video",
+        })
+
+    if method == "Player.GetItem":
+        title = tv_state.get("title") or tv_state.get("channel") or "Tizen.ER"
+        return ok({"item": {"id": 1, "label": title, "title": title, "showtitle": tv_state.get("show") or "", "type": "channel" if tv_state.get("page") == "iptv" else "movie", "file": ""}})
+
+    if method == "Player.PlayPause":
+        push_tv_cmd({"action": "key", "code": 10252})
+        return ok({"speed": 1 if tv_state.get("paused") else 0})
+
+    if method == "Player.Stop":
+        push_tv_cmd({"action": "key", "code": 413})
+        return ok("OK")
+
+    if method == "Player.Seek":
+        val = params.get("value")
+        if isinstance(val, dict) and "percentage" in val:
+            push_tv_cmd({"action": "seek_pct", "pct": float(val["percentage"])})
+        elif isinstance(val, dict) and "time" in val:
+            tm = val["time"]
+            sec = int(tm.get("hours", 0)) * 3600 + int(tm.get("minutes", 0)) * 60 + int(tm.get("seconds", 0))
+            push_tv_cmd({"action": "seek_sec", "sec": sec})
+        elif val in ("smallforward", "bigforward"):
+            push_tv_cmd({"action": "key", "code": 427 if val == "bigforward" else 39})
+        elif val in ("smallbackward", "bigbackward"):
+            push_tv_cmd({"action": "key", "code": 428 if val == "bigbackward" else 37})
+        return ok({"percentage": 0, "time": kodi_time_obj(tv_state.get("time")), "totaltime": kodi_time_obj(tv_state.get("duration"))})
+
+    if method == "Player.GoTo":
+        to = params.get("to")
+        if to == "next":
+            push_tv_cmd({"action": "key", "code": 39})
+        elif to == "previous":
+            push_tv_cmd({"action": "key", "code": 37})
+        return ok("OK")
+
+    if method == "Player.Open":
+        item = params.get("item") or {}
+        if "file" in item:
+            cmd = resolve_share_uri(item["file"])
+            if cmd:
+                push_tv_cmd(cmd)
+        elif "channelid" in item:
+            cid = int(item["channelid"])
+            for c in load_lan_channels():
+                if c["num"] == cid:
+                    push_tv_cmd({"action": "tune", "key": c["key"]})
+                    break
+        elif "movieid" in item:
+            movies, _ = build_kodi_library_items()
+            mid = int(item["movieid"])
+            for m in movies:
+                if m["movieid"] == mid:
+                    push_tv_cmd(resolve_share_uri(m["file"]))
+                    break
+        elif "episodeid" in item or "tvshowid" in item:
+            _, shows = build_kodi_library_items()
+            sid = int(item.get("tvshowid") or item.get("episodeid") or 0)
+            for s in shows:
+                if s["tvshowid"] == sid:
+                    push_tv_cmd(resolve_share_uri(s["file"]))
+                    break
+        elif "playlistid" in item and kodi_playlist:
+            pos = max(0, min(len(kodi_playlist) - 1, int(item.get("position") or 0)))
+            cmd = resolve_share_uri(kodi_playlist[pos].get("file") or "")
+            if cmd:
+                push_tv_cmd(cmd)
+        return ok("OK")
+
+    if method == "Playlist.GetPlaylists":
+        return ok([{"playlistid": 0, "type": "audio"}, {"playlistid": 1, "type": "video"}])
+    if method == "Playlist.Clear":
+        kodi_playlist.clear()
+        return ok("OK")
+    if method in ("Playlist.Add", "Playlist.Insert"):
+        it = params.get("item") or {}
+        if it.get("file"):
+            kodi_playlist.append({"file": it["file"], "label": it["file"]})
+        return ok("OK")
+    if method == "Playlist.GetItems":
+        return ok({"items": [{"label": x["label"], "file": x["file"], "type": "unknown"} for x in kodi_playlist], "limits": {"start": 0, "end": len(kodi_playlist), "total": len(kodi_playlist)}})
+
+    if method in ("VideoLibrary.GetMovies", "VideoLibrary.GetRecentlyAddedMovies"):
+        movies, _ = build_kodi_library_items()
+        clean = [{k: v for k, v in m.items() if k != "_raw"} for m in movies]
+        return ok({"movies": clean, "limits": {"start": 0, "end": len(clean), "total": len(clean)}})
+
+    if method == "VideoLibrary.GetMovieDetails":
+        movies, _ = build_kodi_library_items()
+        mid = int(params.get("movieid") or 0)
+        for m in movies:
+            if m["movieid"] == mid:
+                return ok({"moviedetails": {k: v for k, v in m.items() if k != "_raw"}})
+        return err(-32602, "Invalid movieid")
+
+    if method in ("VideoLibrary.GetTVShows", "VideoLibrary.GetRecentlyAddedEpisodes"):
+        _, shows = build_kodi_library_items()
+        if method == "VideoLibrary.GetRecentlyAddedEpisodes":
+            eps = []
+            for s in shows[:25]:
+                raw = s["_raw"]
+                eps.append({
+                    "episodeid": s["tvshowid"], "label": s["label"],
+                    "title": raw.get("epTitle") or s["label"], "showtitle": s["label"],
+                    "season": raw.get("season") or 1, "episode": raw.get("episode") or 1,
+                    "tvshowid": s["tvshowid"], "thumbnail": s.get("thumbnail") or "",
+                    "art": s.get("art") or {}, "file": s["file"],
+                })
+            return ok({"episodes": eps, "limits": {"start": 0, "end": len(eps), "total": len(eps)}})
+        clean = [{k: v for k, v in s.items() if k != "_raw"} for s in shows]
+        return ok({"tvshows": clean, "limits": {"start": 0, "end": len(clean), "total": len(clean)}})
+
+    if method == "VideoLibrary.GetTVShowDetails":
+        _, shows = build_kodi_library_items()
+        sid = int(params.get("tvshowid") or 0)
+        for s in shows:
+            if s["tvshowid"] == sid:
+                return ok({"tvshowdetails": {k: v for k, v in s.items() if k != "_raw"}})
+        return err(-32602, "Invalid tvshowid")
+
+    if method == "VideoLibrary.GetSeasons":
+        sid = int(params.get("tvshowid") or 0)
+        return ok({"seasons": [{"seasonid": sid * 100 + 1, "season": 1, "label": "Řada 1", "tvshowid": sid}], "limits": {"start": 0, "end": 1, "total": 1}})
+
+    if method == "VideoLibrary.GetEpisodes":
+        _, shows = build_kodi_library_items()
+        sid = int(params.get("tvshowid") or 0)
+        for s in shows:
+            if s["tvshowid"] == sid:
+                raw = s["_raw"]
+                ep = {
+                    "episodeid": sid,
+                    "label": raw.get("epTitle") or f"{s['label']} S{(raw.get('season') or 1):02d}E{(raw.get('episode') or 1):02d}",
+                    "title": raw.get("epTitle") or s["label"], "showtitle": s["label"],
+                    "season": raw.get("season") or 1, "episode": raw.get("episode") or 1,
+                    "tvshowid": sid, "thumbnail": s.get("thumbnail") or "",
+                    "art": s.get("art") or {}, "file": s["file"],
+                }
+                return ok({"episodes": [ep], "limits": {"start": 0, "end": 1, "total": 1}})
+        return ok({"episodes": [], "limits": {"start": 0, "end": 0, "total": 0}})
+
+    if method == "PVR.GetProperties":
+        return ok({"available": True, "recording": False, "scanning": False})
+
+    if method == "PVR.GetChannelGroups":
+        return ok({"channelgroups": [{"channelgroupid": 1, "label": "Všechny stanice"}], "limits": {"start": 0, "end": 1, "total": 1}})
+
+    if method == "PVR.GetChannels":
+        chs, epg, now = load_lan_channels(), load_lan_epg(), time.time()
+        out = []
+        for c in chs:
+            progs = epg.get(c["epg"]) or []
+            cur_idx, cur_p, nxt_p = -1, None, None
+            for idx, p in enumerate(progs):
+                if p[0] <= now < p[1]:
+                    cur_idx, cur_p = idx, p
+                    if idx + 1 < len(progs):
+                        nxt_p = progs[idx + 1]
+                    break
+                if p[0] > now and nxt_p is None:
+                    nxt_p = p
+                    break
+            k_logo = kodi_image_uri(c.get("logo") or "")
+            out.append({
+                "channelid": c["num"], "uniqueid": c["num"],
+                "label": c["name"], "channel": c["name"],
+                "channelnumber": c["num"], "subchannelnumber": 0, "channeltype": "tv",
+                "thumbnail": k_logo, "icon": k_logo,
+                "hasarchive": False, "hidden": False, "locked": False, "isrecording": False,
+                "broadcastnow": make_broadcast(c["num"], cur_idx, cur_p, now) if cur_p else {},
+                "broadcastnext": make_broadcast(c["num"], cur_idx + 1, nxt_p, now) if nxt_p else {},
+            })
+        return ok({"channels": out, "limits": {"start": 0, "end": len(out), "total": len(out)}})
+
+    if method == "PVR.GetBroadcasts":
+        chs, epg = load_lan_channels(), load_lan_epg()
+        cid = int(params.get("channelid") or 0)
+        ch = next((c for c in chs if c["num"] == cid), None)
+        out = []
+        if ch:
+            now = time.time()
+            for idx, p in enumerate(epg.get(ch["epg"]) or []):
+                if p[1] > now:
+                    out.append(make_broadcast(cid, idx, p, now))
+                    if len(out) >= 24:
+                        break
+        return ok({"broadcasts": out, "limits": {"start": 0, "end": len(out), "total": len(out)}})
+
+    if method == "Files.PrepareDownload":
+        raw_p = str(params.get("path") or "")
+        return ok({"details": {"path": "image/" + urllib.parse.quote(raw_p, safe="")}, "mode": "redirect", "protocol": "http"})
+
+    if method == "Files.GetSources":
+        srcs = [
+            {"file": "tizen://dir/trakt5", "label": "Trakt: Rozkoukáno"},
+            {"file": "tizen://dir/trakt6", "label": "Trakt: Oblíbené"},
+            {"file": "tizen://dir/trakt7", "label": "Trakt: Watchlist"},
+            {"file": "tizen://dir/trakt8", "label": "Trakt: Doporučené"},
+            {"file": "tizen://dir/csfd4", "label": "ČSFD: ★ Moje oblíbené"},
+            {"file": "tizen://dir/csfd0", "label": "ČSFD: Nejlepší filmy"},
+            {"file": "tizen://dir/csfd1", "label": "ČSFD: Nejlepší seriály"},
+            {"file": "tizen://dir/csfd2", "label": "ČSFD: Populární filmy"},
+            {"file": "tizen://dir/csfd3", "label": "ČSFD: Populární seriály"},
+            {"file": "tizen://dir/iptv", "label": "IPTV Stanice"},
+        ]
+        return ok({"sources": srcs, "limits": {"start": 0, "end": len(srcs), "total": len(srcs)}})
+
+    if method == "Files.GetDirectory":
+        dpath = str(params.get("directory") or "")
+        files = []
+        if dpath == "tizen://dir/iptv":
+            for c in load_lan_channels():
+                k_logo = kodi_image_uri(c.get("logo") or "")
+                files.append({
+                    "file": f"tizen://channel/{urllib.parse.quote(c['key'])}",
+                    "filetype": "file", "label": f"{c['num']}. {c['name']}", "title": c["name"],
+                    "thumbnail": k_logo, "art": {"thumb": k_logo, "icon": k_logo} if k_logo else {}, "type": "channel",
+                })
+        elif dpath.startswith("tizen://dir/trakt"):
+            tab = int(dpath.replace("tizen://dir/trakt", "") or 6)
+            _, items = build_trakt_list(tab, False)
+            if isinstance(items, list):
+                for it in items:
+                    qs = urllib.parse.urlencode({
+                        "title": it.get("n") or "", "alt": it.get("origTitle") or "", "year": it.get("y") or "",
+                        "series": "1" if it.get("series") else "0",
+                        "season": str(it.get("season") or 0), "episode": str(it.get("episode") or 0),
+                    })
+                    ep_lbl = f" [S{it['season']:02d}E{it['episode']:02d}]" if it.get("season") and it.get("episode") else ""
+                    k_post = kodi_image_uri(it.get("poster") or "")
+                    k_fan = kodi_image_uri(it.get("fanart") or it.get("poster") or "")
+                    art = {}
+                    if k_post:
+                        art["poster"] = k_post
+                        art["thumb"] = k_post
+                    if k_fan:
+                        art["fanart"] = k_fan
+                    files.append({
+                        "file": f"tizen://play?{qs}", "filetype": "file",
+                        "label": f"{it['n']}{ep_lbl} ({it.get('y') or ''})", "title": it["n"],
+                        "thumbnail": k_post, "art": art, "type": "episode" if it.get("series") else "movie",
+                    })
+        elif dpath.startswith("tizen://dir/csfd"):
+            ci_idx = int(dpath.replace("tizen://dir/csfd", "") or 4)
+            csfd = get_csfd_cache()
+            arr = (csfd.get("favs") or []) if ci_idx == 4 else ((csfd.get("charts") or [])[ci_idx] if ci_idx < len(csfd.get("charts") or []) else [])
+            for it in arr:
+                is_ser = bool(it.get("series")) if ci_idx == 4 else (ci_idx % 2 == 1)
+                k = csfd_item_to_kodi(it, is_ser)
+                files.append({
+                    "file": k["file"], "filetype": "file",
+                    "label": f"{k['title']} ({it.get('y') or ''})", "title": k["title"],
+                    "thumbnail": k["thumbnail"], "art": k["art"], "type": "tvshow" if is_ser else "movie",
+                })
+        return ok({"files": files, "limits": {"start": 0, "end": len(files), "total": len(files)}})
+
+    if method.startswith(("VideoLibrary.", "AudioLibrary.", "PVR.", "Files.", "Favourites.")):
+        return ok({"limits": {"start": 0, "end": 0, "total": 0}})
+    print(f"[jsonrpc] unhandled method: {method}")
+    return err(-32601, f"Method not found: {method}")
+
+
+REMOTE_HTML = """<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tizen.ER Ovladač</title>
+<style>
+body{margin:0;background:#0c1622;color:#f6fafc;font:17px Arial,sans-serif;padding:18px;max-width:460px;margin:0 auto}
+h2{margin:0 0 12px;color:#50e6bf}form{display:flex;gap:8px;margin-bottom:16px}
+input{flex:1;padding:11px;border-radius:8px;border:0;background:#162535;color:#fff;font-size:16px}
+button{padding:12px 14px;border-radius:8px;border:0;background:#1b2f45;color:#fff;font-size:16px;font-weight:bold;cursor:pointer}
+button:active{background:#50e6bf;color:#091c24}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
+.ok{background:#ff9b43;color:#101721}.red{background:#8b2630}.blue{background:#214a80}.green{background:#1f6142}.yellow{background:#80641a}
+#st{font-size:14px;color:#9eb3c7;margin-bottom:14px;min-height:20px}
+</style></head><body>
+<h2>Tizen.ER · Ovladač & Sdílení</h2>
+<div id="st">Připojeno</div>
+<form onsubmit="sendSearch();return false"><input id="q" placeholder="Název filmu nebo odkaz (ČSFD, Trakt, TMDB)"><button class="ok">Hledat</button></form>
+<div class="grid">
+<button onclick="k(457)">INFO</button><button onclick="k(38)">▲</button><button onclick="k(10009)">ZPĚT</button>
+<button onclick="k(37)">◀</button><button class="ok" onclick="k(13)">OK</button><button onclick="k(39)">▶</button>
+<button onclick="k(427)">CH +</button><button onclick="k(40)">▼</button><button onclick="k(428)">CH −</button>
+<button onclick="k(412)">◀◀</button><button onclick="k(10252)">▶/❚❚</button><button onclick="k(417)">▶▶</button>
+</div>
+<div class="grid" style="grid-template-columns:repeat(4,1fr)">
+<button class="red" onclick="k(403)">RED</button><button class="green" onclick="k(404)">GRN</button>
+<button class="yellow" onclick="k(405)">YLW</button><button class="blue" onclick="k(406)">BLU</button>
+</div>
+<script>
+function post(b){fetch('/tv/cmd',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(r=>r.json()).then(()=>refresh())}
+function k(code){post({action:'key',code:code})}
+function sendSearch(){var v=document.getElementById('q').value.trim();if(v)post({action:'share',uri:v})}
+function refresh(){fetch('/tv/state').then(r=>r.json()).then(s=>{document.getElementById('st').textContent=(s.page==='play'?'PLAY.ER':'IPTV.ER')+(s.playing?' · ▶ '+(s.title||s.channel||''):'');})}
+setInterval(refresh,3000);refresh();
+</script></body></html>"""
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+class Handler(BaseHTTPRequestHandler):
+    FILES = {
+        "/epg.json": ("epg.json", "application/json; charset=utf-8"),
+        "/epg-sk.json": ("epg-sk.json", "application/json; charset=utf-8"),
+        "/ces.m3u": ("ces.m3u", "application/x-mpegurl; charset=utf-8"),
+        "/slk.m3u": ("slk.m3u", "application/x-mpegurl; charset=utf-8"),
+        "/missing": ("missing-cz.json", "application/json; charset=utf-8"),
+        "/missing-sk": ("missing-sk.json", "application/json; charset=utf-8"),
+    }
+
+    def send_cors(self):
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, trakt-api-version, trakt-api-key")
+        self.send_header("Cache-Control", "no-store")
+
+    def send_json(self, code, obj):
+        body = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_cors()
+        self.end_headers()
+        self.wfile.write(body)
+
+    def read_body(self, max_len=2000000):
+        cl = int(self.headers.get("Content-Length") or 0)
+        if cl <= 0 or cl > max_len:
+            return b""
+        return self.rfile.read(cl)
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_cors()
+        self.end_headers()
+
+    def do_GET(self):
+        global last_manual_refresh
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path
+        qs = urllib.parse.parse_qs(parsed.query)
+
+        if path == "/health":
+            return self.send_json(200, status)
+
+        if path == "/refresh":
+            now = time.time()
+            if now - last_manual_refresh > 30:
+                last_manual_refresh = now
+                threading.Thread(target=update_all, daemon=True).start()
+            self.send_response(202)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", "16")
+            self.send_cors()
+            self.end_headers()
+            self.wfile.write(b'{"started":true}')
+            return
+
+        if path in self.FILES:
+            fname, ctype = self.FILES[path]
+            fpath = os.path.join(DATA_DIR, fname)
+            if not os.path.exists(fpath):
+                self.send_response(503)
+                self.send_cors()
+                self.end_headers()
+                self.wfile.write(b"Not ready yet")
+                return
+            with open(fpath, "rb") as f:
+                body = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_cors()
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        if path.startswith("/image/") or path.startswith("/images/"):
+            img_url = decode_kodi_image_path(path)
+            data, ctype = fetch_cached_image(img_url)
+            if not data:
+                self.send_response(404)
+                self.send_cors()
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self.end_headers()
+            self.wfile.write(data)
+            return
+
+        if path == "/trakt-config.json":
+            return self.send_json(200, {"client_id": TRAKT_CLIENT_ID, "client_secret": TRAKT_CLIENT_SECRET, "redirect_uri": "http://localhost", "proxy_base": ""})
+
+        if path == "/trakt/session":
+            return self.send_json(200, get_trakt_session() or {})
+
+        if path == "/trakt/list":
+            tab = int((qs.get("tab") or ["5"])[0] or 5)
+            force = (qs.get("force") or ["0"])[0] == "1"
+            st, data = build_trakt_list(tab, force=force)
+            return self.send_json(st, data)
+
+        if path.startswith("/trakt/api/") or path.startswith("/trakt/auth/"):
+            return self.proxy_trakt("GET", parsed)
+
+        if path == "/tv/poll":
+            since = int((qs.get("since") or ["-1"])[0] or -1)
+            with tv_cond:
+                if since < 0:
+                    return self.send_json(200, {"seq": tv_cmd_seq, "cmds": []})
+                cutoff = time.time() - 15.0
+                pending = [c for c in tv_cmds if c["seq"] > since and c["ts"] > cutoff]
+                if not pending:
+                    tv_cond.wait(timeout=15.0)
+                    cutoff = time.time() - 15.0
+                    pending = [c for c in tv_cmds if c["seq"] > since and c["ts"] > cutoff]
+                cur_seq = tv_cmd_seq
+            return self.send_json(200, {"seq": cur_seq, "cmds": pending})
+
+        if path == "/tv/state":
+            return self.send_json(200, tv_state)
+
+        if path == "/share":
+            uri = (qs.get("url") or qs.get("q") or [""])[0]
+            cmd = resolve_share_uri(uri)
+            if cmd:
+                push_tv_cmd(cmd)
+            return self.send_json(200, {"ok": bool(cmd), "cmd": cmd})
+
+        if path == "/remote":
+            body = REMOTE_HTML.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_cors()
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        if path == "/jsonrpc":
+            raw_req = (qs.get("request") or [""])[0]
+            if raw_req:
+                try:
+                    return self.send_json(200, handle_jsonrpc_one(json.loads(raw_req)))
+                except Exception:
+                    return self.send_json(400, {"error": "invalid jsonrpc"})
+            return self.send_json(200, {"jsonrpc": "2.0", "status": "TizenER Kodi Bridge"})
+
+        self.send_response(404)
+        self.send_cors()
+        self.end_headers()
+
+    def do_POST(self):
+        global csfd_mem, csfd_title_idx
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path
+
+        if path.startswith("/trakt/api/") or path.startswith("/trakt/auth/"):
+            return self.proxy_trakt("POST", parsed)
+
+        if path == "/trakt/session":
+            raw = self.read_body()
+            try:
+                sess = json.loads(raw.decode("utf-8")) if raw else None
+                save_trakt_session(sess)
+                trakt_list_mem.clear()
+                return self.send_json(200, {"ok": True})
+            except Exception:
+                return self.send_json(400, {"error": "invalid json"})
+
+        if path == "/csfd/sync":
+            raw = self.read_body()
+            try:
+                data = json.loads(raw.decode("utf-8"))
+                if isinstance(data, dict):
+                    cur = get_csfd_cache()
+                    if isinstance(data.get("charts"), list) and len(data["charts"]) == 4:
+                        cur["charts"] = data["charts"]
+                    if isinstance(data.get("favs"), list):
+                        cur["favs"] = data["favs"]
+                    csfd_mem = cur
+                    csfd_title_idx = None
+                    write_json_file("csfd_cache.json", cur)
+                return self.send_json(200, {"ok": True})
+            except Exception:
+                return self.send_json(400, {"error": "invalid csfd sync"})
+
+        if path == "/tv/state":
+            raw = self.read_body()
+            try:
+                st = json.loads(raw.decode("utf-8"))
+                if isinstance(st, dict):
+                    tv_state.update(st)
+                    tv_state["updated"] = int(time.time())
+                return self.send_json(200, {"ok": True})
+            except Exception:
+                return self.send_json(400, {"error": "invalid state"})
+
+        if path == "/tv/cmd":
+            raw = self.read_body()
+            try:
+                cmd = json.loads(raw.decode("utf-8"))
+                if cmd.get("action") == "share":
+                    cmd = resolve_share_uri(cmd.get("uri") or "")
+                if cmd:
+                    entry = push_tv_cmd(cmd)
+                    return self.send_json(200, {"ok": True, "cmd": entry})
+                return self.send_json(400, {"ok": False})
+            except Exception:
+                return self.send_json(400, {"error": "invalid cmd"})
+
+        if path == "/jsonrpc":
+            raw = self.read_body()
+            try:
+                data = json.loads(raw.decode("utf-8"))
+            except Exception:
+                return self.send_json(200, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}})
+            if isinstance(data, list):
+                return self.send_json(200, [handle_jsonrpc_one(item) for item in data])
+            return self.send_json(200, handle_jsonrpc_one(data))
+
+        self.send_response(404)
+        self.send_cors()
+        self.end_headers()
+
+    def proxy_trakt(self, method, parsed):
+        is_auth = parsed.path.startswith("/trakt/auth/")
+        kind = "auth" if is_auth else "api"
+        prefix = "/trakt/auth" if is_auth else "/trakt/api"
+        sub_path = parsed.path[len(prefix):] or "/"
+        if parsed.query:
+            sub_path += "?" + parsed.query
+        body = self.read_body() if method == "POST" else None
+        auth_hdr = self.headers.get("Authorization") or ""
+        tok = auth_hdr[7:].strip() if auth_hdr.lower().startswith("bearer ") else ""
+        cid = self.headers.get("trakt-api-key") or TRAKT_CLIENT_ID
+        st, raw = trakt_http(kind, sub_path, method=method, body=body, token=tok, client_id=cid)
+
+        try:
+            if is_auth and st == 200 and sub_path in ("/oauth/device/token", "/oauth/token"):
+                tok_data = json.loads(raw.decode("utf-8"))
+                req_data = json.loads(body.decode("utf-8")) if body else {}
+                cur = get_trakt_session() or {}
+                cur.update({
+                    "access_token": tok_data.get("access_token", ""),
+                    "refresh_token": tok_data.get("refresh_token") or cur.get("refresh_token", ""),
+                    "expires_in": tok_data.get("expires_in") or 86400,
+                    "created_at": tok_data.get("created_at") or int(time.time()),
+                    "client_id": req_data.get("client_id") or cid,
+                    "client_secret": req_data.get("client_secret") or "",
+                    "redirect_uri": req_data.get("redirect_uri") or "http://localhost",
+                })
+                save_trakt_session(cur)
+                trakt_list_mem.clear()
+            elif is_auth and sub_path == "/oauth/revoke":
+                save_trakt_session(None)
+                trakt_list_mem.clear()
+            elif not is_auth and st in (200, 201, 204) and sub_path.startswith(("/sync/favorites", "/sync/watchlist", "/scrobble/")):
+                trakt_list_mem.clear()
+        except Exception:
+            pass
+
+        self.send_response(st)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_cors()
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def log_message(self, fmt, *args):
+        print("[http]", fmt % args)
+
+
+if __name__ == "__main__":
+    os.makedirs(DATA_DIR, exist_ok=True)
+    threading.Thread(target=bg_loop, daemon=True).start()
+    threading.Thread(target=event_server_loop, daemon=True).start()
+    print(f"Serving TIZEN.ER EPG + Trakt + Kodi Bridge on 0.0.0.0:{PORT} (UDP EventServer :{ES_PORT})")
+    Server(("0.0.0.0", PORT), Handler).serve_forever()

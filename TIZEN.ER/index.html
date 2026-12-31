@@ -1,0 +1,82 @@
+<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=1280"><title>IPTV.ER</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;color:#f6fafc;font:22px Arial,sans-serif}
+main{width:1280px;height:720px;padding:32px 48px;background:#0c1622}header{font-weight:bold;font-size:33px;line-height:42px}
+em{font-style:normal;color:#50e6bf}#clock{float:right}#state{float:right;color:#a6bacf;font-size:17px;font-weight:400;margin-right:28px}
+nav{margin:25px 0 20px;white-space:nowrap;overflow:hidden;height:43px}nav span{display:inline-block;padding:9px 16px;font-size:20px;margin-right:5px;border-radius:8px;color:#b1c0d0}nav .on{background:#25453f;color:#7bf6d7}
+#list{width:645px;float:left}article{background:#162535;margin-left:668px;padding:28px;height:466px;border-radius:15px}
+.row{height:61px;line-height:61px;background:#142233;margin-bottom:6px;border-radius:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 15px}
+.selected{background:#50e6bf;color:#091c24;font-weight:bold}.row small{display:inline-block;width:49px;opacity:.72}.row b{float:right;color:#ffcb54}.selected b{color:#694607}
+.logo{vertical-align:middle;display:inline-block;position:relative;text-align:center;background:#273c53;width:64px;height:41px;line-height:41px;margin-right:16px;border-radius:6px;font-size:16px;color:#fff;overflow:hidden}
+img{position:absolute;top:0;left:0;width:64px;height:41px;object-fit:contain;background:#eef3f6;padding:3px;visibility:hidden}
+h2{font-size:30px;margin:0 0 12px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}label{color:#65dfc3;font-size:17px;font-weight:bold;display:block;margin:23px 0 10px}
+.line{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:21px;padding:8px 0}.line span{color:#aabed2;margin-right:14px}
+p{font-size:24px;line-height:1.28;margin:0 0 12px;max-height:92px;overflow:hidden}
+.track{height:5px;background:#35475a;border-radius:3px;margin:12px 0 18px}.track div{background:#50e6bf;height:5px}
+footer{clear:both;padding-top:21px;font-size:18px;color:#c3d1dd}footer b{margin-right:5px}#count{float:right}#notice,#osd{display:none;position:absolute;left:48px;bottom:72px;background:#243a53;color:white;padding:19px 25px;border-radius:10px;max-width:1184px;z-index:5}
+#dialog{display:none;background:#14283c;position:absolute;top:65px;left:240px;padding:32px;border-radius:16px;width:800px;box-shadow:0 0 0 2000px rgba(0,0,0,.7);z-index:3}
+button,input{display:block;color:white;background:#243b53;border:0;border-radius:6px;text-align:left;width:100%;padding:11px 16px;margin:7px 0;font:21px Arial}button:focus,input:focus{outline:3px solid #50e6bf}
+video,object{position:absolute;left:0;top:0;width:100%;height:100%;display:none}#osd{background:#0c1622;bottom:35px;font-size:25px}
+#brandSwitch{display:inline-block;font-size:18px;margin-left:20px;color:#ffab65;vertical-align:middle;cursor:pointer}
+#state{font-size:16px}footer{font-size:17px}
+#osd{left:0;right:0;bottom:0;max-width:none;padding:55px 62px 32px;background:-webkit-linear-gradient(top,transparent,rgba(8,18,30,.96) 24%,#091522);background:linear-gradient(transparent,rgba(8,18,30,.96) 24%,#091522);border-radius:0}
+.osdStation{color:#50e6bf;font-size:21px;font-weight:bold}.osdRight{float:right;text-align:right;width:210px}.osdTime{font-weight:bold;font-size:26px;margin:0 0 15px}
+.osdTitle,.osdStation,.osdNext{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:920px}.osdTitle{font-weight:bold;font-size:31px;margin:8px 0}.osdNext{color:#d7e4f2;font-size:21px}.osdTrack{width:880px;font-size:19px;height:36px;padding-top:4px}.osdTrack span{float:left}.osdTrack .end{float:right}.bar{height:6px;border-radius:4px;background:#425469;margin:8px 74px 0}.bar div{background:#50e6bf;height:6px;border-radius:4px}
+.osdHelp{margin-top:16px;font-size:17px;color:#b1c6d9}
+#dialog{top:26px;left:185px;width:910px;padding:18px 26px;z-index:9}#dialog h2{font-size:24px;margin:0 0 6px}#dialog button,#dialog input{padding:5px 14px;margin:3px 0;font-size:17px}#dialog .line{padding:10px;font-size:20px}#dialog label{margin:9px 0 2px;font-size:14px}#dialog .urlSep{margin-top:10px;border-top:1px solid #2b445e;padding-top:6px}.chosen{background:#50e6bf;color:#091c24;border-radius:6px}.chosen span{color:#091c24}
+#notice{z-index:12}article p{max-height:62px}article label{margin:18px 0 7px}
+.osdActions{margin-top:14px;white-space:nowrap}
+.osdActions button{display:inline-block;width:auto;min-width:148px;text-align:center;margin:0 10px 0 0;padding:10px 18px;font-size:19px;background:#1b2d40;color:#e3edf6;border:2px solid #304761;border-radius:9px}
+.osdActions button.active{background:#ff9b43;color:#101721;border-color:#ff9b43;font-weight:bold}
+.epBadge{display:inline-block;margin-left:10px;padding:2px 8px;border-radius:5px;background:#264642;color:#7bf6d7;font-size:16px;font-weight:bold;vertical-align:middle}
+.keycap{white-space:nowrap;color:#fff;font-weight:bold}.keycap .kred{color:#ff5757}.keycap .kblue{color:#589eff}.keycap .kgreen{color:#52e393}.keycap .kyellow{color:#ffcf48}.keycap .kwhite{color:white}
+footer{white-space:nowrap;font-size:16px;letter-spacing:0}footer .keycap{font-weight:bold}
+
+/* TV-style EPG Timeline Grid */
+#epg{display:none;position:absolute;top:0;left:0;width:1280px;height:720px;background:#0c1622;padding:20px 34px;z-index:8}
+#epgHead{height:38px;line-height:38px;margin-bottom:10px;font-size:26px;font-weight:bold}
+#epgHead .epgCat{display:inline-block;margin-left:16px;padding:2px 12px;border-radius:7px;background:#25453f;color:#7bf6d7;font-size:17px;font-weight:bold;vertical-align:middle}
+#epgHead .epgCnt{margin-left:12px;font-size:16px;font-weight:normal;color:#9eb3c7;vertical-align:middle}
+#epgHead .epgWin{float:right;font-size:18px;font-weight:normal;color:#b8cbe0}
+#epgHead .epgNowClock{float:right;margin-left:22px;font-size:24px;color:#50e6bf}
+#epgDetail{background:#162535;border-radius:12px;padding:13px 20px;height:94px;margin-bottom:12px;overflow:hidden}
+#epgDetTop{font-size:17px;color:#7bf6d7;font-weight:bold;margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#epgDetTop span{float:right;color:#ffcb54;font-weight:bold}
+#epgDetTitle{font-size:25px;font-weight:bold;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:6px}
+#epgDetSub{font-size:16px;color:#a8bdd1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#epgDetBar{display:inline-block;width:160px;height:5px;background:#35475a;border-radius:3px;vertical-align:middle;margin:0 12px 0 8px;overflow:hidden}
+#epgDetBar i{display:block;height:5px;background:#50e6bf}
+#epgAxis{height:32px;line-height:32px;margin-bottom:5px;position:relative}
+#epgAxisLeft{float:left;width:224px;font-size:15px;font-weight:bold;color:#65dfc3;padding-left:10px}
+#epgAxisRight{margin-left:230px;height:32px;position:relative;background:#111e2d;border-radius:6px;overflow:hidden}
+.epgTick{position:absolute;top:0;height:32px;border-left:1px solid #2b4259;padding-left:7px;font-size:16px;font-weight:bold;color:#b8cbe0}
+.epgNowDot{position:absolute;top:0;bottom:0;width:2px;background:#ff9b43;z-index:3}
+#epgRows{height:434px;overflow:hidden}
+.epgRow{height:57px;margin-bottom:5px;position:relative}
+.epgCh{float:left;width:224px;height:57px;line-height:57px;background:#142233;border-radius:8px;padding:0 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:18px;border-left:4px solid transparent}
+.epgRow.on .epgCh{background:#1d344a;border-left-color:#50e6bf;color:#fff;font-weight:bold}
+.epgCh small{display:inline-block;width:28px;font-size:14px;color:#8fa6bc}
+.epgCh .epgBadge{display:inline-block;width:46px;height:27px;line-height:27px;text-align:center;background:#273c53;border-radius:5px;font-size:12px;margin-right:8px;vertical-align:middle;color:#fff;font-weight:bold}
+.epgCh b{float:right;color:#ffcb54;font-size:16px}
+.epgTrack{margin-left:230px;height:57px;position:relative;background:#101c2a;border-radius:8px;overflow:hidden}
+.epgGridLine{position:absolute;top:0;bottom:0;width:1px;background:#1b2c3f;z-index:1}
+.epgProg{position:absolute;top:3px;bottom:3px;background:#192c40;color:#dce7f2;border-radius:6px;padding:0 10px;line-height:51px;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-right:2px solid #0c1622;z-index:2;cursor:pointer}
+.epgProg.live{background:#1f384c}
+.epgProg.empty{color:#6f8499;font-style:italic;background:#132030}
+.epgProg.sel{background:#50e6bf;color:#091c24;font-weight:bold}
+.epgProg .epgPbar{position:absolute;left:0;right:0;bottom:0;height:3px;background:#324a61}
+.epgProg .epgPbar i{display:block;height:3px;background:#50e6bf}
+.epgProg.sel .epgPbar{background:rgba(9,28,36,.25)}
+.epgProg.sel .epgPbar i{background:#091c24}
+#epgFoot{margin-top:8px;height:28px;line-height:28px;font-size:15px;color:#c3d1dd;white-space:nowrap;overflow:hidden}
+#epgAct{display:none;position:absolute;top:175px;left:350px;width:580px;padding:24px 28px;background:#16293d;border-radius:14px;box-shadow:0 0 0 2000px rgba(0,0,0,.72);z-index:11}
+#epgAct h3{margin:0 0 6px;font-size:24px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#epgAct p{margin:0 0 16px;font-size:17px;color:#9fc0d8;max-height:46px}
+#epgAct button{padding:11px 16px;margin:6px 0;font-size:19px}
+#epgAct button:focus{background:#50e6bf;color:#091c24;font-weight:bold;outline:none}
+</style><script src="$WEBAPIS/webapis/webapis.js"></script></head><body>
+<object type="application/avplayer"></object><video></video>
+<main><header><div id="clock"></div><div id="state"></div>IPTV<em>.ER</em><span id="brandSwitch"><b class="keycap">[ <b class="kred">PLAY.ER</b> ]</b></span></header><span id="count" style="font-size:18px;margin-top:12px;color:#b1c0d0"></span><nav></nav><div id="list"></div><article></article>
+<footer><b class="keycap">[ <b class="kwhite">← →</b> ]</b> KATEGORIE　 <b class="keycap">[ <b class="kwhite">↑ ↓</b> ]</b> STANICE　 <b class="keycap">[ <b class="kwhite">OK</b> ]</b> SLEDOVAT　 <b class="keycap">[ <b class="kwhite">INFO</b> ]</b> NÁPOVĚDA　 <b class="keycap">[ <b class="kyellow">OBLÍBENÉ</b> ]</b>　 <b class="keycap">[ <b class="kgreen">MENU</b> ]</b>　 <b class="keycap">[ <b class="kblue">PROGRAM</b> ]</b>　 <b class="keycap">[ <b class="kred">PLAY.ER</b> ]</b></footer></main>
+<div id="epg"></div><div id="epgAct"></div><div id="dialog"></div><div id="osd"></div><div id="notice"></div>
+<script src="pako_inflate.es5.min.js"></script><script src="seed.js"></script><script src="guide.js"></script><script src="trakt.js"></script><script src="tv.js"></script></body></html>

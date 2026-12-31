@@ -1,0 +1,115 @@
+###################   >>>    ###################    >>>    ##################    >>>
+#   >>>   S  O  U  T  H  -  F  O  R  K       T I Z E N . E R      E P G             >>>
+###################   >>>    ###################    >>>    ##################    >>>
+
+
+
+
+
+
+
+name: "s-f__tizen-epg"
+
+services:
+
+
+
+
+
+
+
+  tizen-epg:
+
+    image: python:3.12-alpine
+
+    container_name: "SF__TIZEN-EPG"
+    hostname: "TIZEN-EPG"
+    restart: "${UNLESS}"
+
+    init: true
+    read_only: true
+    pids_limit: 64
+    user: "65534:65534"
+
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+
+    environment:
+      TZ: "${TIME}"
+      PORT: "58082"
+      INTERVAL_SEC: "14400"
+      HOURS_AHEAD: "48"
+
+
+    volumes:
+      - type: bind
+        source: ./epg_server.py
+        target: /app/epg_server.py
+        read_only: true
+        bind:
+          create_host_path: false
+
+      - ./DATA:/app/data
+
+
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid
+
+
+    networks:
+      south-fork:
+        ipv4_address: "172.25.0.19"
+        ipv6_address: "fd25::19"
+        mac_address: "00:00:00:00:25:19"
+
+        aliases:
+          - tizen-epg
+
+
+    ports:
+      - "58082:58082"
+      - "9977:9777/udp"     # - "9777:9777/udp"
+
+      # - "192.168.200.100:58082:58082/tcp"
+
+
+    command: ["python3", "-u", "/app/epg_server.py"]
+
+
+    logging:
+      driver: "none"
+      # driver: "json-file"
+      # options:
+        # max-size: "2m"
+        # max-file: "2"
+
+    healthcheck:
+      disable: true
+      # test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:58082/health', timeout=5)"]
+      # interval: 60s
+      # timeout: 10s
+      # start_period: 60s
+      # retries: 3
+
+
+
+
+
+
+
+
+#_____##   B  R  I  D  G  E          ##################   >>>   #_____##    ##
+#####################################   >>>   #_____##
+
+
+
+
+
+
+
+networks:
+
+  south-fork:
+    name: "south-fork"
+    external: true

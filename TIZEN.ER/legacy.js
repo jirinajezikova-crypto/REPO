@@ -1,0 +1,1439 @@
+'use strict';
+(function () {
+    var w = window, d = document;
+    function el(s) { return d.querySelector(s); }
+    var bar = el('section'), input = el('input'), tabs = bar.children, list = el('#list'), msg = el('#status'), choices = el('#choices'), vid = el('video'), obj = el('object'), hud = el('#hud'), av = w.webapis && w.webapis.avplay;
+    var rows = [], pos = 0, mode = 'Hledání', query = '', page = 1, next = false, pending = null, playing = false, nativePlayer = false, serial = 0, timer = 0;
+    function read(key) { try {
+        return JSON.parse(localStorage.getItem(key) || '[]');
+    }
+    catch (e) {
+        return [];
+    } }
+    function save(key, a) { try {
+        localStorage.setItem(key, JSON.stringify(a.slice(0, 100)));
+    }
+    catch (e) {
+        msg.textContent = 'Úložiště není dostupné.';
+    } }
+    function without(key, v) { return read(key).filter(function (a) { return a.href !== v.href; }); }
+    function favorite(v) { return read('fav').some(function (a) { return a.href === v.href; }); }
+    var netTimer=0,netId=0,launchTimer=0;
+    function cancel(){
+        netId++;clearTimeout(netTimer);var x=pending;pending=null;
+        if(x)try{x.abort();}catch(e){}
+    }
+    function get(path,done){
+        cancel();
+        if(!/^\/(?!\/)/.test(path)||/\\/.test(path)){msg.textContent='Neplatný odkaz.';return;}
+        var id=netId;
+        function error(text){
+            if(netId!==id)return;
+            cancel();msg.textContent=text+'   ·   [ INFO ] ÚČET    [ MODRÉ ] KATALOG';
+            if(!rows.length)tabs[1].focus();
+        }
+        function send(auth){
+            var x;
+            function fail(){
+                if(id!==netId||pending!==x)return;
+                if(auth){pending=null;send(false);return;}
+                error('Spojení HTTPS selhalo. Zkontroluj síť a datum TV.');
+            }
+            try{
+                x=pending=new XMLHttpRequest();
+                x.open('GET','https://prehrajto.cz'+path,true);
+                if(auth)x.withCredentials=true;
+                try{x.timeout=10000;}catch(e){}
+                x.onerror=x.onabort=x.ontimeout=fail;
+                x.onload=function(){
+                    if(id!==netId||x!==pending)return;
+                    if(!x.status||((x.status===401||x.status===403)&&auth))return fail();
+                    if(x.status!==200)return error(x.status===429?'Limit Přehraj.to. Zkus to za minutu.':'Přehraj.to · HTTP '+x.status);
+                    pending=null;clearTimeout(netTimer);
+                    try{done(x.responseText);}catch(e){error('Odpověď Přehraj.to nelze přečíst.');}
+                };
+                x.send();
+            }catch(e){if(!x)error('Síť není dostupná.');else fail();}
+        }
+        msg.textContent='Načítám…   [ ZPĚT ] ZRUŠIT    [ INFO ] ÚČET';
+        netTimer=setTimeout(function(){error('Přehraj.to neodpovídá.');},12500);
+        send(signedIn);
+    }
+    function time(t) { return Math.floor(t / 60) + ':' + ('0' + Math.floor(t % 60)).slice(-2); }
+    function draw() {
+        el('#empty').style.display = rows.length ? 'none' : 'block';
+        choices.innerHTML = '';
+        bar.style.display = '';
+        list.innerHTML = '';
+        pos = Math.max(0, Math.min(rows.length - 1, pos));
+        msg.textContent = mode + (mode === 'Hledání' && query ? ' „' + query + '“ · strana ' + page : '') + (rows.length ? '　' + (pos + 1) + ' / ' + rows.length : ' · žádné položky');
+        var start = Math.floor(pos / 5) * 5;
+        rows.slice(start, start + 5).forEach(function (v, i) {
+            var b = d.createElement('button'), img = d.createElement('img'), t = d.createElement('small');
+            b.className = 'item';
+            var thumb = d.createElement('span');
+            thumb.className = 'thumb';
+            thumb.textContent = 'PLAY.ER';
+            img.onerror = function () { if (img.parentNode)
+                img.parentNode.replaceChild(thumb, img); };
+                if (/^https:\/\/thumb\.prehrajto\.cz\//i.test(v.thumb))
+                    img.src = v.thumb;
+            t.textContent = v.duration ? time(v.duration) : '';
+            b.appendChild(t);
+            b.appendChild(img.hasAttribute("src") ? img : thumb);
+            b.appendChild(d.createTextNode((favorite(v) ? '★  ' : '') + v.title));
+            b.onclick = function () { pos = start + i; detail(); };
+            list.appendChild(b);
+        });
+        if (rows.length)
+            list.children[pos - start].focus();
+        else
+            tabs[1].focus();
+    }
+    function search(n, auto) {
+        var q = input.value.trim();
+        if (!q) {
+            input.focus();
+            msg.textContent = 'Zadej název videa.';
+            return;
+        }
+        if (!auto) {
+            tvTitle='';leaveCat();
+            fromCat = false;
+            pendingResumePct = 0;
+            year = '';
+            fallbacks = [];
+        }
+        el('#empty').style.display = 'none';
+        get('/hledej/' + encodeURIComponent(q) + (n > 1 ? '?videoListing-visualPaginator-page=' + n : ''), function (html) {
+            if (html.indexOf('snippet-videoListing-videoListingWrapper') < 0 && !/video--link/.test(html)) {
+                if (auto && fallbacks.length) {
+                    input.value = fallbacks.shift();
+                    search(1, true);
+                    return;
+                }
+                msg.textContent = 'Web nevrátil seznam videí. Zkus to později.';
+                return;
+            }
+            query = q;
+            mode = 'Hledání';
+            page = n;
+            next = /rel="next"/.test(html);
+            rows = parseSearchResults(html);
+            if (!rows.length && auto && fallbacks.length) {
+                input.value = fallbacks.shift();
+                search(1, true);
+                return;
+            }
+            if (auto && selected && n === 1) {
+                var hits = read('recentMatches').filter(function (x) { return x.u !== selected.u; });
+                hits.unshift({ u: selected.u, q: q, count: rows.length, when: Date.now() });
+                save('recentMatches', hits);
+            }
+            if (auto) {
+                var rank = function (v) { return (year && v.title.indexOf(year) >= 0 ? 20 : 0) + (/cz|česk/i.test(v.title) ? 5 : 0) + (v.duration > 2400 ? 2 : 0) - (/trailer|ukázka|upoutávka/i.test(v.title) ? 15 : 0); };
+                rows.sort(function (a, b) { return rank(b) - rank(a); });
+            }
+            pos = 0;
+            draw();
+            if (!rows.length && auto)
+                msg.textContent = 'Bez výsledků. Uprav název nebo otevři katalog.';
+        });
+    }
+    function local(key) { leaveCat(); fromCat = false; pendingResumePct = 0; cancel(); rows = read(key); mode = key === 'fav' ? 'Oblíbené' : 'Historie'; pos = 0; draw(); }
+    function openAccount(){
+        if(playing||modal||traktUI.visible())return;
+        if(pending){cancel();msg.textContent='Načítání zrušeno. Stiskni Hledat pro nový pokus.';}
+        ptLogin.open();
+    }
+    el('#account').onclick=tabs[4].onclick=openAccount;
+    tabs[1].onclick = function () { search(1); };
+    tabs[2].onclick = function () {
+        if (inCat && ci === 4 && typeof trakt !== 'undefined' && trakt.isSignedIn()) { ci = 6; cp = 0; }
+        else { ci = 4; cp = 0; }
+        showCat();
+    };
+    tabs[3].onclick = function () { local('hist'); };
+
+    // ---- Trakt UI Modal ----
+    var traktStateEl = el('#traktState');
+    function paintTraktHeader() {
+        if (!traktStateEl || typeof trakt === 'undefined') return;
+        if (trakt.isSignedIn()) {
+            var a = trakt.getAuth();
+            traktStateEl.textContent = 'Trakt · ' + (a && a.username ? '@' + a.username : 'Přihlášeno');
+            traktStateEl.style.color = '#7bf6d7';
+        } else {
+            traktStateEl.textContent = trakt.hasKeys() ? 'Trakt · Nepřihlášeno' : 'Trakt · Nastavit';
+            traktStateEl.style.color = '#a6bacf';
+        }
+    }
+
+    var traktUI = (function () {
+        var box = el('#traktBox'), stEl = el('#traktStatus'), bodyEl = el('#traktBody'), btnsEl = el('#traktBtns');
+        var opened = false, prevFocus = null, viewMode = 'main', cdTimer = 0, expiresAt = 0, focusIdx = 0;
+
+        function controls() { return box.querySelectorAll('input,button'); }
+        function setFocus(i) {
+            var c = controls();
+            if (!c.length) return;
+            focusIdx = Math.max(0, Math.min(c.length - 1, i));
+            c[focusIdx].focus();
+        }
+        function addBtn(txt, fn) {
+            var b = d.createElement('button');
+            b.textContent = txt;
+            b.onclick = fn;
+            btnsEl.appendChild(b);
+            return b;
+        }
+        function clearCd() { clearInterval(cdTimer); cdTimer = 0; }
+
+        function renderKeys() {
+            clearCd();
+            if (typeof trakt !== 'undefined') trakt.stopDeviceAuth();
+            viewMode = 'keys';
+            var cfg = trakt.getAppCfg();
+            stEl.textContent = 'API klíče aplikace Trakt.tv (trakt.tv/oauth/applications)';
+            bodyEl.innerHTML =
+            '<label for="trCid">Client ID</label><input id="trCid" maxlength="128" autocomplete="off">' +
+            '<label for="trSec">Client Secret (volitelné – u nových PKCE aplikací nech prázdné)</label><input id="trSec" maxlength="128" autocomplete="off">' +
+            '<label for="trRed">Redirect URI (výchozí http://localhost nebo urn:ietf:wg:oauth:2.0:oob)</label><input id="trRed" maxlength="128" autocomplete="off">' +
+            '<label for="trProx">LAN Proxy URL (volitelné pro starší TV, např. http://192.168.200.100:58082/trakt)</label><input id="trProx" maxlength="200" autocomplete="off">';
+            el('#trCid').value = cfg.clientId;
+            el('#trSec').value = cfg.clientSecret;
+            el('#trRed').value = cfg.redirectUri || 'http://localhost';
+            el('#trProx').value = cfg.proxyBase || '';
+            btnsEl.innerHTML = '';
+            addBtn('Uložit a přihlásit telefonem', function () {
+                var cid = el('#trCid').value.trim(), sec = el('#trSec').value.trim();
+                var red = el('#trRed').value.trim() || 'http://localhost', prox = el('#trProx').value.trim();
+                if (!cid) { stEl.textContent = 'Vyplň Client ID.'; return; }
+                trakt.saveAppCfg({ clientId: cid, clientSecret: sec, redirectUri: red, proxyBase: prox });
+                paintTraktHeader();
+                renderMain();
+            });
+            addBtn('Zpět', function () { renderMain(); });
+            addBtn('Zavřít', close);
+            setFocus(0);
+        }
+
+        function renderSignedIn() {
+            clearCd();
+            viewMode = 'signed';
+            var a = trakt.getAuth() || {};
+            var cfg = trakt.getAppCfg();
+            stEl.textContent = 'Připojeno k Trakt.tv' + (a.username ? ' (@' + a.username + ')' : '');
+            bodyEl.innerHTML =
+            '<div style="font-size:21px;line-height:1.6;color:#e3edf6">' +
+            '<div>Uživatel: <b style="color:#7bf6d7">' + (a.name || a.username || 'Trakt účet') + '</b></div>' +
+            '<div>Scrobbling v PLAY.ER: <b style="color:#52e393">Aktivní</b> (automatické ukládání rozkoukaných filmů a dílů)</div>' +
+            '<div>Seznamy v Katalogu: <b style="color:#ff9b43">Rozkoukáno · Oblíbené · Watchlist · Doporučené</b></div>' +
+            '<div style="font-size:16px;color:#9eb3c7;margin-top:10px">' + (cfg.proxyBase ? 'Proxy: ' + cfg.proxyBase : 'Přímé HTTPS spojení (api.trakt.tv)') + '</div>' +
+            '</div>';
+            btnsEl.innerHTML = '';
+            addBtn('Obnovit Trakt seznamy', function () {
+                trakt.clearCache();
+                traktLoaded = {};
+                close();
+                if (inCat && ci >= 5) loadTraktTab(ci, true);
+                else { ci = 5; cp = 0; showCat(); }
+            });
+            addBtn('API klíče', renderKeys);
+            addBtn('Odhlásit se', function () {
+                trakt.signOut(function () {
+                    traktLoaded = {};
+                    paintTraktHeader();
+                    if (inCat && ci >= 5) { db[5] = []; db[6] = []; db[7] = []; showCat(); }
+                    renderMain();
+                });
+            });
+            addBtn('Zavřít', close);
+            setFocus(0);
+        }
+
+        function renderDeviceFlow() {
+            clearCd();
+            viewMode = 'device';
+            stEl.textContent = 'Generuji jednorázový kód pro telefon…';
+            bodyEl.innerHTML =
+            '<div id="traktQrWrap"><canvas id="traktQr" width="190" height="190"></canvas></div>' +
+            '<div id="traktCodePane">' +
+            '<div class="tStep">1. Naskenuj QR kód telefonem nebo otevři:</div>' +
+            '<div class="tUrl" id="trUrlTxt">auth.trakt.tv/activate</div>' +
+            '<div class="tStep">2. Na telefonu potvrď tento kód:</div>' +
+            '<div class="tCode" id="trUserCode">--------</div>' +
+            '<div class="tTimer" id="trTimerTxt">Připravuji spojení s Trakt.tv…</div>' +
+            '</div>';
+            btnsEl.innerHTML = '';
+            addBtn('Nový kód', renderDeviceFlow);
+            addBtn('API klíče', renderKeys);
+            addBtn('Zavřít', close);
+            setFocus(0);
+
+            trakt.startDeviceAuth(function (d, expAt) {
+                if (!opened || viewMode !== 'device') return;
+                expiresAt = expAt;
+                var url = d.verification_url || 'https://auth.trakt.tv/activate';
+                el('#trUrlTxt').textContent = url.replace(/^https?:\/\//i, '');
+                el('#trUserCode').textContent = d.user_code || '----';
+                stEl.textContent = 'Čekám na potvrzení přihlášení na telefonu…';
+                trakt.drawQr(el('#traktQr'), url);
+                clearCd();
+                function updTimer() {
+                    var rem = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
+                    var tEl = el('#trTimerTxt');
+                    if (tEl) tEl.textContent = 'Platnost kódu: ' + Math.floor(rem / 60) + ':' + ('0' + (rem % 60)).slice(-2) + '   ·   Kontroluji automaticky…';
+                }
+                updTimer();
+                cdTimer = setInterval(updTimer, 1000);
+            }, function (ok, res) {
+                clearCd();
+                if (!opened) return;
+                if (ok) {
+                    paintTraktHeader();
+                    hint('Trakt.tv připojen' + (res && res.username ? ' (@' + res.username + ')' : ''));
+                    if (inCat && ci >= 5) loadTraktTab(ci, true);
+                    renderSignedIn();
+                } else {
+                    stEl.textContent = String(res || 'Přihlášení se nezdařilo.');
+                    var tEl = el('#trTimerTxt');
+                    if (tEl) tEl.textContent = 'Zkus „Nový kód“ nebo zkontroluj „API klíče“.';
+                }
+            });
+        }
+
+        function renderMain() {
+            if (trakt.isSignedIn()) return renderSignedIn();
+            trakt.loadLanConfig(function (cfg) {
+                if (!opened) return;
+                if (!cfg.clientId) return renderKeys();
+                renderDeviceFlow();
+            });
+        }
+
+        function open() {
+            if (opened || playing || modal) return;
+            opened = true;
+            prevFocus = d.activeElement;
+            box.style.display = 'block';
+            renderMain();
+        }
+        function close() {
+            if (!opened) return;
+            opened = false;
+            clearCd();
+            if (typeof trakt !== 'undefined') trakt.stopDeviceAuth();
+            box.style.display = 'none';
+            if (prevFocus && d.body.contains(prevFocus)) prevFocus.focus();
+            else if (inCat) {
+                var bt = titles.children[cp % 7];
+                if (bt) bt.focus();
+                else tabs[6].focus();
+            } else tabs[5].focus();
+        }
+        function key(e) {
+            if (!opened) return false;
+            var k = e.keyCode, f = d.activeElement, c = controls();
+            var idx = Array.prototype.indexOf.call(c, f);
+            if (idx < 0) idx = focusIdx;
+            if (k === 27 || k === 10009 || k === 461 || k === 65385) { close(); e.preventDefault(); return true; }
+            if (viewMode === 'keys') {
+                var isInput = f && f.tagName === 'INPUT';
+                if (k === 38) { setFocus(idx - 1); e.preventDefault(); return true; }
+                if (k === 40 || k === 65376) { setFocus(idx + 1); e.preventDefault(); return true; }
+                if (isInput) return true;
+                if (k === 37 || k === 39) { setFocus(idx + (k === 37 ? -1 : 1)); e.preventDefault(); return true; }
+                if (k === 13 && !e.repeat) { c[idx].click(); e.preventDefault(); return true; }
+                e.preventDefault(); return true;
+            }
+            if (k === 37 || k === 38) { setFocus(idx - 1); e.preventDefault(); return true; }
+            if (k === 39 || k === 40) { setFocus(idx + 1); e.preventDefault(); return true; }
+            if (k === 13 && !e.repeat && c[idx]) { c[idx].click(); e.preventDefault(); return true; }
+            e.preventDefault();
+            return true;
+        }
+        return { open: open, close: close, key: key, visible: function () { return opened; } };
+    }());
+    if (traktStateEl) traktStateEl.onclick = function () { if (!playing && !modal) traktUI.open(); };
+    tabs[5].onclick = function () { if (!playing && !modal) traktUI.open(); };
+
+    function favKey(v){var m=/^\/film\/(\d+)/.exec(v.u);return m?m[1]:v.u;}
+    function storedTitle(v){return db[4].some(function(t){return favKey(t)===favKey(v);});}
+    function series(v){
+        if (v && typeof v.series === 'boolean') return v.series;
+        return ci===4 ? !!v.series : (ci < 4 ? ci%2===1 : false);
+    }
+    function toggle(){
+        var v=inCat?db[ci][cp]:(fromCat?selected:null);
+        if(!v){hint('Žluté tlačítko ukládá tituly z katalogu.');return;}
+        if (ci >= 5 || (v.u && v.u.indexOf('/trakt/') === 0)) {
+            if (typeof trakt === 'undefined' || !trakt.isSignedIn()) {
+                hint('Pro správu Trakt seznamů se nejprve připoj k Trakt.tv.');
+                traktUI.open();
+                return;
+            }
+            if (ci === 7) {
+                hint('Odebírám z Trakt Watchlistu…');
+                trakt.toggleWatchlist(v, false, function (err) {
+                    if (err) return hint(err.error || 'Chyba Trakt.tv');
+                    db[7].splice(cp, 1);
+                    cp = Math.max(0, Math.min(cp, db[7].length - 1));
+                    showCat();
+                    hint('Odebráno z Trakt Watchlistu');
+                });
+                return;
+            }
+            var inTrFav = (ci === 6) || db[6].some(function (t) { return t.u === v.u; });
+            hint(inTrFav ? 'Odebírám z Trakt Oblíbených…' : 'Ukládám do Trakt Oblíbených…');
+            trakt.toggleFavorite(v, !inTrFav, function (err) {
+                if (err) return hint(err.error || 'Chyba Trakt.tv');
+                if (inTrFav) {
+                    db[6] = db[6].filter(function (t) { return t.u !== v.u; });
+                    if (ci === 6) { cp = Math.max(0, Math.min(cp, db[6].length - 1)); showCat(); }
+                    hint('Odebráno z Trakt Oblíbených');
+                } else {
+                    var cpItem = JSON.parse(JSON.stringify(v));
+                    db[6].unshift(cpItem);
+                    hint('★ Přidáno do Trakt Oblíbených');
+                }
+            });
+            return;
+        }
+        var exists=storedTitle(v),out=db[4].filter(function(t){return favKey(t)!==favKey(v);});
+        if(!exists){
+            if(out.length>=200){hint('V oblíbených je už 200 titulů. Nejprve některý odeber.');return;}
+            var copy=JSON.parse(JSON.stringify(v));copy.series=series(v);out.unshift(copy);
+        }
+        try{localStorage.setItem('csfdFav',JSON.stringify(out));}catch(e){hint('Oblíbené nelze uložit. Zkontroluj místo v TV.');return;}
+        db[4]=out;
+        if (typeof trakt !== 'undefined' && trakt.syncCsfd) {
+            trakt.syncCsfd({ favs: db[4] });
+        }
+        if(ci===4)cp=Math.max(0,Math.min(cp,out.length-1));
+        if(inCat)showCat();
+        if (typeof trakt !== 'undefined' && trakt.isSignedIn()) {
+            trakt.toggleFavorite(v, !exists, function () {});
+        }
+        hint(exists?'Odebráno z oblíbených':'★  Přidáno do oblíbených');
+    }
+    function detail() {
+        var v = rows[pos];
+        if (!v)
+            return;
+        get(v.href, function (html) {
+            var re = /videos\.push\(\s*\{\s*src:\s*"([^"]+)"[^}]*?label:\s*['"]([0-9]+)p/gi, m, urls = {};
+            while ((m = re.exec(html))) {
+                var url = m[1].replace(/\\\//g, '/');
+                if (/^https:\/\/([\w-]+\.)+(premiumcdn\.net|prehrajto\.cz)\//i.test(url) && +m[2] <= maxP)
+                    urls[m[2]] = url;
+            }
+            if (!Object.keys(urls).length) {
+                msg.textContent = 'Chybí podporované MP4 do ' + maxP + 'p. Zkus jinou verzi nebo změň limit.';
+                return;
+            }
+            var best = Object.keys(urls).sort(function (a, b) { return +b - +a; })[0];
+            play(urls[best]);
+        });
+    }
+    function hint(s) { hud.textContent = s; hud.style.display = 'block'; clearTimeout(timer); timer = w.setTimeout(function () { hud.style.display = 'none'; }, 2700); }
+    var panel=el('#transport'), buttons=el('#actions').children,rail=el('#rail'),visible=false,ready=false,focusIndex=-1,clockTimer,hideTimer,seekTimer,seekLimit,goal=-1,busySeek=false,seekId=0;
+    function stamp(t){
+        t=Math.max(0,Math.floor(t)||0);
+        function digits(n){return n<10?'0'+n:String(n)}
+        return (t>=3600?Math.floor(t/3600)+':':'')+digits(Math.floor(t/60)%60)+':'+digits(t%60)
+    }
+    var lastTime=0,lastLen=0,scrobbleMedia=null,scrobbleBeat=0,pendingResumePct=0,resumeTimer=0;
+    function values(){
+        var t=0,len=0,paused=false;
+        try{t=nativePlayer?av.getCurrentTime()/1000:vid.currentTime;len=nativePlayer?av.getDuration()/1000:vid.duration;paused=nativePlayer?av.getState()==='PAUSED':vid.paused}catch(e){}
+        t=isFinite(t)?Math.max(0,t):0;len=isFinite(len)?Math.max(0,len):0;
+        if(len>0){lastTime=t;lastLen=len;}
+        return {t:t,len:len,paused:paused}
+    }
+    function currentPct(){
+        var a=values();
+        var t=a.len>0?a.t:lastTime, len=a.len>0?a.len:lastLen;
+        if(!len) return 0;
+        return Math.max(0,Math.min(100,t*100/len));
+    }
+    function paint(){
+        if(!visible)return;
+        var a=values(),t=goal>=0?goal:a.t;
+        el('#elapsed').textContent=stamp(t);el('#duration').textContent=a.len?stamp(a.len):'--:--';
+        el('#fill').style.width=(a.len?Math.min(100,t*100/a.len):0)+'%';
+        el('#remaining').textContent=a.len?'Zbývá '+stamp(a.len-t):'';
+        buttons[2].textContent=a.paused?'▶　Pokračovat':'Ⅱ　Pauza';
+        panel.className=focusIndex<0?'timelineFocus':'';
+        for(var i=0;i<buttons.length;i++)buttons[i].className=focusIndex===i?'active':'';
+        el('#tip').innerHTML=focusIndex<0
+        ?'<b class="keycap">[ <b class="kwhite">← →</b> ]</b> ±60 S　 <b class="keycap">[ <b class="kwhite">OK</b> ]</b> PAUZA　 <b class="keycap">[ <b class="kwhite">↓</b> ]</b> TLAČÍTKA　 <b class="keycap">[ <b class="kwhite">ZPĚT</b> ]</b> UKONČIT'
+        :'<b class="keycap">[ <b class="kwhite">← →</b> ]</b> VÝBĚR　 <b class="keycap">[ <b class="kwhite">OK</b> ]</b> POTVRDIT　 <b class="keycap">[ <b class="kwhite">↑</b> ]</b> ČASOVÁ OSA　 <b class="keycap">[ <b class="kwhite">ZPĚT</b> ]</b> UKONČIT';
+    }
+    function hidePanel(){visible=false;focusIndex=-1;panel.className='';clearInterval(clockTimer);clearTimeout(hideTimer);panel.style.display='none'}
+    function reveal(){
+        if(!playing||!ready)return;
+        if(!visible){visible=true;panel.style.display='block';clockTimer=w.setInterval(paint,500)}
+        paint();clearTimeout(hideTimer);
+        hideTimer=w.setTimeout(function auto(){if(!playing)return;if(values().paused||busySeek||goal>=0){hideTimer=w.setTimeout(auto,1000);return}hidePanel()},5000)
+    }
+    function resetPanel(){
+        hidePanel();ready=false;goal=-1;busySeek=false;seekId++;clearTimeout(seekTimer);clearTimeout(seekLimit);clearTimeout(timer);clearTimeout(resumeTimer);hud.style.display='none'
+    }
+    function commitSeek(){
+        if(!playing||!ready||goal<0||busySeek)return;
+        var target=goal,token=++seekId;busySeek=true;
+        function done(error){
+            if(token!==seekId)return;
+            seekId++;clearTimeout(seekLimit);busySeek=false;
+            if(error){goal=-1;hint('Posun se nezdařil.')}
+            else if(goal===target){
+                goal=-1;
+                var a=values();
+                if(scrobbleMedia&&a.len>0&&typeof trakt!=='undefined')trakt.scrobble(a.paused?'pause':'start',scrobbleMedia,target*100/a.len);
+                if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
+            }
+            else{commitSeek();return}
+            reveal()
+        }
+        try{
+            if(nativePlayer){seekLimit=w.setTimeout(function(){done(true)},7500);av.seekTo(Math.round(target*1000),function(){done(false)},function(){done(true)})}
+            else{vid.currentTime=target;done(false)}
+        }catch(e){done(true)}
+    }
+    function seek(delta,ratio){
+        var a=values();
+        if(!a.len){hint('Délka videa zatím není známá.');return}
+        goal=Math.max(0,Math.min(Math.max(0,a.len-1),typeof ratio==='number'?ratio*a.len:(goal<0?a.t:goal)+delta));
+        clearTimeout(seekTimer);seekTimer=w.setTimeout(commitSeek,240);reveal()
+    }
+    function transportKey(k){
+        if(k===413)return stop();
+        if(!ready)return;
+        if(k===40)focusIndex=focusIndex<0?2:focusIndex;
+        else if(k===38)focusIndex=-1;
+        else if((k===37||k===39)&&focusIndex>=0)focusIndex=Math.max(0,Math.min(buttons.length-1,focusIndex+(k===37?-1:1)));
+        else if(k===37||k===39||k===412||k===417)return seek(k===37||k===412?-60:60);
+        else if(k===427||k===428)return seek(k===427?300:-300);
+        else if(k===13&&focusIndex===0)return seek(-300);
+        else if(k===13&&focusIndex===1)return seek(-60);
+        else if(k===13&&focusIndex===3)return seek(60);
+        else if(k===13&&focusIndex===4)return seek(300);
+        else if(k===13&&focusIndex===5)return stop();
+        else if(k===13||k===10252||k===415||k===19){
+            try{var p=nativePlayer?av:vid,paused=values().paused;
+                if(k===19? !paused : k===415?false:!paused){
+                    p.pause();
+                    if(scrobbleMedia&&typeof trakt!=='undefined')trakt.scrobble('pause',scrobbleMedia,currentPct());
+                }
+                else if(paused&&k!==19){
+                    var result=p.play();
+                    if(result&&result.catch)result.catch(function(){hint('Přehrávání nelze obnovit.')});
+                    if(scrobbleMedia&&typeof trakt!=='undefined')trakt.scrobble('start',scrobbleMedia,currentPct());
+                }
+                if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
+            }catch(e){hint('Ovládání není dostupné.')}
+        }
+        reveal()
+    }
+    rail.onclick=function(e){var r=rail.getBoundingClientRect();if(ready&&r.width)seek(0,(e.clientX-r.left)/r.width)};
+    Array.prototype.forEach.call(buttons,function(b,i){b.onclick=function(){focusIndex=i;transportKey(13)}});
+
+    function startScrobbling(id){
+        scrobbleMedia=null;
+        clearInterval(scrobbleBeat);
+        if(typeof trakt==='undefined'||!trakt.isSignedIn())return;
+        var info=null;
+        if(fromCat&&selected){
+            info={
+                title:selected.origTitle||selected.n,
+                altTitle:selected.alt||selected.origTitle||'',
+                year:selected.y||'',
+                isSeries:series(selected),
+            season:series(selected)?season:0,
+            episode:series(selected)?episode:0,
+            traktIds:selected.traktIds||null
+            };
+        }else{
+            var raw=(rows[pos]&&rows[pos].title)||tvTitle||query||'';
+            var pt=trakt.parseTitle(raw);
+            if(pt.title)info=pt;
+        }
+        if(!info)return;
+        trakt.resolveMedia(info,function(resolved){
+            if(id!==serial||!playing||!resolved)return;
+            if(resolved.traktType==='show'&&(!resolved.season||!resolved.episode))return;
+            scrobbleMedia=resolved;
+            trakt.scrobble('start',scrobbleMedia,currentPct());
+            scrobbleBeat=w.setInterval(function(){
+                if(!playing||id!==serial||!scrobbleMedia)return;
+                var a=values();
+                if(!a.paused&&a.len>0)trakt.scrobble('start',scrobbleMedia,a.t*100/a.len);
+            },300000);
+        });
+    }
+
+    function beginPanel(id){
+        ready=true;clearTimeout(timer);hud.style.display='none';el('#movieName').textContent=rows[pos].title;reveal();
+        startScrobbling(id);
+        if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
+        if(pendingResumePct>2&&pendingResumePct<95){
+            var pct=pendingResumePct;
+            pendingResumePct=0;
+            resumeTimer=w.setTimeout(function tryResume(){
+                if(!playing||id!==serial)return;
+                var a=values();
+                if(!a.len){resumeTimer=w.setTimeout(tryResume,600);return;}
+                var tgt=Math.max(0,Math.min(a.len-5,Math.round(a.len*pct/100)));
+                if(tgt>10){
+                    hint('Obnovuji z Trakt.tv ('+pct+' %)');
+                    goal=tgt;commitSeek();
+                }
+            },1000);
+        }
+    }
+
+    function stop(reason, completed) {
+        var finalPct=completed?100:currentPct();
+        clearInterval(scrobbleBeat);scrobbleBeat=0;
+        if(scrobbleMedia&&typeof trakt!=='undefined'){
+            trakt.scrobble('stop',scrobbleMedia,finalPct);
+            scrobbleMedia=null;
+        }
+        lastTime=0;lastLen=0;
+        clearTimeout(launchTimer);resetPanel();
+        ++serial;
+        playing = false;
+        vid.onplaying = vid.onerror = vid.onended = null;
+        try {
+            if (nativePlayer)
+                av.stop();
+        }
+        catch (e) { }
+        try {
+            if (nativePlayer)
+                av.close();
+        }
+        catch (e) { }
+        nativePlayer = false;
+        vid.pause();
+        vid.removeAttribute('src');
+        vid.load();
+        vid.style.display = obj.style.display = hud.style.display = 'none';
+        el('main').style.display = '';
+        d.body.style.background = '';
+        draw();
+        if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
+        if (reason)
+            msg.textContent = reason;
+    }
+    function play(url) {
+        playing = true;
+        lastTime=0;lastLen=0;
+        var id = ++serial;
+        el('main').style.display = 'none';
+        d.body.style.background = 'transparent';
+        function started() { if (id !== serial)
+            return; clearTimeout(launchTimer);var v = rows[pos], a = without('hist', v); a.unshift(v); save('hist', a); beginPanel(id); }
+            function ended() { if (id === serial)
+                stop('', true); }
+                function fallback() {
+                    if (id !== serial)
+                        return;
+                    id = ++serial; resetPanel();
+                    if (nativePlayer) {
+                        nativePlayer = false;
+                        try {
+                            av.close();
+                        }
+                        catch (e) { }
+                    }
+                    obj.style.display = 'none';
+                    vid.style.display = 'block';
+                    vid.onended = ended;
+                    vid.onplaying = function(){if(!ready)started();else reveal()};
+                    vid.onerror = function () { if (id === serial)
+                        stop('Přehrávání selhalo. Vyzkoušej jinou kvalitu. Kód ' + (vid.error ? vid.error.code : '–')); };
+                        vid.src = url;
+                        var p = vid.play();
+                        if (p && p.catch)
+                            p.catch(function () { if (id === serial)
+                                stop('TV nedokázala spustit video.'); });
+                }
+                hint('Spouštím přehrávání…');clearTimeout(launchTimer);launchTimer=setTimeout(function(){if(playing&&!ready)stop('Video se nespustilo. Zkus jinou verzi.');},20000);
+                if (!av)
+                    return fallback();
+        try {
+            nativePlayer = true;
+            obj.style.display = 'block';
+            av.open(url);
+            av.setDisplayRect(0, 0, 1920, 1080);
+            av.setListener({ onstreamcompleted: ended, onerror: function () { if (id === serial && nativePlayer)
+                fallback(); } });
+            av.prepareAsync(function () { if (id !== serial || !nativePlayer)
+                return; try {
+                    av.play();
+                    started();
+                }
+                catch (e) {
+                    fallback();
+                } }, function () { if (id===serial && nativePlayer)
+                    fallback(); });
+        }
+        catch (e) {
+            fallback();
+        }
+    }
+    function back() {
+        if (playing)
+            return stop();
+        if (pending) {
+            cancel();
+            if(tvTitle&&fromCat&&!rows.length)return returnTV();
+            if (fromCat && !rows.length)
+                showCat();
+            else
+                draw();
+            return;
+        }
+        if(tvTitle&&fromCat&&!choices.children.length)return returnTV();
+        if (fromCat && !choices.children.length) {
+            showCat();
+            return;
+        }
+        if (choices.children.length) {
+            draw();
+            return;
+        }
+        if (d.activeElement !== input && Array.prototype.indexOf.call(tabs,d.activeElement)<0) {
+            tabs[1].focus();
+            return;
+        }
+        try {
+            returnTV();
+        }
+        catch (e) {
+            input.blur();
+        }
+    }
+
+    function handleKey(k, repeat, e) {
+        var f = d.activeElement, i = Array.prototype.indexOf.call(tabs, f);
+        var ev = e || { keyCode: k, repeat: !!repeat, preventDefault: function () {} };
+        if(ptLogin.key(ev))return;
+        if(traktUI.key(ev))return;
+        if(!playing&&!modal&&inCat&&i<0&&(k===405||k===70)&&repeat){ev.preventDefault();return;}
+        if(!playing&&k===457&&!modal){ev.preventDefault();openAccount();return;}
+        if(!playing&&!modal&&pending&&[37,38,39,40,406].indexOf(k)>=0){
+            cancel();msg.textContent='Načítání zrušeno.';if(i<0){tabs[1].focus();i=1;f=tabs[1];}
+        }
+        if(!playing&&!modal&&!pending&&!inCat&&i<0&&k===38&&pos===0){ev.preventDefault();tabs[1].focus();return;}
+        if(!playing&&!modal&&i>=1&&k===13){ev.preventDefault();if(!repeat)tabs[i].click();return;}
+        if(!playing&&!modal&&!pending&&!inCat&&i<0&&k===13&&rows.length){ev.preventDefault();if(!repeat)detail();return;}
+        if (k===403){ev.preventDefault();if(!repeat&&Date.now()-bootAt>500)returnTV();return}
+        if (!playing && !pending && !choices.children.length && catKey(k, f, i)) {
+            ev.preventDefault();
+            return;
+        }
+        if (k === 10009 || k === 27 || k === 461) {
+            ev.preventDefault();
+            back();
+            return;
+        }
+        if (playing) { ev.preventDefault(); if(!repeat||k!==13)transportKey(k); return; }
+        if (pending) {
+            ev.preventDefault();
+            return;
+        }
+        if (choices.children.length) {
+            if (k === 37 || k === 39) {
+                ev.preventDefault();
+                var b = k === 37 ? f && f.previousElementSibling : f && f.nextElementSibling;
+                if (b && b.tagName === 'BUTTON')
+                    b.focus();
+            }
+            return;
+        }
+        if(i===0&&k===65376){ev.preventDefault();search(1);return;}
+        if (i === 0 && k === 13) {
+            ev.preventDefault();
+            search(1);
+            return;
+        }
+        if (i === 0 && k !== 40 && !(k === 39 && input.selectionStart === input.value.length))
+            return;
+        if (inCat && i >= 0 && (k === 405 || k === 70 || k === 427 || k === 428))
+            return;
+        if (k === 405 || k === 70) {
+            ev.preventDefault();
+            if(!repeat)toggle();
+            return;
+        }
+        if (k === 427 || k === 428) {
+            ev.preventDefault();
+            if (mode === 'Hledání' && query && ((k === 427 && next) || (k === 428 && page > 1))) {
+                input.value = query;
+                search(page + (k === 427 ? 1 : -1),fromCat);
+            }
+            return;
+        }
+        if (k < 37 || k > 40)
+            return;
+        ev.preventDefault();
+        if (i >= 0) {
+            if (k === 40 && rows.length)
+                draw();
+            else if (k === 37 || k === 39)
+                tabs[Math.max(0, Math.min(tabs.length - 1, i + (k === 37 ? -1 : 1)))].focus();
+            return;
+        }
+        if (k === 38 && pos === 0) {
+            input.focus();
+            return;
+        }
+        pos += k === 38 ? -1 : k === 40 ? 1 : k === 37 ? -5 : 5;
+        draw();
+    }
+
+    d.addEventListener('keydown', function (e) { handleKey(e.keyCode, e.repeat, e); });
+    ['MediaPlay', 'MediaPause', 'MediaPlayPause', 'MediaStop', 'MediaFastForward', 'MediaRewind', 'ChannelUp', 'ChannelDown', 'ColorF2Yellow', 'ColorF3Blue', 'ColorF0Red','ColorF1Green','Info'].forEach(function (k) { try {
+        w.tizen.tvinputdevice.registerKey(k);
+    }
+    catch (e) { } });
+    d.addEventListener('visibilitychange', function () { if (d.hidden && playing)
+        stop(); });
+    var bootAt = Date.now();
+    var db = w.libraryData.slice(0, 4).concat([[], [], [], [], []]);
+    var ci = 0, cp = 0, inCat = false, fromCat = false, season = 1, episode = 1, part = 0, modal = '', maxP = 1080, extra = null, delay = 0, selected = null, year = '', fallbacks = [], normalFooter = el('footer').innerHTML;
+    var cat = el('#catalog'), titles = el('#titles'), pop = el('#pop'), summary = el('#summary'), limit = el('#limit');
+    var traktLoading = {}, traktErr = {}, traktLoaded = {};
+    var TAB_NAMES = ['Nejlepší filmy', 'Nejlepší seriály', 'Populární filmy', 'Populární seriály', '★ Moje oblíbené', 'Trakt: Rozkoukáno', 'Trakt: Oblíbené', 'Trakt: Watchlist', 'Trakt: Doporučené'];
+    try {
+        var stored = Number(localStorage.getItem('limit'));
+        if ([360, 480, 540, 720, 1080].indexOf(stored) >= 0)
+            maxP = stored;
+    }
+    catch (e) { }
+    function setLimit() { limit.textContent = 'Max. ' + maxP + 'p'; try {
+        localStorage.setItem('limit', String(maxP));
+    }
+    catch (e) { } }
+    setLimit();
+    function add(n, tag, text, id) { var a = d.createElement(tag); a.textContent = text; if (id)
+        a.id = id; n.appendChild(a); return a; }
+        function quiet() { clearTimeout(delay); if (extra) {
+            extra.onload = extra.onerror = null;
+            extra.abort();
+            extra = null;
+        } }
+        function leaveCat() { quiet(); cat.style.display = 'none'; inCat = false; msg.style.display = ''; list.style.display = ''; el('footer').innerHTML = normalFooter; }
+        function findLocalPoster(v) {
+            if (!v) return '';
+            var t1 = (v.n || '').toLowerCase(), t2 = (v.origTitle || '').toLowerCase();
+            for (var m = 0; m < 4; m++) for (var l = 0; l < db[m].length; l++) {
+                var it = db[m][l];
+                if (v.y && it.y && it.y !== v.y) continue;
+                var nm = (it.n || '').toLowerCase();
+                if ((t1 && nm === t1) || (t2 && nm === t2)) return it.i || '';
+            }
+            return '';
+        }
+        function details() {
+            quiet();
+            var v = db[ci][cp];
+            if (!v) return;
+            summary.innerHTML = '';
+            var cover = add(summary, 'div', 'PLAY.ER', 'cover'), info = add(summary, 'div', '', 'meta');
+            var h2 = add(info, 'h2', v.n);
+            var origLine = (v.origTitle && v.origTitle !== v.n) ? ('   ·   ' + v.origTitle) : '';
+            var score = add(info, 'span', (v.r ? '★ ' + v.r + '   ·   ' : '') + v.y + origLine);
+            var epLabel = (v.season && v.episode) ? ('   ·   S' + pad(v.season) + 'E' + pad(v.episode) + (v.epTitle ? ' — ' + v.epTitle : '')) : '';
+            add(info, 'div', (v.g || (v.series ? 'Seriál' : 'Film')) + epLabel);
+            var plotText = v.c ? ((ci < 5 && !v.traktIds) ? 'Tvůrci a obsazení  ·  ' + v.c : v.c) : (v.g || '');
+            var plot = add(summary, 'div', plotText, 'plot');
+            var hit = read('recentMatches').filter(function (x) { return x.u === v.u && Date.now() - x.when < 86400000; })[0];
+            var action = add(summary, 'strong', '');
+            if (ci === 5 && v.season && v.episode) {
+                action.innerHTML = '<b class="keycap">[ <b class="kwhite">OK</b> ]</b> POKRAČOVAT S' + pad(v.season) + 'E' + pad(v.episode) + (v.progress ? ' (' + v.progress + ' %)' : '');
+            } else if (ci === 5 && v.progress) {
+                action.innerHTML = '<b class="keycap">[ <b class="kwhite">OK</b> ]</b> POKRAČOVAT (' + v.progress + ' %)';
+            } else {
+                action.innerHTML = series(v) ? '<b class="keycap">[ <b class="kwhite">OK</b> ]</b> VYBRAT ŘADU A DÍL' : '[ OK = VYHLEDAT NA SERVERU ]';
+            }
+            if (hit) action.appendChild(d.createTextNode('   ·   Poslední hledání: ' + hit.count));
+
+            function update(a) {
+                if (a.plot) plot.textContent = a.plot;
+                if (a.rating && !v.r) score.textContent = '★ ' + a.rating + '   ·   ' + v.y;
+                if (a.alt) v.alt = a.alt;
+            }
+            var cache = read('plots'), old = cache.filter(function (a) { return a.u === v.u; })[0];
+            if (old) update(old);
+
+            delay = w.setTimeout(function () {
+                var csfdImg = v.i || findLocalPoster(v);
+                var imgUrl = csfdImg ? ('https://image.pmgstatic.com' + csfdImg) : (v.poster || '');
+                if (imgUrl) {
+                    var img = new Image();
+                    img.onload = function () { cover.innerHTML = ''; cover.appendChild(img); };
+                    img.src = imgUrl;
+                }
+                if (v.traktIds && typeof trakt !== 'undefined') {
+                    trakt.getCzTranslation(v, function (tr) {
+                        if (!tr || !inCat || db[ci][cp] !== v) return;
+                        if (tr.title && tr.title !== v.n) {
+                            v.csTitle = tr.title;
+                            v.n = tr.title;
+                            h2.textContent = tr.title;
+                            score.textContent = (v.r ? '★ ' + v.r + '   ·   ' : '') + v.y + (v.origTitle && v.origTitle !== tr.title ? '   ·   ' + v.origTitle : '');
+                            var curBtn = titles.children[cp % 7];
+                            if (curBtn && curBtn.lastChild && curBtn.lastChild.nodeType === 3) {
+                                curBtn.lastChild.nodeValue = (cp + 1) + '.  ' + tr.title;
+                            }
+                        }
+                        if (tr.overview) {
+                            v.c = tr.overview;
+                            plot.textContent = tr.overview;
+                        }
+                    });
+                    return;
+                }
+                if (old || (v.u && v.u.indexOf('/film/') !== 0))
+                    return;
+                var x = extra = new XMLHttpRequest();
+                try {
+                    x.open('GET', 'https://www.csfd.cz' + v.u, true);
+                    x.timeout = 9000;
+                    x.onload = function () {
+                        if (x !== extra || x.status !== 200)
+                            return;
+                        extra = null;
+                        var html = x.responseText, desc = /<div class="plot-(?:full hidden|preview)">\s*<p>([\s\S]*?)(?:<em|<\/p>)/.exec(html), rate = /class="film-rating-average">\s*(\d+%)/.exec(html), orig = /class="flag" title="(?:USA|Velká Británie)"[^>]*>\s*([^<\n]+)/.exec(html);
+                        var s = desc ? decodeEntities(desc[1].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim() : '';
+                        var data = { u: v.u, plot: s.length > 208 ? s.slice(0, 205).replace(/\s+\S*$/, '') + '…' : s, rating: rate ? rate[1] : '', alt: orig ? decodeEntities(orig[1].trim()) : '' };
+                        if (s || rate || orig) {
+                            cache.unshift(data);
+                            save('plots', cache);
+                            update(data);
+                        }
+                    };
+                    x.send();
+                }
+                catch (e) { }
+            }, 650);
+        }
+
+        function loadTraktTab(tabIdx, force) {
+            if (typeof trakt === 'undefined') return;
+            if (traktLoading[tabIdx]) return;
+            if (tabIdx !== 8 && !trakt.isSignedIn()) {
+                traktErr[tabIdx] = 'Pro zobrazení tohoto seznamu připoj svůj účet Trakt.tv telefonem.';
+                if (inCat && ci === tabIdx) showCat();
+                return;
+            }
+            if (tabIdx === 8 && !trakt.hasKeys()) {
+                traktErr[tabIdx] = 'Pro zobrazení doporučení zadej Trakt API klíče nebo se přihlas.';
+                if (inCat && ci === tabIdx) showCat();
+                return;
+            }
+            traktLoading[tabIdx] = true;
+            if (force) traktLoaded[tabIdx] = false;
+            traktErr[tabIdx] = '';
+            if (inCat && ci === tabIdx) showCat();
+            var fn = tabIdx === 5 ? trakt.loadInProgress : (tabIdx === 6 ? trakt.loadFavorites : (tabIdx === 7 ? trakt.loadWatchlist : trakt.loadRecommended));
+            fn(!!force, function (err, items) {
+                traktLoading[tabIdx] = false;
+                traktLoaded[tabIdx] = true;
+                if (err && (!items || !items.length)) {
+                    traktErr[tabIdx] = err.error || 'Nepodařilo se načíst seznam z Trakt.tv.';
+                } else {
+                    traktErr[tabIdx] = '';
+                    db[tabIdx] = items || [];
+                }
+                if (inCat && ci === tabIdx && !modal && !traktUI.visible()) {
+                    if (force) cp = 0;
+                    showCat();
+                }
+            });
+        }
+
+        function showCat() {
+            cancel();
+            if (ci >= 5 && !db[ci].length && !traktLoading[ci] && !traktErr[ci] && !traktLoaded[ci]) {
+                loadTraktTab(ci, false);
+            }
+            cp=Math.max(0,Math.min(cp,db[ci].length-1));
+            tvTitle='';clearTimeout(waiting);inCat = true;
+            fromCat = false;
+            bar.style.display = '';
+            cat.style.display = 'block';
+            msg.style.display = list.style.display = el('#empty').style.display = 'none';
+            choices.innerHTML = '';
+            titles.innerHTML = '';
+            var favWord = ci === 7 ? 'ODEBRAT Z WATCHLISTU' : '★ OBLÍBENÉ';
+            el('footer').innerHTML='<b class="keycap">[ ← → ]</b> SEZNAM　 <b class="keycap">[ ↑ ↓ ]</b> TITUL　 <b class="keycap">[ OK ]</b> VYBRAT　 <b class="keycap">[ <b class="kyellow">'+favWord+'</b> ]</b>　 <b class="keycap">[ INFO ]</b> ÚČET　 <b class="keycap">[ ZPĚT ]</b> MENU　 <b class="keycap">[ <b class="kred">IPTV.ER</b> ]</b>';
+            if(ci!==4||read('fav').length)el('footer').innerHTML+='　<b class="keycap">[ <b class="kgreen">'+(ci===4?'STARÁ VIDEA':'OBNOVIT')+'</b> ]</b>';
+            var a = db[ci], nav = el('#types');
+            nav.innerHTML = '';
+            add(nav, 'small', (ci >= 5 ? 'Trakt' : 'ČSFD') + '   ·   ' + (a.length?cp + 1:0) + ' / ' + a.length);
+            var tabStart = Math.max(0, Math.min(ci - 2, TAB_NAMES.length - 5));
+            if (tabStart > 0) add(nav, 'b', '‹').onclick = function () { ci = Math.max(0, ci - 1); cp = 0; showCat(); };
+            TAB_NAMES.slice(tabStart, tabStart + 5).forEach(function (n, offsetIdx) {
+                var idx = tabStart + offsetIdx;
+                var t = add(nav, 'b', n);
+                if (idx === ci) t.className = idx >= 5 ? 'traktOn' : 'on';
+                t.onclick = function () { ci = idx; cp = 0; showCat(); };
+            });
+            if (tabStart + 5 < TAB_NAMES.length) add(nav, 'b', '›').onclick = function () { ci = Math.min(TAB_NAMES.length - 1, ci + 1); cp = 0; showCat(); };
+
+            if (ci >= 5 && !a.length) {
+                quiet(); summary.innerHTML = '';
+                add(summary, 'h2', TAB_NAMES[ci]);
+                if (traktLoading[ci]) {
+                    add(summary, 'p', 'Načítám data z Trakt.tv…');
+                    var waitBtn = add(titles, 'button', 'Načítám z Trakt.tv…');
+                    waitBtn.className = 'nofav';
+                    waitBtn.focus();
+                    return;
+                }
+                if ((ci !== 8 && !trakt.isSignedIn()) || (ci === 8 && !trakt.hasKeys())) {
+                    add(summary, 'p', traktErr[ci] || 'Připoj Trakt.tv účet pomocí QR kódu v telefonu. Všechny oblíbené položky z telefonu pak uvidíš přímo zde.');
+                    var conn = add(titles, 'button', 'Připojit Trakt.tv telefonem (QR / kód)');
+                    conn.className = 'nofav';
+                    conn.onclick = function () { traktUI.open(); };
+                    conn.focus();
+                    return;
+                }
+                add(summary, 'p', traktErr[ci] || 'V tomto seznamu zatím nic není. Přidej si filmy nebo seriály na Trakt.tv v telefonu nebo stiskni zelené tlačítko pro obnovení.');
+                var ref = add(titles, 'button', traktErr[ci] ? 'Zkusit znovu načíst z Trakt.tv' : 'Obnovit seznam z Trakt.tv');
+                ref.className = 'nofav';
+                ref.onclick = function () { loadTraktTab(ci, true); };
+                ref.focus();
+                return;
+            }
+            if(!a.length){
+                quiet();summary.innerHTML='';add(summary,'h2','Moje oblíbené');add(summary,'p','Vyber v katalogu ČSFD film nebo seriál a stiskni žluté tlačítko. Titul se uloží přímo v TV.');
+                if(read('fav').length)add(summary,'p','[ ZELENÉ ] Původní uložená videa');
+                var empty=add(titles,'button','Otevřít katalog ČSFD');empty.className='nofav';empty.onclick=function(){ci=0;cp=0;showCat();};empty.focus();return;
+            }
+            var start = Math.floor(cp / 7) * 7;
+            a.slice(start, start + 7).forEach(function (v, i) {
+                var b = add(titles, 'button', '');
+                if(ci < 5 && storedTitle(v))b.className='star';
+                var tagTxt = '';
+                if (ci === 5) {
+                    if (v.series && v.season && v.episode) tagTxt = 'S' + pad(v.season) + 'E' + pad(v.episode) + (v.progress ? ' · ' + v.progress + '%' : ' · Další');
+                    else if (v.progress) tagTxt = v.progress + '% · ' + v.y;
+                    else tagTxt = v.y;
+                } else {
+                    tagTxt = (series(v) ? 'Seriál · ' : '') + v.y;
+                }
+                add(b, 'small', tagTxt);
+                b.appendChild(d.createTextNode((start + i + 1) + '.  ' + v.n));
+                b.onclick = function () {
+                    if (cp !== start + i) { cp = start + i; showCat(); }
+                    else pick();
+                };
+            });
+            titles.children[cp - start].focus();
+            details();
+        }
+        function pad(n) { return (n < 10 ? '0' : '') + n; }
+        function closePop() { pop.style.display = 'none'; pop.innerHTML = ''; var was = modal; modal = ''; if (was === 'limit')
+            limit.focus();
+            else if (titles.children[cp % 7])
+                titles.children[cp % 7].focus();
+            else tabs[6].focus(); }
+            function limitMenu() {
+                modal = 'limit';
+                pop.innerHTML = '';
+                pop.style.display = 'block';
+                add(pop, 'h2', 'Maximální rozlišení');
+                [360, 480, 540, 720, 1080].forEach(function (n) { var b = add(pop, 'button', n + 'p'); b.onclick = function () { maxP = n; setLimit(); closePop(); }; if (n === maxP)
+                b.focus(); });
+                add(pop, 'p', 'Přehrávání začne v nejvyšší dostupné kvalitě do zvoleného limitu.');
+            }
+            function episodeMenu() {
+                modal = 'episode';
+                pop.innerHTML = '';
+                pop.style.display = 'block';
+                add(pop, 'h2', selected.n);
+                ['Řada  ' + pad(season), 'Díl  ' + pad(episode), 'Vyhledat', 'Celý seriál'].forEach(function (t, i) { var b = add(pop, 'button', t); b.onclick = function () { if (i < 2) {
+                    part = i;
+                    if (i === 0) {
+                        season++;
+                        episode = 1;
+                    }
+                    else
+                        episode++;
+                    episodeMenu();
+                }
+                else {
+                    closePop();
+                    lookup(i === 2);
+                } }; if (i === part)
+                b.focus(); });
+                add(pop, 'p', '').innerHTML='<b class="keycap">[ <b class="kwhite">← →</b> ]</b> VÝBĚR POLE　 <b class="keycap">[ <b class="kwhite">↑ ↓</b> ]</b> ZMĚNA ČÍSLA　 <b class="keycap">[ <b class="kwhite">OK</b> ]</b> POTVRDIT';
+            }
+            function pick() {
+                var v = db[ci][cp];
+                if(!v){ci=0;cp=0;showCat();return;}
+                selected = v;
+                if (ci === 5 && v.season && v.episode) {
+                    season = v.season;
+                    episode = v.episode;
+                    pendingResumePct = v.progress || 0;
+                    lookup(true);
+                    return;
+                }
+                pendingResumePct = (ci === 5 && v.progress) ? v.progress : 0;
+                if (series(v)) {
+                    season = episode = 1;
+                    var a = read('episodes').filter(function (x) { return x.u === v.u; })[0];
+                    if (a) {
+                        season = a.s;
+                        episode = a.e;
+                    }
+                    part = 2;
+                    episodeMenu();
+                    if (!a && v.traktIds && v.traktIds.trakt && typeof trakt !== 'undefined' && trakt.isSignedIn()) {
+                        trakt.getShowNextEpisode(v.traktIds.trakt, function (ne) {
+                            if (modal === 'episode' && selected === v && ne && ne.season && ne.number) {
+                                season = ne.season;
+                                episode = ne.number;
+                                episodeMenu();
+                            }
+                        });
+                    }
+                }
+                else
+                    lookup(false);
+            }
+            function lookup(ep) {
+                var v = selected, tag = ep ? ' S' + pad(season) + 'E' + pad(episode) : '';
+                var primaryTitle = v.csTitle || v.n;
+                year = series(v) ? '' : v.y;
+                fallbacks = [];
+                if (ep) {
+                    var a = read('episodes').filter(function (x) { return x.u !== v.u; });
+                    a.unshift({ u: v.u, s: season, e: episode });
+                    save('episodes', a);
+                    fallbacks.push(primaryTitle + ' ' + season + 'x' + pad(episode));
+                }
+                if (v.origTitle && v.origTitle !== primaryTitle) {
+                    fallbacks.push(v.origTitle + tag);
+                    if (ep) fallbacks.push(v.origTitle + ' ' + season + 'x' + pad(episode));
+                }
+                if (v.alt && v.alt !== primaryTitle && v.alt !== v.origTitle)
+                    fallbacks.push(v.alt + tag);
+                if (!ep && primaryTitle.indexOf(':') > 0)
+                    fallbacks.push(primaryTitle.split(':')[0]);
+                leaveCat();
+                fromCat = true;
+                rows = [];
+                list.innerHTML = '';
+                input.value = primaryTitle + tag;
+                tabs[1].focus();
+                search(1, true);
+            }
+            function catKey(k, f, i) {
+                if (modal) {
+                    if (k === 27 || k === 10009 || k === 461) {
+                        closePop();
+                        return true;
+                    }
+                    if (k === 13) {
+                        f.click();
+                        return true;
+                    }
+                    if (modal === 'episode') {
+                        if (k === 37 || k === 39)
+                            part = (part + (k === 37 ? 3 : 1)) % 4;
+                        if (k === 38 || k === 40) {
+                            var inc = k === 38 ? 1 : -1;
+                            if (part === 0) {
+                                season = Math.max(1, Math.min(99, season + inc));
+                                episode = 1;
+                            }
+                            else {
+                                episode = Math.max(1, Math.min(999, episode + inc));
+                                part = 1;
+                            }
+                        }
+                        episodeMenu();
+                    }
+                    else if (k === 37 || k === 39) {
+                        var a = pop.querySelectorAll('button'), j = Array.prototype.indexOf.call(a, f);
+                        a[Math.max(0, Math.min(4, j + (k === 37 ? -1 : 1)))].focus();
+                    }
+                    return true;
+                }
+                if (k === 406) {
+                    if(ci===4){ci=0;cp=0;}showCat();
+                    return true;
+                }
+                if(inCat&&i<0&&(k===405||k===70)){toggle();return true;}
+                if (inCat && k === 404) {
+                    if(ci===4){if(read('fav').length)local('fav');else hint('Žlutým tlačítkem přidáš nebo odebereš titul.');return true;}
+                    if(ci>=5){loadTraktTab(ci,true);return true;}
+                    refreshList();
+                    return true;
+                }
+                if (!inCat)
+                    return false;
+                if (k === 27 || k === 10009 || k === 461) {
+                    if (i < 0) {
+                        tabs[6].focus();
+                    }
+                    else {
+                        try {
+                            returnTV();
+                        }
+                        catch (e) { }
+                    }
+                    return true;
+                }
+                if (i >= 0) {
+                    if (k === 40) {
+                        var bt = titles.children[cp % 7] || titles.children[0];
+                        if (bt) bt.focus();
+                        return true;
+                    }
+                    return false;
+                }
+                if (k === 13) {
+                    if (ci >= 5 && !db[ci].length && f && f.onclick) { f.click(); return true; }
+                    pick();
+                    return true;
+                }
+                if (k === 37 || k === 39) {
+                    ci = (ci + (k === 37 ? (TAB_NAMES.length - 1) : 1)) % TAB_NAMES.length;
+                    cp = 0;
+                    showCat();
+                    return true;
+                }
+                if (k === 38 && cp === 0) {
+                    tabs[6].focus();
+                    return true;
+                }
+                if (k === 38 || k === 40 || k === 427 || k === 428) {
+                    if (db[ci].length) {
+                        cp = Math.max(0, Math.min(db[ci].length - 1, cp + (k === 38 ? -1 : k === 40 ? 1 : k === 427 ? 7 : -7)));
+                        showCat();
+                    }
+                }
+                return true;
+            }
+            function refreshList() {
+                var which = ci, base = 'https://www.csfd.cz/zebricky/' + (ci % 2 ? 'serialy' : 'filmy') + '/' + (ci < 2 ? 'nejlepsi' : 'nejoblibenejsi') + '/', out = [];
+                hint('Obnovuji žebříček ČSFD…');
+                function fail() { hint('ČSFD se nepodařilo načíst. Ponechán uložený žebříček.'); }
+                function fetchPage(n) {
+                    var x = new XMLHttpRequest();
+                    try {
+                        x.open('GET', base + (n ? '?from=100' : ''), true);
+                        x.timeout = 14000;
+                        x.onerror = x.ontimeout = fail;
+                        x.onload = function () {
+                            if (x.status !== 200)
+                                return fail();
+                            var a = x.responseText.split('<article id="highlight-').slice(1);
+                            if (a.length < 20)
+                                return fail();
+                            a.forEach(function (text) {
+                                var b = text.split('</article>')[0];
+                                function part(re) { var m = re.exec(b); return m ? decodeEntities(m[1].trim()) : ''; }
+                                var u = part(/href="(\/film\/[^"]+\/prehled\/)"/), name = part(/title="([^"]+)"/);
+                                if (!u || !name || out.some(function (t) { return t.u === u; }))
+                                    return;
+                                    out.push({ u: u, n: name, y: part(/class="info">\((\d{4})/), r: part(/rating-average [^"]+">([\d.,]+%)/), g: part(/class="bullet"><\/span>([^<]+)/), i: part(/image\.pmgstatic\.com(\/cache\/resized\/w180h255\/[^ "]+)/), c: part(/href="\/tvurce\/[^"]+">([^<]+)/) });
+                            });
+                                    if (which < 2 && !n)
+                                        return fetchPage(1);
+                            if (out.length < 50)
+                                return fail();
+                            db[which] = out;
+                            try {
+                                localStorage.setItem('chart' + which, JSON.stringify(out));
+                            }
+                            catch (e) { }
+                            if (typeof trakt !== 'undefined' && trakt.syncCsfd) {
+                                trakt.syncCsfd({ charts: db.slice(0, 4) });
+                            }
+                            if (inCat && which === ci && !modal && !ptLogin.visible() && !traktUI.visible()) {
+                                cp = 0;
+                                showCat();
+                            }
+                            if (!playing)
+                                hint('Žebříček aktualizován · ' + out.length + ' titulů');
+                        };
+                        x.send();
+                    }
+                    catch (e) {
+                        fail();
+                    }
+                }
+                fetchPage(0);
+            }
+
+            // ---- Remote & Yatse Share Handler ----
+            function runRemoteCmd(cmd) {
+                if (!cmd || !cmd.action) return;
+                if (cmd.action === 'key') {
+                    handleKey(cmd.code, false, null);
+                    if (typeof trakt !== 'undefined' && trakt.pushState) trakt.pushState();
+                    return;
+                }
+                if (cmd.action === 'notice' && cmd.text) {
+                    hint(cmd.text);
+                    return;
+                }
+                if (cmd.action === 'nav' && cmd.target === 'iptv') {
+                    return returnTV();
+                }
+                if (cmd.action === 'tune' && cmd.key) {
+                    try { localStorage.setItem('remoteTune', JSON.stringify(cmd)); } catch (e) {}
+                    if (typeof trakt !== 'undefined' && trakt.stopRemote) trakt.stopRemote();
+                    ptLogin.stop();
+                    if (playing) stop();
+                    location.replace('index.html#remote=1');
+                    return;
+                }
+                if (cmd.action === 'seek_pct' && playing && ready) {
+                    seek(0, Math.max(0, Math.min(1, (Number(cmd.pct) || 0) / 100)));
+                    return;
+                }
+                if (cmd.action === 'seek_sec' && playing && ready) {
+                    var a = values();
+                    if (a.len > 0) seek(0, Math.max(0, Math.min(1, (Number(cmd.sec) || 0) / a.len)));
+                    return;
+                }
+                if (cmd.action === 'play_url' && cmd.url) {
+                    if (playing) stop();
+                    if (ptLogin.visible()) ptLogin.stop();
+                    if (traktUI.visible()) traktUI.close();
+                    if (modal) closePop();
+                    leaveCat();
+                    fromCat = false;
+                    rows = [{ title: cmd.title || 'Stream', href: cmd.url, thumb: '' }];
+                    pos = 0;
+                    play(cmd.url);
+                    return;
+                }
+                if (cmd.action === 'search' && cmd.title) {
+                    if (playing) stop();
+                    if (traktUI.visible()) traktUI.close();
+                    if (modal) closePop();
+                    leaveCat();
+                    el('#empty').style.display = 'none';
+                    fromCat = true;
+                    pendingResumePct = 0;
+                    var isSer = !!cmd.isSeries;
+                    season = cmd.season || 1;
+                    episode = cmd.episode || 1;
+                    var hasEp = isSer && cmd.season && cmd.episode;
+                    var tag = hasEp ? (' S' + pad(season) + 'E' + pad(episode)) : '';
+                    selected = {
+                        u: '/remote/' + Date.now(),
+                                      n: cmd.title,
+                                      origTitle: cmd.altTitle || cmd.title,
+                                      alt: cmd.altTitle || '',
+                                      y: cmd.year || '',
+                                      series: isSer,
+                                      traktIds: cmd.traktIds || null
+                    };
+                    year = isSer ? '' : (cmd.year || '');
+                    fallbacks = [];
+                    if (hasEp) fallbacks.push(cmd.title + ' ' + season + 'x' + pad(episode));
+                    if (cmd.altTitle && cmd.altTitle !== cmd.title) {
+                        fallbacks.push(cmd.altTitle + tag);
+                        if (hasEp) fallbacks.push(cmd.altTitle + ' ' + season + 'x' + pad(episode));
+                    }
+                    if (!hasEp && cmd.title.indexOf(':') > 0) fallbacks.push(cmd.title.split(':')[0]);
+                    rows = [];
+                    list.innerHTML = '';
+                    input.value = cmd.title + tag;
+                    msg.textContent = 'Načítám z telefonu…';
+                    tabs[1].focus();
+                    search(1, true);
+                }
+            }
+
+            for (var z = 0; z < 4; z++) {
+                var saved = read('chart' + z);
+                if (saved.length >= 50)
+                    db[z] = saved;
+            }
+            db[4]=read('csfdFav').filter(function(v){return v&&typeof v.n==='string'&&/^\/film\//.test(v.u);});
+            if (typeof trakt !== 'undefined' && trakt.syncCsfd) {
+                setTimeout(function () {
+                    trakt.syncCsfd({ charts: db.slice(0, 4), favs: db[4] });
+                }, 1200);
+            }
+            tabs[6].onclick = function(){if(ci===4){ci=0;cp=0;}showCat();};
+            limit.onclick = limitMenu;
+            paintTraktHeader();
+            var incoming=location.hash.match(/^#(live|list|trakt|remote)=(.*)$/),tvTitle='',waiting=0;
+            function returnTV(){
+                ptLogin.stop();
+                if(typeof trakt!=='undefined'){trakt.stopDeviceAuth();if(trakt.stopRemote)trakt.stopRemote();}
+                clearTimeout(waiting);cancel();quiet();
+                if(playing)stop();
+                location.replace('index.html'+(incoming&&incoming[1]==='live'?'#live':'#list'));
+            }
+            el('#tvSwitch').onclick=returnTV;
+            if(incoming&&incoming[1]!=='trakt'&&incoming[1]!=='remote')try{tvTitle=decodeURIComponent(incoming[2]).trim().slice(0,100)}catch(e){}
+            ptLogin.start();
+
+            if (typeof trakt !== 'undefined' && trakt.startRemote) {
+                trakt.startRemote({
+                    getState: function () {
+                        var a = playing ? values() : { t: 0, len: 0, paused: false };
+                        return {
+                            page: 'play',
+                            playing: playing,
+                            paused: a.paused,
+                            title: (rows[pos] && rows[pos].title) || query || '',
+                                  show: (selected && selected.n) || '',
+                                  time: Math.round(a.t),
+                                  duration: Math.round(a.len),
+                                  channel: '',
+                                  channelKey: ''
+                        };
+                    },
+                    onCmd: runRemoteCmd
+                });
+            }
+
+            var pendingRemote = null;
+            if (incoming && incoming[1] === 'remote') {
+                try {
+                    pendingRemote = JSON.parse(localStorage.getItem('remoteLaunch') || 'null');
+                    localStorage.removeItem('remoteLaunch');
+                } catch (e) {}
+            }
+
+            if (pendingRemote) {
+                runRemoteCmd(pendingRemote);
+            } else if(incoming&&incoming[1]==='trakt'){
+                showCat();
+                traktUI.open();
+            } else if(!tvTitle)showCat();
+            else{
+                leaveCat();el('#empty').style.display='none';fromCat=true;
+                var cleaned=tvTitle.replace(/\s*\((?:\d{1,4}(?:\/\d+)?|repríza|opakování|premiéra)\)\s*$/i,'').trim()||tvTitle;
+                var noEp=cleaned.replace(/\s+S\d{1,2}E\d{1,3}$/i,'').trim();
+                var noRoman=noEp.replace(/\s+[IVXLCDM]{1,5}\.?$/,'').trim();
+                var dashBase=noEp.split(/\s+[–-]\s+/)[0].trim();
+                input.value=cleaned;msg.textContent='Načítám pořad z IPTV.ER…';tabs[1].focus();
+                if(noEp&&noEp!==cleaned)fallbacks.push(noEp);
+                if(noRoman&&noRoman!==noEp&&fallbacks.indexOf(noRoman)<0)fallbacks.push(noRoman);
+                if(noEp.indexOf(':')>1&&fallbacks.indexOf(noEp.split(':')[0].trim())<0)fallbacks.push(noEp.split(':')[0].trim());
+                if(dashBase&&dashBase!==noEp&&fallbacks.indexOf(dashBase)<0)fallbacks.push(dashBase);
+                if(cleaned!==tvTitle&&fallbacks.indexOf(tvTitle)<0)fallbacks.push(tvTitle);
+                for(var m=0;m<4;m++)for(var l=0;l<db[m].length;l++){
+                    if((db[m][l].n.toLowerCase()===noEp.toLowerCase()||(noRoman&&db[m][l].n.toLowerCase()===noRoman.toLowerCase()))&&!selected){selected=db[m][l];ci=m;cp=l;if(m%2===0)year=selected.y}
+                }
+                search(1,true);
+            }
+})();

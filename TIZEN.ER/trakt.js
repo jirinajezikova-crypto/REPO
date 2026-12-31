@@ -1,0 +1,1174 @@
+'use strict';
+// Trakt.tv API v2 + LAN Proxy + Device OAuth + QR + Remote Bridge (ES5 for Tizen 2.3)
+var TRAKT_CLIENT_ID = 'gU_-4K9PZ16ucM0hDbXa_y_Yy9wWPLI8xL7rUync24o';
+var TRAKT_CLIENT_SECRET = '';
+var TRAKT_REDIRECT_URI = 'http://localhost';
+var TRAKT_LAN_PROXY = '';
+
+var trakt = (function () {
+    var API_URL = 'https://api.trakt.tv';
+    var AUTH_URL = 'https://auth.trakt.tv';
+    var ALT_REDIRECT = 'urn:ietf:wg:oauth:2.0:oob';
+    var DEFAULT_LAN = 'http://192.168.200.100:58082';
+
+    function getLanBase() {
+        var b = (typeof LAN_EPG_BASE === 'string' && LAN_EPG_BASE) ? LAN_EPG_BASE : DEFAULT_LAN;
+        return b.replace(/\/+$/, '');
+    }
+
+    function readJson(k, def) {
+        try {
+            var s = localStorage.getItem(k);
+            return s ? (JSON.parse(s) || def) : def;
+        } catch (e) {
+            return def;
+        }
+    }
+    function writeJson(k, v) {
+        try {
+            if (v === null || v === undefined) localStorage.removeItem(k);
+            else localStorage.setItem(k, JSON.stringify(v));
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+    function extend(a, b) {
+        var o = {}, k;
+        for (k in a) if (Object.prototype.hasOwnProperty.call(a, k)) o[k] = a[k];
+        for (k in b) if (Object.prototype.hasOwnProperty.call(b, k)) o[k] = b[k];
+        return o;
+    }
+
+    function getAppCfg() {
+        var saved = readJson('traktApp', {});
+        var lan = getLanBase();
+        var defaultProxy = lan ? (lan + '/trakt') : '';
+        return {
+            clientId: (saved.clientId || TRAKT_CLIENT_ID || '').trim(),
+             clientSecret: (saved.clientSecret || TRAKT_CLIENT_SECRET || '').trim(),
+             redirectUri: (saved.redirectUri || TRAKT_REDIRECT_URI || 'http://localhost').trim(),
+             proxyBase: (saved.proxyBase || TRAKT_LAN_PROXY || defaultProxy).trim().replace(/\/+$/, '')
+        };
+    }
+    function saveAppCfg(cfg) {
+        var cur = readJson('traktApp', {});
+        if (cfg.clientId !== undefined) cur.clientId = String(cfg.clientId || '').trim();
+        if (cfg.clientSecret !== undefined) cur.clientSecret = String(cfg.clientSecret || '').trim();
+        if (cfg.redirectUri !== undefined) cur.redirectUri = String(cfg.redirectUri || 'http://localhost').trim();
+            if (cfg.proxyBase !== undefined) cur.proxyBase = String(cfg.proxyBase || '').trim().replace(/\/+$/, '');
+            writeJson('traktApp', cur);
+    }
+
+    function loadLanConfig(cb) {
+        var cfg = getAppCfg();
+        syncSessionToServer();
+        if (cfg.clientId) return cb(cfg);
+        var base = getLanBase();
+        if (!base) return cb(cfg);
+        try {
+            var x = new XMLHttpRequest();
+            x.open('GET', base + '/trakt-config.json', true);
+            try { x.timeout = 4000; } catch (e) {}
+            x.onload = x.onerror = x.ontimeout = function () {
+                if (x.status === 200 && x.responseText) {
+                    try {
+                        var j = JSON.parse(x.responseText);
+                        if (j && j.client_id) {
+                            saveAppCfg({
+                                clientId: j.client_id || '',
+                                clientSecret: j.client_secret || '',
+                                redirectUri: j.redirect_uri || cfg.redirectUri,
+                                proxyBase: j.proxy_base || cfg.proxyBase
+                            });
+                        }
+                    } catch (e2) {}
+                }
+                cb(getAppCfg());
+            };
+            x.send();
+        } catch (e) {
+            cb(cfg);
+        }
+    }
+
+    function getAuth() {
+        return readJson('traktAuth', null);
+    }
+    function setAuth(a) {
+        writeJson('traktAuth', a);
+        syncSessionToServer(a);
+    }
+    function isSignedIn() {
+        var a = getAuth();
+        return !!(a && a.access_token);
+    }
+    function hasKeys() {
+        var c = getAppCfg();
+        return !!c.clientId;
+    }
+
+    var syncedOnce = false;
+    function syncSessionToServer(authObj) {
+        var base = getLanBase();
+        if (!base) return;
+        var a = authObj !== undefined ? authObj : getAuth();
+        if (authObj === undefined && syncedOnce) return;
+        syncedOnce = true;
+        var cfg = getAppCfg();
+        try {
+            var x = new XMLHttpRequest();
+            x.open('POST', base + '/trakt/session', true);
+            x.setRequestHeader('Content-Type', 'application/json');
+            try { x.timeout = 4000; } catch (e) {}
+            if (!a || !a.access_token) {
+                if (authObj === null) x.send('');
+                return;
+            }
+            x.send(JSON.stringify({
+                access_token: a.access_token,
+                refresh_token: a.refresh_token || '',
+                expires_in: a.expires_in || 86400,
+                created_at: a.created_at || Math.floor(Date.now() / 1000),
+                                  client_id: cfg.clientId,
+                                  client_secret: cfg.clientSecret || '',
+                                  redirect_uri: cfg.redirectUri || 'http://localhost',
+                                  username: a.username || '',
+                                  name: a.name || ''
+            }));
+        } catch (e) {}
+    }
+
+    var refreshing = false;
+    var refreshQueue = [];
+    var lanDisabled = false;
+
+    function buildUrl(kind, path, directOnly) {
+        var cfg = getAppCfg();
+        if (!directOnly && !lanDisabled && cfg.proxyBase) {
+            return cfg.proxyBase + '/' + kind + path;
+        }
+        return (kind === 'auth' ? AUTH_URL : API_URL) + path;
+    }
+
+    function rawRequest(opts, cb) {
+        var cfg = getAppCfg();
+        if (!cfg.clientId) return cb({ status: 0, error: 'Chybí Trakt Client ID' }, null);
+        var kind = opts.kind || 'api';
+        var method = opts.method || 'GET';
+        var path = opts.path || '/';
+        var body = opts.body ? JSON.stringify(opts.body) : null;
+        var needAuth = !!opts.auth;
+        var token = opts.token || (getAuth() && getAuth().access_token) || '';
+
+        function send(directOnly) {
+            var url = buildUrl(kind, path, directOnly);
+            var x;
+            try {
+                x = new XMLHttpRequest();
+                x.open(method, url, true);
+                try { x.timeout = opts.timeout || 15000; } catch (e) {}
+                x.setRequestHeader('Content-Type', 'application/json');
+                x.setRequestHeader('trakt-api-version', '2');
+                x.setRequestHeader('trakt-api-key', cfg.clientId);
+                if (token && (needAuth || opts.optionalAuth)) {
+                    x.setRequestHeader('Authorization', 'Bearer ' + token);
+                }
+                x.onerror = x.ontimeout = function () {
+                    if (!directOnly && cfg.proxyBase) {
+                        lanDisabled = true;
+                        return send(true);
+                    }
+                    cb({ status: 0, error: 'Síťová chyba spojení' }, null);
+                };
+                x.onload = function () {
+                    if (!directOnly && x.status === 404 && url.indexOf('/trakt/') >= 0) {
+                        lanDisabled = true;
+                        return send(true);
+                    }
+                    var data = null;
+                    if (x.responseText) {
+                        try { data = JSON.parse(x.responseText); } catch (e) { data = x.responseText; }
+                    }
+                    cb(null, { status: x.status, data: data });
+                };
+                x.send(body);
+            } catch (e) {
+                cb({ status: 0, error: 'Požadavek selhal' }, null);
+            }
+        }
+        send(false);
+    }
+
+    function refreshToken(cb) {
+        refreshQueue.push(cb);
+        if (refreshing) return;
+        refreshing = true;
+
+        function finish(ok, err) {
+            refreshing = false;
+            var q = refreshQueue.slice();
+            refreshQueue = [];
+            for (var i = 0; i < q.length; i++) {
+                try { q[i](ok, err); } catch (e) {}
+            }
+        }
+
+        var auth = getAuth();
+        var cfg = getAppCfg();
+        if (!auth || !auth.refresh_token || !cfg.clientId) {
+            return finish(false, 'Chybí refresh token');
+        }
+
+        function attempt(redir, canRetryAlt) {
+            rawRequest({
+                kind: 'auth',
+                method: 'POST',
+                path: '/oauth/token',
+                body: (function () {
+                    var b = {
+                        refresh_token: auth.refresh_token,
+                        client_id: cfg.clientId,
+                        redirect_uri: redir,
+                        grant_type: 'refresh_token'
+                    };
+                    if (cfg.clientSecret) b.client_secret = cfg.clientSecret;
+                    return b;
+                }())
+            }, function (netErr, res) {
+                if (netErr) return finish(false, netErr.error);
+                if (res.status === 200 && res.data && res.data.access_token) {
+                    var nextAuth = extend(auth, {
+                        access_token: res.data.access_token,
+                        refresh_token: res.data.refresh_token || auth.refresh_token,
+                        expires_in: res.data.expires_in || 86400,
+                        created_at: res.data.created_at || Math.floor(Date.now() / 1000)
+                    });
+                    setAuth(nextAuth);
+                    if (redir !== cfg.redirectUri) saveAppCfg({ redirectUri: redir });
+                    return finish(true, null);
+                }
+                if (res.status === 400 && canRetryAlt) {
+                    var alt = redir === ALT_REDIRECT ? 'http://localhost' : ALT_REDIRECT;
+                    return attempt(alt, false);
+                }
+                if (res.status === 400 || res.status === 401) {
+                    setAuth(null);
+                }
+                finish(false, 'HTTP ' + res.status);
+            });
+        }
+        attempt(cfg.redirectUri || 'http://localhost', true);
+    }
+
+    function ensureToken(cb) {
+        var auth = getAuth();
+        if (!auth || !auth.access_token) return cb(false);
+        var now = Math.floor(Date.now() / 1000);
+        var exp = (auth.created_at || 0) + (auth.expires_in || 86400);
+        if (now >= exp - 600) {
+            return refreshToken(function (ok) { cb(ok); });
+        }
+        cb(true);
+    }
+
+    function api(method, path, body, opts, cb) {
+        if (typeof opts === 'function') { cb = opts; opts = {}; }
+        opts = opts || {};
+        var requireAuth = opts.auth !== false;
+        function exec() {
+            rawRequest({
+                kind: 'api',
+                method: method,
+                path: path,
+                body: body,
+                auth: requireAuth,
+                optionalAuth: !!opts.optionalAuth,
+                timeout: opts.timeout || 15000
+            }, function (netErr, res) {
+                if (netErr) return cb(netErr, null);
+                if (res.status === 401 && !opts._retried && getAuth() && getAuth().refresh_token) {
+                    return refreshToken(function (ok) {
+                        if (!ok) return cb({ status: 401, error: 'Vypršelo přihlášení Trakt.tv' }, null);
+                        opts._retried = true;
+                        exec();
+                    });
+                }
+                if (res.status >= 200 && res.status < 300) {
+                    return cb(null, res.data, res.status);
+                }
+                cb({ status: res.status, error: 'Trakt HTTP ' + res.status, data: res.data }, null);
+            });
+        }
+        if (requireAuth || (opts.optionalAuth && isSignedIn())) {
+            ensureToken(function (ok) {
+                if (requireAuth && !ok) return cb({ status: 401, error: 'Trakt.tv není přihlášen' }, null);
+                exec();
+            });
+        } else {
+            exec();
+        }
+    }
+
+    // ---- Device Code Flow ----
+    var pollTimer = 0;
+    var activeFlow = 0;
+
+    function stopDeviceAuth() {
+        activeFlow++;
+        clearTimeout(pollTimer);
+        pollTimer = 0;
+    }
+
+    function startDeviceAuth(onCode, onDone) {
+        stopDeviceAuth();
+        var flowId = activeFlow;
+        loadLanConfig(function (cfg) {
+            if (flowId !== activeFlow) return;
+            if (!cfg.clientId) return onDone(false, 'Nejprve vyplň Client ID.');
+            rawRequest({
+                kind: 'auth',
+                method: 'POST',
+                path: '/oauth/device/code',
+                body: { client_id: cfg.clientId }
+            }, function (netErr, res) {
+                if (flowId !== activeFlow) return;
+                if (netErr || !res || res.status !== 200 || !res.data || !res.data.device_code) {
+                    return onDone(false, netErr ? netErr.error : 'Nepodařilo se získat kód (HTTP ' + (res ? res.status : 0) + ')');
+                }
+                var d = res.data;
+                var intervalMs = Math.max(3, Number(d.interval) || 5) * 1000;
+                var expiresAt = Date.now() + (Number(d.expires_in) || 600) * 1000;
+                onCode(d, expiresAt);
+
+                function poll() {
+                    if (flowId !== activeFlow) return;
+                    if (Date.now() >= expiresAt) {
+                        return onDone(false, 'Platnost kódu vypršela. Zkus nový kód.');
+                    }
+                    rawRequest({
+                        kind: 'auth',
+                        method: 'POST',
+                        path: '/oauth/device/token',
+                        body: (function () {
+                            var b = { code: d.device_code, client_id: cfg.clientId };
+                            if (cfg.clientSecret) b.client_secret = cfg.clientSecret;
+                            return b;
+                        }())
+                    }, function (pErr, pRes) {
+                        if (flowId !== activeFlow) return;
+                        if (pErr) {
+                            pollTimer = setTimeout(poll, intervalMs);
+                            return;
+                        }
+                        if (pRes.status === 200 && pRes.data && pRes.data.access_token) {
+                            var authObj = {
+                                access_token: pRes.data.access_token,
+                                refresh_token: pRes.data.refresh_token || '',
+                                expires_in: pRes.data.expires_in || 86400,
+                                created_at: pRes.data.created_at || Math.floor(Date.now() / 1000),
+                               username: '',
+                               name: ''
+                            };
+                            setAuth(authObj);
+                            clearTraktListCache();
+                            api('GET', '/users/settings', null, { auth: true }, function (_uErr, uData) {
+                                if (uData && uData.user) {
+                                    authObj.username = uData.user.username || '';
+                                    authObj.name = uData.user.name || '';
+                                    setAuth(authObj);
+                                }
+                                onDone(true, authObj);
+                            });
+                            return;
+                        }
+                        if (pRes.status === 400) {
+                            pollTimer = setTimeout(poll, intervalMs);
+                            return;
+                        }
+                        if (pRes.status === 429) {
+                            intervalMs = Math.min(30000, intervalMs + 5000);
+                            pollTimer = setTimeout(poll, intervalMs);
+                            return;
+                        }
+                        if (pRes.status === 418) return onDone(false, 'Přihlášení bylo na telefonu zamítnuto.');
+                        if (pRes.status === 410 || pRes.status === 404 || pRes.status === 409) return onDone(false, 'Kód vypršel nebo byl již použit.');
+                        pollTimer = setTimeout(poll, intervalMs);
+                    });
+                }
+                pollTimer = setTimeout(poll, intervalMs);
+            });
+        });
+    }
+
+    function signOut(cb) {
+        stopDeviceAuth();
+        var auth = getAuth();
+        var cfg = getAppCfg();
+        if (auth && auth.access_token && cfg.clientId) {
+            var revBody = { token: auth.access_token, client_id: cfg.clientId };
+            if (cfg.clientSecret) revBody.client_secret = cfg.clientSecret;
+            rawRequest({ kind: 'auth', method: 'POST', path: '/oauth/revoke', body: revBody }, function () {});
+        }
+        setAuth(null);
+        clearTraktListCache();
+        if (cb) cb();
+    }
+
+    // ---- RAM-only list cache (prevents Tizen 2.3 localStorage/OOM freeze) ----
+    var memLists = {};
+    var memTrans = {};
+    for (var kIdx = 5; kIdx <= 8; kIdx++) {
+        try { localStorage.removeItem('traktList' + kIdx); } catch (re) {}
+    }
+
+    function clearTraktListCache() {
+        memLists = {};
+    }
+
+    var GENRE_CS = {
+        'action': 'Akční', 'adventure': 'Dobrodružný', 'animation': 'Animovaný', 'anime': 'Anime',
+        'comedy': 'Komedie', 'crime': 'Krimi', 'documentary': 'Dokumentární', 'drama': 'Drama',
+        'family': 'Rodinný', 'fantasy': 'Fantasy', 'history': 'Historický', 'horror': 'Horor',
+        'music': 'Hudební', 'musical': 'Muzikál', 'mystery': 'Mysteriózní', 'romance': 'Romantický',
+        'science-fiction': 'Sci-Fi', 'sci-fi': 'Sci-Fi', 'sport': 'Sportovní', 'sports': 'Sportovní',
+        'thriller': 'Thriller', 'war': 'Válečný', 'western': 'Western', 'biography': 'Životopisný'
+    };
+
+    function mapGenres(arr) {
+        if (!arr || !arr.length) return '';
+        var out = [];
+        for (var i = 0; i < arr.length && out.length < 3; i++) {
+            var g = String(arr[i]).toLowerCase();
+            out.push(GENRE_CS[g] || (g.charAt(0).toUpperCase() + g.slice(1)));
+        }
+        return out.join(', ');
+    }
+
+    function cleanIds(ids) {
+        var out = {};
+        if (!ids) return out;
+        if (ids.trakt) out.trakt = ids.trakt;
+        if (ids.slug) out.slug = ids.slug;
+        if (ids.imdb) out.imdb = ids.imdb;
+        if (ids.tmdb) out.tmdb = ids.tmdb;
+        if (ids.tvdb) out.tvdb = ids.tvdb;
+        return out;
+    }
+
+    function normalizeItem(type, media, extra) {
+        extra = extra || {};
+        var ids = cleanIds(media.ids);
+        var key = '/trakt/' + type + '/' + (ids.trakt || ids.slug || encodeURIComponent(media.title || 'x'));
+        var trans = memTrans[key];
+        var csTitle = extra.csTitle || (trans && trans.title) || '';
+        var overview = (trans && trans.overview) || media.overview || '';
+        return {
+            u: key,
+             n: csTitle || media.title || 'Neznámý titul',
+             origTitle: media.title || '',
+             csTitle: csTitle,
+             alt: media.title || '',
+             y: media.year ? String(media.year) : '',
+             r: media.rating ? Math.round(media.rating * 10) + '%' : '',
+             g: mapGenres(media.genres),
+             i: '',
+             poster: '',
+             c: overview ? (overview.length > 200 ? overview.slice(0, 197).replace(/\s+\S*$/, '') + '…' : overview) : '',
+             overview: overview,
+             series: type === 'show',
+             traktType: type,
+             traktIds: ids,
+             season: extra.season || 0,
+             episode: extra.episode || 0,
+             epTitle: extra.epTitle || '',
+             progress: extra.progress || 0,
+             playbackId: extra.playbackId || 0,
+             isNextEp: !!extra.isNextEp,
+             listedAt: extra.listedAt || ''
+        };
+    }
+
+    function getCzTranslation(item, cb) {
+        if (!item || !item.traktIds || !item.traktType) return cb(null);
+        if (item.csTitle && item.overview) return cb({ title: item.csTitle, overview: item.overview });
+        if (memTrans[item.u]) return cb(memTrans[item.u]);
+        var id = item.traktIds.slug || item.traktIds.trakt;
+        if (!id) return cb(null);
+        var endpoint = '/' + (item.traktType === 'show' ? 'shows' : 'movies') + '/' + encodeURIComponent(id) + '/translations/cs';
+        api('GET', endpoint, null, { auth: false }, function (err, data) {
+            if (err || !data || !data.length) return cb(null);
+            var t = data[0];
+            var res = {
+                title: (t.title || '').trim(),
+            overview: (t.overview || '').replace(/\s+/g, ' ').trim()
+            };
+            if (res.overview.length > 200) res.overview = res.overview.slice(0, 197).replace(/\s+\S*$/, '') + '…';
+            memTrans[item.u] = res;
+            cb(res);
+        });
+    }
+
+    function getShowNextEpisode(showId, cb) {
+        if (!isSignedIn() || !showId) return cb(null);
+        api('GET', '/shows/' + encodeURIComponent(showId) + '/progress/watched?hidden=false&specials=false&count_specials=false', null, { auth: true }, function (err, data) {
+            if (err || !data || !data.next_episode) return cb(null);
+            cb(data.next_episode);
+        });
+    }
+
+    function loadViaLanServer(tab, force, cb) {
+        var base = getLanBase();
+        if (!base || lanDisabled) return cb(false, null, null);
+        syncSessionToServer();
+        try {
+            var x = new XMLHttpRequest();
+            x.open('GET', base + '/trakt/list?tab=' + tab + '&force=' + (force ? '1' : '0'), true);
+            try { x.timeout = 20000; } catch (e) {}
+            x.onerror = x.ontimeout = function () {
+                cb(false, { status: 0, error: 'Server nedostupný' }, null);
+            };
+            x.onload = function () {
+                if (x.status === 404) return cb(false, null, null);
+                var data = null;
+                try { data = JSON.parse(x.responseText); } catch (e) {}
+                if (x.status === 200 && data && typeof data.length === 'number') {
+                    return cb(true, null, data);
+                }
+                if (x.status === 401) {
+                    return cb(true, { status: 401, error: (data && data.error) || 'Přihlas se k Trakt.tv' }, []);
+                }
+                cb(false, { status: x.status, error: 'Trakt HTTP ' + x.status }, null);
+            };
+            x.send();
+        } catch (e) {
+            cb(false, null, null);
+        }
+    }
+
+    function memValid(tab, ttlSec) {
+        var c = memLists[tab];
+        if (!c || !c.items) return null;
+        if ((Date.now() - c.at) / 1000 > ttlSec) return null;
+        return c.items;
+    }
+
+    function loadInProgress(force, cb) {
+        if (!isSignedIn()) return cb({ status: 401, error: 'Přihlas se k Trakt.tv' }, []);
+        if (!force) {
+            var m = memValid(5, 90);
+            if (m) return cb(null, m);
+        }
+        loadViaLanServer(5, force, function (handled, err, items) {
+            if (handled) {
+                if (!err) memLists[5] = { at: Date.now(), items: items };
+                return cb(err, items || []);
+            }
+            var doneCount = 0, pbMovies = [], pbEps = [], firstErr = null;
+            function finish() {
+                if (++doneCount < 2) return;
+                if (firstErr && !pbMovies.length && !pbEps.length) return cb(firstErr, []);
+                var out = [];
+                for (var i = 0; i < pbMovies.length; i++) {
+                    if (pbMovies[i].movie) out.push(normalizeItem('movie', pbMovies[i].movie, {
+                        progress: Math.round(pbMovies[i].progress || 0),
+                                                                  playbackId: pbMovies[i].id || 0,
+                                                                  listedAt: pbMovies[i].paused_at || ''
+                    }));
+                }
+                for (var j = 0; j < pbEps.length; j++) {
+                    var pe = pbEps[j];
+                    if (pe.show && pe.episode) out.push(normalizeItem('show', pe.show, {
+                        season: pe.episode.season,
+                        episode: pe.episode.number,
+                        epTitle: pe.episode.title || '',
+                        progress: Math.round(pe.progress || 0),
+                                                                      playbackId: pe.id || 0,
+                                                                      listedAt: pe.paused_at || ''
+                    }));
+                }
+                out.sort(function (a, b) { return String(b.listedAt).localeCompare(String(a.listedAt)); });
+                memLists[5] = { at: Date.now(), items: out };
+                cb(null, out);
+            }
+            api('GET', '/sync/playback/movies?limit=25', null, { auth: true }, function (e, d) {
+                if (e) firstErr = firstErr || e; else if (d && d.length) pbMovies = d;
+                finish();
+            });
+            api('GET', '/sync/playback/episodes?limit=25', null, { auth: true }, function (e, d) {
+                if (e) firstErr = firstErr || e; else if (d && d.length) pbEps = d;
+                finish();
+            });
+        });
+    }
+
+    function loadCombinedUserList(tab, pathMovies, pathShows, force, cb) {
+        if (!isSignedIn()) return cb({ status: 401, error: 'Přihlas se k Trakt.tv' }, []);
+        if (!force) {
+            var m = memValid(tab, 180);
+            if (m) return cb(null, m);
+        }
+        loadViaLanServer(tab, force, function (handled, err, items) {
+            if (handled) {
+                if (!err) memLists[tab] = { at: Date.now(), items: items };
+                return cb(err, items || []);
+            }
+            var done = 0, movies = [], shows = [], firstErr = null;
+            function finish() {
+                if (++done < 2) return;
+                if (firstErr && !movies.length && !shows.length) return cb(firstErr, []);
+                var out = [];
+                for (var i = 0; i < movies.length; i++) if (movies[i].movie) out.push(normalizeItem('movie', movies[i].movie, { listedAt: movies[i].listed_at || '' }));
+                for (var j = 0; j < shows.length; j++) if (shows[j].show) out.push(normalizeItem('show', shows[j].show, { listedAt: shows[j].listed_at || '' }));
+                out.sort(function (a, b) { return String(b.listedAt).localeCompare(String(a.listedAt)); });
+                memLists[tab] = { at: Date.now(), items: out };
+                cb(null, out);
+            }
+            api('GET', pathMovies, null, { auth: true }, function (e, d) { if (e) firstErr = firstErr || e; else if (d && d.length) movies = d; finish(); });
+            api('GET', pathShows, null, { auth: true }, function (e, d) { if (e) firstErr = firstErr || e; else if (d && d.length) shows = d; finish(); });
+        });
+    }
+
+    function loadFavorites(force, cb) {
+        loadCombinedUserList(6, '/sync/favorites/movies?page=1&limit=40', '/sync/favorites/shows?page=1&limit=40', force, cb);
+    }
+
+    function loadWatchlist(force, cb) {
+        loadCombinedUserList(7, '/sync/watchlist/movies?page=1&limit=40', '/sync/watchlist/shows?page=1&limit=40', force, cb);
+    }
+
+    function shuffle(arr) {
+        for (var i = arr.length - 1; i > 0; i--) {
+            var j = Math.floor(Math.random() * (i + 1));
+            var t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+        }
+        return arr;
+    }
+
+    function loadRecommended(force, cb) {
+        if (!hasKeys()) return cb({ status: 0, error: 'Chybí Trakt API klíče' }, []);
+        if (!force) {
+            var m = memValid(8, 300);
+            if (m) return cb(null, m);
+        }
+        loadViaLanServer(8, force, function (handled, err, items) {
+            if (handled) {
+                if (!err) memLists[8] = { at: Date.now(), items: items };
+                return cb(err, items || []);
+            }
+            var signed = isSignedIn(), pg = 1 + Math.floor(Math.random() * 4), need = signed ? 4 : 2, done = 0, buckets = [], firstErr = null;
+            function pushItems(type, arr, unwrapKey) {
+                if (!arr || !arr.length) return;
+                for (var i = 0; i < arr.length; i++) {
+                    var med = unwrapKey ? arr[i][unwrapKey] : arr[i];
+                    if (med && med.ids) buckets.push(normalizeItem(type, med));
+                }
+            }
+            function finish() {
+                if (++done < need) return;
+                if (!buckets.length && firstErr) return cb(firstErr, []);
+                var seen = {}, out = [];
+                shuffle(buckets);
+                for (var i = 0; i < buckets.length; i++) {
+                    var k = buckets[i].u;
+                    if (!seen[k]) { seen[k] = 1; out.push(buckets[i]); }
+                }
+                out = out.slice(0, 50);
+                memLists[8] = { at: Date.now(), items: out };
+                cb(null, out);
+            }
+            if (signed) {
+                api('GET', '/recommendations/movies?limit=20', null, { auth: true }, function (e, d) { if (e) firstErr = firstErr || e; else pushItems('movie', d, null); finish(); });
+                api('GET', '/recommendations/shows?limit=20', null, { auth: true }, function (e, d) { if (e) firstErr = firstErr || e; else pushItems('show', d, null); finish(); });
+            }
+            api('GET', '/movies/trending?page=' + pg + '&limit=15', null, { auth: false }, function (e, d) { if (e) firstErr = firstErr || e; else pushItems('movie', d, 'movie'); finish(); });
+            api('GET', '/shows/trending?page=' + pg + '&limit=15', null, { auth: false }, function (e, d) { if (e) firstErr = firstErr || e; else pushItems('show', d, 'show'); finish(); });
+        });
+    }
+
+    // ---- Mutations (Favorites / Watchlist) ----
+    function buildSyncPayload(item) {
+        var ids = item.traktIds || {};
+        var entry = { ids: cleanIds(ids) };
+        if (!entry.ids.trakt && !entry.ids.imdb && !entry.ids.tmdb) {
+            entry.title = item.origTitle || item.alt || item.n;
+            if (item.y) entry.year = parseInt(item.y, 10) || undefined;
+        }
+        return item.traktType === 'show' || item.series ? { shows: [entry] } : { movies: [entry] };
+    }
+
+    function toggleFavorite(item, add, cb) {
+        resolveMedia({
+            title: item.origTitle || item.n,
+            altTitle: item.alt || '',
+            year: item.y || '',
+            isSeries: !!(item.series || item.traktType === 'show'),
+                     traktIds: item.traktIds
+        }, function (resolved) {
+            if (!resolved || !resolved.traktIds) return cb({ error: 'Titul se nepodařilo najít na Trakt.tv' });
+            item.traktIds = resolved.traktIds;
+            item.traktType = resolved.traktType;
+            api('POST', add ? '/sync/favorites' : '/sync/favorites/remove', buildSyncPayload(item), { auth: true }, function (err) {
+                if (!err) delete memLists[6];
+                cb(err);
+            });
+        });
+    }
+
+    function toggleWatchlist(item, add, cb) {
+        resolveMedia({
+            title: item.origTitle || item.n,
+            altTitle: item.alt || '',
+            year: item.y || '',
+            isSeries: !!(item.series || item.traktType === 'show'),
+                     traktIds: item.traktIds
+        }, function (resolved) {
+            if (!resolved || !resolved.traktIds) return cb({ error: 'Titul se nepodařilo najít na Trakt.tv' });
+            item.traktIds = resolved.traktIds;
+            item.traktType = resolved.traktType;
+            api('POST', add ? '/sync/watchlist' : '/sync/watchlist/remove', buildSyncPayload(item), { auth: true }, function (err) {
+                if (!err) delete memLists[7];
+                cb(err);
+            });
+        });
+    }
+
+    // ---- Search / Resolve / Scrobble ----
+    function parseTitle(raw) {
+        var s = String(raw || '').replace(/\.(mp4|mkv|avi|mov|wmv)$/i, '').replace(/[_]+/g, ' ').trim();
+        var season = 0, episode = 0, year = '';
+        var epM = /\bS(\d{1,2})\s*E(\d{1,3})\b/i.exec(s) || /\b(\d{1,2})x(\d{1,3})\b/i.exec(s);
+        if (epM) {
+            season = parseInt(epM[1], 10) || 0;
+            episode = parseInt(epM[2], 10) || 0;
+            s = s.slice(0, epM.index) + ' ' + s.slice(epM.index + epM[0].length);
+        }
+        var yrM = /[\[(](19\d{2}|20[0-3]\d)[\])]|(?:^|\s)(19\d{2}|20[0-3]\d)(?=\s|$)/.exec(s);
+        if (yrM) {
+            year = yrM[1] || yrM[2] || '';
+            s = s.slice(0, yrM.index) + ' ' + s.slice(yrM.index + yrM[0].length);
+        }
+        s = s.replace(/\b(cz|sk|dabing|titulky|tit|dab|hd|fhd|uhd|4k|1080p|720p|480p|hevc|x264|x265|h264|h265|webrip|bluray|dvdrip|tvrip)\b/gi, ' ')
+        .replace(/\s*\([^)]*\)\s*/g, ' ')
+.replace(/\s*\[[^\]]*\]\s*/g, ' ')
+.replace(/[\s–-]+$/g, '')
+.replace(/\s+/g, ' ').trim();
+return { title: s, year: year, season: season, episode: episode, isSeries: !!(season && episode) };
+    }
+
+    var memResolve = {};
+    function resolveMedia(info, cb) {
+        if (!info) return cb(null);
+        if (info.traktIds && (info.traktIds.trakt || info.traktIds.imdb || info.traktIds.tmdb)) {
+            return cb({
+                traktType: info.isSeries ? 'show' : 'movie',
+                traktIds: cleanIds(info.traktIds),
+                      title: info.title || info.altTitle || '',
+                      year: info.year ? parseInt(info.year, 10) || 0 : 0,
+                      season: info.season || 0,
+                      episode: info.episode || 0
+            });
+        }
+        if (!hasKeys()) return cb(null);
+        var qTitle = (info.altTitle || info.title || '').trim();
+        if (!qTitle || qTitle.length < 2) return cb(null);
+        var kindParam = info.isSeries === true ? 'show' : (info.isSeries === false ? 'movie' : 'movie,show');
+        var cacheKey = kindParam + '|' + qTitle.toLowerCase() + '|' + (info.year || '');
+        if (memResolve[cacheKey]) {
+            var hit = memResolve[cacheKey];
+            if (!hit.traktIds) return cb(null);
+            return cb({
+                traktType: hit.traktType,
+                traktIds: hit.traktIds,
+                title: hit.title,
+                year: hit.year,
+                season: info.season || 0,
+                episode: info.episode || 0
+            });
+        }
+
+        function doSearch(q, allowFallback) {
+            var url = '/search/' + kindParam + '?query=' + encodeURIComponent(q) + '&limit=8';
+            api('GET', url, null, { auth: false }, function (err, data) {
+                if (err || !data || !data.length) {
+                    if (allowFallback && info.title && info.altTitle && q === info.altTitle) {
+                        return doSearch(info.title, false);
+                    }
+                    memResolve[cacheKey] = { traktIds: null };
+                    return cb(null);
+                }
+                var best = null, bestScore = -999;
+                var wantY = info.year ? parseInt(info.year, 10) : 0;
+                for (var i = 0; i < data.length; i++) {
+                    var row = data[i], m = row.movie || row.show;
+                    if (!m || !m.ids) continue;
+                    var sc = (row.score || 0) * 0.1;
+                    if (wantY && m.year) {
+                        if (m.year === wantY) sc += 50;
+                        else if (Math.abs(m.year - wantY) <= 1) sc += 20;
+                        else sc -= 20;
+                    }
+                    if (info.isSeries === true && row.type === 'show') sc += 30;
+                    if (info.isSeries === false && row.type === 'movie') sc += 30;
+                    if (m.title && m.title.toLowerCase() === q.toLowerCase()) sc += 25;
+                    if (sc > bestScore) { bestScore = sc; best = row; }
+                }
+                if (!best) return cb(null);
+                var obj = best.movie || best.show;
+                var resolved = {
+                    traktType: best.type === 'show' ? 'show' : 'movie',
+                    traktIds: cleanIds(obj.ids),
+                title: obj.title || q,
+                year: obj.year || 0
+                };
+                memResolve[cacheKey] = resolved;
+                resolved.season = info.season || 0;
+                resolved.episode = info.episode || 0;
+                cb(resolved);
+            });
+        }
+        doSearch(qTitle, true);
+    }
+
+    var lastScrobbleKey = '';
+    var lastScrobbleAt = 0;
+
+    function scrobble(action, media, progress, cb) {
+        if (!isSignedIn() || !media || !media.traktIds) {
+            if (cb) cb(false);
+            return;
+        }
+        var pct = Math.max(0, Math.min(100, Math.round((Number(progress) || 0) * 10) / 10));
+        var payload = { progress: pct };
+        if (media.traktType === 'show') {
+            if (!media.season || !media.episode) { if (cb) cb(false); return; }
+            payload.show = { ids: cleanIds(media.traktIds) };
+            payload.episode = { season: media.season, number: media.episode };
+        } else {
+            payload.movie = { ids: cleanIds(media.traktIds) };
+        }
+        var sig = action + '|' + media.traktType + '|' + (media.traktIds.trakt || media.traktIds.imdb) + '|' + (media.season || 0) + '|' + (media.episode || 0) + '|' + Math.round(pct);
+        if (sig === lastScrobbleKey && Date.now() - lastScrobbleAt < 10000) {
+            if (cb) cb(true);
+            return;
+        }
+        lastScrobbleKey = sig;
+        lastScrobbleAt = Date.now();
+        api('POST', '/scrobble/' + action, payload, { auth: true }, function (err) {
+            if (!err && (action === 'pause' || action === 'stop')) delete memLists[5];
+            if (cb) cb(!err);
+        });
+    }
+
+    // ---- TV Remote & Yatse Bridge ----
+
+    var remRunning = false, remPollXhr = null, remNextTimer = 0, remStateTimer = 0, remSeq = -1, remOpts = null;
+
+    function stopRemote() {
+        remRunning = false;
+        clearTimeout(remNextTimer);
+        clearInterval(remStateTimer);
+        if (remPollXhr) {
+            remPollXhr.onload = remPollXhr.onerror = remPollXhr.ontimeout = null;
+            try { remPollXhr.abort(); } catch (e) {}
+            remPollXhr = null;
+        }
+    }
+
+    function pushState() {
+        var base = getLanBase();
+        if (!base || !remRunning || !remOpts || !remOpts.getState) return;
+        try {
+            var st = remOpts.getState();
+            var x = new XMLHttpRequest();
+            x.open('POST', base + '/tv/state', true);
+            x.setRequestHeader('Content-Type', 'application/json');
+            try { x.timeout = 4000; } catch (e) {}
+            x.send(JSON.stringify(st));
+        } catch (e) {}
+    }
+
+    function startRemote(opts) {
+        stopRemote();
+        var base = getLanBase();
+        if (!base) return;
+        remOpts = opts;
+        remRunning = true;
+        syncSessionToServer();
+        pushState();
+        remStateTimer = setInterval(pushState, 3000);
+
+        function poll() {
+            if (!remRunning) return;
+            var x = remPollXhr = new XMLHttpRequest();
+            x.open('GET', base + '/tv/poll?since=' + remSeq, true);
+            try { x.timeout = 20000; } catch (e) {}
+            x.onerror = x.ontimeout = function () {
+                if (remPollXhr !== x || !remRunning) return;
+                remPollXhr = null;
+                remNextTimer = setTimeout(poll, 2000);
+            };
+            x.onload = function () {
+                if (remPollXhr !== x || !remRunning) return;
+                remPollXhr = null;
+                if (x.status === 200 && x.responseText) {
+                    try {
+                        var res = JSON.parse(x.responseText);
+                        if (res && typeof res.seq === 'number') remSeq = res.seq;
+                        if (res && res.cmds && res.cmds.length && remOpts && remOpts.onCmd) {
+                            for (var i = 0; i < res.cmds.length; i++) {
+                                try { remOpts.onCmd(res.cmds[i]); } catch (ce) {}
+                            }
+                        }
+                    } catch (e) {}
+                    remNextTimer = setTimeout(poll, 80);
+                } else {
+                    remNextTimer = setTimeout(poll, 3000);
+                }
+            };
+            try { x.send(); } catch (e) { remNextTimer = setTimeout(poll, 3000); }
+        }
+        poll();
+    }
+
+    // ---- Pure ES5 QR Code Encoder (Versions 1..6, Byte mode, ECC-L) ----
+    var QR_PARAMS = [
+        null,
+        [1, 26, 19, 7, 1, 19, 0, 0],
+        [2, 44, 34, 10, 1, 34, 0, 0],
+        [3, 70, 55, 15, 1, 55, 0, 0],
+        [4, 100, 80, 20, 1, 80, 0, 0],
+        [5, 134, 108, 26, 1, 108, 0, 0],
+        [6, 172, 136, 18, 2, 68, 0, 0]
+    ];
+    var ALIGN_POS = [[], [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34]];
+    var GF_EXP = [], GF_LOG = [];
+    (function () {
+        var v = 1, i;
+        for (i = 0; i < 255; i++) {
+            GF_EXP[i] = v; GF_LOG[v] = i;
+            v <<= 1; if (v & 0x100) v ^= 0x11d;
+        }
+        for (i = 255; i < 512; i++) GF_EXP[i] = GF_EXP[i - 255];
+    })();
+        function gfMul(a, b) { return (!a || !b) ? 0 : GF_EXP[GF_LOG[a] + GF_LOG[b]]; }
+        function rsEncode(data, ecLen) {
+            var g = [1], i, j;
+            for (i = 0; i < ecLen; i++) {
+                var ng = [];
+                for (j = 0; j <= g.length; j++) ng[j] = 0;
+                var root = GF_EXP[i];
+                for (j = 0; j < g.length; j++) {
+                    ng[j] ^= g[j];
+                    ng[j + 1] ^= gfMul(g[j], root);
+                }
+                g = ng;
+            }
+            var res = data.slice();
+            for (i = 0; i < ecLen; i++) res.push(0);
+            for (i = 0; i < data.length; i++) {
+                var coef = res[i];
+                if (coef) for (j = 0; j < g.length; j++) res[i + j] ^= gfMul(g[j], coef);
+            }
+            return res.slice(data.length);
+        }
+        function encodeQr(text) {
+            var raw = [], s = unescape(encodeURIComponent(String(text || ''))), i, j, k;
+            for (i = 0; i < s.length; i++) raw.push(s.charCodeAt(i) & 255);
+            var ver = 0;
+            for (i = 1; i <= 6; i++) {
+                if (raw.length <= Math.floor((QR_PARAMS[i][2] * 8 - 12) / 8)) { ver = i; break; }
+            }
+            if (!ver) return null;
+            var p = QR_PARAMS[ver], dataCw = p[2], ecCw = p[3], nb1 = p[4], d1 = p[5], nb2 = p[6], d2 = p[7];
+            var bits = [];
+            function pushBits(val, len) { for (var b = len - 1; b >= 0; b--) bits.push((val >> b) & 1); }
+            pushBits(4, 4);
+            pushBits(raw.length, 8);
+            for (i = 0; i < raw.length; i++) pushBits(raw[i], 8);
+            var term = Math.min(4, dataCw * 8 - bits.length);
+            pushBits(0, term);
+            while (bits.length % 8 !== 0) bits.push(0);
+            var cw = [];
+            for (i = 0; i < bits.length; i += 8) {
+                var bt = 0;
+                for (j = 0; j < 8; j++) bt = (bt << 1) | bits[i + j];
+                cw.push(bt);
+            }
+            var pad = [0xec, 0x11], pi = 0;
+            while (cw.length < dataCw) { cw.push(pad[pi]); pi ^= 1; }
+            var blocks = [], ecs = [], off = 0;
+            for (i = 0; i < nb1; i++) { var b1 = cw.slice(off, off + d1); off += d1; blocks.push(b1); ecs.push(rsEncode(b1, ecCw)); }
+            for (i = 0; i < nb2; i++) { var b2 = cw.slice(off, off + d2); off += d2; blocks.push(b2); ecs.push(rsEncode(b2, ecCw)); }
+            var finalCw = [], maxD = Math.max(d1, d2);
+            for (i = 0; i < maxD; i++) for (j = 0; j < blocks.length; j++) if (i < blocks[j].length) finalCw.push(blocks[j][i]);
+            for (i = 0; i < ecCw; i++) for (j = 0; j < ecs.length; j++) finalCw.push(ecs[j][i]);
+
+            var size = ver * 4 + 17, mat = [], func = [], r, c;
+            for (r = 0; r < size; r++) {
+                mat[r] = []; func[r] = [];
+                for (c = 0; c < size; c++) { mat[r][c] = -1; func[r][c] = false; }
+            }
+            function setFunc(rr, cc, val) {
+                if (rr >= 0 && rr < size && cc >= 0 && cc < size) { mat[rr][cc] = val ? 1 : 0; func[rr][cc] = true; }
+            }
+            function placeFinder(r0, c0) {
+                for (var dr = -1; dr <= 7; dr++) for (var dc = -1; dc <= 7; dc++) {
+                    var rr = r0 + dr, cc = c0 + dc;
+                    if (rr >= 0 && rr < size && cc >= 0 && cc < size) {
+                        var inOut = dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6;
+                        var val = inOut && (dr === 0 || dr === 6 || dc === 0 || dc === 6 || (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4));
+                        setFunc(rr, cc, val);
+                    }
+                }
+            }
+            placeFinder(0, 0); placeFinder(0, size - 7); placeFinder(size - 7, 0);
+            var apos = ALIGN_POS[ver];
+            for (i = 0; i < apos.length; i++) for (j = 0; j < apos.length; j++) {
+                var ar = apos[i], ac = apos[j];
+                if (func[ar][ac]) continue;
+                for (var dr = -2; dr <= 2; dr++) for (var dc = -2; dc <= 2; dc++) {
+                    setFunc(ar + dr, ac + dc, Math.abs(dr) === 2 || Math.abs(dc) === 2 || (dr === 0 && dc === 0));
+                }
+            }
+            for (i = 8; i < size - 8; i++) {
+                if (!func[6][i]) setFunc(6, i, i % 2 === 0);
+                if (!func[i][6]) setFunc(i, 6, i % 2 === 0);
+            }
+            setFunc(4 * ver + 9, 8, true);
+            for (i = 0; i < 9; i++) { if (!func[8][i]) setFunc(8, i, false); if (!func[i][8]) setFunc(i, 8, false); }
+            for (i = 0; i < 8; i++) { if (!func[8][size - 1 - i]) setFunc(8, size - 1 - i, false); if (!func[size - 1 - i][8]) setFunc(size - 1 - i, 8, false); }
+
+            var dataBits = [];
+            for (i = 0; i < finalCw.length; i++) for (k = 7; k >= 0; k--) dataBits.push((finalCw[i] >> k) & 1);
+            var bi = 0, up = true, col = size - 1;
+            while (col > 0) {
+                if (col === 6) col--;
+                for (var step = 0; step < size; step++) {
+                    r = up ? (size - 1 - step) : step;
+                    for (var dc2 = 0; dc2 >= -1; dc2--) {
+                        c = col + dc2;
+                        if (!func[r][c]) { mat[r][c] = bi < dataBits.length ? dataBits[bi++] : 0; }
+                    }
+                }
+                up = !up; col -= 2;
+            }
+            function evalPen(m) {
+                var pen = 0, run, dark = 0;
+                for (r = 0; r < size; r++) {
+                    run = 1;
+                    for (c = 1; c < size; c++) { if (m[r][c] === m[r][c - 1]) run++; else { if (run >= 5) pen += 3 + (run - 5); run = 1; } }
+                    if (run >= 5) pen += 3 + (run - 5);
+                }
+                for (c = 0; c < size; c++) {
+                    run = 1;
+                    for (r = 1; r < size; r++) { if (m[r][c] === m[r - 1][c]) run++; else { if (run >= 5) pen += 3 + (run - 5); run = 1; } }
+                    if (run >= 5) pen += 3 + (run - 5);
+                }
+                for (r = 0; r < size - 1; r++) for (c = 0; c < size - 1; c++) {
+                    var sum = m[r][c] + m[r][c + 1] + m[r + 1][c] + m[r + 1][c + 1];
+                    if (sum === 0 || sum === 4) pen += 3;
+                }
+                for (r = 0; r < size; r++) for (c = 0; c < size; c++) dark += m[r][c];
+                var pct = dark * 100 / (size * size);
+                pen += Math.floor(Math.abs(pct - 50) / 5) * 10;
+                return pen;
+            }
+            function applyFormat(m, maskId) {
+                var fd = (1 << 3) | maskId, d = fd << 10, gen = 0x537;
+                for (k = 14; k >= 10; k--) if ((d >> k) & 1) d ^= gen << (k - 10);
+                var fmt = ((fd << 10) | d) ^ 0x5412;
+                var c1 = [[8,0],[8,1],[8,2],[8,3],[8,4],[8,5],[8,7],[8,8],[7,8],[5,8],[4,8],[3,8],[2,8],[1,8],[0,8]];
+                var c2 = [[size-1,8],[size-2,8],[size-3,8],[size-4,8],[size-5,8],[size-6,8],[size-7,8],[8,size-8],[8,size-7],[8,size-6],[8,size-5],[8,size-4],[8,size-3],[8,size-2],[8,size-1]];
+                for (i = 0; i < 15; i++) {
+                    var bit = (fmt >> (14 - i)) & 1;
+                    m[c1[i][0]][c1[i][1]] = bit;
+                    m[c2[i][0]][c2[i][1]] = bit;
+                }
+            }
+            var bestPen = 1e9, bestM = null;
+            for (var mid = 0; mid < 8; mid++) {
+                var m = [];
+                for (r = 0; r < size; r++) {
+                    m[r] = mat[r].slice();
+                    for (c = 0; c < size; c++) if (!func[r][c]) {
+                        var inv = false;
+                        if (mid === 0) inv = (r + c) % 2 === 0;
+                        else if (mid === 1) inv = r % 2 === 0;
+                        else if (mid === 2) inv = c % 3 === 0;
+                        else if (mid === 3) inv = (r + c) % 3 === 0;
+                        else if (mid === 4) inv = (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0;
+                        else if (mid === 5) inv = ((r * c) % 2 + (r * c) % 3) === 0;
+                        else if (mid === 6) inv = (((r * c) % 2 + (r * c) % 3) % 2) === 0;
+                        else inv = (((r + c) % 2 + (r * c) % 3) % 2) === 0;
+                        if (inv) m[r][c] ^= 1;
+                    }
+                }
+                applyFormat(m, mid);
+                var pen = evalPen(m);
+                if (pen < bestPen) { bestPen = pen; bestM = m; }
+            }
+            return bestM;
+        }
+
+        function drawQr(canvas, text) {
+            if (!canvas || !canvas.getContext) return false;
+            var m = encodeQr(text);
+            if (!m) return false;
+            var sz = m.length, quiet = 3, scale = Math.max(3, Math.floor(canvas.width / (sz + quiet * 2)));
+            var px = (sz + quiet * 2) * scale;
+            canvas.width = px; canvas.height = px;
+            var ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, px, px);
+            ctx.fillStyle = '#000000';
+            for (var r = 0; r < sz; r++) {
+                for (var c = 0; c < sz; c++) {
+                    if (m[r][c]) ctx.fillRect((c + quiet) * scale, (r + quiet) * scale, scale, scale);
+                }
+            }
+            return true;
+        }
+
+        function syncCsfd(payload) {
+            var base = getLanBase();
+            if (!base || !payload) return;
+            try {
+                var x = new XMLHttpRequest();
+                x.open('POST', base + '/csfd/sync', true);
+                x.setRequestHeader('Content-Type', 'application/json');
+                try { x.timeout = 8000; } catch (e) {}
+                x.send(JSON.stringify(payload));
+            } catch (e) {}
+        }
+
+        return {
+            getAppCfg: getAppCfg,
+            saveAppCfg: saveAppCfg,
+            loadLanConfig: loadLanConfig,
+            getAuth: getAuth,
+            isSignedIn: isSignedIn,
+            hasKeys: hasKeys,
+            startDeviceAuth: startDeviceAuth,
+            stopDeviceAuth: stopDeviceAuth,
+            signOut: signOut,
+            clearCache: clearTraktListCache,
+            loadInProgress: loadInProgress,
+            loadFavorites: loadFavorites,
+            loadWatchlist: loadWatchlist,
+            loadRecommended: loadRecommended,
+            toggleFavorite: toggleFavorite,
+            toggleWatchlist: toggleWatchlist,
+            getCzTranslation: getCzTranslation,
+            getShowNextEpisode: getShowNextEpisode,
+            parseTitle: parseTitle,
+            resolveMedia: resolveMedia,
+            scrobble: scrobble,
+            startRemote: startRemote,
+            stopRemote: stopRemote,
+            pushState: pushState,
+            encodeQr: encodeQr,
+            drawQr: drawQr,
+            syncCsfd: syncCsfd
+        };
+}());
