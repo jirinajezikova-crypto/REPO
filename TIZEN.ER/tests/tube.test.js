@@ -746,3 +746,55 @@ test('an Android seek during recovery updates the phone and resumes from that po
     tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
     assert.match(tv.played.at(-1), /\/audio\.ts\?start=70$/);
 });
+
+test('an interruption preserves an unfinished video seek', () => {
+    const tv = screen({deferSeek: true});
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+    tv.respond({formatStreams: [progressive], lengthSeconds: 100});
+    tv.progress(45000);
+    tv.remote.onCmd({action: 'seek_sec', sec: 60});
+    tv.flush(250);
+    tv.failPlayback();
+    assert.equal(tv.remote.getState().time, 60);
+    tv.flush(1000);
+    tv.respond({formatStreams: [progressive], lengthSeconds: 100});
+    assert.deepEqual(tv.seeks, [60000, 60000]);
+});
+
+test('an interruption preserves the newest queued seek while an earlier video seek is pending', () => {
+    const tv = screen({deferSeek: true});
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+    tv.respond({formatStreams: [progressive], lengthSeconds: 100});
+    tv.progress(45000);
+    tv.remote.onCmd({action: 'seek_sec', sec: 60});
+    tv.flush(250);
+    tv.remote.onCmd({action: 'seek_sec', sec: 75});
+    tv.press(19);
+    tv.failPlayback();
+    assert.equal(tv.remote.getState().time, 75);
+    tv.seekCallbacks[0]();
+    tv.flush(250);
+    tv.flush(1000);
+    tv.respond({formatStreams: [progressive], lengthSeconds: 100});
+    assert.deepEqual(tv.seeks, [60000, 75000]);
+    assert.equal(tv.remote.getState().paused, true);
+});
+
+test('Android receives the requested position if audio fails before the seek is applied', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'music', queue: [items[0].id], index: 0}}]});
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    tv.respond({}, tv.requests.findLast(r => r.x.url.endsWith('/cast/state')));
+    tv.flush(80);
+    const poll = tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+    tv.progress(30000);
+    tv.respond({seq: 2, cmds: [{cmd: {type: 'seek', to: 70}}]}, poll);
+    tv.failPlayback();
+    const report = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    assert.equal(report.body.pos, 70000);
+    assert.equal(report.body.playing, false);
+    tv.flush(1000);
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    assert.match(tv.played.at(-1), /\/audio\.ts\?start=70$/);
+});

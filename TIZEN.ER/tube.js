@@ -386,7 +386,8 @@
             var denied = status === 401 || status === 403;
             if (cached && !ready && !denied) return begin(index, offset, wantPause, true, retry);
             if (!denied && ready && lastPosition !== null && !retry) {
-                var resume = Math.max(0, Math.floor(lastPosition));
+                var resume = Math.max(0, Math.floor(seekTarget !== null || activeSeek !== null ?
+                    requestedTime() : lastPosition));
                 if (duration) resume = Math.min(resume, Math.max(0, duration - 1));
                 clearPlayer();
                 offset = resume;
