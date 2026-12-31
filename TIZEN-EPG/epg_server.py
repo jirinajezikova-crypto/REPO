@@ -1164,21 +1164,25 @@ def decode_kodi_image_path(path):
 CHANNEL_ART = re.compile(r"tizen://channel-art/([1-9][0-9]{0,4})(?:-([0-9a-f]{8}))?[.]png")
 
 
-def channel_logo_url(channel):
+def channel_logo_url(channel, station=b""):
     logo = str(channel.get("logo") or "").strip()
     if logo.startswith("//"):
         logo = "https:" + logo
+    if station and re.split(r"[?#]", logo, maxsplit=1)[0].lower().endswith((".svg", ".svgz")):
+        return ""
     return normalize_image_url(logo) if logo.startswith(("http://", "https://")) else ""
 
 
-def channel_logo_revision(logo):
-    return f"{zlib.crc32(logo.encode('utf-8')):08x}"
+def channel_logo_revision(logo, station_revision):
+    return f"{zlib.crc32(logo.encode('utf-8'), station_revision):08x}" if logo or station_revision else None
 
 
 def kodi_channel_art(channel):
-    logo = channel_logo_url(channel)
-    revision = f"-{channel_logo_revision(logo)}" if logo else ""
-    return kodi_image_uri(f"tizen://channel-art/{channel['num']}{revision}.png")
+    station, station_revision = channel_station_art(channel)
+    logo = channel_logo_url(channel, station)
+    revision = channel_logo_revision(logo, station_revision)
+    suffix = f"-{revision}" if revision else ""
+    return kodi_image_uri(f"tizen://channel-art/{channel['num']}{suffix}.png")
 
 
 @lru_cache(maxsize=128)
@@ -1655,18 +1659,49 @@ def load_iptv_category_art(group):
         return b""
 
 
+@lru_cache(maxsize=1)
+def bundled_station_art():
+    here = os.path.dirname(os.path.abspath(__file__))
+    # Releases ship identical PNGs alongside the category art; checkouts share the Kodi source files.
+    packaged = os.path.join(here, "iptv-art", "stations")
+    checkout = os.path.join(here, "..", "Kodi", "plugin.video.iptv_er", "resources", "media", "stations")
+    path = packaged if os.path.isdir(packaged) else checkout
+    images = {}
+    try:
+        for name in os.listdir(path):
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}[.]png", name):
+                continue
+            try:
+                with open(os.path.join(path, name), "rb") as stream:
+                    image = stream.read()
+            except OSError:
+                continue
+            if image.startswith(b"\x89PNG\r\n\x1a\n"):
+                images[name[:-4]] = (image, zlib.crc32(image))
+    except OSError:
+        pass
+    return images
+
+
+def channel_station_art(channel):
+    station_id = str(channel.get("id") or "").partition("@")[0]
+    return bundled_station_art().get(station_id, (b"", 0)) if station_id else (b"", 0)
+
+
 def fetch_channel_art(route):
     number, revision = route.groups()
     channel = next((item for item in load_lan_channels() if item["num"] == int(number)), None)
-    logo = channel_logo_url(channel) if channel and revision else ""
-    if logo and channel_logo_revision(logo) == revision:
+    station, station_revision = channel_station_art(channel) if channel else (b"", 0)
+    logo = channel_logo_url(channel, station) if channel else ""
+    if logo and channel_logo_revision(logo, station_revision) == revision:
         data, ctype, max_age = fetch_cached_image(logo, timeout=3)
         if data and ctype.startswith("image/"):
             return data, ctype, max_age
     group = str(channel.get("group") or "").strip().lower() if channel else ""
     name = group if group in IPTV_ART_GROUPS else "undefined"
-    category = load_iptv_category_art(name) if group else b""
-    return category or channel_badge_png(number), "image/png", 300 if revision else 86400
+    category = load_iptv_category_art(name) if group and not station else b""
+    still_current = revision == channel_logo_revision(logo, station_revision)
+    return station or category or channel_badge_png(number), "image/png", 86400 if not logo and still_current else 300
 
 
 def load_lan_epg():

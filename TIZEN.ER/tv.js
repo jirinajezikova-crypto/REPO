@@ -53,16 +53,19 @@ function paintChannelLogo(slot,v){
     var label=v?badge(v):'',url=v?String(v.logo||'').trim():'';
     if(url.indexOf('//')===0)url='https:'+url;
     if(!/^https?:\/\//i.test(url))url='';
+    var id=v?v.id.split('@')[0]:'';
+    var station=typeof iptvStationArt!=='undefined'&&Object.prototype.hasOwnProperty.call(iptvStationArt,id)?iptvStationArt[id]:'';
+    if(station&&/\.svgz?$/i.test(url.split(/[?#]/)[0]))url='';
     var genre=v?String(v.artGroup||'').toLowerCase():'';
     var fallback=v?'iptv-art/'+(Object.prototype.hasOwnProperty.call(iptvArtGroups,genre)?genre:'undefined')+'.png':'';
     if(slot.label.textContent!==label)slot.label.textContent=label;
     slot.label.style.fontSize=label.length>4?'14px':'';
-    if(slot.logoUrl===url&&slot.logoFallback===fallback)return;
+    if(slot.logoUrl===url&&slot.logoStation===station&&slot.logoFallback===fallback)return;
     if(slot.image)slot.logo.removeChild(slot.image);
-    slot.image=null;slot.logoUrl=url;slot.logoFallback=fallback;
+    slot.image=null;slot.logoUrl=url;slot.logoStation=station;slot.logoFallback=fallback;
     slot.label.style.display='';
 
-    function loadLogo(src,spare){
+    function loadLogo(src,spare,category){
         var image=node(slot.logo,'img','','channelLogo');
         image.alt='';image.style.display='none';
         slot.image=image;
@@ -74,13 +77,14 @@ function paintChannelLogo(slot,v){
         image.onerror=function(){
             if(slot.image!==image)return;
             slot.logo.removeChild(image);slot.image=null;
-            if(spare)loadLogo(spare,'')
+            if(spare)loadLogo(spare,category,'')
         };
         image.src=src
     }
 
-    if(url)loadLogo(url,fallback);
-    else if(fallback)loadLogo(fallback,'')
+    if(url)loadLogo(url,station||fallback,station?fallback:'');
+    else if(station)loadLogo(station,fallback,'');
+    else if(fallback)loadLogo(fallback,'','')
 }
 
 function placeChannelLogo(slot,parent,cls,v){

@@ -1,5 +1,6 @@
 import hashlib
 from io import BytesIO
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -43,17 +44,29 @@ class ReleaseArchiveTest(unittest.TestCase):
                     "documentary", "entertainment", "general", "kids", "movies", "music",
                     "news", "public", "religious", "sports", "undefined",
                 )}
+                station_dir = ROOT / "Kodi" / "plugin.video.iptv_er" / "resources" / "media" / "stations"
+                sources = json.loads((station_dir / "sources.json").read_bytes())
+                station_index = {cid: f"iptv-art/stations/{cid}.png" for cid in sources}
+                art_names.update(station_index.values())
+                station_manifest = "iptv-art/stations/sources.json"
                 self.assertEqual(set(names), {
                     "README.md", "SHA256SUMS.txt", "app/BUILD.md",
                     f"app/{widget_name}",
                     "TIZEN-EPG/docker-compose.yml", "TIZEN-EPG/epg_server.py",
                     "TIZEN-EPG/tubehaus.py", "TIZEN-EPG/YATSE.md", "TIZEN-EPG/TUBEHAUS.md",
-                } | {"TIZEN-EPG/" + name for name in art_names})
+                } | {"TIZEN-EPG/" + name for name in art_names | {station_manifest}})
                 with ZipFile(BytesIO(archive.read(f"app/{widget_name}"))) as widget:
+                    raw_index = widget.read("iptv-art/stations.js").decode().strip()
+                    self.assertEqual(json.loads(raw_index.removeprefix("var iptvStationArt = ").removesuffix(";")),
+                                     station_index)
+                    self.assertEqual(widget.read(station_manifest), (station_dir / "sources.json").read_bytes())
+                    self.assertEqual(archive.read("TIZEN-EPG/" + station_manifest), widget.read(station_manifest))
                     for name in art_names:
                         art = widget.read(name)
                         self.assertTrue(art.startswith(b"\x89PNG\r\n\x1a\n"))
                         self.assertEqual(art, archive.read("TIZEN-EPG/" + name))
+                        if name.startswith("iptv-art/stations/"):
+                            self.assertEqual(art, (station_dir / Path(name).name).read_bytes())
                 for line in archive.read("SHA256SUMS.txt").decode().splitlines():
                     digest, name = line.split("  ", 1)
                     self.assertEqual(hashlib.sha256(archive.read(name)).hexdigest(), digest)
@@ -69,7 +82,12 @@ class ReleaseArchiveTest(unittest.TestCase):
             subprocess.run([
                 sys.executable, "-c",
                 "import epg_server as e; "
-                "assert e.handle_jsonrpc_one({'method':'JSONRPC.Ping','id':1})['result']=='pong'",
+                "assert e.handle_jsonrpc_one({'method':'JSONRPC.Ping','id':1})['result']=='pong'; "
+                "from pathlib import Path; "
+                "channel={'num': 1, 'id': 'Sport1.sk@HD'}; "
+                "e.load_lan_channels=lambda: [channel]; "
+                "route=e.CHANNEL_ART.fullmatch(e.decode_kodi_image_path(e.kodi_channel_art(channel))); "
+                "assert e.fetch_channel_art(route)[0]==Path('TIZEN-EPG/iptv-art/stations/Sport1.sk.png').read_bytes()",
             ], cwd=target, env=env, check=True)
 
 

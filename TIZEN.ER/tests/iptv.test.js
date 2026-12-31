@@ -46,6 +46,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         LAN_EPG_BASE: 'http://epg.invalid', builtin: playlist('First'),
         load: (k, fallback) => stored[k] || fallback, save: (k, value) => { stored[k] = value; },
         epgStatus: '', mapping: {}, epgPrograms: programs, updateGuide() {},
+        iptvStationArt: {'DisneyJunior.cz': 'iptv-art/stations/DisneyJunior.cz.png'},
         XMLHttpRequest: XHR, setTimeout() {}, setInterval(fn) { intervals.push(fn); }, clearTimeout() {},
         trakt: {syncLocalCsfd() {}, pushState() {}, startRemote(options) { remote = options; }},
     });
@@ -213,4 +214,20 @@ test('the guide keeps visible programs and logos while navigating, then replaces
     suffix = ' updated';
     tv.refreshGuide();
     assert.match(section('epgDetail').children.find(el => el.id === 'epgDetTitle').textContent, / updated$/);
+});
+
+test('a matching station uses packaged art offline without probing an SVG URL', () => {
+    const tv = boot(null, {cachedIds: [
+        {id: 'DisneyJunior.cz@SD', logo: 'https://images.invalid/disney.svg?v=1', group: 'Kids'},
+        {id: 'DisneyJunior.cz@HD', logo: 'https://images.invalid/disney-hd.png', group: 'Kids'},
+        {id: 'AnotherExample.cz@SD', group: 'Kids'},
+    ]});
+    const [sd, hd, other] = tv.nodes.get('#list').children.map(row => row.children.find(el => el.className === 'logo'));
+    assert.equal(sd.children[1].src, 'iptv-art/stations/DisneyJunior.cz.png');
+    assert.equal(hd.children[1].src, 'https://images.invalid/disney-hd.png');
+    hd.children[1].onerror();
+    assert.equal(hd.children[1].src, 'iptv-art/stations/DisneyJunior.cz.png');
+    hd.children[1].onerror();
+    assert.equal(hd.children[1].src, 'iptv-art/kids.png');
+    assert.equal(other.children[1].src, 'iptv-art/kids.png');
 });

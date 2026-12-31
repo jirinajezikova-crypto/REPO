@@ -28,6 +28,7 @@ def build(output_dir):
                  "README.md": (ROOT / "packages" / "RELEASE-README.md").read_bytes()}
         for name in SERVER_FILES:
             files[f"TIZEN-EPG/{name}"] = (ROOT / "TIZEN-EPG" / name).read_bytes()
+        files.update({f"TIZEN-EPG/{name}": data for name, data in build_wgt.station_art_files().items()})
 
     sums = "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in sorted(files.items()))
     digest = hashlib.sha256(sums.encode("utf-8")).hexdigest()[:12]

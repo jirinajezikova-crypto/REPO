@@ -262,6 +262,28 @@ class PlaybackTest(unittest.TestCase):
                 self.assertEqual(ctype, "image/png")
             fetch.assert_not_called()
 
+    def test_exact_station_art_works_offline_and_after_remote_raster_fails(self):
+        channels = bridge.parse_m3u(
+            '#EXTM3U\n#EXTINF:-1 tvg-id="DisneyJunior.cz@SD" group-title="Kids" '
+            'tvg-logo="https://art.test/brand.SVG?ref=epg",Disney Junior\nhttps://streams.test/sd\n'
+            '#EXTINF:-1 tvg-id="DisneyJunior.cz@HD" group-title="Kids" '
+            'tvg-logo="https://art.test/brand.png",Disney Junior\nhttps://streams.test/hd\n'
+        )
+        image = (Path(bridge.__file__).resolve().parents[1] / "Kodi" / "plugin.video.iptv_er" /
+                 "resources" / "media" / "stations" / "DisneyJunior.cz.png").read_bytes()
+        with (patch.object(bridge, "load_lan_channels", return_value=channels),
+              patch.object(bridge, "fetch_cached_image", return_value=(None, "", 0)) as fetch):
+            sd, hd = [bridge.CHANNEL_ART.fullmatch(bridge.decode_kodi_image_path(bridge.kodi_channel_art(ch)))
+                      for ch in channels]
+            self.assertEqual(bridge.fetch_channel_art(sd), (image, "image/png", 86400))
+            fetch.assert_not_called()
+            self.assertEqual(bridge.fetch_channel_art(hd), (image, "image/png", 300))
+            fetch.assert_called_once_with("https://art.test/brand.png", timeout=3)
+            channels[0] = dict(channels[0], base="Other.cz", id="Other.cz", key="Other.cz", logo="")
+            new_route = bridge.CHANNEL_ART.fullmatch(bridge.decode_kodi_image_path(bridge.kodi_channel_art(channels[0])))
+            self.assertNotEqual(sd[2], new_route[2])
+            self.assertEqual(bridge.fetch_channel_art(new_route)[0], bridge.load_iptv_category_art("kids"))
+
     def test_concurrent_image_requests_share_one_download_without_blocking_other_logos(self):
         logo = "https://art.test/station.png"
         other = "https://art.test/other.png"
