@@ -1,0 +1,76 @@
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import epg_server as bridge
+
+
+class LibraryTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        pilot = {"number": 1, "title": "Pilot"}
+        self.show = {
+            "traktType": "show", "u": "/trakt/show/10", "traktIds": {"trakt": 10},
+            "n": "Knihovna", "origTitle": "Library", "series": True, "y": "2020",
+            "poster": "https://example.com/poster.jpg", "fanart": "https://example.com/wide.jpg",
+            "r": "82%", "g": "Drama", "airedEpisodes": 3,
+        }
+        for name, value in {
+            "DATA_DIR": self.folder.name,
+            "kodi_catalogs": None,
+            "csfd_mem": {"charts": [[], [], [], []], "favs": []},
+            "trakt_list_mem": {8: {"at": bridge.time.time(), "items": [self.show]}},
+            "tv_cmds": [],
+            "kodi_playlist": [],
+        }.items():
+            stub = patch.object(bridge, name, value)
+            stub.start()
+            self.addCleanup(stub.stop)
+        api = patch.object(bridge, "trakt_api_json", return_value=(200, [
+            {"number": 0, "episodes": [{"number": 1, "title": "Special"}]},
+            {"number": 1, "episodes": [pilot]},
+            {"number": 2, "episodes": [{"number": 1, "title": "Return"}, {"number": 2, "title": "Sequel"}]},
+        ]))
+        self.api = api.start()
+        self.addCleanup(api.stop)
+
+    def rpc(self, method, **params):
+        return bridge.handle_jsonrpc_one({"id": 1, "method": method, "params": params})["result"]
+
+    def test_native_library_opens_correct_episode_after_catalog_reload(self):
+        show = self.rpc("VideoLibrary.GetTVShows")["tvshows"][0]
+        self.assertEqual(show["rating"], 8.2)
+        self.assertTrue(show["art"]["poster"])
+        self.api.assert_not_called()
+        seasons = self.rpc("VideoLibrary.GetSeasons", tvshowid=show["tvshowid"])["seasons"]
+        self.assertEqual([s["season"] for s in seasons], [0, 1, 2])
+        result = self.rpc("VideoLibrary.GetEpisodes", tvshowid=show["tvshowid"], season=2, limits={"end": 1})
+        ep, = result["episodes"]
+        self.assertEqual(result["limits"]["total"], 2)
+        self.assertEqual((ep["season"], ep["episode"], ep["title"]), (2, 1, "Return"))
+        bridge.kodi_catalogs = None
+        self.rpc("Playlist.Add", playlistid=1, item=[{"episodeid": ep["episodeid"]}])
+        self.rpc("Player.Open", item={"playlistid": 1})
+        self.rpc("Player.Open", item={"episodeid": ep["episodeid"]})
+        self.assertEqual(len(bridge.tv_cmds), 2)
+        for command in bridge.tv_cmds:
+            self.assertEqual((command["season"], command["episode"]), (2, 1))
+            self.assertEqual(command["poster"], self.show["poster"])
+        self.api.assert_called_once_with("/shows/10/seasons?extended=full,episodes", timeout=8)
+
+    def test_file_sources_expose_series_as_folders(self):
+        sources = self.rpc("Files.GetSources", media="video")["sources"]
+        self.assertEqual(sources[-1]["label"], "IPTV : TV Stanice")
+        show, = self.rpc("Files.GetDirectory", directory="tizen://dir/trakt8")["files"]
+        self.assertEqual(show["filetype"], "directory")
+        seasons = self.rpc("Files.GetDirectory", directory=show["file"])["files"]
+        episodes = self.rpc("Files.GetDirectory", directory=seasons[0]["file"])["files"]
+        self.rpc("Player.Open", item={"file": episodes[0]["file"]})
+        self.assertEqual((bridge.tv_cmds[-1]["season"], bridge.tv_cmds[-1]["episode"]), (0, 1))
+
+    def test_missing_catalog_does_not_invent_episodes(self):
+        self.api.return_value = (503, None)
+        episodes = self.rpc("VideoLibrary.GetEpisodes", tvshowid=10)
+        self.assertEqual(episodes["episodes"], [])
+        self.assertEqual(self.rpc("VideoLibrary.GetRecentlyAddedEpisodes")["episodes"], [])

@@ -845,6 +845,7 @@ def normalize_trakt_item(mtype, media, extra=None):
         "overview": overview,
         "series": mtype == "show",
         "traktType": mtype,
+        "airedEpisodes": media.get("aired_episodes") or 0,
         "traktIds": ids,
         "season": int(extra.get("season") or 0),
         "episode": int(extra.get("episode") or 0),
@@ -1143,33 +1144,6 @@ def fetch_cached_image(url):
         return None, ""
 
 
-def csfd_item_to_kodi(it, is_series):
-    tid = (zlib.crc32(str(it.get("u") or it.get("n") or "").encode("utf-8")) & 0x7FFFFFFF) + 100000000
-    k_poster = kodi_image_uri(csfd_poster_url(it))
-    qs = urllib.parse.urlencode({
-        "title": it.get("n") or "",
-        "alt": it.get("alt") or it.get("origTitle") or "",
-        "year": it.get("y") or "",
-        "series": "1" if is_series else "0",
-        "season": "0",
-        "episode": "0",
-    })
-    year_i = int(it["y"]) if str(it.get("y") or "").isdigit() else 0
-    return {
-        "id": tid,
-        "label": it.get("n") or "",
-        "title": it.get("n") or "",
-        "originaltitle": it.get("alt") or it.get("n") or "",
-        "year": year_i,
-        "plot": it.get("c") or "",
-        "genre": [g.strip() for g in str(it.get("g") or "").split(",") if g.strip()],
-        "thumbnail": k_poster,
-        "art": {"poster": k_poster, "thumb": k_poster, "fanart": k_poster} if k_poster else {},
-        "file": f"tizen://play?{qs}",
-        "_raw": it,
-    }
-
-
 # ==============================================================================
 # TV REMOTE BRIDGE + SHARE RESOLVER + KODI JSON-RPC & UDP EVENTSERVER FOR YATSE
 # ==============================================================================
@@ -1371,16 +1345,22 @@ def resolve_share_uri(uri):
         key = urllib.parse.unquote(uri[len("tizen://channel/"):])
         return {"action": "tune", "key": key}
     if uri.startswith("tizen://play?"):
-        qs = urllib.parse.parse_qs(uri.split("?", 1)[1])
-        return {
-            "action": "search",
-            "title": (qs.get("title") or [""])[0],
-            "altTitle": (qs.get("alt") or [""])[0],
-            "year": (qs.get("year") or [""])[0],
-            "isSeries": (qs.get("series") or ["0"])[0] == "1",
-            "season": int((qs.get("season") or ["0"])[0] or 0),
-            "episode": int((qs.get("episode") or ["0"])[0] or 0),
+        qs = {k: v[0] for k, v in urllib.parse.parse_qs(uri.split("?", 1)[1]).items()}
+        if not qs.get("title"):
+            return None
+        cmd = {
+            "action": "search", "title": qs["title"], "altTitle": qs.get("alt", ""),
+            "year": qs.get("year", ""), "isSeries": qs.get("series") == "1",
         }
+        for key in ("season", "episode", "id"):
+            value = qs.get(key) or "0"
+            cmd[key] = int(value) if re.fullmatch(r"[0-9]{1,10}", value) else 0
+        cmd["epTitle"] = qs.get("epTitle", "")
+        cmd["traktIds"] = clean_ids(qs)
+        for key in ("poster", "fanart"):
+            value = qs.get(key) or ""
+            cmd[key] = value if value.startswith(("https://", "http://")) else ""
+        return cmd
     m_csfd = re.search(r"csfd\.(?:cz|sk)/film/(\d+[^/?#\s]*)", uri, re.I)
     if m_csfd:
         try:
@@ -1463,96 +1443,249 @@ def resolve_share_uri(uri):
     return {"action": "search", "title": uri[:100], "altTitle": "", "year": "", "isSeries": False, "season": 0, "episode": 0}
 
 
+def kodi_rating(value):
+    try:
+        rating = float(str(value).strip().replace(",", ".").rstrip("%")) / 10
+        return max(0.0, min(10.0, rating))
+    except ValueError:
+        return 0.0
+
+
+def kodi_page(key, items, params):
+    limits = params.get("limits") or {}
+    total = len(items)
+    start = min(total, max(0, int(limits.get("start") or 0)))
+    end = min(total, max(start, int(limits.get("end") or total)))
+    return {key: items[start:end], "limits": {"start": start, "end": end, "total": total}}
+
+
+def kodi_public(item):
+    return {k: v for k, v in item.items() if not k.startswith("_")}
+
+
+def kodi_id(*parts):
+    return (zlib.crc32(":".join(map(str, parts)).encode("utf-8")) & 0x7FFFFFFF) or 1
+
+
+def kodi_media_file(raw, is_series, poster="", fanart="", **episode_fields):
+    qs = {
+        "title": raw.get("n") or "",
+        "alt": raw.get("origTitle") or raw.get("alt") or "",
+        "year": raw.get("y") or "",
+        "series": int(is_series),
+        "poster": poster,
+        "fanart": fanart,
+        **episode_fields,
+    }
+    for key, value in clean_ids(raw.get("traktIds")).items():
+        qs[key] = value
+    return "tizen://play?" + urllib.parse.urlencode({k: v for k, v in qs.items() if v not in (None, "")})
+
+
+def kodi_media(raw, is_series):
+    ids = clean_ids(raw.get("traktIds"))
+    is_trakt = bool(raw.get("traktType"))
+    if is_trakt:
+        tid = int(ids.get("trakt") or 0) or kodi_id(raw["u"])
+        poster = raw.get("poster") or csfd_poster_for_title(raw.get("n"), raw.get("origTitle"), raw.get("y"))
+    else:
+        tid = kodi_id(raw.get("u") or raw.get("n") or "") + 100000000
+        poster = csfd_poster_url(raw)
+    fanart = raw.get("fanart") or poster
+    kp, kf = kodi_image_uri(poster), kodi_image_uri(fanart)
+    title = raw.get("n") or ""
+    item = {
+        "tvshowid" if is_series else "movieid": tid,
+        "label": title, "title": title, "originaltitle": raw.get("origTitle") or raw.get("alt") or title,
+        "year": int(raw["y"]) if str(raw.get("y") or "").isdigit() else 0,
+        "plot": raw.get("overview") or raw.get("c") or "",
+        "genre": [g.strip() for g in str(raw.get("g") or "").split(",") if g.strip()],
+        "rating": kodi_rating(raw.get("r")),
+        "thumbnail": kp, "fanart": kf,
+        "art": {k: v for k, v in {"poster": kp, "thumb": kp, "fanart": kf}.items() if v},
+        "file": kodi_media_file(raw, is_series, poster or "", fanart or "", id=tid),
+        "uniqueid": {k: str(v) for k, v in ids.items() if k != "slug"},
+        "playcount": 0,
+        "dateadded": str(raw.get("listedAt") or "").replace("T", " ")[:19],
+        "_raw": raw, "_poster": poster or "", "_fanart": fanart or "",
+    }
+    if is_series:
+        cached = get_kodi_catalogs().get(str(tid)) or {}
+        known = cached.get("seasons") or []
+        item.update(
+            season=len(known), episode=sum(len(s["episodes"]) for s in known) or raw.get("airedEpisodes") or 0,
+            watchedepisodes=0,
+        )
+    else:
+        item["resume"] = {"position": 0, "total": 0}
+    return item
+
+
+def csfd_list(index):
+    csfd = get_csfd_cache()
+    if index == 4:
+        return [(raw, bool(raw.get("series"))) for raw in (csfd.get("favs") or [])]
+    charts = csfd.get("charts") or []
+    return [(raw, bool(index % 2)) for raw in charts[index]] if 0 <= index < len(charts) else []
+
+
 def build_kodi_library_items():
-    movies, shows = [], []
-    seen_m, seen_s = set(), set()
+    movies, shows = {}, {}
+
+    def add(raw, is_series):
+        item = kodi_media(raw, is_series)
+        if is_series:
+            shows.setdefault(item["tvshowid"], item)
+        else:
+            movies.setdefault(item["movieid"], item)
 
     for tab in (6, 7, 5, 8):
-        if tab not in trakt_list_mem:
-            if tab in (6, 7, 5) and get_trakt_session():
-                build_trakt_list(tab, False)
-            elif tab == 8:
-                build_trakt_list(tab, False)
-        for it in (trakt_list_mem.get(tab) or {}).get("items") or []:
-            ids = it.get("traktIds") or {}
-            tid = int(ids.get("trakt") or 0) or (zlib.crc32(it["u"].encode("utf-8")) & 0x7FFFFFFF)
-            qs = urllib.parse.urlencode({
-                "title": it.get("n") or "",
-                "alt": it.get("origTitle") or "",
-                "year": it.get("y") or "",
-                "series": "1" if it.get("series") else "0",
-                "season": str(it.get("season") or 0),
-                "episode": str(it.get("episode") or 0),
-            })
-            vfile = f"tizen://play?{qs}"
-            year_i = int(it["y"]) if str(it.get("y") or "").isdigit() else 0
-            raw_poster = it.get("poster") or csfd_poster_for_title(it.get("csTitle") or it.get("n"), it.get("origTitle") or "", it.get("y") or "")
-            raw_fanart = it.get("fanart") or raw_poster
-            k_poster = kodi_image_uri(raw_poster)
-            k_fanart = kodi_image_uri(raw_fanart)
-            art = {}
-            if k_poster:
-                art["poster"] = k_poster
-                art["thumb"] = k_poster
-            if k_fanart:
-                art["fanart"] = k_fanart
-            if it.get("series"):
-                if tid in seen_s:
-                    continue
-                seen_s.add(tid)
-                shows.append({
-                    "tvshowid": tid, "label": it["n"], "title": it["n"],
-                    "originaltitle": it.get("origTitle") or it["n"], "year": year_i,
-                    "plot": it.get("overview") or "",
-                    "genre": [g.strip() for g in (it.get("g") or "").split(",") if g.strip()],
-                    "thumbnail": k_poster, "art": art, "file": vfile, "_raw": it,
-                })
-            else:
-                if tid in seen_m:
-                    continue
-                seen_m.add(tid)
-                movies.append({
-                    "movieid": tid, "label": it["n"], "title": it["n"],
-                    "originaltitle": it.get("origTitle") or it["n"], "year": year_i,
-                    "plot": it.get("overview") or "",
-                    "genre": [g.strip() for g in (it.get("g") or "").split(",") if g.strip()],
-                    "thumbnail": k_poster, "art": art, "file": vfile,
-                    "resume": {"position": 0, "total": 0}, "_raw": it,
-                })
+        if tab not in trakt_list_mem and (tab == 8 or get_trakt_session()):
+            build_trakt_list(tab, False)
+        for raw in (trakt_list_mem.get(tab) or {}).get("items") or []:
+            add(raw, bool(raw.get("series")))
+    for index in (4, 0, 1, 2, 3):
+        for raw, is_series in csfd_list(index):
+            add(raw, is_series)
+    return list(movies.values()), list(shows.values())
 
-    csfd = get_csfd_cache()
-    for it in csfd.get("favs") or []:
-        is_ser = bool(it.get("series"))
-        k = csfd_item_to_kodi(it, is_ser)
-        if is_ser:
-            if k["id"] not in seen_s:
-                seen_s.add(k["id"])
-                k["tvshowid"] = k.pop("id")
-                shows.append(k)
+
+kodi_catalog_lock = threading.Lock()
+kodi_catalogs = None
+CATALOG_TTL = 86400
+
+
+def get_kodi_catalogs():
+    global kodi_catalogs
+    with kodi_catalog_lock:
+        if kodi_catalogs is None:
+            kodi_catalogs = read_json_file("kodi_catalogs.json", {})
+        return kodi_catalogs.copy()
+
+
+def trakt_show_ids(raw):
+    ids = clean_ids(raw.get("traktIds"))
+    if ids.get("trakt") or ids.get("slug"):
+        return ids
+    year = str(raw.get("y") or "")
+    titles = [s for s in (raw.get("origTitle") or raw.get("alt"), raw.get("n")) if s]
+    expected = {norm_key(s) for s in titles}
+    for title in dict.fromkeys(titles):
+        query = urllib.parse.urlencode({"query": title, "limit": 10})
+        status, rows = trakt_api_json(f"/search/show?{query}", timeout=6)
+        if status != 200 or not isinstance(rows, list):
+            continue
+        matches, alternatives = {}, []
+        for row in rows:
+            candidate = row.get("show") or {}
+            candidate_ids = clean_ids(candidate.get("ids"))
+            if candidate_ids.get("trakt") and (not year or str(candidate.get("year")) == year):
+                if norm_key(candidate.get("title")) in expected:
+                    matches[candidate_ids["trakt"]] = candidate_ids
+                elif year:
+                    alternatives.append(candidate_ids)
+        if len(matches) == 1:
+            return next(iter(matches.values()))
+        if not matches and len(alternatives) == 1:
+            candidate_ids = alternatives[0]
+            translation = lookup_cs_translation("show", candidate_ids) or {}
+            if norm_key(translation.get("title")) in expected:
+                return candidate_ids
+    return {}
+
+
+def fetch_kodi_catalog(show):
+    key = str(show["tvshowid"])
+    cached = get_kodi_catalogs().get(key) or {}
+    now = time.time()
+    if cached and now - cached["at"] < cached.get("ttl", CATALOG_TTL):
+        return cached
+    raw = show["_raw"]
+    ids = cached.get("ids") or trakt_show_ids(raw)
+    tid = ids.get("trakt") or ids.get("slug")
+    seasons = []
+    if tid:
+        status, data = trakt_api_json(f"/shows/{urllib.parse.quote(str(tid), safe='')}/seasons?extended=full,episodes", timeout=8)
+        if status == 200 and isinstance(data, list):
+            for row in data:
+                number = row.get("number")
+                if type(number) is not int or number < 0:
+                    continue
+                eps = []
+                for ep in row.get("episodes") or []:
+                    if type(ep.get("number")) is not int or ep["number"] < 1:
+                        continue
+                    eps.append({k: ep[k] for k in ("number", "title", "overview", "first_aired", "rating", "runtime") if k in ep})
+                if eps:
+                    seasons.append({"number": number, "title": row.get("title") or "", "episodes": eps})
         else:
-            if k["id"] not in seen_m:
-                seen_m.add(k["id"])
-                k["movieid"] = k.pop("id")
-                k["resume"] = {"position": 0, "total": 0}
-                movies.append(k)
+            seasons = cached.get("seasons") or []
+    entry = {"at": now, "ttl": CATALOG_TTL if seasons else 600, "ids": ids, "seasons": seasons}
+    with kodi_catalog_lock:
+        if len(kodi_catalogs) >= 500 and key not in kodi_catalogs:
+            del kodi_catalogs[min(kodi_catalogs, key=lambda k: kodi_catalogs[k]["at"])]
+        kodi_catalogs[key] = entry
+        write_json_file("kodi_catalogs.json", kodi_catalogs)
+    return entry
 
-    for ci_idx, chart in enumerate(csfd.get("charts") or []):
-        is_ser = (ci_idx % 2 == 1)
-        for it in chart[:60]:
-            k = csfd_item_to_kodi(it, is_ser)
-            if is_ser:
-                if k["id"] not in seen_s:
-                    seen_s.add(k["id"])
-                    k["tvshowid"] = k.pop("id")
-                    shows.append(k)
-            else:
-                if k["id"] not in seen_m:
-                    seen_m.add(k["id"])
-                    k["movieid"] = k.pop("id")
-                    k["resume"] = {"position": 0, "total": 0}
-                    movies.append(k)
 
-    return movies, shows
+def kodi_episode(show, number, row, ids=None):
+    sid = show["tvshowid"]
+    ep = row["number"]
+    eid = kodi_id("episode", sid, number, ep)
+    title = row.get("title") or f"S{number:02d}E{ep:02d}"
+    raw = dict(show["_raw"], traktIds=ids or show["_raw"].get("traktIds"))
+    return {
+        "episodeid": eid, "label": title, "title": title,
+        "tvshowid": sid, "showtitle": show["title"], "season": number, "episode": ep,
+        "plot": row.get("overview") or "", "firstaired": (row.get("first_aired") or "")[:10],
+        "rating": row.get("rating") or 0, "runtime": (row.get("runtime") or 0) * 60,
+        "thumbnail": show["thumbnail"], "art": show["art"], "fanart": show["fanart"],
+        "file": kodi_media_file(raw, True, show["_poster"], show["_fanart"],
+                                id=eid, season=number, episode=ep, epTitle=title),
+        "resume": {"position": 0, "total": 0}, "playcount": 0,
+    }
+
+
+def kodi_episodes(show, catalog, season=-1):
+    found = {}
+    raw = show["_raw"]
+    if raw.get("episode") and raw.get("season") is not None and season in (-1, raw["season"]):
+        found[(raw["season"], raw["episode"])] = kodi_episode(
+            show, raw["season"], {"number": raw["episode"], "title": raw.get("epTitle")})
+    for s in catalog.get("seasons", []):
+        if season not in (-1, s["number"]):
+            continue
+        for row in s["episodes"]:
+            found[(s["number"], row["number"])] = kodi_episode(show, s["number"], row, catalog["ids"])
+    return [found[key] for key in sorted(found)]
+
+
+def find_kodi_episode(eid, shows):
+    catalogs = get_kodi_catalogs()
+    for show in shows:
+        for episode in kodi_episodes(show, catalogs.get(str(show["tvshowid"])) or {}):
+            if episode["episodeid"] == eid:
+                return episode
+    return None
+
+
+def kodi_file_entry(item, kind, filetype="file", file=None):
+    row = kodi_public(item)
+    year = item.get("year")
+    label = item["label"] + (f" ({year})" if year else "")
+    row.update(type=kind, filetype=filetype, file=file or item["file"], label=label)
+    return row
+
+
+def kodi_show_directory(show, season=None):
+    catalog = fetch_kodi_catalog(show)
+    if season is not None:
+        return [kodi_file_entry(ep, "episode") for ep in kodi_episodes(show, catalog, season)]
+    sid = show["tvshowid"]
+    numbers = sorted({ep["season"] for ep in kodi_episodes(show, catalog)})
+    return [kodi_file_entry(show, "season", "directory", f"tizen://dir/show/{sid}/{number}") |
+            {"label": f"Řada {number}" if number else "Speciály", "season": number} for number in numbers]
 
 
 def make_broadcast(cid, idx, p, now):
@@ -1614,7 +1747,7 @@ def handle_jsonrpc_one(req):
             "Player.GetItem", "Player.Open", "Player.PlayPause", "Player.Stop", "Player.Seek", "Player.GoTo",
             "Playlist.GetPlaylists", "Playlist.GetItems", "Playlist.Clear", "Playlist.Add", "Playlist.Insert",
             "VideoLibrary.GetMovies", "VideoLibrary.GetMovieDetails", "VideoLibrary.GetTVShows",
-            "VideoLibrary.GetTVShowDetails", "VideoLibrary.GetSeasons", "VideoLibrary.GetEpisodes",
+            "VideoLibrary.GetTVShowDetails", "VideoLibrary.GetSeasons", "VideoLibrary.GetEpisodes", "VideoLibrary.GetEpisodeDetails",
             "VideoLibrary.GetRecentlyAddedMovies", "VideoLibrary.GetRecentlyAddedEpisodes",
             "PVR.GetProperties", "PVR.GetChannelGroups", "PVR.GetChannels", "PVR.GetBroadcasts",
             "Files.GetSources", "Files.GetDirectory", "Files.PrepareDownload",
@@ -1789,11 +1922,13 @@ def handle_jsonrpc_one(req):
                     break
         elif "episodeid" in item or "tvshowid" in item:
             _, shows = build_kodi_library_items()
-            sid = int(item.get("tvshowid") or item.get("episodeid") or 0)
-            for s in shows:
-                if s["tvshowid"] == sid:
-                    push_tv_cmd(resolve_share_uri(s["file"]))
-                    break
+            if "episodeid" in item:
+                selected = find_kodi_episode(int(item["episodeid"]), shows)
+            else:
+                selected = next((s for s in shows if s["tvshowid"] == int(item["tvshowid"])), None)
+            if not selected:
+                return err(-32602, "Unknown library item")
+            push_tv_cmd(resolve_share_uri(selected["file"]))
         elif "playlistid" in item and kodi_playlist:
             pos = max(0, min(len(kodi_playlist) - 1, int(item.get("position") or 0)))
             cmd = resolve_share_uri(kodi_playlist[pos].get("file") or "")
@@ -1807,71 +1942,84 @@ def handle_jsonrpc_one(req):
         kodi_playlist.clear()
         return ok("OK")
     if method in ("Playlist.Add", "Playlist.Insert"):
-        it = params.get("item") or {}
-        if it.get("file"):
-            kodi_playlist.append({"file": it["file"], "label": it["file"]})
+        items = params.get("item") or {}
+        items = items if isinstance(items, list) else [items]
+        library = None
+        entries = []
+        for item in items:
+            if "movieid" in item or "episodeid" in item:
+                if library is None:
+                    library = build_kodi_library_items()
+                if "movieid" in item:
+                    item = next((m for m in library[0] if m["movieid"] == item["movieid"]), {})
+                else:
+                    item = find_kodi_episode(item["episodeid"], library[1]) or {}
+            if not item.get("file"):
+                return err(-32602, "Unknown playlist item")
+            entries.append({"file": item["file"], "label": item.get("label") or item["file"]})
+        if method == "Playlist.Insert":
+            pos = max(0, int(params.get("position") or 0))
+            kodi_playlist[pos:pos] = entries
+        else:
+            kodi_playlist.extend(entries)
         return ok("OK")
     if method == "Playlist.GetItems":
-        return ok({"items": [{"label": x["label"], "file": x["file"], "type": "unknown"} for x in kodi_playlist], "limits": {"start": 0, "end": len(kodi_playlist), "total": len(kodi_playlist)}})
+        return ok(kodi_page("items", [dict(x, type="unknown") for x in kodi_playlist], params))
 
     if method in ("VideoLibrary.GetMovies", "VideoLibrary.GetRecentlyAddedMovies"):
         movies, _ = build_kodi_library_items()
-        clean = [{k: v for k, v in m.items() if k != "_raw"} for m in movies]
-        return ok({"movies": clean, "limits": {"start": 0, "end": len(clean), "total": len(clean)}})
+        return ok(kodi_page("movies", [kodi_public(m) for m in movies], params))
 
     if method == "VideoLibrary.GetMovieDetails":
         movies, _ = build_kodi_library_items()
         mid = int(params.get("movieid") or 0)
         for m in movies:
             if m["movieid"] == mid:
-                return ok({"moviedetails": {k: v for k, v in m.items() if k != "_raw"}})
+                return ok({"moviedetails": kodi_public(m)})
         return err(-32602, "Invalid movieid")
 
-    if method in ("VideoLibrary.GetTVShows", "VideoLibrary.GetRecentlyAddedEpisodes"):
+    if method in ("VideoLibrary.GetTVShows", "VideoLibrary.GetTVShowDetails", "VideoLibrary.GetSeasons",
+                  "VideoLibrary.GetEpisodes", "VideoLibrary.GetRecentlyAddedEpisodes", "VideoLibrary.GetEpisodeDetails"):
         _, shows = build_kodi_library_items()
+        sid = int(params.get("tvshowid") or 0)
+        show = next((s for s in shows if s["tvshowid"] == sid), None)
+        if method == "VideoLibrary.GetTVShows":
+            return ok(kodi_page("tvshows", [kodi_public(s) for s in shows], params))
+        if method == "VideoLibrary.GetTVShowDetails":
+            return ok({"tvshowdetails": kodi_public(show)}) if show else err(-32602, "Invalid tvshowid")
+        if method == "VideoLibrary.GetEpisodeDetails":
+            episode = find_kodi_episode(int(params.get("episodeid") or 0), shows)
+            return ok({"episodedetails": episode}) if episode else err(-32602, "Invalid episodeid")
+        if sid and not show:
+            return err(-32602, "Invalid tvshowid")
+        if show:
+            catalog = fetch_kodi_catalog(show)
+            if method == "VideoLibrary.GetSeasons":
+                counts = {}
+                for ep in kodi_episodes(show, catalog):
+                    counts[ep["season"]] = counts.get(ep["season"], 0) + 1
+                titles = {s["number"]: s["title"] for s in catalog.get("seasons", [])}
+                result = []
+                for number, count in sorted(counts.items()):
+                    title = titles.get(number) or (f"Řada {number}" if number else "Speciály")
+                    result.append({
+                        "seasonid": kodi_id("season", sid, number), "tvshowid": sid, "season": number,
+                        "label": title, "title": title, "showtitle": show["title"], "episode": count,
+                        "thumbnail": show["thumbnail"], "art": show["art"], "fanart": show["fanart"],
+                        "watchedepisodes": 0, "playcount": 0,
+                    })
+                return ok(kodi_page("seasons", result, params))
+            return ok(kodi_page("episodes", kodi_episodes(show, catalog, int(params.get("season", -1))), params))
+        if method == "VideoLibrary.GetSeasons":
+            return ok(kodi_page("seasons", [], params))
+        # Global queries use already known catalogs to avoid one provider request per show.
+        catalogs = get_kodi_catalogs()
+        season = int(params.get("season", -1))
+        episodes = [ep for show in shows for ep in kodi_episodes(show, catalogs.get(str(show["tvshowid"])) or {}, season)]
         if method == "VideoLibrary.GetRecentlyAddedEpisodes":
-            eps = []
-            for s in shows[:25]:
-                raw = s["_raw"]
-                eps.append({
-                    "episodeid": s["tvshowid"], "label": s["label"],
-                    "title": raw.get("epTitle") or s["label"], "showtitle": s["label"],
-                    "season": raw.get("season") or 1, "episode": raw.get("episode") or 1,
-                    "tvshowid": s["tvshowid"], "thumbnail": s.get("thumbnail") or "",
-                    "art": s.get("art") or {}, "file": s["file"],
-                })
-            return ok({"episodes": eps, "limits": {"start": 0, "end": len(eps), "total": len(eps)}})
-        clean = [{k: v for k, v in s.items() if k != "_raw"} for s in shows]
-        return ok({"tvshows": clean, "limits": {"start": 0, "end": len(clean), "total": len(clean)}})
-
-    if method == "VideoLibrary.GetTVShowDetails":
-        _, shows = build_kodi_library_items()
-        sid = int(params.get("tvshowid") or 0)
-        for s in shows:
-            if s["tvshowid"] == sid:
-                return ok({"tvshowdetails": {k: v for k, v in s.items() if k != "_raw"}})
-        return err(-32602, "Invalid tvshowid")
-
-    if method == "VideoLibrary.GetSeasons":
-        sid = int(params.get("tvshowid") or 0)
-        return ok({"seasons": [{"seasonid": sid * 100 + 1, "season": 1, "label": "Řada 1", "tvshowid": sid}], "limits": {"start": 0, "end": 1, "total": 1}})
-
-    if method == "VideoLibrary.GetEpisodes":
-        _, shows = build_kodi_library_items()
-        sid = int(params.get("tvshowid") or 0)
-        for s in shows:
-            if s["tvshowid"] == sid:
-                raw = s["_raw"]
-                ep = {
-                    "episodeid": sid,
-                    "label": raw.get("epTitle") or f"{s['label']} S{(raw.get('season') or 1):02d}E{(raw.get('episode') or 1):02d}",
-                    "title": raw.get("epTitle") or s["label"], "showtitle": s["label"],
-                    "season": raw.get("season") or 1, "episode": raw.get("episode") or 1,
-                    "tvshowid": sid, "thumbnail": s.get("thumbnail") or "",
-                    "art": s.get("art") or {}, "file": s["file"],
-                }
-                return ok({"episodes": [ep], "limits": {"start": 0, "end": 1, "total": 1}})
-        return ok({"episodes": [], "limits": {"start": 0, "end": 0, "total": 0}})
+            episodes.sort(key=lambda ep: ep["firstaired"], reverse=True)
+            episodes = episodes[:25]
+        return ok(kodi_page("episodes", episodes, params))
 
     if method == "PVR.GetProperties":
         return ok({"available": True, "recording": False, "scanning": False})
@@ -1926,16 +2074,16 @@ def handle_jsonrpc_one(req):
 
     if method == "Files.GetSources":
         srcs = [
-            {"file": "tizen://dir/trakt5", "label": "Trakt: Rozkoukáno"},
-            {"file": "tizen://dir/trakt6", "label": "Trakt: Oblíbené"},
-            {"file": "tizen://dir/trakt7", "label": "Trakt: Watchlist"},
-            {"file": "tizen://dir/trakt8", "label": "Trakt: Doporučené"},
-            {"file": "tizen://dir/csfd4", "label": "ČSFD: ★ Moje oblíbené"},
-            {"file": "tizen://dir/csfd0", "label": "ČSFD: Nejlepší filmy"},
-            {"file": "tizen://dir/csfd1", "label": "ČSFD: Nejlepší seriály"},
-            {"file": "tizen://dir/csfd2", "label": "ČSFD: Populární filmy"},
-            {"file": "tizen://dir/csfd3", "label": "ČSFD: Populární seriály"},
-            {"file": "tizen://dir/iptv", "label": "IPTV Stanice"},
+            {"file": "tizen://dir/trakt5", "label": "TRAKT : Rozkoukáno"},
+            {"file": "tizen://dir/trakt6", "label": "TRAKT : Oblíbené"},
+            {"file": "tizen://dir/trakt7", "label": "TRAKT : Watchlist"},
+            {"file": "tizen://dir/trakt8", "label": "TRAKT : Doporučené"},
+            {"file": "tizen://dir/csfd4", "label": "ČSFD : ★ Moje oblíbené"},
+            {"file": "tizen://dir/csfd0", "label": "ČSFD : Nejlepší filmy"},
+            {"file": "tizen://dir/csfd1", "label": "ČSFD : Nejlepší seriály"},
+            {"file": "tizen://dir/csfd2", "label": "ČSFD : Populární filmy"},
+            {"file": "tizen://dir/csfd3", "label": "ČSFD : Populární seriály"},
+            {"file": "tizen://dir/iptv", "label": "IPTV : TV Stanice"},
         ]
         return ok({"sources": srcs, "limits": {"start": 0, "end": len(srcs), "total": len(srcs)}})
 
@@ -1950,43 +2098,37 @@ def handle_jsonrpc_one(req):
                     "filetype": "file", "label": f"{c['num']}. {c['name']}", "title": c["name"],
                     "thumbnail": k_logo, "art": {"thumb": k_logo, "icon": k_logo} if k_logo else {}, "type": "channel",
                 })
-        elif dpath.startswith("tizen://dir/trakt"):
-            tab = int(dpath.replace("tizen://dir/trakt", "") or 6)
+        elif re.fullmatch(r"tizen://dir/trakt[5-8]", dpath):
+            tab = int(dpath[-1])
             _, items = build_trakt_list(tab, False)
             if isinstance(items, list):
-                for it in items:
-                    qs = urllib.parse.urlencode({
-                        "title": it.get("n") or "", "alt": it.get("origTitle") or "", "year": it.get("y") or "",
-                        "series": "1" if it.get("series") else "0",
-                        "season": str(it.get("season") or 0), "episode": str(it.get("episode") or 0),
-                    })
-                    ep_lbl = f" [S{it['season']:02d}E{it['episode']:02d}]" if it.get("season") and it.get("episode") else ""
-                    k_post = kodi_image_uri(it.get("poster") or "")
-                    k_fan = kodi_image_uri(it.get("fanart") or it.get("poster") or "")
-                    art = {}
-                    if k_post:
-                        art["poster"] = k_post
-                        art["thumb"] = k_post
-                    if k_fan:
-                        art["fanart"] = k_fan
-                    files.append({
-                        "file": f"tizen://play?{qs}", "filetype": "file",
-                        "label": f"{it['n']}{ep_lbl} ({it.get('y') or ''})", "title": it["n"],
-                        "thumbnail": k_post, "art": art, "type": "episode" if it.get("series") else "movie",
-                    })
-        elif dpath.startswith("tizen://dir/csfd"):
-            ci_idx = int(dpath.replace("tizen://dir/csfd", "") or 4)
-            csfd = get_csfd_cache()
-            arr = (csfd.get("favs") or []) if ci_idx == 4 else ((csfd.get("charts") or [])[ci_idx] if ci_idx < len(csfd.get("charts") or []) else [])
-            for it in arr:
-                is_ser = bool(it.get("series")) if ci_idx == 4 else (ci_idx % 2 == 1)
-                k = csfd_item_to_kodi(it, is_ser)
-                files.append({
-                    "file": k["file"], "filetype": "file",
-                    "label": f"{k['title']} ({it.get('y') or ''})", "title": k["title"],
-                    "thumbnail": k["thumbnail"], "art": k["art"], "type": "tvshow" if is_ser else "movie",
-                })
-        return ok({"files": files, "limits": {"start": 0, "end": len(files), "total": len(files)}})
+                for raw in items:
+                    is_series = bool(raw.get("series"))
+                    entry = kodi_media(raw, is_series)
+                    if is_series and raw.get("episode"):
+                        episode = kodi_episode(entry, raw["season"], {"number": raw["episode"], "title": raw.get("epTitle")})
+                        episode["label"] = f"{entry['title']} · S{raw['season']:02d}E{raw['episode']:02d} · {episode['title']}"
+                        files.append(kodi_file_entry(episode, "episode"))
+                    elif is_series:
+                        files.append(kodi_file_entry(entry, "tvshow", "directory", f"tizen://dir/show/{entry['tvshowid']}"))
+                    else:
+                        files.append(kodi_file_entry(entry, "movie"))
+        elif re.fullmatch(r"tizen://dir/csfd[0-4]", dpath):
+            for raw, is_series in csfd_list(int(dpath[-1])):
+                entry = kodi_media(raw, is_series)
+                if is_series:
+                    files.append(kodi_file_entry(entry, "tvshow", "directory", f"tizen://dir/show/{entry['tvshowid']}"))
+                else:
+                    files.append(kodi_file_entry(entry, "movie"))
+        elif match := re.fullmatch(r"tizen://dir/show/(\d+)(?:/(\d+))?/?", dpath):
+            _, shows = build_kodi_library_items()
+            show = next((s for s in shows if s["tvshowid"] == int(match[1])), None)
+            if show:
+                if match[2] is None:
+                    files = kodi_show_directory(show)
+                else:
+                    files = kodi_show_directory(show, int(match[2]))
+        return ok(kodi_page("files", files, params))
 
     if method.startswith(("VideoLibrary.", "AudioLibrary.", "PVR.", "Files.", "Favourites.")):
         return ok({"limits": {"start": 0, "end": 0, "total": 0}})
