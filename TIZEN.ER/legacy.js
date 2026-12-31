@@ -937,7 +937,7 @@
                     obj.style.display = 'none';
                     vid.style.display = 'block';
                     vid.onended = ended;
-                    vid.onplaying = function(){if(!ready)started();else reveal()};
+                    vid.onplaying = function(){if(id!==serial)return;if(!ready)started();else reveal()};
                     vid.onerror = function () {
                         playbackFailed('Přehrávání selhalo. Vyzkoušej jinou kvalitu. Kód ' + (vid.error ? vid.error.code : '–'));
                     };
@@ -947,19 +947,21 @@
                         if (p && p.catch) p.catch(function () { playbackFailed('TV nedokázala spustit video.'); });
                     } catch (e) { playbackFailed('TV nedokázala spustit video.'); }
                 }
-                hint('Spouštím přehrávání…');clearTimeout(launchTimer);launchTimer=setTimeout(function(){if(playing&&!ready)stop('Video se nespustilo. Zkus jinou verzi.');},20000);
+                hint('Spouštím přehrávání…');clearTimeout(launchTimer);launchTimer=setTimeout(function(){if(id===serial&&playing&&!ready)stop('Video se nespustilo. Zkus jinou verzi.');},20000);
                 if (!av)
                     return fallback();
+        var nativeId = id;
+        function nativeAttemptActive() { return nativeId === serial && nativePlayer; }
         try {
             nativePlayer = true;
             obj.style.display = 'block';
             av.open(url);
             av.setDisplayRect(0, 0, 1920, 1080);
             av.setListener({
-                onstreamcompleted: ended,
-                onerror: function () { if (id === serial && nativePlayer) fallback(); },
+                onstreamcompleted: function () { if (nativeAttemptActive()) ended(); },
+                onerror: function () { if (nativeAttemptActive()) fallback(); },
                 onsubtitlechange: function (duration, text, type) {
-                    if (id !== serial || !subtitleEnabled || String(type) === '1') return;
+                    if (!nativeAttemptActive() || !subtitleEnabled || String(type) === '1') return;
                     clearSubtitle();
                     if (!text) return;
                     subtitleBox.textContent = text;
@@ -967,14 +969,14 @@
                     subtitleTimer = setTimeout(clearSubtitle, Number(duration) || 3000);
                 }
             });
-            av.prepareAsync(function () { if (id !== serial || !nativePlayer)
+            av.prepareAsync(function () { if (!nativeAttemptActive())
                 return; try {
                     av.play();
                     started();
                 }
                 catch (e) {
                     fallback();
-                } }, function () { if (id===serial && nativePlayer)
+                } }, function () { if (nativeAttemptActive())
                     fallback(); });
         }
         catch (e) {

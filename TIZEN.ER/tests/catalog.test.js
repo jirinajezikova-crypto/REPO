@@ -6,7 +6,7 @@ const vm = require('node:vm');
 
 function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false, traktMock = {}} = {}) {
     const nodes = new Map(), events = {}, requests = [], opened = [], audioSelections = [], subtitleSilence = [], transport = [];
-    let remote, prepared, failed, currentAudio = tracks[0];
+    let remote, prepared, failed, nativeListener, currentAudio = tracks[0];
     function Xhr() {
         this.open = (_method, url) => { this.url = url; };
         this.send = () => requests.push(this);
@@ -42,7 +42,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
     const films = Array.from({length: 10}, (_, i) => ({u: '/film/' + i, n: 'Film ' + (i + 1), y: '2025'}));
     const scope = vm.createContext({
         document, window: {libraryData: [films, [], [], []], setTimeout() {}, setInterval() {}, webapis: {avplay: {
-            open(url) { opened.push(url); }, setDisplayRect() {}, setListener() {},
+            open(url) { opened.push(url); }, setDisplayRect() {}, setListener(listener) { nativeListener = listener; },
             play() { transport.push('play'); }, pause() { transport.push('pause'); },
             getCurrentTime() { return 0; }, getDuration() { return 120000; }, getState() { return 'PLAYING'; },
             prepareAsync(done, fail) { prepared = done; failed = fail; },
@@ -69,7 +69,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         vm.runInContext(fs.readFileSync(require.resolve('../yatse.js'), 'utf8'), scope);
     }
     vm.runInContext(fs.readFileSync(require.resolve('../legacy.js'), 'utf8'), scope);
-    return {nodes, document, requests, opened, remote, audioSelections, subtitleSilence, transport, prepared() { prepared(); }, failPrepare() { failed(); }, key(code) { events.keydown({keyCode: code, preventDefault() {}}); }};
+    return {nodes, document, requests, opened, remote, audioSelections, subtitleSilence, transport, prepared() { prepared(); }, failPrepare() { failed(); }, nativeEnded() { nativeListener.onstreamcompleted(); }, key(code) { events.keydown({keyCode: code, preventDefault() {}}); }};
 }
 
 test('PLAY.ER arrow navigation reuses each page and still updates the title details and focus', () => {
@@ -451,4 +451,17 @@ test('PLAY.ER tries another exact match only when both players fail before start
             assert.deepEqual(tv.opened, ['https://video.prehrajto.cz/first.mp4', 'https://video.prehrajto.cz/second.mp4']);
         }
     }
+});
+
+test('late completion from a closed Samsung player cannot end HTML fallback playback', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'play_url', title: 'Clip', url: 'https://example.test/clip.mp4'});
+    tv.failPrepare();
+    const video = tv.nodes.get('video');
+    video.onplaying();
+    tv.nativeEnded();
+    assert.equal(tv.remote.getState().playing, true);
+    assert.equal(tv.remote.getState().title, 'Clip');
+    video.onended();
+    assert.equal(tv.remote.getState().playing, false);
 });
