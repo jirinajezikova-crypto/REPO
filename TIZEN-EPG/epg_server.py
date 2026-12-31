@@ -3354,16 +3354,17 @@ class Handler(BaseHTTPRequestHandler):
             since = int((qs.get("since") or ["-1"])[0] or -1)
             epoch = (qs.get("epoch") or [""])[0]
             with tv_cond:
-                if since < 0 or since > tv_cmd_seq or (epoch and epoch != tv_epoch):
-                    return self.send_json(200, {"seq": tv_cmd_seq, "epoch": tv_epoch, "cmds": []})
-                cutoff = time.time() - 15.0
-                pending = [c for c in tv_cmds if c["seq"] > since and c["ts"] > cutoff]
-                if not pending:
-                    tv_cond.wait(timeout=15.0)
+                pending = []
+                if 0 <= since <= tv_cmd_seq and (not epoch or epoch == tv_epoch):
                     cutoff = time.time() - 15.0
                     pending = [c for c in tv_cmds if c["seq"] > since and c["ts"] > cutoff]
-                cur_seq = tv_cmd_seq
-            return self.send_json(200, {"seq": cur_seq, "epoch": tv_epoch, "cmds": pending})
+                    if not pending:
+                        tv_cond.wait(timeout=15.0)
+                        cutoff = time.time() - 15.0
+                        pending = [c for c in tv_cmds if c["seq"] > since and c["ts"] > cutoff]
+                result = {"seq": tv_cmd_seq, "epoch": tv_epoch, "cmds": pending}
+            # A slow response must not keep other clients from queuing commands.
+            return self.send_json(200, result)
 
         if path == "/tv/state":
             return self.send_json(200, tv_state_snapshot())

@@ -71,6 +71,42 @@ class PlaybackTest(unittest.TestCase):
                                "stateSession": "reopened-tv", "stateSeq": 1})
             self.assertEqual(rpc("Player.GetItem")["result"]["item"]["type"], "episode")
 
+    def test_poll_reset_response_does_not_hold_the_command_queue_lock(self):
+        sending = threading.Event()
+        release = threading.Event()
+
+        class SlowPollHandler(bridge.Handler):
+            def send_json(self, status, body):
+                if self.path.startswith("/tv/poll"):
+                    sending.set()
+                    release.wait(3)
+                return super().send_json(status, body)
+
+        with patch.object(bridge, "tv_cmds", []), patch.object(bridge, "tv_cmd_seq", 4), \
+                bridge.Server(("127.0.0.1", 0), SlowPollHandler) as server:
+            runner = threading.Thread(target=server.serve_forever, daemon=True)
+            runner.start()
+            base = f"http://127.0.0.1:{server.server_port}"
+
+            def poll():
+                with urllib.request.urlopen(base + "/tv/poll?since=-1", timeout=4) as response:
+                    return json.load(response)
+
+            try:
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    pending = pool.submit(poll)
+                    try:
+                        self.assertTrue(sending.wait(2))
+                        command = pool.submit(bridge.push_tv_cmd, {"action": "key", "code": 415})
+                        self.assertEqual(command.result(timeout=1)["seq"], 5)
+                    finally:
+                        release.set()
+                    self.assertEqual(pending.result(timeout=2),
+                                     {"seq": 4, "epoch": bridge.tv_epoch, "cmds": []})
+            finally:
+                server.shutdown()
+                runner.join(2)
+
     def test_tv_heartbeat_expires_playback_and_new_report_restores_it(self):
         with patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None):
             fields = {"page": "tube", "mediaType": "audio", "playing": True, "paused": True,
