@@ -265,7 +265,7 @@ test('Samsung remote can switch subtitles in the track menu and return to the ru
     tv.key(405);
     assert.equal(tv.nodes.get('#trackPanel').style.display, 'block');
     const list = tv.nodes.get('#trackRows');
-    assert.match(list.children[0].textContent, /Zvuk.*eng/);
+    assert.match(list.children[0].textContent, /Zvuk.*Angličtina/);
     tv.key(40);
     tv.key(13);
     assert.equal(tv.remote.getState().tracks.currentaudiostream.index, 3);
@@ -281,4 +281,26 @@ test('Samsung remote can switch subtitles in the track menu and return to the ru
     assert.equal(tv.nodes.get('#trackPanel').style.display, 'none');
     assert.equal(tv.remote.getState().playing, true);
     assert.deepEqual(tv.opened, ['https://video.prehrajto.cz/direct.mp4']);
+});
+
+test('track names are readable on TV and still carry their original language and channel data to Yatse', () => {
+    const tv = openCatalog({remoteEnabled: true, tracks: [
+        {type: 'AUDIO', index: 1, extra_info: '{"language":"cs-CZ","fourCC":"aac","channels":2}'},
+        {type: 'AUDIO', index: 4, extra_info: '{"language":"ces","fourCC":"ac-3","channels":6}'},
+        {type: 'AUDIO', index: 5, extra_info: '{"language":"und"}'},
+        {type: 'TEXT', index: 7, extra_info: '{"track_lang":"eng"}'},
+    ]});
+    tv.remote.onCmd({action: 'play_url', url: 'https://video.prehrajto.cz/direct.mp4'});
+    tv.prepared();
+    tv.key(405);
+    const labels = tv.nodes.get('#trackRows').children.map(row => row.textContent);
+    assert.match(labels[0], /Čeština.*AAC.*2 kan\./);
+    assert.match(labels[1], /Čeština.*AC-3.*6 kan\./);
+    assert.match(labels[2], /Neurčený jazyk/);
+    assert.match(labels[4], /Angličtina/);
+    const tracks = tv.remote.getState().tracks;
+    assert.equal(tracks.audiostreams[0].name, 'Čeština');
+    assert.equal(tracks.audiostreams[0].language, 'cs-CZ');
+    assert.equal(tracks.audiostreams[1].codec, 'ac-3');
+    assert.equal(tracks.audiostreams[1].channels, 6);
 });

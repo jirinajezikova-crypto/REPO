@@ -586,6 +586,28 @@
         subtitleBox.textContent = '';
         subtitleBox.style.display = 'none';
     }
+    var trackLanguageAliases = {
+        cze:'cs', ces:'cs', cz:'cs', czech:'cs', 'čeština':'cs', cestina:'cs', 'česky':'cs', cesky:'cs',
+        slo:'sk', slk:'sk', slovak:'sk', eng:'en', english:'en',
+        ger:'de', deu:'de', german:'de', pol:'pl', polish:'pl',
+        hun:'hu', ukr:'uk', rus:'ru', fra:'fr', fre:'fr', spa:'es', ita:'it'
+    };
+    var trackLanguageNames = {
+        cs:'Čeština', sk:'Slovenština', en:'Angličtina', de:'Němčina', pl:'Polština',
+        hu:'Maďarština', uk:'Ukrajinština', ru:'Ruština', fr:'Francouzština',
+        es:'Španělština', it:'Italština', und:'Neurčený jazyk', mul:'Více jazyků', zxx:'Bez jazyka'
+    };
+
+    function trackLanguageCode(language) {
+        var key = String(language || 'und').trim().toLowerCase().split(/[-_]/)[0] || 'und';
+        return Object.prototype.hasOwnProperty.call(trackLanguageAliases, key) ? trackLanguageAliases[key] : key;
+    }
+
+    function trackLanguageName(language) {
+        var key = trackLanguageCode(language);
+        return Object.prototype.hasOwnProperty.call(trackLanguageNames, key) ? trackLanguageNames[key] : language;
+    }
+
     function playbackTracks() {
         var state = {audiostreams: [], subtitles: [], currentaudiostream: {}, currentsubtitle: {}, subtitleenabled: false};
         if (!playing || !ready || !nativePlayer) return state;
@@ -597,8 +619,9 @@
                 var extraInfo;
                 try { extraInfo = JSON.parse(track.extra_info) || {}; }
                 catch (e) { extraInfo = {}; }
-                var language = extraInfo.language || extraInfo.track_lang || '';
-                var info = { index: track.index, name: language, language: language, codec: extraInfo.fourCC || '' };
+                var language = String(extraInfo.language || extraInfo.track_lang || '').trim();
+                var info = { index: track.index, name: trackLanguageName(language), language: language,
+                             codec: String(extraInfo.fourCC || '').trim() };
                 if (isAudio) {
                     info.channels = Number(extraInfo.channels) || 0;
                     info.samplerate = Number(extraInfo.sample_rate) || 0;
@@ -613,16 +636,11 @@
         return state;
     }
     function preferCzechAudio() {
-        function isCzech(language) {
-            var code = String(language || '').trim().toLowerCase();
-            return /^(?:cs|cze|ces|cz)(?:[-_][a-z0-9]+)*$/.test(code) ||
-                /^(?:czech|čeština|cestina|česky|cesky)$/.test(code);
-        }
         var tracks = playbackTracks();
-        if (isCzech(tracks.currentaudiostream.language)) return;
+        if (trackLanguageCode(tracks.currentaudiostream.language) === 'cs') return;
         for (var i = 0; i < tracks.audiostreams.length; i++) {
             var track = tracks.audiostreams[i];
-            if (!isCzech(track.language)) continue;
+            if (trackLanguageCode(track.language) !== 'cs') continue;
             try { av.setSelectTrack('AUDIO', track.index); }
             catch (e) { /* Keep the player's default when track switching is unavailable. */ }
             return;
@@ -637,7 +655,9 @@
         function add(type, items, current, enabled) {
             items.forEach(function (track, i) {
                 var label = (type === 'audio' ? 'Zvuk' : 'Titulky') + ' ' + (i + 1);
-                if (track.language) label += ' · ' + track.language;
+                label += ' · ' + track.name;
+                if (type === 'audio' && track.codec) label += ' · ' + track.codec.toUpperCase();
+                if (type === 'audio' && track.channels > 0) label += ' · ' + track.channels + ' kan.';
                 options.push({label: label, active: enabled && current.index === track.index,
                     command: {kind: type, index: track.index, enabled: true}});
             });
