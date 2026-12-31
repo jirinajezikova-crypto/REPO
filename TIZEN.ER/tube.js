@@ -14,7 +14,8 @@
     var kind = launch.cmd && launch.cmd.kind === 'video' ? 'video' : 'music';
     var folders = [], rows = [], pointer = 0, directory = root + kind, generation = 0, rpcId = 0;
     var queue = [], position = -1, playing = false, ready = false, paused = false, wantPause = false;
-    var serial = 0, request = null, timeout = 0, source = null, offset = 0, duration = 0;
+    var serial = 0, request = null, timeout = 0, source = null, offset = 0, duration = 0, cachedStream = null;
+    var seekTimer = 0, seekTarget = null;
     var settings = false, searching = false, pending = null, leaving = false, hudTimer = 0, browserStatus = '';
     var address = lan.replace(/:\d+\/?$/, '').replace(/\/+$/, '') + ':58081';
 
@@ -151,6 +152,7 @@
         try { localStorage.setItem('tubeBridge', JSON.stringify(next)); }
         catch (e) { return put('setupStatus', 'Nastavení nelze uložit.'); }
         cfg = next;
+        cachedStream = null;
         el('bridgeCode').value = '';
         closeSetup();
         if (pending) {
@@ -164,6 +166,8 @@
         serial++;
         clearTimeout(timeout);
         clearTimeout(hudTimer);
+        clearTimeout(seekTimer);
+        seekTarget = null;
         if (request) {
             request.onload = request.onerror = request.ontimeout = null;
             try { request.abort(); } catch (e) {}
@@ -205,8 +209,9 @@
         var row = queue[position];
         if (!row || !playing) return;
         put('now', !ready ? 'Načítám…' : (paused ? 'Ⅱ ' : '') + row.title);
-        put('time', clock(currentTime()) + (duration ? ' / ' + clock(duration) : ''));
-        el('progress').value = duration ? Math.min(100, currentTime() * 100 / duration) : 0;
+        var time = seekTarget === null ? currentTime() : seekTarget;
+        put('time', clock(time) + (duration ? ' / ' + clock(duration) : ''));
+        el('progress').value = duration ? Math.min(100, time * 100 / duration) : 0;
     }
 
     function reveal() {
@@ -230,11 +235,13 @@
         trakt.pushState();
     }
 
-    function begin(index, start, pause) {
+    function begin(index, start, pause, refreshStream) {
         clearPlayer();
         var row = queue[index], base = tubeMedia.bridgeBase(cfg.address, cfg.code);
         if (!row || !idPattern.test(row.id) || !base || !av) return stop('Přehrávání vyžaduje Samsung AVPlay a spárovaný most.');
         var token = serial;
+        var cached = !refreshStream && cachedStream && cachedStream.id === row.id && cachedStream.kind === kind &&
+            Date.now() - cachedStream.at < 90000;
         position = index;
         duration = row.duration || 0;
         offset = start;
@@ -250,49 +257,56 @@
         reveal();
         function fail(status) {
             if (token !== serial) return;
+            cachedStream = null;
+            if (cached && !ready) return begin(index, start, wantPause, true);
             var denied = status === 401 || status === 403;
             stop(denied ? 'Most TV odmítl spojení. Zkontroluj IP televizoru a párovací klíč.' :
                 'Stream není dostupný nebo nemá podporovaný formát.');
         }
         timeout = setTimeout(fail, 45000);
-        request = xhr('GET', base + '/api/v1/videos/' + row.id + '?local=true&fast=1', null, 18000,
-            function (info, status) {
-                if (token !== serial) return;
-                request = null;
-                var format = status === 200 && info ? tubeMedia.selectFormat(info, kind) : null;
-                if (!format && status === 200 && kind === 'music' && position + 1 < queue.length)
-                    return begin(position + 1, 0, wantPause);
-                if (!format) return fail(status);
-                source = format;
-                duration = Number(info.lengthSeconds) || duration;
-                try {
-                    av.open(base + source.path + (source.joined ? '?start=' + start : ''));
-                    if (kind === 'video') {
-                        av.setDisplayRect(0, 0, 1920, 1080);
-                        show('avplayer', true);
-                    }
-                    av.setListener({
-                        onstreamcompleted: function () { setTimeout(function () {
-                            if (token === serial) step(1, true);
-                        }, 0); },
-                        onerror: function () { setTimeout(fail, 0); }
-                    });
-                    av.prepareAsync(function () {
-                        if (token !== serial) return;
-                        try {
-                            av.play();
-                            if (!source.joined) {
-                                offset = 0;
-                                if (start) av.seekTo(start * 1000);
-                            }
-                            clearTimeout(timeout);
-                            ready = true;
-                            show('stage', kind === 'music');
-                            setPaused(wantPause);
-                        } catch (e) { fail(); }
-                    }, fail);
-                } catch (e) { fail(); }
-            });
+        function openStream(format, length) {
+            source = format;
+            duration = length || duration;
+            try {
+                av.open(base + source.path + (source.joined ? '?start=' + start : ''));
+                if (kind === 'video') {
+                    av.setDisplayRect(0, 0, 1920, 1080);
+                    show('avplayer', true);
+                }
+                av.setListener({
+                    onstreamcompleted: function () { setTimeout(function () {
+                        if (token === serial) step(1, true);
+                    }, 0); },
+                    onerror: function () { setTimeout(fail, 0); }
+                });
+                av.prepareAsync(function () {
+                    if (token !== serial) return;
+                    try {
+                        av.play();
+                        if (!source.joined) {
+                            offset = 0;
+                            if (start) av.seekTo(start * 1000);
+                        }
+                        clearTimeout(timeout);
+                        ready = true;
+                        show('stage', kind === 'music');
+                        setPaused(wantPause);
+                    } catch (e) { fail(); }
+                }, fail);
+            } catch (e) { fail(); }
+        }
+        if (cached) return openStream(cachedStream.format, cachedStream.length);
+        request = xhr('GET', base + '/api/v1/videos/' + row.id + '?local=true&fast=1', null, 18000, function (info, status) {
+            if (token !== serial) return;
+            request = null;
+            var format = status === 200 && info ? tubeMedia.selectFormat(info, kind) : null;
+            if (!format && status === 200 && kind === 'music' && position + 1 < queue.length)
+                return begin(position + 1, 0, wantPause);
+            if (!format) return fail(status);
+            var length = Number(info.lengthSeconds) || duration;
+            cachedStream = {id: row.id, kind: kind, at: Date.now(), format: format, length: length};
+            openStream(format, length);
+        });
     }
 
     function step(delta, end) {
@@ -309,6 +323,20 @@
             try { av.seekTo(target * 1000, function () { reveal(); trakt.pushState(); }, function () {}); }
             catch (e) {}
         } else begin(position, target, wantPause);
+    }
+
+    function queueSeek(value, relative) {
+        if (!playing) return;
+        var origin = seekTarget === null ? currentTime() : seekTarget;
+        seekTarget = Math.max(0, (relative ? origin : 0) + (Number(value) || 0));
+        if (duration) seekTarget = Math.min(seekTarget, Math.max(0, duration - 1));
+        clearTimeout(seekTimer);
+        seekTimer = setTimeout(function () {
+            var target = seekTarget;
+            seekTarget = null;
+            seek(target);
+        }, 250);
+        reveal();
     }
 
     function playCommand(cmd) {
@@ -359,7 +387,7 @@
         if (playing) {
             if (back || code === 413) return stop('');
             if (code === 19 || code === 415 || code === 13 || code === 10252) return setPaused(code === 19 || (code !== 415 && !wantPause));
-            if (code === 37 || code === 39 || code === 412 || code === 417) return seek(currentTime() + (code === 37 || code === 412 ? -15 : 15));
+            if (code === 37 || code === 39 || code === 412 || code === 417) return queueSeek(code === 37 || code === 412 ? -15 : 15, true);
             if (code === 38 || code === 40 || code === 427 || code === 428) return step(code === 38 || code === 428 ? -1 : 1, false);
             if (code === 457) return reveal();
             return;
@@ -388,9 +416,9 @@
             if (typeof cmd.position === 'number' && queue[cmd.position]) return begin(cmd.position, 0, false);
             return step(cmd.delta, false);
         }
-        if (cmd.action === 'seek_pct' && playing) return seek(duration * cmd.pct / 100);
-        if (cmd.action === 'seek_sec' && playing) return seek(cmd.sec);
-        if (cmd.action === 'seek_delta' && playing) return seek(currentTime() + cmd.sec);
+        if (cmd.action === 'seek_pct' && playing) return queueSeek(duration * cmd.pct / 100, false);
+        if (cmd.action === 'seek_sec' && playing) return queueSeek(cmd.sec, false);
+        if (cmd.action === 'seek_delta' && playing) return queueSeek(cmd.sec, true);
         if (cmd.action === 'tune') return leave('iptv', cmd);
         if (cmd.action === 'search' || cmd.action === 'play_url') return leave('play', cmd);
         if (cmd.action === 'nav' && (cmd.target === 'play' || cmd.target === 'iptv')) return leave(cmd.target);

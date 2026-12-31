@@ -26,7 +26,8 @@ test('music stays audio even when TubeHaus also returns video representations', 
 });
 
 function screen({paired = true} = {}) {
-    const nodes = new Map(), requests = [], played = [], redirects = [], listeners = {};
+    const nodes = new Map(), requests = [], played = [], redirects = [], listeners = {}, timers = new Map();
+    let timerId = 0;
     function element() {
         return {style: {}, value: '', textContent: '', appendChild() {}, focus() {}, blur() {}, tagName: 'DIV'};
     }
@@ -54,11 +55,14 @@ function screen({paired = true} = {}) {
         localStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value),
             removeItem: key => storage.delete(key)},
         location: {replace: url => redirects.push(url)}, XMLHttpRequest: Xhr,
-        setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1,
+        setTimeout: (fn, delay) => { timers.set(++timerId, {fn, delay}); return timerId; },
+        clearTimeout: id => timers.delete(id), setInterval: () => 1,
     });
     load(ctx, 'tube-media.js');
     load(ctx, 'tube.js');
-    return {nodes, played, redirects, requests, remote, storage, respond(data, request = requests.at(-1)) {
+    return {nodes, played, redirects, requests, remote, storage, flush(delay) {
+        for (const [id, timer] of Array.from(timers)) if (timer.delay === delay && timers.delete(id)) timer.fn();
+    }, respond(data, request = requests.at(-1)) {
         request.x.status = 200;
         request.x.responseText = JSON.stringify(data);
         request.x.onload();
@@ -81,9 +85,14 @@ test('TV handles Yatse music queue, reports audio player state and advances', ()
     tv.remote.onCmd({action: 'tube_step', delta: 1});
     tv.respond({adaptiveFormats: [audio], lengthSeconds: 180});
     assert.equal(tv.remote.getState().item.title, 'Two');
+    const opened = tv.played.length, requested = tv.requests.length;
     tv.remote.onCmd({action: 'seek_delta', sec: 15});
-    tv.respond({adaptiveFormats: [audio]});
-    assert.match(tv.played.at(-1), /\?start=45$/);
+    tv.remote.onCmd({action: 'seek_delta', sec: 15});
+    assert.equal(tv.played.length, opened);
+    tv.flush(250);
+    assert.equal(tv.played.length, opened + 1);
+    assert.equal(tv.requests.length, requested);
+    assert.match(tv.played.at(-1), /\?start=60$/);
 });
 
 test('video queue switches section and requests a video stream', () => {
