@@ -9,7 +9,7 @@ var novaEnabled=!load('iptv.nova.disabled',false);
 var source=load('source',urls[0]),cached=load('cache',null),favorites=load('iptv.fav',[]),all=[],groups=[],group=0,rows=[],pos=0,playing=false,dialog=$('#dialog'),menu='',request=null,refresh='',playlistRetry=0,nt,ot,jump='',jt;
 var iptvScrobbleEnabled=load('iptvScrobble',true);
 var pendingTune='',playlistMaxAge=21600000;
-var channelStep=-1,channelStepTimer=0;
+var channelStep=-1,channelStepTimer=0,channelsByGroup=Object.create(null);
 var labels={General:'Všeobecné',Movies:'Filmy',Kids:'Dětské',Documentary:'Dokumenty',Music:'Hudba',News:'Zprávy',Sports:'Sport',Travel:'Cestování',Undefined:'Ostatní',Cooking:'Vaření',Entertainment:'Zábava',Religious:'Náboženství',Legislative:'Politika',Outdoor:'Příroda'};
 function parse(s){
     var lines=s.split(/\r?\n/),v=null,a=[];
@@ -19,7 +19,7 @@ function parse(s){
             var attrs={},re=/([\w-]+)="([^"]*)"/g,m;while((m=re.exec(l)))attrs[m[1]]=m[2];
             var id=attrs['tvg-id']||'',g=(attrs['group-title']||'Undefined').split(';')[0];
             var name=l.replace(/"[^"]*"/g,'').split(',').slice(1).join(',').replace(/ \(Czech Republic\)| \(\d+[pi]\)/g,'').replace(/^CT(\d)/,'ČT$1').replace(/^CT Sport/,'ČT sport').replace(/^CT Decko/,'ČT :D').replace(/^Ocko/,'Óčko');
-            v={id:id,name:name||attrs['tvg-name']||id,logo:attrs['tvg-logo'],artGroup:g,g:labels[g]||g,ua:attrs['http-user-agent']};continue}
+            v={id:id,name:name||attrs['tvg-name']||id,logo:attrs['tvg-logo'],artGroup:g,g:Object.prototype.hasOwnProperty.call(labels,g)?labels[g]:g,ua:attrs['http-user-agent']};continue}
             if(/^https?:\/\//i.test(l)){
                 if(!v)v={name:'Stanice '+(a.length+1),id:'',g:'Ostatní'};
                 if(!v.name)v.name='Stanice '+(a.length+1);v.url=l;v.key=v.id||l;v.epg=mapping[v.id.split('@')[0]]||v.id||v.name;v.num=a.length+1;a.push(v);v=null
@@ -138,12 +138,21 @@ function draw(){
     if(menu==='guide')renderEpg(true);
 }
 function select(g,key){
-    group=(g+groups.length)%groups.length;rows=all.filter(function(v){return !group||(group===1?fav(v):v.g===groups[group])});pos=0;
+    group=(g+groups.length)%groups.length;rows=!group?all:group===1?all.filter(fav):channelsByGroup[groups[group]];pos=0;
     if(key)rows.some(function(v,i){if(v.key===key){pos=i;return true}return false});draw()
 }
 function apply(a,url){
     var keep=source===url,old=keep&&current()?current().key:load('last',''),cat=keep?groups[group]:null;
-    source=url;all=a;groups=['Vše','★ Oblíbené'];a.forEach(function(v){if(groups.length<100&&groups.indexOf(v.g)<0)groups.push(v.g)});
+    source=url;all=a;groups=['Vše','★ Oblíbené'];channelsByGroup=Object.create(null);
+    a.forEach(function(v){
+        var groupRows=channelsByGroup[v.g];
+        if(!groupRows){
+            if(groups.length>=100||v.g===groups[0]||v.g===groups[1])return;
+            groups.push(v.g);
+            groupRows=channelsByGroup[v.g]=[]
+        }
+        groupRows.push(v)
+    });
     select(Math.max(0,groups.indexOf(cat)),old);
     if(!keep&&!playing)setTimeout(function(){updateGuide(false)},400)
 }

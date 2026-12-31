@@ -647,3 +647,22 @@ test('manual refresh loads the saved IPTV source while a fallback is displayed',
     tv.nodes.get('#dialog').children.find(el => el.textContent === 'Obnovit playlist a program').onclick();
     assert.equal(tv.requests.at(-1).url, source);
 });
+
+test('IPTV categories reflect a refreshed playlist and favourites still update immediately', () => {
+    const tv = boot(null, {cachedIds: [
+        {id: 'First', group: 'News'}, {id: 'Second', group: 'News'}, {id: 'Third', group: 'Sports'},
+    ]});
+    tv.ctx.select(tv.ctx.groups.indexOf('Zprávy'), 'Second');
+    tv.ctx.toggle();
+    tv.ctx.fetchList('http://epg.invalid/ces.m3u', true);
+    tv.respond({id: 'Second', group: 'News'}, {id: 'New', group: 'News'},
+        {id: 'Third', group: 'Sports'}, {id: 'Custom', group: 'constructor'});
+    assert.equal(tv.ctx.current().key, 'Second');
+    assert.equal(tv.nodes.get('#count').textContent, '1 / 2');
+    tv.ctx.select(tv.ctx.groups.indexOf('constructor'));
+    assert.equal(tv.ctx.current().key, 'Custom');
+    tv.ctx.select(1);
+    assert.equal(tv.ctx.current().key, 'Second');
+    tv.ctx.toggle();
+    assert.equal(tv.nodes.get('#count').textContent, '0 / 0');
+});
