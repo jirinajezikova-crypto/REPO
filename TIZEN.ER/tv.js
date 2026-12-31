@@ -8,6 +8,7 @@ var names=lanPl?['Vše CZ (LAN)','Čeština','Slovenština','Česko','Slovensko'
 var source=load('source',urls[0]),cached=load('cache',null),favorites=load('iptv.fav',[]),all=[],groups=[],group=0,rows=[],pos=0,playing=false,dialog=$('#dialog'),menu='',request=null,refresh='',playlistRetry=0,nt,ot,jump='',jt;
 var iptvScrobbleEnabled=load('iptvScrobble',true);
 var pendingTune='',playlistMaxAge=21600000;
+var channelStep=-1,channelStepTimer=0;
 var labels={General:'Všeobecné',Movies:'Filmy',Kids:'Dětské',Documentary:'Dokumenty',Music:'Hudba',News:'Zprávy',Sports:'Sport',Travel:'Cestování',Undefined:'Ostatní',Cooking:'Vaření',Entertainment:'Zábava',Religious:'Náboženství',Legislative:'Politika',Outdoor:'Příroda'};
 function parse(s){
     var lines=s.split(/\r?\n/),v=null,a=[];
@@ -153,7 +154,7 @@ function tuneKnown(key,next){
 }
 function tuneRemote(key){
     if(typeof key!=='string'||!key)return;
-    pendingTune='';
+    cancelChannelStep();cancelNumberTune();pendingTune='';
     if(deferred&&hasChannel(deferred[0],key)){
         tuneKnown(key,deferred);return
     }
@@ -611,7 +612,7 @@ function epgShift(deltaX){
 
 function schedule(){
     if(!all.length)return;
-    hideOsd();
+    cancelChannelStep();cancelNumberTune();hideOsd();
     menu='guide';
     var now=Date.now()/1000;
     epgRow=Math.max(0,Math.min(pos,Math.max(0,rows.length-1)));
@@ -695,14 +696,19 @@ function tickIptvScrobble(){
 }
 
 function cleanup(){
+    cancelChannelStep();
     finishIptvScrobble();
     hideOsd();++seq;clearTimeout(watch);if(nativeMode){try{av.stop()}catch(e){}try{av.close()}catch(e){}}
     nativeMode=false;vid.onerror=vid.onplaying=vid.onended=null;vid.pause();vid.removeAttribute('src');vid.load();vid.style.display=obj.style.display=$('#osd').style.display='none'
 }
-function stop(error){cleanup();playing=false;$('main').style.display='block';flush();draw();if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();if(error)notice(error)}
+function stop(error){cancelNumberTune();cleanup();playing=false;$('main').style.display='block';flush();draw();if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();if(error)notice(error)}
 function play(html){
     if(!current())return;if(html!==true)pendingTune='';cleanup();var v=current(),token=seq;playing=true;$('main').style.display='none';osd('Připojuji…');
-    function failed(){if(token!==seq)return;if(nativeMode)play(true);else stop('Stanici nelze přehrát. Zkus jinou stanici nebo obnov playlist.')}
+    function failed(){
+        if(token!==seq)return;
+        if(channelStep>=0)return commitChannelStep();
+        if(nativeMode)play(true);else stop('Stanici nelze přehrát. Zkus jinou stanici nebo obnov playlist.')
+    }
     function ready(){if(token!==seq)return;clearTimeout(watch);save('last',v.key);tickIptvScrobble();if(!menu)osd();if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState()}
     watch=setTimeout(failed,15000);
     if(av&&html!==true){
@@ -714,10 +720,38 @@ function play(html){
         }catch(e){failed()}
     }else{vid.style.display='block';vid.onerror=vid.onended=failed;vid.onplaying=ready;vid.src=v.url;try{var p=vid.play();if(p&&p.catch)p.catch(failed)}catch(e){failed()}}
 }
+function cancelNumberTune(){clearTimeout(jt);jump=''}
+function cancelChannelStep(){
+    if(channelStep<0)return;
+    clearTimeout(channelStepTimer);
+    channelStep=-1;
+    $('#channelPreview').style.display='none'
+}
+function commitChannelStep(){
+    var target=channelStep;
+    cancelChannelStep();
+    if(!playing||menu||swapping||!rows[target]||target===pos)return;
+    pos=target;
+    play();
+    if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState()
+}
+function queueChannelStep(n){
+    cancelNumberTune();pendingTune='';
+    var next=((channelStep<0?pos:channelStep)+n+rows.length)%rows.length;
+    if(next===pos){cancelChannelStep();return true}
+    if(channelStep<0)hideOsd();
+    channelStep=next;
+    var v=rows[next],preview=$('#channelPreview');
+    preview.textContent='Přepnout na '+v.num+' · '+v.name;
+    preview.style.display='block';
+    clearTimeout(channelStepTimer);
+    channelStepTimer=setTimeout(commitChannelStep,170);
+    return true
+}
 function move(n){
     if(!rows.length)return;
+    if(playing)return queueChannelStep(n);
     pos=(pos+n+rows.length*10)%rows.length;
-    if(playing){play();return}
     if(paintChannelRows(false))statusBar();
     panel()
 }
@@ -783,7 +817,7 @@ function handleEpgKey(k, back, repeat){
 
 function handleKey(k, repeat, e){
     var back=k===10009||k===27||k===461;
-    if(back||k===413)pendingTune='';
+    if(back||k===413){pendingTune='';cancelChannelStep();cancelNumberTune()}
     if(menu==='guide'){if(e)e.preventDefault();return handleEpgKey(k,back,repeat)}
     if(k===403&&!repeat){if(e)e.preventDefault();return openPlayer('')}
     if(menu==='sources'){
@@ -795,7 +829,7 @@ function handleKey(k, repeat, e){
         if(menu){
             if(back||k===13||k===406)return closeMenu();if(menu==='help')return;return}
             if(back){if(playing){if(osdPinned)return hideOsd();return stop()}if(group)return select(0);try{window.tizen.application.getCurrentApplication().exit()}catch(err){}return}
-            if(k>=48&&k<=57){clearTimeout(jt);jump+=String(k-48);notice('Stanice '+jump);jt=setTimeout(function(){var n=+jump;jump='';if(n>0&&n<=all.length){select(0,all[n-1].key);play()}},1050);return}
+            if(k>=48&&k<=57){cancelChannelStep();pendingTune='';clearTimeout(jt);jump+=String(k-48);notice('Stanice '+jump);jt=setTimeout(function(){var n=+jump;jump='';if(n>0&&n<=all.length){select(0,all[n-1].key);play()}},1050);return}
             if(playing){
                 if(k===406||k===458){return schedule()}
                 if(k===405||k===89){toggle();if(osdPinned)osd('',true);return}
@@ -863,7 +897,7 @@ if(typeof trakt!=='undefined'&&trakt.startRemote){
         },
         onCmd:function(cmd){
             if(!cmd||!cmd.action)return;
-            if(cmd.action==='key'){handleKey(cmd.code,false,null);trakt.pushState();return}
+            if(cmd.action==='key'){if(handleKey(cmd.code,false,null)!==true)trakt.pushState();return}
             if(cmd.action==='tune'&&cmd.key){
                 tuneRemote(cmd.key);
                 return;

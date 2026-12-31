@@ -11,7 +11,10 @@ const playlist = (...ids) => '#EXTM3U\n' + ids.map(entry => {
 
 function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3u", programs = () => []} = {}) {
     const nodes = new Map();
-    const requests = [], opened = [], intervals = [];
+    const requests = [], opened = [], prepared = [], intervals = [], played = [];
+    const timers = new Map(), handlers = {};
+    let reports = 0;
+    let timerId = 0;
     const stored = key ? {remoteTune: {key}} : {};
     if (cachedIds) {
         stored.cache = {url: cacheUrl, s: playlist(...cachedIds)};
@@ -31,7 +34,8 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
     }
     const avplay = {
         open: url => opened.push(url), setDisplayRect() {}, setListener() {},
-        prepareAsync() {}, stop() {}, close() {},
+        prepareAsync(ready, fail) { prepared.push({ready, fail}); },
+        play() { played.push(opened.at(-1)); }, stop() {}, close() {},
     };
     const ctx = vm.createContext({
         document: {
@@ -40,18 +44,25 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
                 if (!nodes.has(id)) nodes.set(id, node());
                 return nodes.get(id);
             },
-            addEventListener() {}, createElement: node, createTextNode: text => ({nodeValue: text}),
+            addEventListener(event, handler) { handlers[event] = handler; }, createElement: node, createTextNode: text => ({nodeValue: text}),
         },
         window: {webapis: {avplay}}, location: {hash: key ? '#remote=1' : ''},
         LAN_EPG_BASE: 'http://epg.invalid', builtin: playlist('First'),
         load: (k, fallback) => stored[k] || fallback, save: (k, value) => { stored[k] = value; },
         epgStatus: '', mapping: {}, epgPrograms: programs, updateGuide() {},
         iptvStationArt: {'DisneyJunior.cz': 'iptv-art/stations/DisneyJunior.cz.png'},
-        XMLHttpRequest: XHR, setTimeout() {}, setInterval(fn) { intervals.push(fn); }, clearTimeout() {},
-        trakt: {syncLocalCsfd() {}, pushState() {}, startRemote(options) { remote = options; }},
+        XMLHttpRequest: XHR,
+        setTimeout(fn, delay) { timers.set(++timerId, {fn, delay}); return timerId; },
+        setInterval(fn) { intervals.push(fn); }, clearTimeout(id) { timers.delete(id); },
+        trakt: {syncLocalCsfd() {}, pushState() { reports++; }, startRemote(options) { remote = options; }},
     });
     vm.runInContext(fs.readFileSync(require.resolve('../tv.js'), 'utf8'), ctx);
-    return {opened, requests, nodes, remote, refreshGuide: () => intervals.at(-1)(), respond(...ids) {
+    return {opened, prepared, played, requests, nodes, remote, reports: () => reports,
+        press: keyCode => handlers.keydown({keyCode, preventDefault() {}}), flush(delay) {
+        for (const [id, timer] of [...timers]) {
+            if (timer.delay <= delay && timers.delete(id)) timer.fn();
+        }
+    }, refreshGuide: () => intervals.at(-1)(), respond(...ids) {
         const request = requests.at(-1);
         request.status = 200;
         request.responseText = playlist(...ids);
@@ -230,4 +241,50 @@ test('a matching station uses packaged art offline without probing an SVG URL', 
     hd.children[1].onerror();
     assert.equal(hd.children[1].src, 'iptv-art/kids.png');
     assert.equal(other.children[1].src, 'iptv-art/kids.png');
+});
+
+test('rapid live channel steps open only the last station and report the old station until then', () => {
+    const tv = boot('First', {cachedIds: ['First', 'Second', 'Third', 'Fourth']});
+    const step = code => tv.remote.onCmd({action: 'key', code});
+    step(427);
+    tv.press(427);
+    step(427);
+    tv.press(428);
+    assert.deepEqual(tv.opened, ['https://stream.invalid/First.m3u8']);
+    assert.equal(tv.remote.getState().channelKey, 'First');
+    assert.equal(tv.reports(), 0);
+    assert.match(tv.nodes.get('#channelPreview').textContent, /3.*Third/);
+    tv.flush(250);
+    assert.deepEqual(tv.opened, ['https://stream.invalid/First.m3u8', 'https://stream.invalid/Third.m3u8']);
+    assert.equal(tv.remote.getState().channelKey, 'Third');
+    assert.equal(tv.reports(), 1);
+    assert.equal(tv.nodes.get('#channelPreview').style.display, 'none');
+
+    tv.prepared[0].ready();
+    tv.prepared[1].ready();
+    assert.deepEqual(tv.played, ['https://stream.invalid/Third.m3u8']);
+    step(427);
+    step(428);
+    tv.flush(250);
+    assert.equal(tv.opened.length, 2, 'returning to the active station does not restart it');
+});
+
+test('Stop and direct station choices cancel queued channel steps', () => {
+    const tv = boot('First', {cachedIds: ['First', 'Second', 'Third']});
+    const key = code => tv.remote.onCmd({action: 'key', code});
+    key(427);
+    key(413);
+    tv.flush(250);
+    assert.equal(tv.opened.length, 1);
+    assert.equal(tv.remote.getState().playing, false);
+    key(50);
+    key(413);
+    tv.flush(1100);
+    assert.equal(tv.opened.length, 1, 'Stop also cancels a numeric channel choice');
+
+    tv.remote.onCmd({action: 'tune', key: 'First'});
+    key(427);
+    tv.remote.onCmd({action: 'tune', key: 'Third'});
+    tv.flush(250);
+    assert.deepEqual(tv.opened, ['First', 'First', 'Third'].map(cid => 'https://stream.invalid/' + cid + '.m3u8'));
 });
