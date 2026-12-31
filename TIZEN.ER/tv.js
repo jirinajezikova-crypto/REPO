@@ -187,7 +187,8 @@ function tuneRemote(key,requestedSource){
     if(!request&&source!=='builtin:nova')fetchList(source,false);
     else if(!request){pendingTune='';notice('Stanice není ve vybraném playlistu.')}
 }
-function playlistIsFresh(){
+function playlistIsFresh(url){
+    if(!cached||cached.url!==url||typeof cached.s!=='string')return false;
     var checked=Number(load('playlistChecked',0)),age=Date.now()-checked;
     return checked>0&&age>=0&&age<playlistMaxAge
 }
@@ -995,7 +996,7 @@ document.addEventListener('visibilitychange',function(){if(document.hidden&&play
 if(source==='builtin:nova'&&!novaEnabled){source=urls[0];save('source',source)}
 var initial=source,initialList=cached&&cached.url===source&&typeof cached.s==='string'?parse(cached.s):[];
 if(source==='builtin:nova'&&novaEnabled)initialList=parse(novaPlaylist);
-var refreshOnOpen=source!=='builtin:nova'&&(!initialList.length||!playlistIsFresh());
+var refreshOnOpen=source!=='builtin:nova'&&(!initialList.length||!playlistIsFresh(source));
 refresh='Uložený seznam';
 if(initialList.length)apply(initialList,source);else apply(parse(builtin),urls[0]);
 initialList=null;
@@ -1049,7 +1050,9 @@ setInterval(function(){
     if(menu==='guide')renderEpg(true);
     if(playing)tickIptvScrobble();
     if(!playing&&!menu&&!request){
-        if(source!=='builtin:nova'&&!playlistIsFresh()&&Date.now()>=playlistRetry)fetchList(source,false);
+        // The displayed list can be a local fallback while the saved source is offline.
+        var selected=load('source',source);
+        if(selected!=='builtin:nova'&&!playlistIsFresh(selected)&&Date.now()>=playlistRetry)fetchList(selected,false);
         else updateGuide(false);
     }
 },30000);

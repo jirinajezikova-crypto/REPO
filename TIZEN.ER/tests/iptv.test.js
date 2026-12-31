@@ -609,3 +609,22 @@ test('disabling NOVA during playback preserves station identity until Stop even 
     assert.equal(tv.ctx.current().key, 'First');
     assert.equal(tv.stored['iptv.nova.disabled'], true);
 });
+
+test('IPTV retries the selected playlist after showing a fallback on startup', () => {
+    const source = 'https://custom.invalid/stations.m3u';
+    const tv = boot(null, {cachedIds: ['Cached from another source'], saved: {source}});
+    assert.equal(tv.requests[0].url, source);
+    tv.requests[0].onerror();
+    assert.equal(tv.ctx.current().key, 'First');
+    tv.flush(299999);
+    tv.refreshGuide();
+    assert.equal(tv.requests.length, 1);
+    tv.flush(1);
+    tv.refreshGuide();
+    assert.equal(tv.requests.length, 2);
+    assert.equal(tv.requests[1].url, source);
+    tv.respond('Restored');
+    assert.equal(tv.ctx.current().key, 'Restored');
+    tv.refreshGuide();
+    assert.equal(tv.requests.length, 2);
+});
