@@ -1175,3 +1175,43 @@ test('TubeHaus tries the joined video after AVPlay rejects the direct format', (
     assert.match(tv.played[1], /\/join\/.*\?start=25$/);
     assert.equal(tv.remote.getState().playing, true);
 });
+
+test('TubeHaus repeat-one loops a track and repeat-all wraps across queue blocks', () => {
+    const tv = screen();
+    const block = {action: 'tube_play', kind: 'music', position: 0, queueId: 'repeat-q',
+        queueStart: 2, queueSize: 3, items: [items[1]]};
+    tv.remote.onCmd(block);
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    assert.equal(tv.remote.getState().tubeCanRepeat, true);
+    tv.remote.onCmd({action: 'tube_repeat', mode: 'cycle'});
+    assert.equal(tv.remote.getState().tubeRepeat, 'all');
+    tv.remote.onCmd({action: 'tube_repeat', mode: 'cycle'});
+    assert.equal(tv.remote.getState().tubeRepeat, 'one');
+    tv.complete();
+    assert.equal(tv.remote.getState().position, 2);
+    assert.equal(tv.played.length, 2);
+    tv.remote.onCmd({action: 'tube_repeat', mode: 'all'});
+    tv.complete();
+    const fetch = tv.requests.at(-1);
+    assert.equal(fetch.body.method, 'TubeHaus.GetQueueBlock');
+    assert.equal(fetch.body.params.position, 0);
+    tv.respond({result: {...block, continuation: true, queueStart: 0, items: [items[0]]}}, fetch);
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    assert.equal(tv.remote.getState().position, 0);
+    assert.equal(tv.remote.getState().tubeRepeat, 'all');
+});
+
+test('Android cast does not inherit Yatse repeat mode', () => {
+    const tv = screen();
+    tv.remote.onCmd({action: 'tube_play', position: 0, kind: 'video', items: [items[0]]});
+    tv.respond({formatStreams: [progressive]});
+    tv.remote.onCmd({action: 'tube_repeat', mode: 'one'});
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[1].id}}]},
+        tv.requests.findLast(r => r.x.url.includes('/cast/wait?')));
+    tv.respond({formatStreams: [progressive]}, tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/')));
+    assert.equal(tv.remote.getState().tubeCanRepeat, false);
+    assert.equal(tv.remote.getState().tubeRepeat, 'off');
+    tv.complete();
+    assert.equal(tv.remote.getState().playing, false);
+});

@@ -285,6 +285,24 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(self.rpc("Files.GetSources", media="music")["result"]["sources"], [])
         self.assertEqual(self.requests, [])
 
+    def test_yatse_repeat_is_advertised_only_for_supported_tube_playback(self):
+        args = {"page": "tube", "playing": True, "mediaType": "audio", "playSession": "tube-test",
+                "tubeCanRepeat": True, "tubeRepeat": "all"}
+        with patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None):
+            bridge.update_tv_state(args)
+            props = self.rpc("Player.GetProperties", playerid=0, properties=["repeat", "canrepeat"])["result"]
+            self.assertEqual(props, {"repeat": "all", "canrepeat": True})
+            self.assertEqual(self.rpc("Player.SetRepeat", playerid=0, repeat="cycle")["result"], "OK")
+            command = bridge.tv_cmds[-1]
+            self.assertEqual((command["action"], command["mode"], command["playSession"]),
+                             ("tube_repeat", "cycle", "tube-test"))
+            self.assertIn("error", self.rpc("Player.SetRepeat", playerid=1, repeat="one"))
+            bridge.update_tv_state(dict(args, tubeCanRepeat=False))
+            self.assertIn("error", self.rpc("Player.SetRepeat", playerid=0, repeat="one"))
+            bridge.update_tv_state(dict(args, page="iptv", mediaType="video"))
+            self.assertEqual(self.rpc("Player.GetProperties", playerid=1, properties=["canrepeat"])["result"],
+                             {"canrepeat": False})
+
     def test_search_is_separate_for_music_and_video_and_results_are_playable(self):
         for kind, expected in (("music", "Píseň A&B"), ("video", "Klip A&B")):
             result = self.rpc("Files.GetDirectory", directory=f"tizen://dir/tube/{kind}/search?q=A%26B")

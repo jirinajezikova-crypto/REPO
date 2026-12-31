@@ -2624,7 +2624,7 @@ def _handle_jsonrpc_one(req, open_playlist):
             "Input.Back", "Input.Home", "Input.Info", "Input.ContextMenu", "Input.ShowOSD",
             "Input.ExecuteAction", "Input.ButtonEvent", "Input.SendText",
             "Player.GetActivePlayers", "Player.GetPlayers", "Player.GetProperties",
-            "Player.GetItem", "Player.Open", "Player.PlayPause", "Player.Stop", "Player.Seek", "Player.GoTo",
+            "Player.GetItem", "Player.Open", "Player.PlayPause", "Player.Stop", "Player.Seek", "Player.GoTo", "Player.SetRepeat",
             "Player.SetAudioStream", "Player.SetSubtitle",
             "Playlist.GetPlaylists", "Playlist.GetItems", "Playlist.Clear", "Playlist.Add", "Playlist.Insert",
             "Playlist.Remove", "Playlist.Swap",
@@ -2781,14 +2781,31 @@ def _handle_jsonrpc_one(req, open_playlist):
     if method == "Player.GetPlayers":
         return ok([{"name": "TizenAVPlay", "playerid": 1, "playsaudio": True, "playsvideo": True, "type": "internal"}])
 
+    can_repeat = state.get("page") == "tube" and state.get("playing") and state.get("tubeCanRepeat") is True
+    repeat = state.get("tubeRepeat")
+    if not can_repeat or repeat not in ("off", "all", "one"):
+        repeat = "off"
+
+    if method == "Player.SetRepeat":
+        mode, player_id = params.get("repeat"), params.get("playerid")
+        if mode not in ("off", "all", "one", "cycle") or type(player_id) is not int or player_id != active_id:
+            return err(-32602, "Invalid player or repeat mode")
+        if not can_repeat:
+            return err(-32100, "This player does not support repeat")
+        cmd = {"action": "tube_repeat", "mode": mode}
+        if state.get("playSession"):
+            cmd["playSession"] = state["playSession"]
+        push_tv_cmd(cmd)
+        return ok("OK")
+
     if method == "Player.GetProperties":
         t, d = float(state.get("time") or 0), float(state.get("duration") or 0)
         pct = (t * 100.0 / d) if d > 0 else 0.0
         result = {
-            "audiostreams": [], "canrepeat": False,
+            "audiostreams": [], "canrepeat": bool(can_repeat),
             "canseek": d > 0 and state.get("page") in ("play", "tube") and bool(state.get("playing")), "canshuffle": False,
             "currentaudiostream": {}, "currentsubtitle": {}, "partymode": False,
-            "percentage": round(pct, 2), "playlistid": active_id, "position": state.get("position", 0), "repeat": "off", "shuffled": False,
+            "percentage": round(pct, 2), "playlistid": active_id, "position": state.get("position", 0), "repeat": repeat, "shuffled": False,
             "speed": 0 if state.get("paused") else (1 if state.get("playing") else 0),
             "subtitleenabled": False, "subtitles": [],
             "time": kodi_time_obj(t), "totaltime": kodi_time_obj(d), "type": active_type,

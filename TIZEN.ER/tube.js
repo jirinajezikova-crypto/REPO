@@ -20,6 +20,7 @@
     var listRequest = null, rowsAt = null, slots = [], paintedRows = null, paintedStart = -1, paintedPointer = -1;
     var PAGE_ROWS = 7, RETURN_CACHE_MS = 30000;
     var queue = [], position = -1, playing = false, ready = false, paused = false, wantPause = false;
+    var queueRepeat = 'off';
     var queueId = '', queueStart = 0, queueSize = 0, blockPending = false, blockTarget = -1;
     var tubeBootAt = Date.now();
     var serial = 0, request = null, timeout = 0, source = null, offset = 0, duration = 0, cachedStream = null;
@@ -526,9 +527,14 @@
             trakt.pushState();
             return reveal();
         }
-        var newPosition = position + delta;
+        if (end && !castPlaying && queueRepeat === 'one') return begin(position, 0, false);
+        var target = queueStart + position + delta;
+        if (!castPlaying && queueRepeat === 'all' && queueSize) {
+            if (target >= queueSize) target = 0;
+            else if (target < 0) target = queueSize - 1;
+        }
+        var newPosition = target - queueStart;
         if (newPosition >= 0 && newPosition < queue.length) return begin(newPosition, 0, end ? false : wantPause);
-        var target = queueStart + newPosition;
         if (queueId && target >= 0 && target < queueSize) {
             if (end) wantPause = false;
             return loadQueueBlock(target);
@@ -605,6 +611,7 @@
         if (fromCast !== true) endCast(false);
         if (!fromCast && cmd.kind !== kind) switchKind(cmd.kind);
         playbackKind = cmd.kind;
+        if (!cmd.continuation) queueRepeat = 'off';
         queue = cmd.items;
         queueId = typeof cmd.queueId === 'string' ? cmd.queueId : '';
         queueStart = queueId && typeof cmd.queueStart === 'number' ? cmd.queueStart : 0;
@@ -788,6 +795,15 @@
         if (cmd.action === 'key') return key(cmd.code);
         if (cmd.action === 'tube_play') return playCommand(cmd);
         if (cmd.action === 'tube_search') return search(cmd.query);
+        if (cmd.action === 'tube_repeat' && playing && !castPlaying) {
+            var mode = cmd.mode;
+            if (mode === 'cycle') mode = queueRepeat === 'off' ? 'all' : queueRepeat === 'all' ? 'one' : 'off';
+            if (mode === 'off' || mode === 'all' || mode === 'one') {
+                queueRepeat = mode;
+                trakt.pushState();
+            }
+            return;
+        }
         if (cmd.action === 'tube_step' && playing) {
             if (typeof cmd.position === 'number') {
                 if (cmd.queueId && cmd.queueId !== queueId) return;
@@ -840,7 +856,8 @@
             paused: paused, playSession: playSession(), time: Math.round(currentTime()),
             position: blockPending ? blockTarget : position < 0 ? position : position + queueStart,
             seekPending: seekTarget !== null || activeSeek !== null,
-            queueId: playing ? queueId : '', tubeQueueJump: true, duration: duration,
+            queueId: playing ? queueId : '', tubeQueueJump: true,
+            tubeCanRepeat: playing && !castPlaying, tubeRepeat: playing && !castPlaying ? queueRepeat : 'off', duration: duration,
             title: item && item.title || '', item: item, show: '', channel: '', channelKey: ''};
     }});
     browse(directory, 0);
