@@ -17,6 +17,7 @@ ROOT = "tizen://dir/tube"
 PLAY_ROOT = "tizen://tube"
 MAX_QUEUE = 500
 SOURCES = "playlist|likes|recent|feed|trending|search"
+RETRY_DELAY = 15
 
 
 def media_id(*parts):
@@ -66,6 +67,7 @@ class Catalog:
         self.inflight = {}
         self.lock = threading.Lock()
         self.requests = threading.BoundedSemaphore(4)
+        self.retry_after = 0
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
     @property
@@ -79,6 +81,8 @@ class Catalog:
             pair = self.cache.get(endpoint)
             if pair and now - pair[0] < 60:
                 return pair[1]
+            if now < self.retry_after:
+                return self._stale(pair, now)
             pending = self.inflight.get(endpoint)
             leader = pending is None
             if leader:
@@ -110,8 +114,16 @@ class Catalog:
             request = urllib.request.Request(self.base + endpoint, headers={"Authorization": "Basic " + credential,
                                                                             "Accept": "application/json"})
             with self.requests:
-                with self.opener.open(request, timeout=5) as response:
-                    raw = response.read(4_000_001)
+                with self.lock:
+                    if time.monotonic() < self.retry_after:
+                        return self._stale(pair, now)
+                try:
+                    with self.opener.open(request, timeout=5) as response:
+                        raw = response.read(4_000_001)
+                except OSError as exc:
+                    if not isinstance(exc, urllib.error.HTTPError) or exc.code in (401, 403, 429) or exc.code >= 500:
+                        self._delay_retry()
+                    raise
             if len(raw) > 4_000_000:
                 raise ValueError("TubeHaus catalog too large")
             result = json.loads(raw)
@@ -120,14 +132,24 @@ class Catalog:
         except (OSError, ValueError, KeyError, TypeError) as exc:
             if isinstance(exc, urllib.error.HTTPError):
                 exc.close()
-            if pair and now - pair[0] < 600:
-                return pair[1]
-            raise Unavailable("TubeHaus catalog unavailable") from exc
+            elif isinstance(exc, (FileNotFoundError, PermissionError, ValueError, KeyError, TypeError)):
+                self._delay_retry()
+            return self._stale(pair, now)
         with self.lock:
             if len(self.cache) >= 256 and endpoint not in self.cache:
                 self.cache.pop(next(iter(self.cache)))
             self.cache[endpoint] = (time.monotonic(), result)
         return result
+
+    def _delay_retry(self):
+        with self.lock:
+            self.retry_after = time.monotonic() + RETRY_DELAY
+
+    @staticmethod
+    def _stale(pair, now):
+        if pair and now - pair[0] < 600:
+            return pair[1]
+        raise Unavailable("TubeHaus catalog unavailable")
 
     def remember_songs(self, songs):
         with self.lock:

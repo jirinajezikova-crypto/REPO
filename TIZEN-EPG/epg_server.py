@@ -1172,6 +1172,7 @@ tv_state = {
 }
 kodi_playlist = []
 kodi_audio_playlist = []
+tube_rpc_slots = threading.BoundedSemaphore(3)
 pending_audio = {}
 VOLUME_ACTIONS = {
     "volumeup": ("volume", "increment"), "volup": ("volume", "increment"),
@@ -1819,12 +1820,62 @@ def tube_audio_library(method, params):
     return kodi_page("artists", tubehaus.ordered(list(artists.values()), params), params)
 
 
+def uses_tubehaus(req):
+    if not isinstance(req, dict) or not tubehaus.catalog.enabled:
+        return False
+    method = req.get("method")
+    params = req.get("params") or {}
+    if not isinstance(method, str) or not isinstance(params, dict):
+        return False
+    if method.startswith("AudioLibrary."):
+        return True
+    if method == "Files.GetDirectory":
+        return str(params.get("directory") or "").startswith(tubehaus.ROOT + "/")
+    if method in ("Playlist.Add", "Playlist.Insert"):
+        return params.get("playlistid") == 0
+    if method == "Player.Open":
+        item = params.get("item") or {}
+        if not isinstance(item, dict):
+            return False
+        if item.get("playlistid") == 1:
+            entries = kodi_playlist[:]
+            position = item.get("position") or 0
+            if entries and type(position) is int:
+                position = max(0, min(len(entries) - 1, position))
+                return entries[position]["file"].startswith(tubehaus.PLAY_ROOT + "/")
+        return (
+            item.get("playlistid") == 0 or "songid" in item or "albumid" in item or
+            str(item.get("file") or "").startswith((tubehaus.PLAY_ROOT + "/", tubehaus.ROOT + "/")) or
+            str(item.get("path") or "").startswith(tubehaus.ROOT + "/"))
+    return False
+
+
+def tube_rpc_error(req, message):
+    return {"jsonrpc": "2.0", "id": req.get("id"), "error": {"code": -32100, "message": message}}
+
+
 def handle_jsonrpc_one(req):
+    limited = uses_tubehaus(req)
+    if limited and not tube_rpc_slots.acquire(blocking=False):
+        return tube_rpc_error(req, "TubeHaus catalog busy")
     try:
         return _handle_jsonrpc_one(req)
     except tubehaus.Unavailable:
-        return {"jsonrpc": "2.0", "id": req.get("id"),
-                "error": {"code": -32100, "message": "TubeHaus catalog unavailable"}}
+        return tube_rpc_error(req, "TubeHaus catalog unavailable")
+    finally:
+        if limited:
+            tube_rpc_slots.release()
+
+
+def resolve_external_share(uri):
+    if not str(uri or "").strip().startswith(tubehaus.PLAY_ROOT + "/"):
+        return resolve_share_uri(uri)
+    if not tube_rpc_slots.acquire(blocking=False):
+        raise tubehaus.Unavailable("TubeHaus catalog busy")
+    try:
+        return resolve_share_uri(uri)
+    finally:
+        tube_rpc_slots.release()
 
 
 def _handle_jsonrpc_one(req):
@@ -2178,8 +2229,10 @@ def _handle_jsonrpc_one(req):
         entries = []
         for item in items:
             if "songid" in item or "albumid" in item:
+                if playlist is not kodi_audio_playlist:
+                    return err(-32602, "Unknown playlist item")
                 songs = tube_audio_selection(item)
-                if not songs or playlist is not kodi_audio_playlist:
+                if not songs:
                     return err(-32602, "Unknown playlist item")
                 entries.extend({"file": song["file"], "label": song["label"], "type": "song",
                                 "id": song["songid"]} for song in songs)
@@ -2555,7 +2608,10 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/share":
             uri = (qs.get("url") or qs.get("q") or [""])[0]
-            cmd = resolve_share_uri(uri)
+            try:
+                cmd = resolve_external_share(uri)
+            except tubehaus.Unavailable:
+                return self.send_json(503, {"ok": False, "error": "TubeHaus catalog unavailable"})
             if cmd:
                 push_tv_cmd(cmd)
             return self.send_json(200, {"ok": bool(cmd), "cmd": cmd})
@@ -2633,11 +2689,13 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 cmd = json.loads(raw.decode("utf-8"))
                 if cmd.get("action") == "share":
-                    cmd = resolve_share_uri(cmd.get("uri") or "")
+                    cmd = resolve_external_share(cmd.get("uri") or "")
                 if cmd:
                     entry = push_tv_cmd(cmd)
                     return self.send_json(200, {"ok": True, "cmd": entry})
                 return self.send_json(400, {"ok": False})
+            except tubehaus.Unavailable:
+                return self.send_json(503, {"ok": False, "error": "TubeHaus catalog unavailable"})
             except Exception:
                 return self.send_json(400, {"error": "invalid cmd"})
 

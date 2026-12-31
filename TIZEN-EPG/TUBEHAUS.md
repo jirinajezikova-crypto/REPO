@@ -16,7 +16,17 @@ Aktualizujte službu `TIZEN-EPG`. Používá dva různé cíle:
 1. Nastavte v prostředí nebo v `TIZEN-EPG/.env` hodnoty `TUBEHAUS_URL` a `TUBEHAUS_AUTH_FILE`. První musí označovat přímo službu TubeHaus dostupnou z kontejneru EPG. Druhá je cesta k souboru **uvnitř** kontejneru, například `/app/data/.tubehaus-account.json`.
 2. Do místního souboru `TIZEN-EPG/DATA/.tubehaus-account.json` uložte JSON s polem `account` se dvěma prvky: existujícím jménem a heslem TubeHaus. Soubor je ignorovaný v Gitu. Zpřístupněte jej pro čtení uživateli kontejneru EPG (UID 65534) a nezpřístupňujte jej jako veřejný soubor.
 3. Vytvořte nový kontejner EPG s aktualizovaným Compose, aby převzal příslušné proměnné a nový modul. Most ZMRD-TV na portu 58081 se nemění; pořád přijímá přehrávání jen od své spárované TV.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ee7d66326ca1dc97b949d1d6fe03225dfc90ccb404cf5dd42516713065b8e77b -->
+
 4. Nechte hostitel Yatse a oba mosty v důvěryhodné síti. Povolením katalogu zpřístupníte názvy svých seznamů klientům, kteří se v LAN dostanou k rozhraní Kodi služby EPG. Bez obou nastavených proměnných se zdroje TubeHaus v Yatse nezobrazí.
+
+### Chování při výpadku TubeHaus
+
+Služba EPG nemá v Compose závislost na TubeHaus. Start, kanály IPTV, knihovna PLAY.ER a příkazy TV si katalog TubeHaus nenačítají. Server omezuje počet souběžných požadavků na TubeHaus. Pokud TubeHaus neodpovídá, po krátké pauze požadavky automaticky znovu zkusí; do té doby může použít dříve načtený seznam. Chybějící data se projeví jako chyba ve zdroji TubeHaus. IPTV.ER a PLAY.ER jsou nadále dostupné přes stejný hostitel Kodi.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## TV a Yatse
 

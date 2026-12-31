@@ -5,6 +5,8 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
+import urllib.request
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import epg_server as bridge
@@ -16,6 +18,7 @@ class TubeHausTest(unittest.TestCase):
         requests = self.requests = []
         started = self.started = threading.Event()
         resume = self.resume = threading.Event()
+        outage = self.outage = threading.Event()
         same = "abcdefghi01"
         entries = {
             "/api/p/yt/lib": {"playlists": {
@@ -40,6 +43,9 @@ class TubeHausTest(unittest.TestCase):
 
             def do_GET(self):
                 requests.append((self.path, bool(self.headers.get("Authorization"))))
+                if outage.is_set() and self.path.startswith("/api/"):
+                    self.send_error(503)
+                    return
                 if self.path == "/redirect":
                     self.send_response(302)
                     self.send_header("Location", "/untrusted")
@@ -174,3 +180,59 @@ class TubeHausTest(unittest.TestCase):
                 self.resume.set()
             self.assertEqual(leader.result(timeout=2), {})
         self.assertEqual(self.requests, [("/slow", True)])
+
+    def test_outage_reuses_cached_lists_backs_off_and_recovers(self):
+        now = [1000]
+        with patch.object(tubehaus, "time", SimpleNamespace(monotonic=lambda: now[0])):
+            self.assertEqual(self.rpc("AudioLibrary.GetAlbums")["result"]["albums"][0]["title"], "Hudba")
+            now[0] += 61
+            self.outage.set()
+            self.assertEqual(self.rpc("AudioLibrary.GetAlbums")["result"]["albums"][0]["title"], "Hudba")
+            unavailable = self.rpc("Files.GetDirectory", directory="tizen://dir/tube/video/feed")
+            self.assertEqual(unavailable["error"]["code"], -32100)
+            self.assertEqual(len(self.requests), 2)
+            self.outage.clear()
+            now[0] += 16
+            recovered = self.rpc("Files.GetDirectory", directory="tizen://dir/tube/video/feed")
+            self.assertEqual(recovered["result"]["files"][0]["title"], "Odběr")
+
+    def test_core_app_remains_reachable_over_http_during_tubehaus_outage(self):
+        self.outage.set()
+        channels = [{"num": 1, "name": "Stanice", "key": "first", "logo": "", "epg": "first"}]
+        with (patch.object(bridge, "load_lan_channels", return_value=channels),
+              patch.object(bridge, "load_lan_epg", return_value={}),
+              bridge.Server(("127.0.0.1", 0), bridge.Handler) as server):
+            runner = threading.Thread(target=server.serve_forever, daemon=True)
+            runner.start()
+            base = f"http://127.0.0.1:{server.server_port}"
+
+            def request(path, data=None):
+                body = json.dumps(data).encode() if data is not None else None
+                with urllib.request.urlopen(base + path, data=body, timeout=2) as response:
+                    return json.load(response)
+
+            def rpc(method, **params):
+                return request("/jsonrpc", {"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+
+            try:
+                self.assertEqual(rpc("AudioLibrary.GetAlbums")["error"]["code"], -32100)
+                self.assertEqual(rpc("PVR.GetChannels")["result"]["channels"][0]["label"], "Stanice")
+                self.assertEqual(rpc("JSONRPC.Ping")["result"], "pong")
+                self.assertIsInstance(request("/health"), dict)
+                seq = bridge.tv_cmd_seq
+                rpc("Player.Open", item={"channelid": 1})
+                rpc("Player.Open", item={"file": "tizen://play?title=Test"})
+                poll = request(f"/tv/poll?since={seq}")
+                self.assertEqual([cmd["action"] for cmd in poll["cmds"]], ["tune", "search"])
+                self.assertEqual(len(self.requests), 1)
+            finally:
+                server.shutdown()
+                runner.join(2)
+
+    def test_tubehaus_saturation_does_not_use_core_rpc_slots(self):
+        limit = threading.BoundedSemaphore(1)
+        with limit, patch.object(bridge, "tube_rpc_slots", limit):
+            self.assertEqual(self.rpc("AudioLibrary.GetAlbums")["error"]["message"], "TubeHaus catalog busy")
+            self.assertEqual(self.rpc("Player.Open", item={"file": "tizen://play?title=Test"})["result"], "OK")
+            self.assertEqual(self.rpc("JSONRPC.Ping")["result"], "pong")
+        self.assertFalse(self.requests)
