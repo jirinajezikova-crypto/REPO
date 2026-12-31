@@ -88,3 +88,32 @@ class PlaybackTest(unittest.TestCase):
             bridge.update_tv_state(fields)
             self.assertEqual(rpc("Player.GetActivePlayers"),
                              [{"playerid": 0, "playertype": "internal", "type": "audio"}])
+
+    def test_music_and_video_info_labels_follow_playback_state(self):
+        with patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None):
+            bridge.update_tv_state({
+                "page": "tube", "mediaType": "audio", "playing": True, "title": "Skladba",
+                "item": {"title": "Skladba", "type": "song", "artist": ["Jeden", "Druhý"],
+                         "album": "Seznam", "thumb": "https://example.com/cover.jpg"},
+            })
+            labels = ["MusicPlayer.Title", "MusicPlayer.Artist", "MusicPlayer.Album", "musicplayer.cover",
+                      "VideoPlayer.Cover", "Unknown.Label"]
+            def get():
+                return bridge.handle_jsonrpc_one({"id": 1, "method": "XBMC.GetInfoLabels",
+                                                  "params": {"labels": labels}})["result"]
+            result = get()
+            self.assertEqual(result["MusicPlayer.Title"], "Skladba")
+            self.assertEqual(result["MusicPlayer.Artist"], "Jeden / Druhý")
+            self.assertEqual(result["MusicPlayer.Album"], "Seznam")
+            self.assertEqual(result["musicplayer.cover"], bridge.kodi_image_uri("https://example.com/cover.jpg"))
+            self.assertEqual(result["VideoPlayer.Cover"], "")
+            self.assertEqual(result["Unknown.Label"], "")
+            bridge.update_tv_state({"page": "play", "playing": True, "title": "Film",
+                                    "item": {"title": "Film", "type": "movie",
+                                             "poster": "https://example.com/poster.jpg"}})
+            result = get()
+            self.assertEqual(result["MusicPlayer.Title"], "")
+            self.assertEqual(result["musicplayer.cover"], "")
+            self.assertEqual(result["VideoPlayer.Cover"], bridge.kodi_image_uri("https://example.com/poster.jpg"))
+            bridge.tv_state_seen = bridge.time.monotonic() - bridge.TV_STATE_TTL - 1
+            self.assertEqual(get()["VideoPlayer.Cover"], "")

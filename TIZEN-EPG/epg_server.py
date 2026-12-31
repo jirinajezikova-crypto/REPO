@@ -2004,8 +2004,24 @@ def _handle_jsonrpc_one(req):
     if method == "XBMC.GetInfoLabels":
         labels = params.get("labels") or []
         t = state.get("title") or state.get("channel") or "Tizen.ER"
-        vals = {"System.FriendlyName": "Tizen.ER TV", "Player.Title": t, "VideoPlayer.Title": t, "VideoPlayer.TVShowTitle": state.get("show") or ""}
-        return ok({lb: vals.get(lb, "") for lb in labels})
+        item = state.get("item") if state.get("playing") and isinstance(state.get("item"), dict) else {}
+        artist = item.get("artist") or []
+        if isinstance(artist, list):
+            artist = " / ".join(str(value) for value in artist if value)
+        if not isinstance(artist, str):
+            artist = ""
+        poster = kodi_image_uri(item.get("poster"))
+        thumb = kodi_image_uri(item.get("thumb")) or poster
+        vals = {
+            "system.friendlyname": "Tizen.ER TV", "player.title": t, "videoplayer.title": t,
+            "videoplayer.tvshowtitle": state.get("show") or "",
+            "musicplayer.title": item.get("title") or "" if audio else "",
+            "musicplayer.artist": artist if audio else "",
+            "musicplayer.album": item.get("album") or "" if audio else "",
+            "musicplayer.cover": thumb if audio else "",
+            "videoplayer.cover": (poster or thumb) if not audio else "",
+        }
+        return ok({lb: vals.get(str(lb).lower(), "") for lb in labels})
 
     if method == "GUI.GetProperties":
         return ok({
