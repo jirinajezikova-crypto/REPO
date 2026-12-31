@@ -332,6 +332,34 @@ class PlaybackTest(unittest.TestCase):
                 self.assertEqual(ctype, "image/png")
             fetch.assert_not_called()
 
+    def test_iptv_fallback_art_url_updates_with_category_or_display_number(self):
+        channel = {"num": 2, "pvrid": 42, "key": "custom", "logo": "", "group": "News"}
+        with (patch.object(bridge, "load_lan_channels", return_value=[channel]),
+              patch.object(bridge, "fetch_cached_image") as fetch):
+            def route():
+                return bridge.CHANNEL_ART.fullmatch(bridge.decode_kodi_image_path(bridge.kodi_channel_art(channel)))
+
+            news = route()
+            channel["num"] = 9
+            self.assertEqual(route().group(), news.group(), "category art is independent of the displayed number")
+            channel["group"] = "Sports"
+            sports = route()
+            self.assertEqual(news[1], sports[1])
+            self.assertNotEqual(news[2], sports[2])
+            self.assertEqual(bridge.fetch_channel_art(sports), (bridge.load_iptv_category_art("sports"), "image/png", 86400))
+            self.assertEqual(bridge.fetch_channel_art(news)[2], 300)
+            legacy = bridge.CHANNEL_ART.fullmatch("tizen://channel-art/42.png")
+            self.assertEqual(bridge.fetch_channel_art(legacy)[0], bridge.load_iptv_category_art("sports"))
+
+            channel["group"] = ""
+            badge = route()
+            channel["num"] = 15
+            updated = route()
+            self.assertEqual(badge[1], updated[1])
+            self.assertNotEqual(badge[2], updated[2])
+            self.assertEqual(bridge.fetch_channel_art(updated), (bridge.channel_badge_png("15"), "image/png", 86400))
+            fetch.assert_not_called()
+
     def test_exact_station_art_works_offline_and_after_remote_raster_fails(self):
         channels = bridge.parse_m3u(
             '#EXTM3U\n#EXTINF:-1 tvg-id="DisneyJunior.cz@SD" group-title="Kids" '

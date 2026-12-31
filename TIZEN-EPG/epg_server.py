@@ -1342,9 +1342,8 @@ def channel_logo_revision(logo, station_revision):
 def kodi_channel_art(channel):
     station, station_revision = channel_station_art(channel)
     logo = channel_logo_url(channel, station)
-    revision = channel_logo_revision(logo, station_revision)
-    suffix = f"-{revision}" if revision else ""
-    return kodi_image_uri(f"tizen://channel-art/{pvr_channel_id(channel)}{suffix}.png")
+    revision = channel_logo_revision(logo, station_revision) or channel_fallback_revision(channel)
+    return kodi_image_uri(f"tizen://channel-art/{pvr_channel_id(channel)}-{revision}.png")
 
 
 @lru_cache(maxsize=128)
@@ -1974,6 +1973,25 @@ def channel_station_art(channel):
     return bundled_station_art().get(station_id, (b"", 0)) if station_id else (b"", 0)
 
 
+def channel_art_category(channel):
+    group = str(channel.get("group") or "").strip().lower() if channel else ""
+    if not group:
+        return ""
+    return group if group in IPTV_ART_GROUPS else "undefined"
+
+
+@lru_cache(maxsize=11)
+def channel_category_revision(group):
+    art = load_iptv_category_art(group) if group else b""
+    return f"{zlib.crc32(art):08x}" if art else ""
+
+
+def channel_fallback_revision(channel):
+    category = channel_category_revision(channel_art_category(channel))
+    badge = str(channel["num"])[-5:]
+    return category or f"{zlib.crc32(f'badge-v1:{badge}'.encode()):08x}"
+
+
 def fetch_channel_art(route):
     number, revision = route.groups()
     channel = next((item for item in load_pvr_channels() if pvr_channel_id(item) == int(number)), None)
@@ -1985,14 +2003,14 @@ def fetch_channel_art(route):
                 channel = active
     station, station_revision = channel_station_art(channel) if channel else (b"", 0)
     logo = channel_logo_url(channel, station) if channel else ""
-    if logo and channel_logo_revision(logo, station_revision) == revision:
+    logo_revision = channel_logo_revision(logo, station_revision)
+    if logo and logo_revision == revision:
         data, ctype, max_age = fetch_cached_image(logo, timeout=3)
         if data and ctype.startswith("image/"):
             return data, ctype, max_age
-    group = str(channel.get("group") or "").strip().lower() if channel else ""
-    name = group if group in IPTV_ART_GROUPS else "undefined"
-    category = load_iptv_category_art(name) if group and not station else b""
-    still_current = revision == channel_logo_revision(logo, station_revision)
+    group = channel_art_category(channel)
+    category = load_iptv_category_art(group) if group and not station else b""
+    still_current = channel is not None and revision == (logo_revision or channel_fallback_revision(channel))
     badge = str(channel["num"]) if channel else number
     # A temporarily hidden station can reappear at the same artwork URL.
     max_age = (86400 if not logo and still_current else 300) if channel else 0
