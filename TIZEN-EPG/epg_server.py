@@ -1187,9 +1187,17 @@ tv_state = {
     "duration": 0,
     "channel": "",
     "channelKey": "",
+    "volume": 100,
+    "muted": False,
     "updated": 0,
 }
 kodi_playlist = []
+pending_audio = {}
+VOLUME_ACTIONS = {
+    "volumeup": ("volume", "increment"), "volup": ("volume", "increment"),
+    "volumedown": ("volume", "decrement"), "voldown": ("volume", "decrement"),
+    "mute": ("muted", "toggle"), "volumemute": ("muted", "toggle"),
+}
 
 KEY_NAME_TO_CODE = {
     "up": 38, "dpad_up": 38, "moveup": 38,
@@ -1256,10 +1264,48 @@ def dispatch_kodi_action_or_button(name):
             return True
     if low.startswith("playercontrol("):
         low = low[len("playercontrol("):].rstrip(")")
+    if low in VOLUME_ACTIONS:
+        queue_audio(*VOLUME_ACTIONS[low])
+        return True
     if low in KEY_NAME_TO_CODE:
         push_tv_cmd({"action": "key", "code": KEY_NAME_TO_CODE[low]})
         return True
     return False
+
+
+def queue_audio(key, value):
+    with tv_cond:
+        if key == "volume":
+            if value in ("increment", "decrement"):
+                value = max(0, min(100, tv_state[key] + (1 if value == "increment" else -1)))
+            elif type(value) is not int or not 0 <= value <= 100:
+                raise ValueError("Invalid volume")
+        elif value == "toggle":
+            value = not tv_state[key]
+        elif type(value) is not bool:
+            raise ValueError("Invalid mute")
+        entry = push_tv_cmd({"action": "volume" if key == "volume" else "mute", key: value})
+        pending_audio[key] = (entry["seq"], entry["ts"])
+        tv_state[key] = value
+        return value
+
+
+def update_tv_state(state):
+    with tv_cond:
+        state = dict(state)
+        seq = state.pop("audioSeq", 0)
+        for key, cls in (("volume", int), ("muted", bool)):
+            if key not in state:
+                continue
+            value = state.pop(key)
+            if type(value) is not cls or (key == "volume" and not 0 <= value <= 100):
+                continue
+            expected, sent = pending_audio.get(key, (0, 0))
+            if (type(seq) is int and seq >= expected) or time.time() - sent >= 15:
+                tv_state[key] = value
+                if time.time() - sent >= 15:
+                    pending_audio.pop(key, None)
+        tv_state.update(state, updated=int(time.time()))
 
 
 def event_server_loop():
@@ -1590,15 +1636,15 @@ def handle_jsonrpc_one(req):
 
     if method == "Application.GetProperties":
         props = params.get("properties") or []
-        res = {"volume": 100, "muted": False, "name": "TizenER", "version": {"major": 21, "minor": 1, "revision": "20261231", "tag": "stable"}}
+        res = {"volume": tv_state["volume"], "muted": tv_state["muted"], "name": "TizenER", "version": {"major": 21, "minor": 1, "revision": "20261231", "tag": "stable"}}
         return ok({k: res[k] for k in props if k in res} if props else res)
 
-    if method == "Application.SetVolume":
-        v = params.get("volume", 100)
-        return ok(int(v) if isinstance(v, (int, float)) else 100)
-
-    if method == "Application.SetMute":
-        return ok(False)
+    if method in ("Application.SetVolume", "Application.SetMute"):
+        key, param = ("volume", "volume") if method.endswith("Volume") else ("muted", "mute")
+        try:
+            return ok(queue_audio(key, params.get(param)))
+        except ValueError as exc:
+            return err(-32602, str(exc))
 
     if method == "System.GetProperties":
         return ok({"canhibernate": False, "canreboot": False, "canshutdown": False, "cansuspend": False})
@@ -2181,8 +2227,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 st = json.loads(raw.decode("utf-8"))
                 if isinstance(st, dict):
-                    tv_state.update(st)
-                    tv_state["updated"] = int(time.time())
+                    update_tv_state(st)
                 return self.send_json(200, {"ok": True})
             except Exception:
                 return self.send_json(400, {"error": "invalid state"})

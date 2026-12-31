@@ -863,6 +863,19 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(se
     // ---- TV Remote & Yatse Bridge ----
 
     var remRunning = false, remPollXhr = null, remNextTimer = 0, remStateTimer = 0, remSeq = -1, remOpts = null;
+    var remAudioSeq = 0;
+
+    function applyRemoteAudio(cmd) {
+        try {
+            var audio = window.tizen.tvaudiocontrol;
+            if (cmd.action === 'volume') audio.setVolume(cmd.volume);
+            else audio.setMute(cmd.muted);
+        } finally {
+            // Report what the TV actually applied, including when an API call failed.
+            remAudioSeq = cmd.seq;
+            pushState();
+        }
+    }
 
     function stopRemote() {
         remRunning = false;
@@ -880,6 +893,12 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(se
         if (!base || !remRunning || !remOpts || !remOpts.getState) return;
         try {
             var st = remOpts.getState();
+            try {
+                var audio = window.tizen.tvaudiocontrol;
+                st.volume = audio.getVolume();
+                st.muted = audio.isMute();
+                st.audioSeq = remAudioSeq;
+            } catch (audioError) {}
             var x = new XMLHttpRequest();
             x.open('POST', base + '/tv/state', true);
             x.setRequestHeader('Content-Type', 'application/json');
@@ -917,7 +936,12 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(se
                         if (res && typeof res.seq === 'number') remSeq = res.seq;
                         if (res && res.cmds && res.cmds.length && remOpts && remOpts.onCmd) {
                             for (var i = 0; i < res.cmds.length; i++) {
-                                try { remOpts.onCmd(res.cmds[i]); } catch (ce) {}
+                                var cmd = res.cmds[i];
+                                try {
+                                    if (cmd.action === 'volume' || cmd.action === 'mute') applyRemoteAudio(cmd);
+                                    else remOpts.onCmd(cmd);
+                                } catch (ce) {}
+                                if (!remRunning) break;
                             }
                         }
                     } catch (e) {}
