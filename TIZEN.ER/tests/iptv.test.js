@@ -4,8 +4,10 @@ const fs = require('node:fs');
 const test = require('node:test');
 const vm = require('node:vm');
 
-const playlist = (...ids) => '#EXTM3U\n' + ids.map(id =>
-    `#EXTINF:-1 tvg-id="${id}",${id}\nhttps://stream.invalid/${id}.m3u8\n`).join('');
+const playlist = (...ids) => '#EXTM3U\n' + ids.map(entry => {
+    const {id, logo} = typeof entry === 'string' ? {id: entry} : entry;
+    return `#EXTINF:-1 tvg-id="${id}"${logo ? ` tvg-logo="${logo}"` : ''},${id}\nhttps://stream.invalid/${id}.m3u8\n`;
+}).join('');
 
 function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3u"} = {}) {
     const nodes = new Map();
@@ -20,6 +22,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         style: {}, children: [], textContent: '',
         set innerHTML(_value) { this.children = []; },
         appendChild(child) { this.children.push(child); },
+        removeChild(child) { this.children.splice(this.children.indexOf(child), 1); },
         pause() {}, load() {}, removeAttribute() {},
     });
     function XHR() {
@@ -117,4 +120,27 @@ test('IPTV channel rows are reused when paging, stay selectable, and hide unused
     assert.equal(list.children[2].style.display, 'none');
     list.children[0].onclick();
     assert.deepEqual(tv.opened, ['https://stream.invalid/Station8.m3u8']);
+});
+
+test('IPTV uses playlist artwork and keeps the station badge if the logo fails', () => {
+    const tv = boot(null, {cachedIds: [
+        {id: 'News', logo: 'https://images.invalid/news.png'}, 'NoLogo',
+        ...Array.from({length: 5}, (_, i) => 'X' + i),
+        {id: 'Sport', logo: 'https://images.invalid/sport.png'},
+    ]});
+    const logo = tv.nodes.get('#list').children[0].children.find(el => el.className === 'logo');
+    const [badge, first] = logo.children;
+    assert.equal(badge.textContent, 'News');
+    assert.equal(first.src, 'https://images.invalid/news.png');
+    first.onload();
+    assert.equal(badge.style.display, 'none');
+    tv.remote.onCmd({action: 'key', code: 427});
+    const second = logo.children[1];
+    assert.equal(second.src, 'https://images.invalid/sport.png');
+    first.onload();
+    assert.equal(badge.textContent, 'Sport');
+    assert.equal(badge.style.display, '');
+    second.onerror();
+    assert.equal(logo.children.length, 1);
+    assert.equal(badge.style.display, '');
 });

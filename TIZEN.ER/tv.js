@@ -47,6 +47,30 @@ function badge(v){
     if(!a||a.length>6||!/^[a-zA-Z0-9À-ž +:.]+$/.test(a))a='TV';
     return a
 }
+function paintChannelLogo(slot,v){
+    var label=v?badge(v):'',url=v&&/^https?:\/\//i.test(v.logo||'')?v.logo:'';
+    slot.label.textContent=label;
+    slot.label.style.fontSize=label.length>4?'14px':'';
+    if(slot.logoUrl===url)return;
+    if(slot.image)slot.logo.removeChild(slot.image);
+    slot.image=null;slot.logoUrl=url;
+    slot.label.style.display='';
+    if(!url)return;
+    var image=node(slot.logo,'img','','channelLogo');
+    image.alt='';image.style.display='none';
+    slot.image=image;
+    image.onload=function(){
+        if(slot.image!==image)return;
+        slot.label.style.display='none';
+        image.style.display=''
+    };
+    image.onerror=function(){
+        if(slot.image!==image)return;
+        slot.logo.removeChild(image);slot.image=null;
+        slot.label.style.display=''
+    };
+    image.src=url
+}
 var channelSlots=[],channelRows=null,channelBase=-1,channelPageSize=7;
 function paintChannelRows(force){
     pos=Math.max(0,Math.min(pos,rows.length-1));
@@ -57,7 +81,7 @@ function paintChannelRows(force){
             var r=node(list,'div','','row'),star=node(r,'b','★'),num=node(r,'small',''),logo=node(r,'span','','logo');
             var title=document.createTextNode('');r.appendChild(title);
             r.onclick=function(){if(rows[this.rowIndex]){pos=this.rowIndex;play()}};
-            channelSlots.push({row:r,star:star,num:num,logo:logo,title:title})
+            channelSlots.push({row:r,star:star,num:num,logo:logo,label:node(logo,'span',''),title:title})
         }
     }
     channelSlots.forEach(function(slot,i){
@@ -65,12 +89,10 @@ function paintChannelRows(force){
         if(changed){
             slot.row.style.display=v?'':'none';
             slot.row.rowIndex=v?index:-1;
+            paintChannelLogo(slot,v);
             if(v){
-                var label=badge(v);
                 slot.star.style.display=fav(v)?'':'none';
                 slot.num.textContent=String(v.num);
-                slot.logo.textContent=label;
-                slot.logo.style.fontSize=label.length>4?'14px':'';
                 slot.title.nodeValue=v.name
             }
         }

@@ -130,3 +130,35 @@ class PlaybackTest(unittest.TestCase):
             self.assertEqual(playing["thumbnail"], bridge.kodi_image_uri(thumb))
             self.assertEqual(playing["art"]["fanart"], playing["thumbnail"])
             lookup.assert_not_called()
+
+    def test_iptv_artwork_exposes_playlist_logos_and_serves_png_fallback_without_an_upstream(self):
+        channels = [
+            {"num": 1, "name": "Sport", "key": "sport", "epg": "sport", "logo": "https://example.test/sport.png"},
+            {"num": 2, "name": "News", "key": "news", "epg": "news", "logo": ""},
+        ]
+        with (patch.object(bridge, "load_lan_channels", return_value=channels),
+              patch.object(bridge, "load_lan_epg", return_value={}),
+              patch.object(bridge, "fetch_cached_image") as fetch,
+              bridge.Server(("127.0.0.1", 0), bridge.Handler) as server):
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                def rpc(method, **params):
+                    return bridge.handle_jsonrpc_one({"id": 1, "method": method, "params": params})["result"]
+
+                pvr = rpc("PVR.GetChannels")["channels"]
+                files = rpc("Files.GetDirectory", directory="tizen://dir/iptv")["files"]
+                self.assertEqual(pvr[0]["icon"], bridge.kodi_image_uri(channels[0]["logo"]))
+                self.assertEqual(pvr[1]["icon"], files[1]["art"]["icon"])
+                self.assertEqual(pvr[1]["thumbnail"], files[1]["thumbnail"])
+                route = rpc("Files.PrepareDownload", path=pvr[1]["icon"])["details"]["path"]
+                with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/" + route, timeout=2) as response:
+                    self.assertEqual(response.headers.get_content_type(), "image/png")
+                    png = response.read()
+                    self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
+                    self.assertEqual(png[16:24], b"\x00\x00\x00p\x00\x00\x00@")
+                self.assertNotEqual(png, bridge.channel_badge_png("1"))
+                fetch.assert_not_called()
+            finally:
+                server.shutdown()
+                thread.join(2)

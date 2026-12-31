@@ -21,6 +21,7 @@ import xml.etree.ElementTree as ET
 import zlib
 
 from concurrent.futures import Future
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import tubehaus
@@ -1101,6 +1102,47 @@ def decode_kodi_image_path(path):
                 break
             raw = decoded
     return normalize_image_url(raw)
+
+
+CHANNEL_ART = re.compile(r"tizen://channel-art/([1-9][0-9]{0,4})[.]png")
+
+
+def kodi_channel_art(channel):
+    logo = str(channel.get("logo") or "").strip()
+    if logo.startswith("//"):
+        logo = "https:" + logo
+    if not logo.lower().startswith(("http://", "https://")):
+        logo = f"tizen://channel-art/{channel['num']}.png"
+    return kodi_image_uri(logo)
+
+
+@lru_cache(maxsize=128)
+def channel_badge_png(number):
+    # Three pixel wide digits, enlarged for a legible fallback thumbnail.
+    glyphs = ("111101101101111", "010110010010111", "111001111100111", "111001111001111",
+              "101101111001001", "111100111001111", "111100111101111", "111001001001001",
+              "111101111101111", "111101111001111")
+    width, height, scale = 112, 64, 5
+    left = (width - (len(number) * 4 - 1) * scale) // 2
+    top = (height - 5 * scale) // 2
+    background = bytes.fromhex("162535")
+    foreground = bytes.fromhex("f6fafc")
+    pixels = [bytearray(background * width) for _ in range(height - 4)]
+    for i, digit in enumerate(number):
+        glyph = glyphs[int(digit)]
+        for y in range(5):
+            for x in range(3):
+                if glyph[y * 3 + x] == "1":
+                    col = (left + (i * 4 + x) * scale) * 3
+                    for row in range(top + y * scale, top + (y + 1) * scale):
+                        pixels[row][col:col + scale * 3] = foreground * scale
+    pixels.extend([bytes.fromhex("50e6bf") * width] * 4)
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"".join(b"\0" + row for row in pixels))) + chunk(b"IEND", b""))
 
 
 def fetch_cached_image(url):
@@ -2534,7 +2576,7 @@ def _handle_jsonrpc_one(req, open_playlist):
                 if p[0] > now and nxt_p is None:
                     nxt_p = p
                     break
-            k_logo = kodi_image_uri(c.get("logo") or "")
+            k_logo = kodi_channel_art(c)
             out.append({
                 "channelid": c["num"], "uniqueid": c["num"],
                 "label": c["name"], "channel": c["name"],
@@ -2590,7 +2632,7 @@ def _handle_jsonrpc_one(req, open_playlist):
             files = tubehaus.directory(dpath, kodi_image_uri, compact=params.get("tizenCompact") is True)
         elif dpath == "tizen://dir/iptv":
             for c in load_lan_channels():
-                k_logo = kodi_image_uri(c.get("logo") or "")
+                k_logo = kodi_channel_art(c)
                 files.append({
                     "file": f"tizen://channel/{urllib.parse.quote(c['key'])}",
                     "filetype": "file", "label": f"{c['num']}. {c['name']}", "title": c["name"],
@@ -2753,7 +2795,11 @@ class Handler(BaseHTTPRequestHandler):
 
         if path.startswith("/image/") or path.startswith("/images/"):
             img_url = decode_kodi_image_path(path)
-            data, ctype = fetch_cached_image(img_url)
+            channel_logo = CHANNEL_ART.fullmatch(img_url)
+            if channel_logo:
+                data, ctype = channel_badge_png(channel_logo[1]), "image/png"
+            else:
+                data, ctype = fetch_cached_image(img_url)
             if not data:
                 self.send_response(404)
                 self.send_cors()
