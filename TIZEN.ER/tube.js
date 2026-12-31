@@ -515,8 +515,9 @@
                 if (next.items[index]) {
                     next.position = index;
                     if (playCommand(next, false, wantPause)) return;
-                } else if (blockTarget !== target) return loadQueueBlock(blockTarget);
+                }
             }
+            if (blockTarget !== target) return loadQueueBlock(blockTarget);
             stop('Další část fronty nelze načíst.');
         });
     }

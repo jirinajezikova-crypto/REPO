@@ -409,6 +409,39 @@ test('navigation loads another block if the pending response does not contain th
     assert.equal(tv.remote.getState().position, 501);
 });
 
+test('a failed request for an older queue selection still tries the latest selection once', () => {
+    for (const latestAvailable of [true, false]) {
+        const tv = screen();
+        const cmd = {action: 'tube_play', kind: 'video', queueId: 'current', queueStart: 499,
+            queueSize: 502, position: 0, items: [items[0]]};
+        tv.remote.onCmd(cmd);
+        tv.respond({formatStreams: [progressive]});
+        tv.press(19);
+        tv.remote.onCmd({action: 'tube_step', delta: 1});
+        const first = tv.requests.at(-1), count = tv.requests.length;
+        assert.equal(first.body.params.position, 500);
+        tv.remote.onCmd({action: 'tube_step', delta: 1});
+        assert.equal(tv.requests.length, count);
+        tv.respond({error: {code: -32100, message: 'TubeHaus catalog busy'}}, first);
+        const latest = tv.requests.at(-1);
+        assert.equal(tv.requests.length, count + 1);
+        assert.equal(latest.body.params.position, 501);
+
+        if (latestAvailable) {
+            tv.respond({result: {...cmd, queueStart: 500, position: 1, items, continuation: true}}, latest);
+            tv.respond({formatStreams: [progressive]});
+            assert.equal(tv.remote.getState().position, 501);
+            assert.equal(tv.remote.getState().item.title, 'Two');
+            assert.equal(tv.remote.getState().paused, true);
+        } else {
+            tv.respond({error: {code: -32100}}, latest);
+            assert.equal(tv.requests.length, count + 1, 'do not retry if the current request fails');
+            assert.equal(tv.remote.getState().tubeQueueSession, '');
+            assert.match(tv.nodes.get('status').textContent, /nelze načíst/);
+        }
+    }
+});
+
 test('Next beyond the end does not discard the final pending track', () => {
     const tv = screen();
     const cmd = {action: 'tube_play', kind: 'video', queueId: 'current', queueStart: 499,
