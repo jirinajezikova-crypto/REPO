@@ -25,8 +25,8 @@ test('music stays audio even when TubeHaus also returns video representations', 
     assert.equal(ctx.tubeMedia.bridgeBase('http://example.test:58081', '../bad'), '');
 });
 
-function screen({paired = true, launch = null} = {}) {
-    const nodes = new Map(), requests = [], played = [], seeks = [], redirects = [], listeners = {}, timers = new Map();
+function screen({paired = true, launch = null, deferSeek = false} = {}) {
+    const nodes = new Map(), requests = [], played = [], seeks = [], seekCallbacks = [], redirects = [], listeners = {}, timers = new Map();
     let timerId = 0;
     function element() {
         return {style: {}, value: '', textContent: '', children: [], appendChild(child) { this.children.push(child); },
@@ -48,7 +48,11 @@ function screen({paired = true, launch = null} = {}) {
     const av = {
         open(url) { played.push(url); }, setListener(listener) { playerListener = listener; }, setDisplayRect() {},
         prepareAsync(done) { done(); }, play() {}, pause() {}, stop() {}, close() {}, getCurrentTime() { return 30000; },
-        seekTo(ms, done) { seeks.push(ms); if (done) done(); },
+        seekTo(ms, done) {
+            seeks.push(ms);
+            if (done && deferSeek) seekCallbacks.push(done);
+            else if (done) done();
+        },
     };
     let remote;
     const ctx = vm.createContext({
@@ -63,7 +67,7 @@ function screen({paired = true, launch = null} = {}) {
     });
     load(ctx, 'tube-media.js');
     load(ctx, 'tube.js');
-    return {nodes, played, seeks, redirects, requests, remote, storage,
+    return {nodes, played, seeks, seekCallbacks, redirects, requests, remote, storage,
         hide() { d.hidden = true; listeners.visibilitychange(); },
         complete() { playerListener.onstreamcompleted(); this.flush(0); },
         press(code) { listeners.keydown({keyCode: code, preventDefault() {}}); }, flush(delay) {
@@ -334,4 +338,30 @@ test('stopping a video from Android restores the open music folder and selection
     assert.equal(tv.nodes.get('rows').children[1].className, 'row active');
     assert.equal(tv.nodes.get('music').className, 'active');
     assert.equal(tv.requests.filter(req => req.body?.method === 'Files.GetDirectory').length, 2);
+});
+
+test('seeking while a clip is loading preserves the stream request and starts at the new position', () => {
+    const tv = screen();
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+    const streamRequest = tv.requests.filter(req => req.x.url.includes('/api/v1/videos/'))[0];
+    for (let i = 0; i < 3; i++) tv.press(39);
+    tv.flush(250);
+    assert.equal(tv.requests.filter(req => req.x.url.includes('/api/v1/videos/')).length, 1);
+    tv.respond({formatStreams: [progressive]}, streamRequest);
+    assert.deepEqual(tv.seeks, [45000]);
+    assert.equal(tv.remote.getState().playing, true);
+});
+
+test('a seek finishing after Stop cannot reopen the playback HUD', () => {
+    const tv = screen({deferSeek: true});
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+    tv.respond({formatStreams: [progressive]});
+    tv.remote.onCmd({action: 'seek_sec', sec: 32});
+    tv.flush(250);
+    assert.deepEqual(tv.seeks, [32000]);
+    tv.press(413);
+    tv.seekCallbacks[0]();
+    assert.equal(tv.nodes.get('hud').style.display, 'none');
+    assert.equal(tv.nodes.get('browser').style.display, 'block');
+    assert.equal(tv.remote.getState().playing, false);
 });

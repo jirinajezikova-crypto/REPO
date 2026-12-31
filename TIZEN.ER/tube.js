@@ -337,7 +337,7 @@
         function fail(status) {
             if (token !== serial) return;
             cachedStream = null;
-            if (cached && !ready) return begin(index, start, wantPause, true);
+            if (cached && !ready) return begin(index, offset, wantPause, true);
             var denied = status === 401 || status === 403;
             stop(denied ? 'Most TV odmítl spojení. Zkontroluj IP televizoru a párovací klíč.' :
                 'Stream není dostupný nebo nemá podporovaný formát.');
@@ -347,7 +347,7 @@
             source = format;
             duration = length || duration;
             try {
-                av.open(base + source.path + (source.joined ? '?start=' + start : ''));
+                av.open(base + source.path + (source.joined ? '?start=' + offset : ''));
                 if (playbackKind === 'video') {
                     av.setDisplayRect(0, 0, 1920, 1080);
                     show('avplayer', true);
@@ -363,8 +363,8 @@
                     try {
                         av.play();
                         if (!source.joined) {
+                            if (offset) av.seekTo(offset * 1000);
                             offset = 0;
-                            if (start) av.seekTo(start * 1000);
                         }
                         clearTimeout(timeout);
                         ready = true;
@@ -416,9 +416,21 @@
         if (!playing || blockPending) return;
         var target = Math.max(0, Math.floor(seconds || 0));
         if (duration) target = Math.min(target, Math.max(0, duration - 1));
+        if (!ready && (!source || !source.joined)) {
+            // Stream resolution or AVPlay preparation can finish using the new position.
+            offset = target;
+            return;
+        }
         if (ready && source && !source.joined) {
-            try { av.seekTo(target * 1000, function () { reveal(); trakt.pushState(); reportCast(false); }, function () {}); }
-            catch (e) {}
+            var token = serial;
+            try {
+                av.seekTo(target * 1000, function () {
+                    if (token !== serial) return;
+                    reveal();
+                    trakt.pushState();
+                    reportCast(false);
+                }, function () {});
+            } catch (e) {}
         } else begin(position, target, wantPause);
     }
 
