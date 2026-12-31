@@ -123,14 +123,16 @@
         rows = [];
         rowsAt = null;
         pointer = 0;
-        put('status', 'Načítám TubeHaus…');
+        browserStatus = 'Načítám TubeHaus…';
+        put('status', browserStatus);
         draw();
         listRequest = rpc('Files.GetDirectory', {
             media: kind === 'music' ? 'music' : 'video', directory: path, tizenCompact: true
         }, function (res) {
             if (token !== generation) return;
             listRequest = null;
-            showRows(res && Array.isArray(res.files) ? res.files : [], selected, res ? Date.now() : null);
+            var files = res && Array.isArray(res.files) ? res.files : null;
+            showRows(files || [], selected, files ? Date.now() : null);
         });
     }
 
@@ -138,8 +140,10 @@
         rows = result;
         rowsAt = loadedAt;
         pointer = Math.min(selected || 0, Math.max(0, rows.length - 1));
-        browserStatus = rowsAt === null ? 'Katalog TubeHaus neodpovídá.' : !rows.length ? 'Žádné položky.' :
-            folders.length ? folders[folders.length - 1].title : 'Seznamy TubeHaus';
+        var title = folders.length ? folders[folders.length - 1].title : 'Seznamy TubeHaus';
+        if (rowsAt === null) browserStatus = 'Katalog TubeHaus neodpovídá. [ OK ] ZKUSIT ZNOVU';
+        else if (!rows.length) browserStatus = directory.indexOf('/search?') !== -1 ? title + ' · Žádné položky.' : 'Žádné položky.';
+        else browserStatus = title;
         put('status', browserStatus);
         draw();
     }
@@ -161,7 +165,10 @@
 
     function select() {
         var row = rows[pointer];
-        if (!row) return browse(directory, pointer);
+        if (!row) {
+            if (!listRequest) browse(directory, pointer);
+            return;
+        }
         if (row.filetype === 'directory') {
             rememberFolder(row.label);
             browse(row.file, 0);
@@ -205,10 +212,12 @@
         if (playing) stop('');
         if (settings) closeSetup();
         if (searching) closeSearch();
+        var path = root + kind + '/search?q=' + encodeURIComponent(query);
+        if (listRequest && directory === path) return;
         var title = 'Výsledky: ' + query;
         if (directory.indexOf('/search?') !== -1 && folders.length) folders[folders.length - 1].title = title;
         else rememberFolder(title);
-        browse(root + kind + '/search?q=' + encodeURIComponent(query), 0);
+        browse(path, 0);
     }
 
     el('find').onsubmit = function (e) {

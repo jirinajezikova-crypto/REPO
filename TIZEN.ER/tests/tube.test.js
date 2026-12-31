@@ -402,3 +402,41 @@ test('Android cast metadata and artwork survive replay from the stream cache', (
     assert.equal(tv.nodes.get('now').textContent, 'Phone clip');
     assert.equal(tv.requests.filter(req => req.x.url.includes('/api/v1/videos/')).length, 1);
 });
+
+test('OK does not restart a pending search and Back restores the same folder immediately', () => {
+    const tv = screen();
+    tv.respond({result: {files: [
+        {label: 'První', filetype: 'file'}, {label: 'Druhý', filetype: 'file'},
+    ]}});
+    tv.press(40);
+    tv.remote.onCmd({action: 'tube_search', query: 'Long search'});
+    const pending = tv.requests.at(-1);
+    const delayed = pending.x.onload;
+    tv.press(13);
+    tv.press(13);
+    tv.remote.onCmd({action: 'tube_search', query: 'Long search'});
+    assert.equal(tv.requests.length, 2);
+
+    tv.press(10009);
+    assert.equal(pending.x.onload, null);
+    pending.x.status = 200;
+    pending.x.responseText = JSON.stringify({result: {files: [{label: 'Stale', filetype: 'file'}]}});
+    delayed();
+    assert.equal(tv.nodes.get('listPosition').textContent, '2 / 2');
+    assert.equal(tv.nodes.get('rows').children[1].children[1].textContent, 'Druhý');
+    assert.equal(tv.nodes.get('rows').children[1].className, 'row active');
+    assert.equal(tv.requests.length, 2);
+});
+
+test('a malformed search response offers a retry, while an empty result identifies the query', () => {
+    const tv = screen();
+    tv.respond({result: {files: []}});
+    tv.remote.onCmd({action: 'tube_search', query: 'Píseň'});
+    const first = tv.requests.at(-1);
+    tv.respond({result: {films: []}});
+    assert.match(tv.nodes.get('status').textContent, /neodpovídá.*OK/);
+    tv.press(13);
+    assert.equal(tv.requests.at(-1).body.params.directory, first.body.params.directory);
+    tv.respond({result: {files: []}});
+    assert.match(tv.nodes.get('status').textContent, /Píseň.*Žádné položky/);
+});
