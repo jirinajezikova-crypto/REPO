@@ -16,6 +16,7 @@ MEDIA_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 ROOT = "tizen://dir/tube"
 PLAY_ROOT = "tizen://tube"
 MAX_QUEUE = 500
+SOURCES = "playlist|likes|recent|feed|trending|search"
 
 
 def media_id(*parts):
@@ -35,6 +36,16 @@ def timestamp(value):
 
 def seconds(value):
     return min(604800, timestamp(value))
+
+
+def split_path(path):
+    base, _, query = path.partition("?")
+    if not query:
+        return base, ""
+    if len(query) > 2000 or "&" in query:
+        return "", ""
+    params = urllib.parse.parse_qs(query, max_num_fields=1)
+    return (base, text(params["q"][0], 100)) if set(params) == {"q"} else ("", "")
 
 
 class Unavailable(Exception):
@@ -150,7 +161,7 @@ class Catalog:
                          "first": text(row.get("first"))})
         return sorted(rows, key=lambda row: (-row["updated"], row["title"].casefold()))
 
-    def entries(self, kind, source, pid=None):
+    def entries(self, kind, source, pid=None, query=""):
         if source == "playlist" and pid and PLAYLIST_ID.fullmatch(pid):
             data = self.fetch("/api/p/yt/pl", id=pid)
             items = data.get("items") if isinstance(data, dict) else []
@@ -160,6 +171,10 @@ class Catalog:
         elif kind == "video" and source in ("feed", "trending"):
             data = self.fetch("/api/p/yt/feed") if source == "feed" else self.fetch("/api/v1/trending", region="CZ")
             items = data.get("items") if isinstance(data, dict) else data
+        elif source == "search" and query:
+            data = self.fetch("/api/p/yt/music/search", q=query, hl="cs", region="CZ") if kind == "music" else (
+                self.fetch("/api/v1/search", type="video", q=query))
+            items = (data.get("songs") or data.get("items")) if isinstance(data, dict) else data
         else:
             return []
         out = []
@@ -195,14 +210,15 @@ class Catalog:
             return list(zip(albums, pool.map(self.album_tracks, albums)))
 
     def play(self, path):
-        match = re.fullmatch(r"tizen://tube/(music|video)/(playlist|likes|recent|feed|trending)"
-                             r"(?:/([\w-]{1,128}))?/play/([A-Za-z0-9_-]{11})(?:/(\d{1,6}))?", path, flags=re.ASCII)
+        base, query = split_path(path)
+        match = re.fullmatch(rf"tizen://tube/(music|video)/({SOURCES})"
+                             r"(?:/([\w-]{1,128}))?/play/([A-Za-z0-9_-]{11})(?:/(\d{1,6}))?", base, flags=re.ASCII)
         if not self.enabled or not match:
             return None
         kind, source, pid, mid, occurrence = match.groups()
-        if (source == "playlist") != bool(pid):
+        if (source == "playlist") != bool(pid) or (source == "search") != bool(query):
             return None
-        rows = self.entries(kind, source, pid)
+        rows = self.entries(kind, source, pid, query)
         index = next((i for i, row in enumerate(rows) if row["id"] == mid and row["occurrence"] == int(occurrence or 0)), None)
         if index is None:
             return None
@@ -215,11 +231,12 @@ class Catalog:
 catalog = Catalog(os.environ.get("TUBEHAUS_URL", ""), os.environ.get("TUBEHAUS_AUTH_FILE", ""))
 
 
-def path_for(kind, source, pid=None, mid=None, occurrence=0):
+def path_for(kind, source, pid=None, mid=None, occurrence=0, query=""):
     path = f"/{kind}/{source}" + ("/" + pid if pid else "")
+    suffix = "?" + urllib.parse.urlencode({"q": query}) if query else ""
     if not mid:
-        return ROOT + path
-    return PLAY_ROOT + path + "/play/" + mid + (f"/{occurrence}" if occurrence else "")
+        return ROOT + path + suffix
+    return PLAY_ROOT + path + "/play/" + mid + (f"/{occurrence}" if occurrence else "") + suffix
 
 
 def uri(mid):
@@ -253,18 +270,19 @@ def music_rows(albums, image):
 
 
 def directory_parts(path):
-    return re.fullmatch(r"tizen://dir/tube/(music|video)(?:/(playlist|likes|recent|feed|trending)"
+    return re.fullmatch(rf"tizen://dir/tube/(music|video)(?:/({SOURCES})"
                         r"(?:/([\w-]{1,128}))?)?/?", path, flags=re.ASCII)
 
 
 def play_folder(path):
-    match = directory_parts(path)
+    base, query = split_path(path)
+    match = directory_parts(base)
     if not catalog.enabled or not match:
         return None
     kind, source, pid = match.groups()
-    if not source or (source == "playlist") != bool(pid):
+    if not source or (source == "playlist") != bool(pid) or (source == "search") != bool(query):
         return None
-    items = catalog.entries(kind, source, pid)
+    items = catalog.entries(kind, source, pid, query)
     if not items:
         return None
     return {"action": "tube_play", "kind": kind, "position": 0,
@@ -272,7 +290,8 @@ def play_folder(path):
 
 
 def directory(path, image):
-    match = directory_parts(path)
+    base, query = split_path(path)
+    match = directory_parts(base)
     if not catalog.enabled or not match:
         return []
     kind, source, pid = match.groups()
@@ -284,12 +303,12 @@ def directory(path, image):
             folder = album_object(album, image)
             folders.append(dict(folder, file=path_for(kind, "playlist", album["id"]), filetype="directory"))
         return folders
-    if (source == "playlist") != bool(pid):
+    if (source == "playlist") != bool(pid) or (source == "search") != bool(query):
         return []
     rows = []
-    for i, row in enumerate(catalog.entries(kind, source, pid), 1):
+    for i, row in enumerate(catalog.entries(kind, source, pid, query), 1):
         cover = image(row["thumb"])
-        tag = {"file": path_for(kind, source, pid, row["id"], row["occurrence"]), "filetype": "file",
+        tag = {"file": path_for(kind, source, pid, row["id"], row["occurrence"], query), "filetype": "file",
                "type": "song" if kind == "music" else "musicvideo", "label": row["title"], "title": row["title"],
                "artist": [row["artist"]] if row["artist"] else [], "duration": row["duration"], "track": i,
                "thumbnail": cover, "art": {"thumb": cover} if cover else {}}
@@ -323,14 +342,17 @@ def play_queue(files, position):
     items, selected, sources = [], None, {}
     start = (position // MAX_QUEUE) * MAX_QUEUE
     for index, file in enumerate(files[start:start + MAX_QUEUE], start):
-        match = re.fullmatch(r"tizen://tube/music/(playlist|likes|recent)(?:/([\w-]{1,128}))?"
-                             r"/play/([A-Za-z0-9_-]{11})(?:/(\d{1,6}))?", file, flags=re.ASCII)
+        base, query = split_path(file)
+        match = re.fullmatch(r"tizen://tube/music/(playlist|likes|recent|search)(?:/([\w-]{1,128}))?"
+                             r"/play/([A-Za-z0-9_-]{11})(?:/(\d{1,6}))?", base, flags=re.ASCII)
         if not match:
             continue
         source, pid, mid, occurrence = match.groups()
-        key = (source, pid)
+        if (source == "playlist") != bool(pid) or (source == "search") != bool(query):
+            continue
+        key = (source, pid, query)
         if key not in sources:
-            sources[key] = {(row["id"], row["occurrence"]): row for row in catalog.entries("music", source, pid)}
+            sources[key] = {(row["id"], row["occurrence"]): row for row in catalog.entries("music", source, pid, query)}
         track = sources[key].get((mid, int(occurrence or 0)))
         if track:
             if index == position:

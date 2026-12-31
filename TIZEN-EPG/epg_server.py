@@ -1977,7 +1977,10 @@ def _handle_jsonrpc_one(req):
     if method == "Input.SendText":
         txt = str(params.get("text") or "").strip()
         if txt:
-            push_tv_cmd({"action": "search", "title": txt, "altTitle": "", "year": "", "isSeries": False, "season": 0, "episode": 0})
+            if tv_state.get("page") == "tube":
+                push_tv_cmd({"action": "tube_search", "query": txt[:100]})
+            else:
+                push_tv_cmd({"action": "search", "title": txt, "altTitle": "", "year": "", "isSeries": False, "season": 0, "episode": 0})
         return ok("OK")
 
     audio = tv_state.get("page") == "tube" and tv_state.get("mediaType") == "audio"

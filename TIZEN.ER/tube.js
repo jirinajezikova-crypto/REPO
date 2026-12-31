@@ -15,7 +15,7 @@
     var folders = [], rows = [], pointer = 0, directory = root + kind, generation = 0, rpcId = 0;
     var queue = [], position = -1, playing = false, ready = false, paused = false, wantPause = false;
     var serial = 0, request = null, timeout = 0, source = null, offset = 0, duration = 0;
-    var settings = false, pending = null, leaving = false, hudTimer = 0;
+    var settings = false, searching = false, pending = null, leaving = false, hudTimer = 0, browserStatus = '';
     var address = lan.replace(/:\d+\/?$/, '').replace(/\/+$/, '') + ':58081';
 
     function xhr(method, url, body, limit, cb) {
@@ -69,8 +69,9 @@
             if (token !== generation) return;
             rows = res && res.files || [];
             pointer = Math.min(selected || 0, Math.max(0, rows.length - 1));
-            put('status', !res ? 'Katalog TubeHaus neodpovídá.' : !rows.length ? 'Žádné položky. Zkontroluj nastavení TubeHaus na serveru.' :
-                (folders.length ? folders[folders.length - 1].title : 'Seznamy TubeHaus') + '  ·  ' + rows.length);
+            browserStatus = !res ? 'Katalog TubeHaus neodpovídá.' : !rows.length ? 'Žádné položky.' :
+                (folders.length ? folders[folders.length - 1].title : 'Seznamy TubeHaus') + '  ·  ' + rows.length;
+            put('status', browserStatus);
             draw();
         });
     }
@@ -105,6 +106,38 @@
         show('setup', true);
         el('bridgeCode').focus();
     }
+
+    function openSearch() {
+        searching = true;
+        show('browser', false);
+        show('searchPanel', true);
+        put('searchTitle', 'Hledat · ' + (kind === 'music' ? 'Hudba' : 'Videoklipy'));
+        el('query').focus();
+    }
+
+    function closeSearch() {
+        searching = false;
+        el('query').blur();
+        show('searchPanel', false);
+        show('browser', !playing && !settings);
+    }
+
+    function search(query) {
+        query = String(query || '').trim().slice(0, 100);
+        if (!query) return;
+        if (playing) stop('');
+        if (settings) closeSetup();
+        if (searching) closeSearch();
+        var previous = directory.indexOf('/search?') !== -1 ? folders.pop() : {path: directory, pointer: pointer};
+        folders.push({path: previous ? previous.path : root + kind, pointer: previous ? previous.pointer : 0,
+            title: 'Výsledky: ' + query});
+        browse(root + kind + '/search?q=' + encodeURIComponent(query), 0);
+    }
+
+    el('find').onsubmit = function (e) {
+        e.preventDefault();
+        search(el('query').value);
+    };
 
     function closeSetup() {
         settings = false;
@@ -153,7 +186,7 @@
         paused = false;
         position = -1;
         show('browser', !settings);
-        if (message) put('status', message);
+        put('status', message || browserStatus);
         trakt.pushState();
     }
 
@@ -227,6 +260,8 @@
                 if (token !== serial) return;
                 request = null;
                 var format = status === 200 && info ? tubeMedia.selectFormat(info, kind) : null;
+                if (!format && status === 200 && kind === 'music' && position + 1 < queue.length)
+                    return begin(position + 1, 0, wantPause);
                 if (!format) return fail(status);
                 source = format;
                 duration = Number(info.lengthSeconds) || duration;
@@ -280,6 +315,7 @@
         if (!Array.isArray(cmd.items) || cmd.items.length > 500 || !cmd.items[cmd.position] ||
             !cmd.items.every(function (row) { return row && idPattern.test(row.id); }) ||
             (cmd.kind !== 'music' && cmd.kind !== 'video')) return;
+        if (searching) closeSearch();
         if (!tubeMedia.bridgeBase(cfg.address, cfg.code)) {
             pending = cmd;
             if (!settings) openSetup();
@@ -308,6 +344,11 @@
 
     function key(code) {
         var back = code === 27 || code === 10009 || code === 461;
+        if (searching) {
+            if (back) closeSearch();
+            else if (code === 13 || code === 65376) search(el('query').value);
+            return;
+        }
         if (settings) {
             if (back) { pending = null; closeSetup(); }
             var controls = [el('bridgeAddress'), el('bridgeCode'), el('apply')];
@@ -330,6 +371,7 @@
         }
         if (code === 403 || code === 37 || code === 39) return switchKind(kind === 'music' ? 'video' : 'music');
         if (code === 404) return openSetup();
+        if (code === 406) return openSearch();
         if (code === 13 || code === 415) return select();
         if (code === 38 || code === 40 || code === 427 || code === 428) {
             pointer = Math.max(0, Math.min(rows.length - 1, pointer + (code === 38 ? -1 : code === 40 ? 1 : code === 427 ? 7 : -7)));
@@ -341,6 +383,7 @@
         if (!cmd) return;
         if (cmd.action === 'key') return key(cmd.code);
         if (cmd.action === 'tube_play') return playCommand(cmd);
+        if (cmd.action === 'tube_search') return search(cmd.query);
         if (cmd.action === 'tube_step' && playing) {
             if (typeof cmd.position === 'number' && queue[cmd.position]) return begin(cmd.position, 0, false);
             return step(cmd.delta, false);
@@ -358,11 +401,12 @@
     d.addEventListener('keydown', function (e) {
         var code = e.keyCode;
         if (settings && d.activeElement.tagName === 'INPUT' && [27,38,40,461,10009].indexOf(code) === -1) return;
+        if (searching && [13,27,461,10009,65376].indexOf(code) === -1) return;
         e.preventDefault();
         if (!e.repeat || [37,38,39,40,427,428].indexOf(code) !== -1) key(code);
     });
     d.addEventListener('visibilitychange', function () { if (d.hidden && playing) stop(''); });
-    ['ColorF0Red','ColorF1Green','ChannelUp','ChannelDown','MediaPlay','MediaPause','MediaPlayPause',
+    ['ColorF0Red','ColorF1Green','ColorF3Blue','ChannelUp','ChannelDown','MediaPlay','MediaPause','MediaPlayPause',
         'MediaStop','MediaRewind','MediaFastForward','Info'].forEach(function (name) {
         try { w.tizen.tvinputdevice.registerKey(name); } catch (e) {}
     });

@@ -28,7 +28,7 @@ test('music stays audio even when TubeHaus also returns video representations', 
 function screen({paired = true} = {}) {
     const nodes = new Map(), requests = [], played = [], redirects = [], listeners = {};
     function element() {
-        return {style: {}, value: '', textContent: '', appendChild() {}, focus() {}, tagName: 'DIV'};
+        return {style: {}, value: '', textContent: '', appendChild() {}, focus() {}, blur() {}, tagName: 'DIV'};
     }
     const storage = new Map(paired ? [['tubeBridge', JSON.stringify({address: 'http://bridge.invalid:58081', code: 'fictional-code'})]] : []);
     const d = {getElementById(id) {
@@ -107,4 +107,13 @@ test('an unpaired TV prompts locally and never calls the bridge before saving it
     tv.nodes.get('apply').onclick();
     assert.equal(tv.requests.at(-1).x.method, 'GET');
     assert.match(tv.requests.at(-1).x.url, /\/api\/v1\/videos\/abcdefghi01\?/);
+});
+
+test('TubeHaus search sent by Yatse uses the current media section', () => {
+    const tv = screen();
+    tv.remote.onCmd({action: 'tube_search', query: 'A&B'});
+    assert.equal(tv.requests.at(-1).body.params.directory, 'tizen://dir/tube/music/search?q=A%26B');
+    tv.nodes.get('video').onclick();
+    tv.remote.onCmd({action: 'tube_search', query: 'A&B'});
+    assert.equal(tv.requests.at(-1).body.params.directory, 'tizen://dir/tube/video/search?q=A%26B');
 });

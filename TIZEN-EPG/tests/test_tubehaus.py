@@ -30,6 +30,8 @@ class TubeHausTest(unittest.TestCase):
             ]},
             "/api/p/yt/pl?id=clip-set": {"items": [{"id": "abcdefghiv1", "title": "Klip"}]},
             "/api/p/yt/feed": {"items": [{"id": "abcdefghiv2", "title": "Odběr"}]},
+            "/api/p/yt/music/search?q=A%26B&hl=cs&region=CZ": {"songs": [{"id": same, "title": "Píseň A&B"}]},
+            "/api/v1/search?type=video&q=A%26B": [{"videoId": "abcdefghiv1", "title": "Klip A&B"}],
         }
 
         class TubeHausFixture(BaseHTTPRequestHandler):
@@ -128,6 +130,19 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(source["label"], "IPTV : TV Stanice")
         self.assertEqual(self.rpc("Files.GetSources", media="music")["result"]["sources"], [])
         self.assertEqual(self.requests, [])
+
+    def test_search_is_separate_for_music_and_video_and_results_are_playable(self):
+        for kind, expected in (("music", "Píseň A&B"), ("video", "Klip A&B")):
+            result = self.rpc("Files.GetDirectory", directory=f"tizen://dir/tube/{kind}/search?q=A%26B")
+            file, = result["result"]["files"]
+            self.assertEqual(file["title"], expected)
+            self.rpc("Player.Open", item={"file": file["file"]})
+            cmd = bridge.tv_cmds[-1]
+            self.assertEqual((cmd["kind"], cmd["items"][0]["title"]), (kind, expected))
+        self.assertEqual(len(self.requests), 2)
+        with patch.object(bridge, "tv_state", {"page": "tube"}):
+            self.rpc("Input.SendText", text="A&B")
+            self.assertEqual(bridge.tv_cmds[-1]["action"], "tube_search")
 
     def test_concurrent_views_share_an_inflight_request(self):
         with ThreadPoolExecutor(max_workers=4) as pool:

@@ -25,4 +25,12 @@ Aktualizujte službu `TIZEN-EPG`. Používá dva různé cíle:
 3. V Yatse znovu načtěte knihovnu existujícího hostitele. V **Hudba → Alba** najdete hudební playlisty jako kolekce skladeb. V **Soubory → TUBEHAUS : Hudba** jsou navíc oblíbené a nedávno přehrávané skladby. **TUBEHAUS : Videa** v Souborech obsahuje video playlisty, odběry a trendy.
 4. Zkuste spustit druhou skladbu playlistu a přeskočit na další. Pak spusťte videoklip a ověřte, že se zobrazí obraz. V obou režimech ověřte hlasitost, pauzu a návrat na seznam. Na TV mezi hudbou a klipy přepínají vlevo/vpravo nebo červené tlačítko.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:474d0fecd64ce1bb96770ce33c68eb1b2363df62de1938b2b3152c14665ff4f7 -->
+
 Výchozí chování při výběru skladby nebo videoklipu z playlistu je přehrát vybranou položku a pokračovat v seznamu. Fronty Hudby a Videa v Yatse jsou nezávislé.
+
+- Na obrazovce TubeHaus otevře modré tlačítko hledání v právě vybraném režimu. Pokud Yatse pošle text na tuto obrazovku, hledá se také jen v tomto režimu.
+
+<!-- /coderabbit-ai-generated:v1 -->
