@@ -235,6 +235,95 @@ test('TubeHaus requests the next queue block when the current one finishes', () 
     assert.equal(tv.remote.getState().playing, false);
 });
 
+test('unsupported music continues across queue blocks and preserves pause', () => {
+    const tv = screen();
+    const cmd = {action: 'tube_play', kind: 'music', queueId: 'current', queueStart: 499,
+        queueSize: 502, position: 0, items: [items[0]]};
+    const third = {id: 'abcdefghi03', title: 'Three'};
+    tv.remote.onCmd(cmd);
+    tv.press(19);
+    tv.respond({formatStreams: [progressive]});
+    const block = tv.requests.at(-1);
+    assert.equal(block.body.method, 'TubeHaus.GetQueueBlock');
+    assert.equal(block.body.params.position, 500);
+    tv.respond({result: {...cmd, queueStart: 500, items: [items[1], third], continuation: true}}, block);
+    tv.respond({formatStreams: [progressive]});
+    assert.match(tv.requests.at(-1).x.url, /\/videos\/abcdefghi03\?/);
+    tv.respond({adaptiveFormats: [audio]});
+    assert.equal(tv.remote.getState().position, 501);
+    assert.equal(tv.remote.getState().item.title, 'Three');
+    assert.equal(tv.remote.getState().paused, true);
+});
+
+test('Stop and a newer selection cancel block loading after an unsupported song', () => {
+    for (const replace of [false, true]) {
+        const tv = screen();
+        const cmd = {action: 'tube_play', kind: 'music', queueId: 'current', queueStart: 499,
+            queueSize: 501, position: 0, items: [items[0]]};
+        tv.remote.onCmd(cmd);
+        tv.respond({formatStreams: [progressive]});
+        const block = tv.requests.at(-1), delayed = block.x.onload;
+        assert.equal(block.body.method, 'TubeHaus.GetQueueBlock');
+        if (replace) tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 1});
+        else tv.press(413);
+        assert.equal(block.x.aborted, true);
+        const latest = tv.requests.at(-1);
+        block.x.status = 200;
+        block.x.responseText = JSON.stringify({result: {...cmd, queueStart: 500, items: [items[1]], continuation: true}});
+        delayed();
+        assert.equal(tv.requests.at(-1), latest);
+        if (replace) {
+            tv.respond({formatStreams: [progressive]}, latest);
+            assert.equal(tv.remote.getState().item.title, 'Two');
+        } else assert.equal(tv.remote.getState().playing, false);
+    }
+});
+
+test('unsupported video or a denied music request never skips to another item', () => {
+    for (const kind of ['video', 'music']) {
+        const tv = screen();
+        tv.remote.onCmd({action: 'tube_play', kind, items, position: 0});
+        const media = tv.requests.at(-1);
+        if (kind === 'video') tv.respond({adaptiveFormats: [audio]}, media);
+        else {
+            media.x.status = 403;
+            media.x.responseText = '{}';
+            media.x.onload();
+        }
+        assert.equal(tv.remote.getState().playing, false);
+        assert.equal(tv.requests.filter(r => r.x.url.includes('/videos/abcdefghi02?')).length, 0);
+    }
+});
+
+test('an unsupported final song stops with a message instead of loading beyond the queue', () => {
+    const tv = screen();
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', queueId: 'current', queueStart: 500,
+        queueSize: 501, position: 0, items: [items[0]]});
+    tv.respond({formatStreams: [progressive]});
+    assert.equal(tv.remote.getState().playing, false);
+    assert.equal(tv.nodes.get('status').textContent, 'Stream není dostupný nebo nemá podporovaný formát.');
+    assert.equal(tv.requests.filter(r => r.body && r.body.method === 'TubeHaus.GetQueueBlock').length, 0);
+});
+
+test('Android music advances past an unsupported format and reports the new item', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'music', queue: items.map(r => r.id), index: 0, paused: true}}]});
+    const initial = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    const media = tv.requests.findLast(r => r.x.url.includes('/videos/abcdefghi01?'));
+    tv.respond({formatStreams: [progressive]}, media);
+    const next = tv.requests.findLast(r => r.x.url.includes('/videos/abcdefghi02?'));
+    assert.ok(next);
+    tv.respond({}, initial);
+    const loading = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    assert.equal(loading.body.v, items[1].id);
+    assert.equal(loading.body.playing, false);
+    tv.respond({}, loading);
+    tv.respond({title: 'Second song', adaptiveFormats: [audio]}, next);
+    assert.equal(tv.remote.getState().paused, true);
+    assert.equal(tv.remote.getState().item.title, 'Second song');
+});
+
 test('Stop cancels a queue block requested by the remote at a block boundary', () => {
     const tv = screen();
     const cmd = {action: 'tube_play', kind: 'music', queueId: 'current', queueStart: 500, queueSize: 501,

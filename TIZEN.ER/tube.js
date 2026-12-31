@@ -450,8 +450,9 @@
             if (token !== serial) return;
             request = null;
             var format = status === 200 && info ? tubeMedia.selectFormat(info, playbackKind) : null;
-            if (!format && status === 200 && playbackKind === 'music' && position + 1 < queue.length)
-                return begin(position + 1, 0, wantPause);
+            if (!format && status === 200 && playbackKind === 'music' &&
+                (position + 1 < queue.length || (queueId && queueStart + position + 1 < queueSize)))
+                return step(1, false);
             if (!format) return fail(status);
             var length = Number(info.lengthSeconds) || duration;
             cachedStream = {id: row.id, kind: playbackKind, at: Date.now(), format: format, length: length,
