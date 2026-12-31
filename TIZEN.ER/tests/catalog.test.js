@@ -6,7 +6,7 @@ const vm = require('node:vm');
 
 function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false, traktMock = {}} = {}) {
     const nodes = new Map(), events = {}, requests = [], opened = [], audioSelections = [], subtitleSilence = [], transport = [];
-    let remote, prepared, currentAudio = tracks[0];
+    let remote, prepared, failed, currentAudio = tracks[0];
     function Xhr() {
         this.open = (_method, url) => { this.url = url; };
         this.send = () => requests.push(this);
@@ -22,6 +22,9 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
             set innerHTML(value) { this.markup = value; this.children = []; this.lastChild = null; },
         };
     }
+    nodes.set('video', Object.assign(element('video'), {
+        play() {}, pause() {}, load() {}, removeAttribute(name) { delete this[name]; },
+    }));
     nodes.set('#actions', element('div'));
     for (let i = 0; i < 6; i++) nodes.get('#actions').appendChild(element('button'));
     nodes.set('section', element('section'));
@@ -42,7 +45,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
             open(url) { opened.push(url); }, setDisplayRect() {}, setListener() {},
             play() { transport.push('play'); }, pause() { transport.push('pause'); },
             getCurrentTime() { return 0; }, getDuration() { return 120000; }, getState() { return 'PLAYING'; },
-            prepareAsync(done) { prepared = done; },
+            prepareAsync(done, fail) { prepared = done; failed = fail; },
             getCurrentStreamInfo() { return currentAudio ? [currentAudio] : []; },
             getTotalTrackInfo() { return tracks; },
             setSilentSubtitle(silent) { subtitleSilence.push(silent); },
@@ -66,7 +69,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         vm.runInContext(fs.readFileSync(require.resolve('../yatse.js'), 'utf8'), scope);
     }
     vm.runInContext(fs.readFileSync(require.resolve('../legacy.js'), 'utf8'), scope);
-    return {nodes, document, requests, opened, remote, audioSelections, subtitleSilence, transport, prepared() { prepared(); }, key(code) { events.keydown({keyCode: code, preventDefault() {}}); }};
+    return {nodes, document, requests, opened, remote, audioSelections, subtitleSilence, transport, prepared() { prepared(); }, failPrepare() { failed(); }, key(code) { events.keydown({keyCode: code, preventDefault() {}}); }};
 }
 
 test('PLAY.ER arrow navigation reuses each page and still updates the title details and focus', () => {
@@ -423,6 +426,29 @@ test('automatic playback skips removed versions without retrying a rate-limited 
             assert.match(tv.requests[2]?.url || '', /\/fallback$/);
             videoDetail(tv.requests[2], 'videos.push({src:"https://video.prehrajto.cz/right.mp4",label:"720p"});');
             assert.deepEqual(tv.opened, ['https://video.prehrajto.cz/right.mp4']);
+        }
+    }
+});
+
+test('PLAY.ER tries another exact match only when both players fail before starting', () => {
+    for (const starts of [false, true]) {
+        const tv = openCatalog({remoteEnabled: true});
+        tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+        searchResult(tv.requests[0], [resultRow('01'), {title: 'Other S02E01', href: '/wrong'},
+            {...resultRow('01'), href: '/fallback'}]);
+        videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/first.mp4",label:"720p"});');
+        tv.failPrepare();
+        const html = tv.nodes.get('video');
+        if (starts) html.onplaying();
+        html.onerror();
+        if (starts) {
+            assert.equal(tv.requests.length, 2);
+        } else {
+            assert.match(tv.requests[2]?.url || '', /\/fallback$/);
+            videoDetail(tv.requests[2], 'videos.push({src:"https://video.prehrajto.cz/second.mp4",label:"720p"});');
+            tv.prepared();
+            assert.equal(tv.remote.getState().item.episode, 1);
+            assert.deepEqual(tv.opened, ['https://video.prehrajto.cz/first.mp4', 'https://video.prehrajto.cz/second.mp4']);
         }
     }
 });

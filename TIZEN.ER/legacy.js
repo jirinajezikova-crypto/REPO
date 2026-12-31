@@ -478,7 +478,7 @@
                 pendingResumePct = remoteSearch.progress;
                 remoteSearch.progress = 0;
             }
-            play(urls[best], automatic);
+            play(urls[best], automatic, onUnavailable);
         }, onUnavailable);
     }
     function hint(s) { hud.textContent = s; hud.style.display = 'block'; clearTimeout(timer); timer = w.setTimeout(function () { hud.style.display = 'none'; }, 2700); }
@@ -898,18 +898,28 @@
         if (reason)
             msg.textContent = reason;
     }
-    function play(url, automatic) {
+    function play(url, automatic, onStartupFailure) {
         if (pending) cancel();
         playing = true;
         nowPlaying = playbackItem(rows[pos]);
         lastTime=0;lastLen=0;
-        var id = ++serial;
+        var id = ++serial, startedOnce = false;
         el('main').style.display = 'none';
         d.body.style.background = 'transparent';
         function started() { if (id !== serial)
-            return; clearTimeout(launchTimer);var v = rows[pos], a = without('hist', v); a.unshift(v); save('hist', a); beginPanel(id, automatic); }
+            return; startedOnce=true;clearTimeout(launchTimer);var v = rows[pos], a = without('hist', v); a.unshift(v); save('hist', a); beginPanel(id, automatic); }
             function ended() { if (id === serial)
                 stop('', true); }
+                function playbackFailed(message) {
+                    if (id !== serial) return;
+                    var next = !startedOnce && onStartupFailure;
+                    var resume = pendingResumePct;
+                    stop(message);
+                    if (next) {
+                        pendingResumePct = resume;
+                        next();
+                    }
+                }
                 function fallback() {
                     if (id !== serial)
                         return;
@@ -928,13 +938,14 @@
                     vid.style.display = 'block';
                     vid.onended = ended;
                     vid.onplaying = function(){if(!ready)started();else reveal()};
-                    vid.onerror = function () { if (id === serial)
-                        stop('Přehrávání selhalo. Vyzkoušej jinou kvalitu. Kód ' + (vid.error ? vid.error.code : '–')); };
-                        vid.src = url;
+                    vid.onerror = function () {
+                        playbackFailed('Přehrávání selhalo. Vyzkoušej jinou kvalitu. Kód ' + (vid.error ? vid.error.code : '–'));
+                    };
+                    vid.src = url;
+                    try {
                         var p = vid.play();
-                        if (p && p.catch)
-                            p.catch(function () { if (id === serial)
-                                stop('TV nedokázala spustit video.'); });
+                        if (p && p.catch) p.catch(function () { playbackFailed('TV nedokázala spustit video.'); });
+                    } catch (e) { playbackFailed('TV nedokázala spustit video.'); }
                 }
                 hint('Spouštím přehrávání…');clearTimeout(launchTimer);launchTimer=setTimeout(function(){if(playing&&!ready)stop('Video se nespustilo. Zkus jinou verzi.');},20000);
                 if (!av)
