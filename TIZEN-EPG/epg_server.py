@@ -1704,8 +1704,28 @@ def fetch_channel_art(route):
     return station or category or channel_badge_png(number), "image/png", 86400 if not logo and still_current else 300
 
 
+@lru_cache(maxsize=2)
+def read_lan_epg(path, fingerprint):
+    with open(path, "r", encoding="utf-8") as stream:
+        guide = json.load(stream)
+    return guide if isinstance(guide, dict) else {}
+
+
 def load_lan_epg():
-    return read_json_file("epg.json", {})
+    path = os.path.join(DATA_DIR, "epg.json")
+    try:
+        stat = os.stat(path)
+        return read_lan_epg(path, (stat.st_ino, stat.st_mtime_ns, stat.st_size))
+    except (OSError, ValueError):
+        return {}
+
+
+def lan_channel_programmes(channel, guide):
+    # Explicit mapping/exact feed first, then the base ID used by the XMLTV importer.
+    for key in (channel.get("epg"), channel.get("id"), channel.get("base")):
+        if key and (programmes := guide.get(key)):
+            return programmes
+    return ()
 
 
 def resolve_share_uri(uri, *, capture_tube_queue=False):
@@ -2137,12 +2157,36 @@ def kodi_show_directory(show):
     return entries
 
 
-def make_broadcast(cid, idx, p, now):
+# Keep new broadcast IDs outside the old channel-number/index range. Kodi IDs are signed 32-bit.
+BROADCAST_ID_MIN = 1 << 30
+
+
+def broadcast_id(channel, programme):
+    return BROADCAST_ID_MIN | (kodi_id("iptv-broadcast", channel["key"], *programme[:3]) & (BROADCAST_ID_MIN - 1))
+
+
+def find_lan_broadcast(bid):
+    if type(bid) is not int or not BROADCAST_ID_MIN <= bid < BROADCAST_ID_MIN * 2:
+        return None
+    guide = load_lan_epg()
+    match = None
+    for channel in load_lan_channels():
+        for programme in lan_channel_programmes(channel, guide):
+            if broadcast_id(channel, programme) != bid:
+                continue
+            if match is not None:
+                return None  # A collision must not select another station.
+            match = channel, programme
+    return match
+
+
+def make_broadcast(channel, p, now):
     dur = max(1, p[1] - p[0])
     elapsed = max(0, min(dur, now - p[0])) if p[0] <= now else 0
     pct = round(elapsed * 100.0 / dur, 2) if p[0] <= now < p[1] else (100.0 if p[1] <= now else 0.0)
     return {
-        "broadcastid": cid * 10000 + idx,
+        "broadcastid": broadcast_id(channel, p),
+        "label": p[2],
         "title": p[2],
         "episodename": p[3] if len(p) > 3 else "",
         "plot": "",
@@ -2153,6 +2197,7 @@ def make_broadcast(cid, idx, p, now):
         "progress": int(elapsed),
         "progresspercentage": pct,
         "isactive": bool(p[0] <= now < p[1]),
+        "isplayable": bool(p[0] <= now < p[1]),
         "wasactive": bool(p[1] <= now),
     }
 
@@ -2335,6 +2380,7 @@ def _handle_jsonrpc_one(req, open_playlist):
             "VideoLibrary.GetTVShowDetails", "VideoLibrary.GetSeasons", "VideoLibrary.GetEpisodes", "VideoLibrary.GetEpisodeDetails",
             "VideoLibrary.GetRecentlyAddedMovies", "VideoLibrary.GetRecentlyAddedEpisodes",
             "PVR.GetProperties", "PVR.GetChannelGroups", "PVR.GetChannels", "PVR.GetBroadcasts",
+            "PVR.GetBroadcastDetails", "PVR.GetBroadcastIsPlayable",
             "Files.GetSources", "Files.GetDirectory", "Files.PrepareDownload",
         ):
             methods[mname] = {"type": "method", "description": mname}
@@ -2635,6 +2681,14 @@ def _handle_jsonrpc_one(req, open_playlist):
                    resolve_share_uri(file, capture_tube_queue=True))
         elif isinstance(item.get("path"), str) and item["path"].startswith(tubehaus.ROOT + "/"):
             cmd = tubehaus.play_folder(item["path"])
+        elif "broadcastid" in item:
+            selected = find_lan_broadcast(item["broadcastid"])
+            if not selected:
+                return err(-32602, "Unknown or expired broadcast")
+            channel, programme = selected
+            if not programme[0] <= time.time() < programme[1]:
+                return err(-32602, "Only live broadcasts are playable")
+            cmd = {"action": "tune", "key": channel["key"]}
         elif "channelid" in item:
             cid = int(item["channelid"])
             for c in load_lan_channels():
@@ -2829,44 +2883,51 @@ def _handle_jsonrpc_one(req, open_playlist):
 
     if method == "PVR.GetChannels":
         chs, epg, now = load_lan_channels(), load_lan_epg(), time.time()
-        out = []
-        for c in chs:
-            progs = epg.get(c["epg"]) or []
-            cur_idx, cur_p, nxt_p = -1, None, None
-            for idx, p in enumerate(progs):
-                if p[0] <= now < p[1]:
-                    cur_idx, cur_p = idx, p
-                    if idx + 1 < len(progs):
-                        nxt_p = progs[idx + 1]
-                    break
-                if p[0] > now and nxt_p is None:
+
+        def channel_row(c):
+            cur_p, nxt_p = None, None
+            for p in lan_channel_programmes(c, epg):
+                if p[0] > now:
                     nxt_p = p
                     break
+                if cur_p is None and now < p[1]:
+                    cur_p = p
             k_logo = kodi_channel_art(c)
-            out.append({
+            return {
                 "channelid": c["num"], "uniqueid": c["num"],
                 "label": c["name"], "channel": c["name"],
                 "channelnumber": c["num"], "subchannelnumber": 0, "channeltype": "tv",
                 "thumbnail": k_logo, "icon": k_logo,
                 "hasarchive": False, "hidden": False, "locked": False, "isrecording": False,
-                "broadcastnow": make_broadcast(c["num"], cur_idx, cur_p, now) if cur_p else {},
-                "broadcastnext": make_broadcast(c["num"], cur_idx + 1, nxt_p, now) if nxt_p else {},
-            })
-        return ok({"channels": out, "limits": {"start": 0, "end": len(out), "total": len(out)}})
+                "broadcastnow": make_broadcast(c, cur_p, now) if cur_p else {},
+                "broadcastnext": make_broadcast(c, nxt_p, now) if nxt_p else {},
+            }
+
+        return ok(kodi_page("channels", chs, params, channel_row))
 
     if method == "PVR.GetBroadcasts":
-        chs, epg = load_lan_channels(), load_lan_epg()
-        cid = int(params.get("channelid") or 0)
-        ch = next((c for c in chs if c["num"] == cid), None)
-        out = []
-        if ch:
-            now = time.time()
-            for idx, p in enumerate(epg.get(ch["epg"]) or []):
-                if p[1] > now:
-                    out.append(make_broadcast(cid, idx, p, now))
-                    if len(out) >= 24:
-                        break
-        return ok({"broadcasts": out, "limits": {"start": 0, "end": len(out), "total": len(out)}})
+        cid = params.get("channelid", 0)
+        if isinstance(cid, str) and re.fullmatch(r"[0-9]{1,10}", cid):
+            cid = int(cid)
+        if type(cid) is not int or cid < 0:
+            return err(-32602, "Invalid channel ID")
+        ch = next((c for c in load_lan_channels() if c["num"] == cid), None)
+        if not ch:
+            return ok(kodi_page("broadcasts", [], params))
+        now = time.time()
+        programmes = [p for p in lan_channel_programmes(ch, load_lan_epg()) if p[1] > now]
+        page_params = params if params.get("limits") else {**params, "limits": {"end": 24}}
+        return ok(kodi_page("broadcasts", programmes, page_params, lambda p: make_broadcast(ch, p, now)))
+
+    if method in ("PVR.GetBroadcastDetails", "PVR.GetBroadcastIsPlayable"):
+        selected = find_lan_broadcast(params.get("broadcastid"))
+        if not selected:
+            return err(-32602, "Unknown or expired broadcast")
+        ch, programme = selected
+        now = time.time()
+        if method == "PVR.GetBroadcastIsPlayable":
+            return ok(programme[0] <= now < programme[1])
+        return ok({"broadcastdetails": make_broadcast(ch, programme, now)})
 
     if method == "Files.PrepareDownload":
         raw_p = str(params.get("path") or "")

@@ -1,0 +1,89 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import epg_server as bridge
+
+
+def rpc(method, **params):
+    return bridge.handle_jsonrpc_one({"id": 1, "method": method, "params": params})
+
+
+class PVRGuideTest(unittest.TestCase):
+    def setUp(self):
+        self.channels = bridge.parse_m3u(
+            '#EXTM3U\n#EXTINF:-1 tvg-id="Local.cz@SD",Local SD\nhttps://tv.test/sd\n'
+            '#EXTINF:-1 tvg-id="Local.cz@HD",Local HD\nhttps://tv.test/hd\n'
+        )
+        self.guide = {"Local.cz": [[600, 800, "Earlier"], [800, 900, "Gap before current"],
+                                  [950, 1050, "Evening", "S02E01"], [1050, 1200, "Later"]]}
+        for context in (patch.object(bridge, "load_lan_channels", return_value=self.channels),
+                        patch.object(bridge, "load_lan_epg", return_value=self.guide),
+                        patch.object(bridge, "tv_cmds", []), patch.object(bridge.time, "time", return_value=1000)):
+            self.enterContext(context)
+
+    def test_channel_variants_share_the_guide_but_tune_the_requested_variant(self):
+        sd, hd = rpc("PVR.GetChannels")["result"]["channels"]
+        self.assertEqual(sd["broadcastnow"]["title"], "Evening")
+        self.assertEqual(hd["broadcastnow"]["episodename"], "S02E01")
+        self.assertNotEqual(sd["broadcastnow"]["broadcastid"], hd["broadcastnow"]["broadcastid"])
+
+        bid = hd["broadcastnow"]["broadcastid"]
+        details = rpc("PVR.GetBroadcastDetails", broadcastid=bid)["result"]["broadcastdetails"]
+        self.assertEqual(details["title"], "Evening")
+        self.assertEqual(rpc("Player.Open", item={"broadcastid": bid})["result"], "OK")
+        self.assertEqual(bridge.tv_cmds[-1]["key"], "Local.cz@HD")
+        future_id = hd["broadcastnext"]["broadcastid"]
+        self.assertTrue(rpc("PVR.GetBroadcastIsPlayable", broadcastid=bid)["result"])
+        self.assertFalse(rpc("PVR.GetBroadcastIsPlayable", broadcastid=future_id)["result"])
+        self.assertIn("error", rpc("Player.Open", item={"broadcastid": future_id}))
+        self.assertEqual(len(bridge.tv_cmds), 1)
+
+    def test_list_and_next_agree_during_a_gap_and_after_the_guide_refreshes(self):
+        with patch.object(bridge.time, "time", return_value=925):
+            before = rpc("PVR.GetChannels")["result"]["channels"][0]
+            listed = rpc("PVR.GetBroadcasts", channelid=1)["result"]["broadcasts"]
+        self.assertEqual(before["broadcastnow"], {})
+        self.assertEqual(before["broadcastnext"]["broadcastid"], listed[0]["broadcastid"])
+
+        # The feed can replace both its expired rows and the playlist ordering between requests.
+        released_id = listed[0]["broadcastid"]
+        del self.guide["Local.cz"][:2]
+        self.channels.reverse()
+        for index, channel in enumerate(self.channels, 1):
+            channel["num"] = index
+        self.assertEqual(rpc("Player.Open", item={"broadcastid": released_id})["result"], "OK")
+        self.assertEqual(bridge.tv_cmds[-1]["key"], "Local.cz@SD")
+        self.guide["Local.cz"].pop(0)
+        self.assertIn("error", rpc("Player.Open", item={"broadcastid": released_id}))
+        self.assertEqual(len(bridge.tv_cmds), 1)
+
+    def test_exact_variant_program_is_preferred_and_broadcasts_can_be_paged(self):
+        self.guide["Local.cz@HD"] = [[i * 100, (i + 1) * 100, f"HD {i}"] for i in range(9, 40)]
+        sd, hd = rpc("PVR.GetChannels")["result"]["channels"]
+        self.assertEqual(sd["broadcastnow"]["title"], "Evening")
+        self.assertEqual(hd["broadcastnow"]["title"], "HD 10")
+        page = rpc("PVR.GetChannels", limits={"start": 1, "end": 2})["result"]
+        self.assertEqual([row["channelid"] for row in page["channels"]], [hd["channelid"]])
+        page = rpc("PVR.GetBroadcasts", channelid=hd["channelid"], limits={"start": 24, "end": 26})["result"]
+        self.assertEqual([b["title"] for b in page["broadcasts"]], ["HD 34", "HD 35"])
+        self.assertEqual(page["limits"], {"start": 24, "end": 26, "total": 30})
+
+
+class EPGSnapshotTest(unittest.TestCase):
+    def test_reuses_parsed_guide_until_an_atomic_update_and_recovers_from_invalid_file(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(bridge, "DATA_DIR", directory):
+            previous = {"Local.cz": [[50, 100, "First"]]}
+            replacement = {"Local.cz": [[50, 100, "Updated"]]}
+            path = Path(directory) / "epg.json"
+            self.assertEqual(bridge.load_lan_epg(), {})
+            bridge.atomic_write(path.name, json.dumps(previous).encode())
+            before = bridge.load_lan_epg()
+            self.assertEqual(before, previous)
+            self.assertIs(bridge.load_lan_epg(), before)
+            bridge.atomic_write(path.name, b"{")
+            self.assertEqual(bridge.load_lan_epg(), {})
+            bridge.atomic_write(path.name, json.dumps(replacement).encode())
+            self.assertEqual(bridge.load_lan_epg(), replacement)

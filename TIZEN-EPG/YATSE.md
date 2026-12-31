@@ -43,4 +43,17 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=TIZEN-EPG python3 -m unittest discover -s T
 node --test TIZEN.ER/tests/yatse.test.js
 ```
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:48f23044f861c58ba7f542b8b17651b20966fec2d28c7d662023d9615d39de8c -->
+
 Na skutečné TV ověřte Volume +/− a Mute z obou obrazovek, poté v Yatse vyberte známou epizodu z druhé řady. Ověřte shodný díl, plakát, pozadí, dostupné stopy a chování po přepnutí režimu automatického spuštění.
+
+## TV program v Yatse
+
+Varianty SD a HD sdílejí program, pokud playlist neposkytne vlastní program pro konkrétní variantu. Volba právě běžícího pořadu naladí stanici v té variantě, ze které jste pořad vybrali. Přehrání dřívějších ani budoucích pořadů IPTV.ER nenabízí.
+
+Po aktualizaci z verze 1.0.39 nebo starší jednou obnovte TV program v Yatse. Nová ID pořadů se při přeskupení playlistu ani po odstranění starých pořadů z programu nemění.
+
+
+<!-- /coderabbit-ai-generated:v1 -->
