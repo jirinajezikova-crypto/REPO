@@ -460,3 +460,18 @@ test('screen handoff waits briefly for pending scrobbles and navigates only once
         assert.equal(navigations, 2);
     }
 });
+
+test('failed requests already sent directly to Trakt are not sent directly again', () => {
+    const fx = scrobbleFixture(), media = {traktType: 'movie', traktIds: {trakt: 42}};
+    const results = [];
+    fx.trakt.scrobble('start', media, 20, ok => results.push(ok));
+    assert.notEqual(new URL(fx.requests[0].url).hostname, 'api.trakt.tv');
+    fx.requests[0].onerror();
+    assert.equal(fx.requests[1].url, 'https://api.trakt.tv/scrobble/start');
+    fx.finish(fx.requests[1], 201);
+    fx.trakt.scrobble('stop', media, 51, ok => results.push(ok));
+    assert.equal(fx.requests[2].url, 'https://api.trakt.tv/scrobble/stop');
+    fx.requests[2].ontimeout();
+    assert.equal(fx.requests.length, 3);
+    assert.deepEqual(results, [true, false]);
+});

@@ -158,14 +158,6 @@ var trakt = (function () {
     var refreshing = null;
     var lanDisabled = false;
 
-    function buildUrl(kind, path, directOnly) {
-        var cfg = getAppCfg();
-        if (!directOnly && !lanDisabled && cfg.proxyBase) {
-            return cfg.proxyBase + '/' + kind + path;
-        }
-        return (kind === 'auth' ? AUTH_URL : API_URL) + path;
-    }
-
     function rawRequest(opts, cb) {
         var cfg = getAppCfg();
         if (!cfg.clientId) return cb({ status: 0, error: 'Chybí Trakt Client ID' }, null);
@@ -178,7 +170,8 @@ var trakt = (function () {
 
         function send(directOnly) {
             if (opts.cancelled && opts.cancelled()) return cb({ status: 0, error: 'Zrušeno' }, null);
-            var url = buildUrl(kind, path, directOnly);
+            var viaProxy = !directOnly && !lanDisabled && !!cfg.proxyBase;
+            var url = (viaProxy ? cfg.proxyBase + '/' + kind : (kind === 'auth' ? AUTH_URL : API_URL)) + path;
             var x;
             try {
                 x = new XMLHttpRequest();
@@ -192,14 +185,14 @@ var trakt = (function () {
                 }
                 x.onerror = x.ontimeout = function () {
                     if (opts.cancelled && opts.cancelled()) return cb({ status: 0, error: 'Zrušeno' }, null);
-                    if (!directOnly && cfg.proxyBase) {
+                    if (viaProxy) {
                         lanDisabled = true;
                         return send(true);
                     }
                     cb({ status: 0, error: 'Síťová chyba spojení' }, null);
                 };
                 x.onload = function () {
-                    if (!directOnly && x.status === 404 && url.indexOf('/trakt/') >= 0) {
+                    if (viaProxy && x.status === 404 && url.indexOf('/trakt/') >= 0) {
                         lanDisabled = true;
                         return send(true);
                     }
