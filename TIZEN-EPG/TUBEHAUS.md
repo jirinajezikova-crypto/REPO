@@ -40,7 +40,13 @@ Příchozí klip přejde přímo k načtení streamu a nečeká na katalog. Hude
 
 <!-- coderabbit-ai-generated-section:v1:a23c44bef9958b54e236973397b034f9b5f8091cb3ea75732e82acdbf7dfe416 -->
 
-Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původního seznamu. Při odchodu z obrazovky TubeHaus aplikace ukončí čekání na příkazy.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5f7b9d67cd6ba0c550dcdd7ef7e9be00a663620e5c146cc1d092a1d1d336f528 -->
+
+Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původního seznamu. Při odchodu z obrazovky TubeHaus aplikace ukončí čekání na příkazy. Při otevření nastavení mostu TV pozastaví příjem a po zavření naváže od poslední přijaté pozice, pokud most příkazy dosud uchovává. Po změně adresy nebo párování začne nové spojení.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

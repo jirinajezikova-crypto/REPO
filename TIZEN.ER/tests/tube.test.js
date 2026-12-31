@@ -30,7 +30,7 @@ function screen({paired = true, launch = null, deferSeek = false} = {}) {
     let timerId = 0;
     function element() {
         return {style: {}, value: '', textContent: '', children: [], appendChild(child) { this.children.push(child); },
-            focus() {}, blur() {}, tagName: 'DIV'};
+            focus() { d.activeElement = this; }, blur() {}, tagName: 'DIV'};
     }
     const storage = new Map(paired ? [['tubeBridge', JSON.stringify({address: 'http://bridge.invalid:58081', code: 'fictional-code'})]] : []);
     if (launch) storage.set('tubeLaunch', JSON.stringify(launch));
@@ -41,7 +41,7 @@ function screen({paired = true, launch = null, deferSeek = false} = {}) {
     function Xhr() {
         this.open = (method, url) => { this.method = method; this.url = url; };
         this.setRequestHeader = () => {};
-        this.abort = () => {};
+        this.abort = () => { this.aborted = true; };
         this.send = body => { requests.push({x: this, body: body ? JSON.parse(body) : null}); };
     }
     let playerListener;
@@ -513,4 +513,45 @@ test('a matching remote queue continuation keeps the current pause', () => {
     tv.respond({adaptiveFormats: [audio]});
     assert.equal(tv.remote.getState().paused, true);
     assert.equal(tv.remote.getState().position, 1);
+});
+
+
+test('Android selections arriving during bridge setup are delivered after closing it', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 7, cmds: []});
+    tv.flush(80);
+    const pending = tv.requests.at(-1);
+    const delayed = pending.x.onload;
+    tv.press(404);
+    assert.equal(tv.nodes.get('setup').style.display, 'block');
+    assert.equal(pending.x.aborted, true);
+    pending.x.status = 200;
+    pending.x.responseText = JSON.stringify({seq: 8, cmds: [{cmd: {type: 'play', id: items[0].id}}]});
+    delayed();
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 0);
+    tv.flush(80);
+    assert.equal(tv.requests.at(-1), pending, 'polling is paused while setup is open');
+    tv.press(10009);
+    tv.flush(80);
+    const resumed = tv.requests.at(-1);
+    assert.match(resumed.x.url, /\/cast\/wait\?since=7&music=1$/);
+    tv.respond({seq: 8, cmds: [{cmd: {type: 'play', id: items[0].id}}]}, resumed);
+    assert.match(tv.requests.at(-1).x.url, /\/api\/v1\/videos\/abcdefghi01\?/);
+});
+
+test('saving the same bridge keeps the receiver cursor; changing it resets the cursor', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 17, cmds: []});
+    tv.flush(80);
+    tv.press(404);
+    tv.nodes.get('apply').onclick();
+    tv.flush(80);
+    assert.match(tv.requests.at(-1).x.url, /\/cast\/wait\?since=17&music=1$/);
+    tv.press(404);
+    tv.nodes.get('bridgeAddress').value = 'http://different.invalid:58081';
+    tv.nodes.get('apply').onclick();
+    tv.flush(80);
+    assert.match(tv.requests.at(-1).x.url, /different\.invalid:58081.*\/cast\/wait\?since=-1&music=1$/);
 });

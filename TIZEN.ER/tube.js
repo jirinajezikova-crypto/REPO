@@ -184,6 +184,7 @@
 
     function openSetup() {
         settings = true;
+        pauseCastPoll();
         el('bridgeAddress').value = cfg.address || address;
         el('bridgeCode').value = cfg.code || '';
         put('setupStatus', '');
@@ -230,6 +231,7 @@
         settings = false;
         show('setup', false);
         show('browser', !playing);
+        startCastPoll();
     }
 
     el('apply').onclick = function () {
@@ -237,11 +239,12 @@
         if (!tubeMedia.bridgeBase(next.address, next.code)) return put('setupStatus', 'Zkontroluj adresu a párovací klíč.');
         try { localStorage.setItem('tubeBridge', JSON.stringify(next)); }
         catch (e) { return put('setupStatus', 'Nastavení nelze uložit.'); }
-        stopCastPoll();
-        endCast(false);
+        if (cfg.address !== next.address || cfg.code !== next.code) {
+            stopCastPoll();
+            endCast(false);
+            cachedStream = null;
+        }
         cfg = next;
-        startCastPoll();
-        cachedStream = null;
         el('bridgeCode').value = '';
         closeSetup();
         if (pending) {
@@ -622,7 +625,7 @@
     function pollCast() {
         castTimer = 0;
         var base = tubeMedia.bridgeBase(cfg.address, cfg.code);
-        if (castRequest || !base || leaving || d.hidden) return;
+        if (castRequest || !base || leaving || d.hidden || settings) return;
         var active = xhr('GET', base + '/cast/wait?since=' + castCursor + '&music=1', null, 35000,
             function (reply, status) {
                 if (castRequest !== active) return;
@@ -639,18 +642,23 @@
         castRequest = active;
     }
 
-    function stopCastPoll() {
+    function pauseCastPoll() {
         clearTimeout(castTimer);
         castTimer = 0;
-        castCursor = -1;
         if (!castRequest) return;
         castRequest.onload = castRequest.onerror = castRequest.ontimeout = null;
         try { castRequest.abort(); } catch (e) {}
         castRequest = null;
     }
 
+    function stopCastPoll() {
+        pauseCastPoll();
+        castCursor = -1;
+    }
+
     function startCastPoll() {
-        if (tubeMedia.bridgeBase(cfg.address, cfg.code)) castTimer = setTimeout(pollCast, 80);
+        if (!castTimer && !castRequest && !settings && !leaving && !d.hidden &&
+            tubeMedia.bridgeBase(cfg.address, cfg.code)) castTimer = setTimeout(pollCast, 80);
     }
 
     function key(code) {
