@@ -137,15 +137,16 @@ function scrobbleFixture() {
     const localStorage = storage(), requests = [];
     localStorage.setItem('traktAuth', JSON.stringify({access_token: 'fixture', created_at: Math.floor(Date.now() / 1000), expires_in: 86400}));
     function Xhr() {
+        this.headers = {};
         this.open = (method, url) => { this.method = method; this.url = url; };
-        this.setRequestHeader = () => {};
+        this.setRequestHeader = (key, value) => { this.headers[key] = value; };
         this.send = body => { this.body = body && JSON.parse(body); requests.push(this); };
     }
-    const ctx = vm.createContext({localStorage, XMLHttpRequest: Xhr});
+    const ctx = vm.createContext({localStorage, XMLHttpRequest: Xhr, clearTimeout() {}});
     loadScript('trakt.js', ctx);
-    return {trakt: ctx.trakt, requests, finish(request, status) {
+    return {trakt: ctx.trakt, localStorage, requests, finish(request, status, data = {}) {
         request.status = status;
-        request.responseText = '{}';
+        request.responseText = JSON.stringify(data);
         request.onload();
     }};
 }
@@ -199,6 +200,106 @@ test('a late failure cannot erase a newer scrobble after pause and resume', () =
     assert.equal(duplicate, true);
     assert.equal(fx.requests.length, 3);
     assert.deepEqual(results, [['last', true], ['first', false]]);
+});
+
+test('signing out cancels old scrobble callbacks and isolates the new account', () => {
+    const fx = scrobbleFixture(), oldMedia = {traktType: 'movie', traktIds: {trakt: 42}}, results = [];
+    fx.trakt.scrobble('start', oldMedia, 20, ok => results.push(['old start', ok]));
+    fx.trakt.scrobble('stop', oldMedia, 90, ok => results.push(['old stop', ok]));
+    const oldRequest = fx.requests[0], oldStop = fx.requests[1];
+    fx.trakt.signOut();
+    assert.deepEqual(results, [['old start', false], ['old stop', false]]);
+    fx.localStorage.setItem('traktAuth', JSON.stringify({access_token: 'new-fixture', refresh_token: 'new-refresh', created_at: Math.floor(Date.now() / 1000), expires_in: 86400}));
+    fx.trakt.scrobble('start', oldMedia, 20, ok => results.push(['new start', ok]));
+    const newRequest = fx.requests.findLast(r => r.url.endsWith('/scrobble/start'));
+    assert.ok(newRequest);
+    assert.notEqual(newRequest, oldRequest);
+    assert.equal(newRequest.headers.Authorization, 'Bearer new-fixture');
+    const requestCount = fx.requests.length;
+    fx.finish(oldRequest, 401);
+    oldStop.onerror();
+    assert.equal(fx.requests.length, requestCount, 'old request must not retry with the new account');
+    fx.finish(newRequest, 200);
+    assert.deepEqual(results, [['old start', false], ['old stop', false], ['new start', true]]);
+    assert.equal(fx.requests.filter(r => r.url.endsWith('/oauth/token')).length, 0);
+});
+
+test('a late token refresh cannot restore an account after sign out', () => {
+    const fx = scrobbleFixture(), results = [];
+    fx.localStorage.setItem('traktAuth', JSON.stringify({access_token: 'old-fixture', refresh_token: 'old-refresh', created_at: 1, expires_in: 1}));
+    fx.trakt.scrobble('start', {traktType: 'movie', traktIds: {trakt: 42}}, 20, ok => results.push(ok));
+    const refresh = fx.requests.find(r => r.url.endsWith('/oauth/token'));
+    assert.ok(refresh);
+    fx.trakt.signOut();
+    fx.localStorage.setItem('traktAuth', JSON.stringify({access_token: 'new-fixture', created_at: Math.floor(Date.now() / 1000), expires_in: 86400}));
+    fx.finish(refresh, 200, {access_token: 'refreshed-old', refresh_token: 'old-refresh'});
+    assert.equal(JSON.parse(fx.localStorage.getItem('traktAuth')).access_token, 'new-fixture');
+    assert.deepEqual(results, [false]);
+    assert.equal(fx.requests.filter(r => r.url.endsWith('/scrobble/start')).length, 0);
+});
+
+test('a late authenticated lookup cannot refresh or retry under a new account', () => {
+    const fx = scrobbleFixture();
+    let result = 'pending';
+    fx.trakt.getShowNextEpisode(42, value => { result = value; });
+    const oldRequest = fx.requests.find(r => r.url.includes('/shows/42/progress/watched'));
+    assert.ok(oldRequest);
+    fx.trakt.signOut();
+    fx.localStorage.setItem('traktAuth', JSON.stringify({access_token: 'new-fixture', refresh_token: 'new-refresh', created_at: Math.floor(Date.now() / 1000), expires_in: 86400}));
+    fx.finish(oldRequest, 401);
+    assert.equal(result, null);
+    assert.equal(fx.requests.filter(r => r.url.endsWith('/oauth/token')).length, 0);
+    assert.equal(fx.requests.filter(r => r.url.includes('/shows/42/progress/watched')).length, 1);
+});
+
+test('refreshing the same Trakt session keeps the waiting scrobble', () => {
+    const fx = scrobbleFixture(), results = [];
+    fx.localStorage.setItem('traktAuth', JSON.stringify({access_token: 'old-fixture', refresh_token: 'old-refresh', created_at: 1, expires_in: 1}));
+    fx.trakt.scrobble('start', {traktType: 'movie', traktIds: {trakt: 42}}, 20, ok => results.push(ok));
+    const refresh = fx.requests.find(r => r.url.endsWith('/oauth/token'));
+    fx.finish(refresh, 200, {access_token: 'refreshed', refresh_token: 'new-refresh', created_at: Math.floor(Date.now() / 1000), expires_in: 86400});
+    const scrobble = fx.requests.find(r => r.url.endsWith('/scrobble/start'));
+    assert.ok(scrobble);
+    assert.equal(scrobble.headers.Authorization, 'Bearer refreshed');
+    fx.finish(scrobble, 200);
+    assert.deepEqual(results, [true]);
+});
+
+test('concurrent scrobbles in one session share the same token refresh', () => {
+    const fx = scrobbleFixture(), results = [];
+    fx.localStorage.setItem('traktAuth', JSON.stringify({access_token: 'old-fixture', refresh_token: 'old-refresh', created_at: 1, expires_in: 1}));
+    const media = {traktType: 'movie', traktIds: {trakt: 42}};
+    fx.trakt.scrobble('start', media, 20, ok => results.push(['start', ok]));
+    fx.trakt.scrobble('pause', media, 20, ok => results.push(['pause', ok]));
+    const refreshes = fx.requests.filter(r => r.url.endsWith('/oauth/token'));
+    assert.equal(refreshes.length, 1);
+    fx.finish(refreshes[0], 200, {access_token: 'refreshed', created_at: Math.floor(Date.now() / 1000), expires_in: 86400});
+    const scrobbles = fx.requests.filter(r => r.url.includes('/scrobble/'));
+    assert.equal(scrobbles.length, 2);
+    assert.ok(scrobbles.every(r => r.headers.Authorization === 'Bearer refreshed'));
+    scrobbles.forEach(request => fx.finish(request, 200));
+    assert.deepEqual(results, [['start', true], ['pause', true]]);
+});
+
+test('a new account can refresh while the old account refresh is still pending', () => {
+    const fx = scrobbleFixture(), results = [];
+    fx.localStorage.setItem('traktAuth', JSON.stringify({access_token: 'old-fixture', refresh_token: 'old-refresh', created_at: 1, expires_in: 1}));
+    fx.trakt.scrobble('start', {traktType: 'movie', traktIds: {trakt: 42}}, 20, ok => results.push(['old', ok]));
+    const oldRefresh = fx.requests.find(r => r.url.endsWith('/oauth/token'));
+    fx.trakt.signOut();
+    fx.localStorage.setItem('traktAuth', JSON.stringify({access_token: 'new-fixture', refresh_token: 'new-refresh', created_at: 1, expires_in: 1}));
+    fx.trakt.scrobble('start', {traktType: 'movie', traktIds: {trakt: 43}}, 20, ok => results.push(['new', ok]));
+    const refreshes = fx.requests.filter(r => r.url.endsWith('/oauth/token'));
+    assert.equal(refreshes.length, 2);
+    const newRefresh = refreshes[1];
+    assert.equal(newRefresh.body.refresh_token, 'new-refresh');
+    fx.finish(newRefresh, 200, {access_token: 'new-refreshed', created_at: Math.floor(Date.now() / 1000), expires_in: 86400});
+    const scrobble = fx.requests.find(r => r.url.endsWith('/scrobble/start'));
+    assert.equal(scrobble.headers.Authorization, 'Bearer new-refreshed');
+    fx.finish(oldRefresh, 200, {access_token: 'old-refreshed'});
+    assert.equal(JSON.parse(fx.localStorage.getItem('traktAuth')).access_token, 'new-refreshed');
+    fx.finish(scrobble, 200);
+    assert.deepEqual(results, [['old', false], ['new', true]]);
 });
 
 test('the shared bridge applies TV audio even when no media is playing', () => {

@@ -10,6 +10,7 @@ var trakt = (function () {
     var AUTH_URL = 'https://auth.trakt.tv';
     var ALT_REDIRECT = 'urn:ietf:wg:oauth:2.0:oob';
     var DEFAULT_LAN = 'http://192.168.200.100:58082';
+    var authGeneration = 0;
 
     function getLanBase() {
         var b = (typeof LAN_EPG_BASE === 'string' && LAN_EPG_BASE) ? LAN_EPG_BASE : DEFAULT_LAN;
@@ -95,8 +96,10 @@ var trakt = (function () {
     function getAuth() {
         return readJson('traktAuth', null);
     }
-    function setAuth(a) {
+    function setAuth(a, sameSession) {
+        if (!sameSession) authGeneration++;
         writeJson('traktAuth', a);
+        if (!sameSession) cancelScrobbles();
         syncSessionToServer(a);
     }
     function isSignedIn() {
@@ -139,8 +142,7 @@ var trakt = (function () {
         } catch (e) {}
     }
 
-    var refreshing = false;
-    var refreshQueue = [];
+    var refreshing = null;
     var lanDisabled = false;
 
     function buildUrl(kind, path, directOnly) {
@@ -162,6 +164,7 @@ var trakt = (function () {
         var token = opts.token || (getAuth() && getAuth().access_token) || '';
 
         function send(directOnly) {
+            if (opts.cancelled && opts.cancelled()) return cb({ status: 0, error: 'Zrušeno' }, null);
             var url = buildUrl(kind, path, directOnly);
             var x;
             try {
@@ -175,6 +178,7 @@ var trakt = (function () {
                     x.setRequestHeader('Authorization', 'Bearer ' + token);
                 }
                 x.onerror = x.ontimeout = function () {
+                    if (opts.cancelled && opts.cancelled()) return cb({ status: 0, error: 'Zrušeno' }, null);
                     if (!directOnly && cfg.proxyBase) {
                         lanDisabled = true;
                         return send(true);
@@ -201,14 +205,18 @@ var trakt = (function () {
     }
 
     function refreshToken(cb) {
-        refreshQueue.push(cb);
-        if (refreshing) return;
-        refreshing = true;
+        if (refreshing && refreshing.generation === authGeneration) {
+            refreshing.callbacks.push(cb);
+            return;
+        }
+        var generation = authGeneration;
+        var batch = {generation: generation, callbacks: [cb]};
+        refreshing = batch;
 
         function finish(ok, err) {
-            refreshing = false;
-            var q = refreshQueue.slice();
-            refreshQueue = [];
+            if (refreshing === batch) refreshing = null;
+            var q = batch.callbacks;
+            batch.callbacks = [];
             for (var i = 0; i < q.length; i++) {
                 try { q[i](ok, err); } catch (e) {}
             }
@@ -236,6 +244,7 @@ var trakt = (function () {
                     return b;
                 }())
             }, function (netErr, res) {
+                if (generation !== authGeneration) return finish(false, 'Přihlášení se změnilo');
                 if (netErr) return finish(false, netErr.error);
                 if (res.status === 200 && res.data && res.data.access_token) {
                     var nextAuth = extend(auth, {
@@ -244,7 +253,7 @@ var trakt = (function () {
                         expires_in: res.data.expires_in || 86400,
                         created_at: res.data.created_at || Math.floor(Date.now() / 1000)
                     });
-                    setAuth(nextAuth);
+                    setAuth(nextAuth, true);
                     if (redir !== cfg.redirectUri) saveAppCfg({ redirectUri: redir });
                     return finish(true, null);
                 }
@@ -276,7 +285,12 @@ var trakt = (function () {
         if (typeof opts === 'function') { cb = opts; opts = {}; }
         opts = opts || {};
         var requireAuth = opts.auth !== false;
+        var generation = authGeneration, sessionBound = requireAuth || (!!opts.optionalAuth && isSignedIn());
+        function cancelled() {
+            return (sessionBound && generation !== authGeneration) || (opts.cancelled && opts.cancelled());
+        }
         function exec() {
+            if (cancelled()) return cb({ status: 0, error: 'Zrušeno' }, null);
             rawRequest({
                 kind: 'api',
                 method: method,
@@ -284,8 +298,10 @@ var trakt = (function () {
                 body: body,
                 auth: requireAuth,
                 optionalAuth: !!opts.optionalAuth,
-                timeout: opts.timeout || 15000
+                timeout: opts.timeout || 15000,
+                cancelled: cancelled
             }, function (netErr, res) {
+                if (cancelled()) return cb({ status: 0, error: 'Zrušeno' }, null);
                 if (netErr) return cb(netErr, null);
                 if (res.status === 401 && !opts._retried && getAuth() && getAuth().refresh_token) {
                     return refreshToken(function (ok) {
@@ -302,6 +318,7 @@ var trakt = (function () {
         }
         if (requireAuth || (opts.optionalAuth && isSignedIn())) {
             ensureToken(function (ok) {
+                if (cancelled()) return cb({ status: 0, error: 'Zrušeno' }, null);
                 if (requireAuth && !ok) return cb({ status: 401, error: 'Trakt.tv není přihlášen' }, null);
                 exec();
             });
@@ -372,11 +389,13 @@ var trakt = (function () {
                             };
                             setAuth(authObj);
                             clearTraktListCache();
+                            var loginGeneration = authGeneration;
                             api('GET', '/users/settings', null, { auth: true }, function (_uErr, uData) {
+                                if (loginGeneration !== authGeneration) return;
                                 if (uData && uData.user) {
                                     authObj.username = uData.user.username || '';
                                     authObj.name = uData.user.name || '';
-                                    setAuth(authObj);
+                                    setAuth(authObj, true);
                                 }
                                 onDone(true, authObj);
                             });
@@ -842,7 +861,27 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
         doSearch(qTitle, true);
     }
 
-    var lastScrobble = null;
+    var lastScrobble = null, scrobblePending = [];
+
+    function finishScrobble(sent, ok) {
+        if (!sent.pending) return;
+        sent.pending = false;
+        var index = scrobblePending.indexOf(sent);
+        if (index >= 0) scrobblePending.splice(index, 1);
+        sent.at = Date.now();
+        if (!ok && lastScrobble === sent) lastScrobble = null;
+        if (ok && (sent.action === 'pause' || sent.action === 'stop')) delete memLists[5];
+        var callbacks = sent.callbacks;
+        sent.callbacks = [];
+        callbacks.forEach(function (done) { try { done(ok); } catch (e) {} });
+    }
+
+    function cancelScrobbles() {
+        var cancelled = scrobblePending;
+        scrobblePending = [];
+        lastScrobble = null;
+        cancelled.forEach(function (sent) { finishScrobble(sent, false); });
+    }
 
     function scrobble(action, media, progress, cb) {
         if (!isSignedIn() || !media || !media.traktIds) {
@@ -866,17 +905,13 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
             else if (cb) cb(true);
             return;
         }
-        var sent = {sig: sig, pending: true, at: 0, callbacks: cb ? [cb] : []};
+        var sent = {sig: sig, action: action, pending: true, at: 0, callbacks: cb ? [cb] : []};
+        var generation = authGeneration;
         lastScrobble = sent;
-        api('POST', '/scrobble/' + action, payload, { auth: true }, function (err) {
-            sent.pending = false;
-            sent.at = Date.now();
-            if (err && lastScrobble === sent) lastScrobble = null;
-            if (!err && (action === 'pause' || action === 'stop')) delete memLists[5];
-            var callbacks = sent.callbacks;
-            sent.callbacks = [];
-            callbacks.forEach(function (done) { try { done(!err); } catch (e) {} });
-        });
+        scrobblePending.push(sent);
+        api('POST', '/scrobble/' + action, payload, {
+            auth: true, cancelled: function () { return !sent.pending || generation !== authGeneration; }
+        }, function (err) { finishScrobble(sent, !err); });
     }
 
     // ---- TV Remote & Yatse Bridge ----
