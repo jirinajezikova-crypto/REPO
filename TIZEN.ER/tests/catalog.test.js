@@ -146,6 +146,28 @@ test('a Yatse special starts scrobbling the correct season-zero episode', () => 
     assert.deepEqual(scrobbles, [{action: 'start', season: 0, episode: 1}]);
 });
 
+test('a late Trakt match reports Pause when the viewer already paused', () => {
+    const actions = [];
+    let resolve;
+    const tv = openCatalog({remoteEnabled: true, traktMock: {
+        isSignedIn: () => true, getAuth: () => ({}),
+        resolveMedia(info, done) {
+            resolve = () => done({...info, traktType: 'show', traktIds: {trakt: 42}});
+        },
+        scrobble(action) { actions.push(action); },
+    }});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1,
+        traktIds: {trakt: 42}, allowAutoplay: true});
+    searchResult(tv.requests[0], [{title: 'Series S02E01', href: '/episode'}]);
+    videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/episode.mp4",label:"720p"});');
+    tv.prepared();
+    tv.key(19);
+    assert.equal(tv.transport.at(-1), 'pause');
+    assert.deepEqual(actions, []);
+    resolve();
+    assert.deepEqual(actions, ['pause']);
+});
+
 test('a Yatse episode without a season does not autoplay a guessed special', () => {
     const tv = openCatalog({remoteEnabled: true});
     tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, episode: 1, allowAutoplay: true});

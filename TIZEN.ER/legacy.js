@@ -819,7 +819,10 @@
             if(id!==serial||!playing||!resolved)return;
             if(resolved.traktType==='show'&&!trakt.hasEpisode(resolved))return;
             scrobbleMedia=resolved;
-            trakt.scrobble('start',scrobbleMedia,currentPct());
+            // AVPlay can still report PLAYING just after accepting Pause.
+            var paused=lastPauseRequest&&Date.now()-lastPauseRequest.at<1500
+                ?lastPauseRequest.paused:values().paused;
+            trakt.scrobble(paused?'pause':'start',scrobbleMedia,currentPct());
             scrobbleBeat=w.setInterval(function(){
                 if(!playing||id!==serial||!scrobbleMedia)return;
                 var a=values();
