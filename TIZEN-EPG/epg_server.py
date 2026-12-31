@@ -675,6 +675,7 @@ trakt_session_order = {}
 trakt_trans_mem = None
 trakt_img_mem = None
 trakt_list_mem = {}
+trakt_list_inflight = {}
 trakt_list_revision = 0
 GENRE_CS = {
     "action": "Akční", "adventure": "Dobrodružný", "animation": "Animovaný", "anime": "Anime",
@@ -1058,6 +1059,31 @@ def build_trakt_list(tab, force=False):
         if not force and cached and (now - cached["at"]) < ttl:
             return 200, cached["items"]
 
+        key = (tab, epoch, cache_revision)
+        pending = trakt_list_inflight.get(key)
+        leader = pending is None
+        if leader:
+            pending = trakt_list_inflight[key] = Future()
+    if not leader:
+        result = pending.result()
+        with trakt_session_lock:
+            if epoch != trakt_session_epoch:
+                return 401, {"error": "Přihlášení Trakt.tv se změnilo"}
+        return result
+    try:
+        result = refresh_trakt_list(tab, now, epoch, cache_revision)
+    except Exception as exc:
+        pending.set_exception(exc)
+        raise
+    else:
+        pending.set_result(result)
+        return result
+    finally:
+        with trakt_session_lock:
+            trakt_list_inflight.pop(key, None)
+
+
+def refresh_trakt_list(tab, now, epoch, cache_revision):
     def list_api(path, **kwargs):
         return trakt_api_json(path, session_epoch=epoch, **kwargs)
 

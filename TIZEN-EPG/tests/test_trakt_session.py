@@ -1,4 +1,4 @@
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 import json
 import tempfile
 import threading
@@ -277,6 +277,49 @@ class TraktSessionTest(unittest.TestCase):
             self.post('/trakt/session?sync=tv-fixture&seq=3', {**self.old, 'client_id': 'different-client'})
             self.assertEqual(bridge.trakt_list_mem, {})
             self.assertGreater(bridge.trakt_session_epoch, epoch)
+
+
+    def test_parallel_trakt_list_reads_share_work_without_blocking_a_new_account(self):
+        started, joined, release = threading.Event(), threading.Event(), threading.Event()
+        old_calls = []
+        self.post('/trakt/session', self.old)
+
+        class ObservedFuture(Future):
+            def result(self, timeout=None):
+                joined.set()
+                return super().result(timeout)
+
+        def fake_api(path, **kwargs):
+            if '/movies' not in path:
+                return 200, []
+            old = bridge.get_trakt_session()['access_token'] == 'old-fixture'
+            if old:
+                old_calls.append(path)
+                started.set()
+                self.assertTrue(release.wait(5))
+            title = "Old favourites" if old else "New favourites"
+            return 200, [{"movie": {"title": title, "ids": {"trakt": 42}}}]
+
+        with (patch.object(bridge, 'trakt_api_json', side_effect=fake_api),
+              patch.object(bridge, 'enrich_cs_titles', side_effect=lambda items, **kw: items),
+              patch.object(bridge, 'enrich_trakt_images_bg'),
+              patch.object(bridge, 'Future', ObservedFuture),
+              patch.object(bridge, 'trakt_list_mem', {}),
+              ThreadPoolExecutor(max_workers=3) as pool):
+            leader = pool.submit(bridge.build_trakt_list, 6)
+            try:
+                self.assertTrue(started.wait(2))
+                follower = pool.submit(bridge.build_trakt_list, 6, True)
+                self.assertTrue(joined.wait(2), 'same-list work should have one upstream request')
+                self.assertEqual(len(old_calls), 1)
+                self.post('/trakt/session', self.new)
+                fresh = pool.submit(bridge.build_trakt_list, 6)
+                self.assertEqual(fresh.result(timeout=2)[1][0]["n"], "New favourites")
+            finally:
+                release.set()
+            self.assertEqual(leader.result(timeout=2)[0], 401)
+            self.assertEqual(follower.result(timeout=2)[0], 401)
+            self.assertEqual(bridge.build_trakt_list(6)[1][0]["n"], "New favourites")
 
 
 if __name__ == '__main__':
