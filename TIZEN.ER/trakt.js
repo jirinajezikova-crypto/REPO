@@ -1073,8 +1073,15 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
 
         function poll() {
             if (!remRunning) return;
-            var x = remPollXhr = new XMLHttpRequest();
-            x.open('GET', base + '/tv/poll?since=' + remSeq + '&epoch=' + encodeURIComponent(remEpoch), true);
+            var x;
+            try {
+                x = remPollXhr = new XMLHttpRequest();
+                x.open('GET', base + '/tv/poll?since=' + remSeq + '&epoch=' + encodeURIComponent(remEpoch), true);
+            } catch (e) {
+                remPollXhr = null;
+                remNextTimer = setTimeout(poll, 3000);
+                return;
+            }
             try { x.timeout = 20000; } catch (e) {}
             x.onerror = x.ontimeout = function () {
                 if (remPollXhr !== x || !remRunning) return;
@@ -1113,7 +1120,11 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                     remNextTimer = setTimeout(poll, 3000);
                 }
             };
-            try { x.send(); } catch (e) { remNextTimer = setTimeout(poll, 3000); }
+            try { x.send(); } catch (e) {
+                if (remPollXhr !== x || !remRunning) return;
+                remPollXhr = null;
+                remNextTimer = setTimeout(poll, 3000);
+            }
         }
         poll();
     }

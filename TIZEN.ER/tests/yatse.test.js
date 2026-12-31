@@ -517,3 +517,36 @@ test('Yatse text follows the receiving screen despite a stale server page report
         assert.equal(delivered[1].action, 'search', 'explicit media selection stays a PLAY.ER command');
     }
 });
+
+test('Yatse polling recovers after the TV rejects opening a request', () => {
+    const requests = [], timers = new Map(), delivered = [];
+    let failOpen = true, timerId = 0;
+    function Xhr() {
+        this.open = (_, url) => {
+            this.url = url;
+            if (failOpen && url.includes('/tv/poll?')) throw Error('TV network unavailable');
+        };
+        this.setRequestHeader = () => {};
+        this.send = () => requests.push(this);
+    }
+    const ctx = vm.createContext({
+        sessionStorage: storage(), localStorage: storage(), XMLHttpRequest: Xhr,
+        setTimeout(fn, ms) { timers.set(++timerId, {fn, ms}); return timerId; },
+        clearTimeout(id) { timers.delete(id); }, setInterval() {}, clearInterval() {},
+    });
+    loadScript('trakt.js', ctx);
+    ctx.trakt.startRemote({getState: () => ({page: 'iptv'}), onCmd: cmd => delivered.push(cmd.action)});
+    assert.equal(requests.filter(x => x.url.includes('/tv/poll?')).length, 0);
+    const [id, retry] = [...timers][0];
+    assert.equal(retry.ms, 3000);
+    timers.delete(id);
+    failOpen = false;
+    retry.fn();
+    const poll = requests.find(x => x.url.includes('/tv/poll?'));
+    poll.status = 200;
+    poll.responseText = JSON.stringify({seq: 1, cmds: [{action: 'tune', seq: 1}]});
+    poll.onload();
+    assert.deepEqual(delivered, ['tune']);
+    ctx.trakt.stopRemote();
+    assert.equal(timers.size, 0);
+});
