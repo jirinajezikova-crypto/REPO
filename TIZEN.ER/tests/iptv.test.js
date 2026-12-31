@@ -690,3 +690,21 @@ test('the guide updates the live programme and time marker without replacing pro
     assert.match(cells[1].className, /\blive\b/);
     assert.ok(parseFloat(marker.style.left) > parseFloat(firstLeft));
 });
+
+test('IPTV programme windows reuse sorted data and preserve overlapping custom listings', () => {
+    let reads = 0;
+    const longGuide = Array.from({length: 1000}, (_, i) => [i * 1800, (i + 1) * 1800, String(i)]);
+    let data = new Proxy(longGuide, {get(target, key) {
+        if (/^\d+$/.test(String(key))) reads++;
+        return target[key];
+    }});
+    const tv = boot(null, {cachedIds: ['First'], programs: () => data});
+    const windowTitles = (start, end) => Array.from(tv.ctx.epgProgsInWin(tv.ctx.current(), start, end), p => p[2]);
+    assert.deepEqual(windowTitles(1500, 3600), ['0', '1']);
+    reads = 0;
+    assert.deepEqual(windowTitles(900000, 905400), ['500', '501', '502']);
+    assert.ok(reads < 40, 'moving to another window does not scan the full station schedule');
+
+    data = [[0, 9000, 'Overlapping'], [1800, 3600, 'Earlier'], [3600, 5400, 'Visible']];
+    assert.deepEqual(windowTitles(3600, 5400), ['Overlapping', 'Visible']);
+});

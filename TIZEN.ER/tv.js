@@ -400,9 +400,32 @@ function epgDayLabel(ts){
 }
 
 function epgProgsInWin(v, wStart, wEnd){
-    var allP = epgPrograms(v), out = [];
-    for(var i=0;i<allP.length;i++){
-        if(allP[i][1] > wStart && allP[i][0] < wEnd) out.push(allP[i]);
+    var allP = epgPrograms(v), out = [], first = 0, last = allP.length, i;
+    // Verify order once per programme array. Custom guides can contain overlapping
+    // entries with unsorted end times; those still use the original full scan.
+    if(allP.epgWindowOrdered === undefined){
+        var ordered = true;
+        for(i=1;i<last;i++){
+            if(!(allP[i-1][0]<=allP[i][0] && allP[i-1][1]<=allP[i][1])){
+                ordered=false;
+                break;
+            }
+        }
+        allP.epgWindowOrdered = ordered;
+    }
+    if(allP.epgWindowOrdered){
+        var hi=last;
+        while(first<hi){
+            var mid=(first+hi)>>>1;
+            if(allP[mid][1]<=wStart)first=mid+1;else hi=mid;
+        }
+        for(i=first;i<last&&allP[i][0]<wEnd;i++){
+            if(allP[i][1]>wStart)out.push(allP[i]);
+        }
+    }else{
+        for(i=0;i<last;i++){
+            if(allP[i][1]>wStart&&allP[i][0]<wEnd)out.push(allP[i]);
+        }
     }
     return out;
 }
