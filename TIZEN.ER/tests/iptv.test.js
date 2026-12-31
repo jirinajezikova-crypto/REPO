@@ -128,7 +128,7 @@ test('IPTV scrobbles an explicitly identified season-zero special', () => {
         resolveMedia(info, done) { done({...info, traktType: 'show', traktIds: {trakt: 42}}); },
         scrobble(action, media, _pct, done) { calls.push({action, season: media.season, episode: media.episode}); done(true); },
     });
-    tv.ctx.tickIptvScrobble();
+    tv.prepared[0].ready();
     assert.ok(tv.ctx.iptvScrobble);
     tv.ctx.iptvScrobble.startedAt -= 121000;
     tv.ctx.tickIptvScrobble();
@@ -369,6 +369,7 @@ test('a matching station uses packaged art offline without probing an SVG URL', 
 
 test('rapid live channel steps open only the last station and report the old station until then', () => {
     const tv = boot('First', {cachedIds: ['First', 'Second', 'Third', 'Fourth']});
+    const initialReports = tv.reports();
     const step = code => tv.remote.onCmd({action: 'key', code});
     step(427);
     tv.press(427);
@@ -376,12 +377,12 @@ test('rapid live channel steps open only the last station and report the old sta
     tv.press(428);
     assert.deepEqual(tv.opened, ['https://stream.invalid/First.m3u8']);
     assert.equal(tv.remote.getState().channelKey, 'First');
-    assert.equal(tv.reports(), 0);
+    assert.equal(tv.reports(), initialReports);
     assert.match(tv.nodes.get('#channelPreview').textContent, /3.*Third/);
     tv.flush(250);
     assert.deepEqual(tv.opened, ['https://stream.invalid/First.m3u8', 'https://stream.invalid/Third.m3u8']);
     assert.equal(tv.remote.getState().channelKey, 'Third');
-    assert.equal(tv.reports(), 1);
+    assert.equal(tv.reports(), initialReports + 1);
     assert.equal(tv.nodes.get('#channelPreview').style.display, 'none');
 
     tv.prepared[0].ready();
@@ -424,12 +425,14 @@ test('an AVPlay stall after real playback reconnects once, then falls back to th
     assert.deepEqual(tv.opened, [url], 'a progressing stream is not interrupted');
     tv.listeners[0].oncurrentplaytime(6000);
     tv.flush(11000);
+    assert.equal(tv.remote.getState().playing, false, 'a stalled station is reconnecting');
     assert.match(tv.nodes.get('#osd').children.find(node => node.className === 'osdStation').children.at(-1).nodeValue,
         /Obnovuji připojení/);
     tv.flush(1200);
     assert.deepEqual(tv.opened, [url, url]);
     assert.deepEqual(tv.htmlPlayed, []);
     tv.prepared[1].ready();
+    assert.equal(tv.remote.getState().playing, true);
     tv.listeners[1].oncurrentplaytime(1000);
     tv.listeners[1].onerror();
     assert.deepEqual(tv.opened, [url, url]);
@@ -464,6 +467,34 @@ test('Stop and a direct tune cancel reconnects and discard late callbacks', () =
     assert.deepEqual(tv.opened, [url, url, 'https://stream.invalid/Second.m3u8']);
     assert.equal(tv.remote.getState().channelKey, 'Second');
     assert.deepEqual(tv.htmlPlayed, []);
+});
+
+test('Yatse and Trakt only see an IPTV station playing after the latest stream starts', () => {
+    const now = Date.now() / 1000;
+    const tv = boot('First', {cachedIds: ['First', 'Second', 'Third'],
+        programs: station => [[now - 60, now + 600, station.key + ' programme']]});
+    tv.ctx.trakt.isSignedIn = () => true;
+    const state = () => tv.remote.getState();
+    assert.equal(state().playing, false);
+    tv.refreshGuide();
+    assert.equal(tv.ctx.iptvScrobble, null);
+    tv.prepared[0].ready();
+    assert.equal(state().playing, true);
+    assert.equal(tv.ctx.iptvScrobble.key, 'First');
+    tv.remote.onCmd({action: 'tune', key: 'Second'});
+    assert.equal(state().playing, false);
+    assert.equal(state().duration, 0);
+    tv.remote.onCmd({action: 'tune', key: 'Third'});
+    tv.prepared[1].ready();
+    assert.equal(state().playing, false);
+    tv.refreshGuide();
+    assert.equal(tv.ctx.iptvScrobble, null);
+    tv.prepared[2].fail();
+    assert.equal(state().playing, false);
+    tv.nodes.get('video').onplaying();
+    assert.equal(state().playing, true);
+    assert.equal(state().title, 'Third programme');
+    assert.equal(tv.ctx.iptvScrobble.key, 'Third');
 });
 
 test('an initial native preparation failure falls back immediately', () => {

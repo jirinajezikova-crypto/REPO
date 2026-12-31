@@ -281,7 +281,7 @@ function sources(){
     node(dialog,'small','').innerHTML='<b class="keycap">[ <b class="kwhite">↑ ↓</b> ]</b> VÝBĚR　 <b class="keycap">[ <b class="kwhite">OK</b> ]</b> POTVRDIT　 <b class="keycap">[ <b class="kwhite">ZPĚT</b> ]</b> ZAVŘÍT　 ·　 URL pole jsou na konci kvůli klávesnici';
     dialog.querySelectorAll('button')[Math.max(0,urls.indexOf(source))].focus()
 }
-var av=window.webapis&&window.webapis.avplay,vid=$('video'),obj=$('object'),nativeMode=false,seq=0,watch,reconnectTimer;
+var av=window.webapis&&window.webapis.avplay,vid=$('video'),obj=$('object'),nativeMode=false,iptvReady=false,seq=0,watch,reconnectTimer;
 var LIVE_STALL_MS=18000,LIVE_STABLE_MS=60000,LIVE_RETRY_MS=1000;
 var osdPinned=false,osdIndex=0,activeShow='',activeEp='',swapping=false;
 function leaveIptvPage(url){
@@ -762,6 +762,7 @@ function finishIptvScrobble(){
 }
 
 function startIptvScrobble(snap){
+    if(!iptvReady)return;
     snap.resolving = true;
     var pct = Math.max(0, Math.min(100, (Date.now()/1000 - snap.progStart) / Math.max(1, snap.progStop - snap.progStart) * 100));
     trakt.scrobble('start', snap.media, pct, function(ok){
@@ -781,7 +782,7 @@ function startIptvScrobble(snap){
 }
 
 function tickIptvScrobble(){
-    if(!playing || !iptvScrobbleEnabled || typeof trakt === 'undefined' || !trakt.isSignedIn()) return;
+    if(!iptvReady || !iptvScrobbleEnabled || typeof trakt === 'undefined' || !trakt.isSignedIn()) return;
     var v = current();
     if(!v || IPTV_SKIP_GROUPS[v.g]) return;
     var a = liveData(), c = a.current;
@@ -828,6 +829,7 @@ function tickIptvScrobble(){
 function cleanup(keepScrobble){
     cancelChannelStep();
     if(!keepScrobble)finishIptvScrobble();
+    iptvReady=false;
     hideOsd();++seq;clearTimeout(watch);clearTimeout(reconnectTimer);
     if(nativeMode){try{av.stop()}catch(e){}try{av.close()}catch(e){}}
     nativeMode=false;
@@ -835,7 +837,8 @@ function cleanup(keepScrobble){
     vid.pause();vid.removeAttribute('src');vid.load();
     vid.style.display=obj.style.display=$('#osd').style.display='none'
 }
-function stop(error){cancelNumberTune();cleanup();playing=false;$('main').style.display='block';flush();draw();if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();if(error)notice(error)}
+function reportIptvState(){if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState()}
+function stop(error){cancelNumberTune();cleanup();playing=false;$('main').style.display='block';flush();draw();reportIptvState();if(error)notice(error)}
 function play(html,retries){
     if(!current())return;
     var continuing=typeof retries==='number';
@@ -844,6 +847,7 @@ function play(html,retries){
     var v=current(),token=seq,lastPosition=-1,firstAdvance=0,lastAdvance=0,announced=false;
     playing=true;$('main').style.display='none';
     osd(retries?'Obnovuji připojení…':'Připojuji…');
+    if(!continuing)reportIptvState();
 
     function failed(){
         if(token!==seq)return;
@@ -852,6 +856,7 @@ function play(html,retries){
             cleanup(true);
             var retryToken=seq;
             osd('Obnovuji připojení…');
+            reportIptvState();
             reconnectTimer=setTimeout(function(){
                 if(retryToken!==seq||!playing||swapping)return;
                 if(channelStep>=0)return commitChannelStep();
@@ -880,11 +885,12 @@ function play(html,retries){
     function ready(){
         if(token!==seq||announced)return;
         announced=true;
+        iptvReady=true;
         // Some live formats on older models do not report a changing clock. Watch for stalls only after movement.
         if(!lastAdvance)clearTimeout(watch);
         save('last',v.key);tickIptvScrobble();
         if(!menu)osd();
-        if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState()
+        reportIptvState()
     }
     watch=setTimeout(failed,15000);
     if(av&&html!==true){
@@ -915,8 +921,7 @@ function commitChannelStep(){
     cancelChannelStep();
     if(!playing||menu||swapping||!rows[target]||target===pos)return;
     pos=target;
-    play();
-    if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState()
+    play()
 }
 function queueChannelStep(n){
     cancelNumberTune();pendingTune='';
@@ -1075,11 +1080,11 @@ if(typeof trakt!=='undefined'&&trakt.startRemote){
     setTimeout(trakt.syncLocalCsfd,1200);
     trakt.startRemote({
         getState:function(){
-            var v=current(),a=playing?liveData():{current:null,now:Date.now()/1000},c=a.current;
+            var v=current(),a=iptvReady?liveData():{current:null,now:Date.now()/1000},c=a.current;
             var dur=c?Math.max(0,c[1]-c[0]):0,cur=c?Math.max(0,a.now-c[0]):0;
             return {
                 page:'iptv',
-                playing:playing,
+                playing:iptvReady,
                 paused:false,
                 title:(c&&c[2])||(v&&v.name)||'',
                       show:(v&&v.name)||'',
