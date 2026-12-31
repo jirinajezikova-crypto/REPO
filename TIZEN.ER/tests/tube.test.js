@@ -25,13 +25,14 @@ test('music stays audio even when TubeHaus also returns video representations', 
     assert.equal(ctx.tubeMedia.bridgeBase('http://example.test:58081', '../bad'), '');
 });
 
-function screen({paired = true} = {}) {
+function screen({paired = true, launch = null} = {}) {
     const nodes = new Map(), requests = [], played = [], redirects = [], listeners = {}, timers = new Map();
     let timerId = 0;
     function element() {
         return {style: {}, value: '', textContent: '', appendChild() {}, focus() {}, blur() {}, tagName: 'DIV'};
     }
     const storage = new Map(paired ? [['tubeBridge', JSON.stringify({address: 'http://bridge.invalid:58081', code: 'fictional-code'})]] : []);
+    if (launch) storage.set('tubeLaunch', JSON.stringify(launch));
     const d = {getElementById(id) {
         if (!nodes.has(id)) nodes.set(id, element());
         return nodes.get(id);
@@ -60,7 +61,8 @@ function screen({paired = true} = {}) {
     });
     load(ctx, 'tube-media.js');
     load(ctx, 'tube.js');
-    return {nodes, played, redirects, requests, remote, storage, flush(delay) {
+    return {nodes, played, redirects, requests, remote, storage,
+        press(code) { listeners.keydown({keyCode: code, preventDefault() {}}); }, flush(delay) {
         for (const [id, timer] of Array.from(timers)) if (timer.delay === delay && timers.delete(id)) timer.fn();
     }, respond(data, request = requests.at(-1)) {
         request.x.status = 200;
@@ -125,4 +127,12 @@ test('TubeHaus search sent by Yatse uses the current media section', () => {
     tv.nodes.get('video').onclick();
     tv.remote.onCmd({action: 'tube_search', query: 'A&B'});
     assert.equal(tv.requests.at(-1).body.params.directory, 'tizen://dir/tube/video/search?q=A%26B');
+});
+
+test('the TV Back button returns to PLAY.ER while the TubeHaus catalog is stalled', () => {
+    const tv = screen({launch: {from: 'play'}});
+    assert.equal(tv.requests.length, 1);
+    assert.equal(tv.requests[0].body.method, 'Files.GetDirectory');
+    tv.press(10009);
+    assert.deepEqual(tv.redirects, ['play.html']);
 });
