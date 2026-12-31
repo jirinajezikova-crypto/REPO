@@ -755,3 +755,24 @@ test('Yatse waits for the LAN stream when the offline fallback has the same stat
     assert.equal(tv.opened.at(-1), 'https://lan-stream.invalid/First.m3u8');
     assert.equal(tv.remote.getState().channelSource, '');
 });
+
+test('tuning from the guide keeps the selected station while a playlist refresh waits', () => {
+    for (const action of ['play', 'station', 'menu']) {
+        const tv = boot(null, {cachedIds: ['First', 'Target'], age: 7 * 3600000});
+        tv.press(406);
+        tv.press(40);
+        tv.respond('Other', 'New');
+        if (action === 'play') tv.press(415);
+        else if (action === 'station') {
+            const grid = tv.nodes.get('#epg').children.find(el => el.id === 'epgRows');
+            grid.children[1].children[0].onclick();
+        } else {
+            tv.press(13);
+            const button = tv.nodes.get('#epgAct').children.find(el => el.textContent.includes('Přepnout na stanici'));
+            button.onclick();
+        }
+        assert.deepEqual(tv.opened, ['https://stream.invalid/Target.m3u8'], action);
+        tv.press(413);
+        assert.equal(tv.ctx.current().key, 'Other', 'Stop applies the downloaded playlist');
+    }
+});

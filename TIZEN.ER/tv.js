@@ -468,9 +468,9 @@ function openEpgAct(){
     var actions = [];
     if(selP && !isLive){
         actions.push({ label: 'Vyhledat v PLAY.ER', fn: function(){ closeEpgAct(); openPlayer(selP[2], selP[3]||''); } });
-        actions.push({ label: '▶ Přepnout na stanici ' + v.name, fn: function(){ pos = epgRow; closeMenu(); play(); } });
+        actions.push({ label: '▶ Přepnout na stanici ' + v.name, fn: function(){ playEpgStation(); } });
     } else {
-        actions.push({ label: '▶ Přepnout na stanici ' + v.name, fn: function(){ pos = epgRow; closeMenu(); play(); } });
+        actions.push({ label: '▶ Přepnout na stanici ' + v.name, fn: function(){ playEpgStation(); } });
         if(selP) actions.push({ label: 'Vyhledat v PLAY.ER', fn: function(){ closeEpgAct(); openPlayer(selP[2], selP[3]||''); } });
         else actions.push({ label: 'Otevřít PLAY.ER', fn: function(){ closeEpgAct(); openPlayer(''); } });
     }
@@ -616,7 +616,7 @@ function buildEpgPage(pageBase, data){
             chDiv.appendChild(document.createTextNode(v.name));
             chDiv.onclick = function(){
                 if(epgRow !== rIdx){ epgRow = rIdx; renderEpg(); }
-                else { pos = epgRow; closeMenu(); play(); }
+                else { playEpgStation(); }
             };
 
             var trDiv = node(rDiv, 'div', '', 'epgTrack');
@@ -940,6 +940,14 @@ function move(n){
 }
 function toggle(){var v=current();if(!v)return;var i=favorites.indexOf(v.key);if(i>=0)favorites.splice(i,1);else favorites.push(v.key);save('iptv.fav',favorites);notice(i<0?'Přidáno do oblíbených':'Odebráno z oblíbených');if(!playing){if(group===1)select(1);else draw()}}
 
+function playEpgStation(){
+    if(!rows[epgRow])return;
+    pos=epgRow;
+    // Keep the guide's list until this station starts; closing normally applies deferred data.
+    closeMenu(true);
+    play()
+}
+
 function handleEpgKey(k, back, repeat){
     if(epgActOpen){
         var btns = $('#epgAct').querySelectorAll('button');
@@ -956,7 +964,7 @@ function handleEpgKey(k, back, repeat){
         return openPlayer(p ? p[2] : '', p && p[3] ? p[3] : '');
     }
     if(k === 415 && !repeat && rows.length){
-        pos = epgRow; closeMenu(); play(); return;
+        playEpgStation(); return;
     }
     if(k === 13 && !repeat){ return openEpgAct(); }
     if(k === 405 || k === 89){
