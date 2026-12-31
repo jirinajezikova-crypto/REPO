@@ -10,6 +10,7 @@ import epg_server as bridge
 class PlaybackTest(unittest.TestCase):
     def test_post_from_tv_exposes_current_artwork_and_track_selection_over_http(self):
         with patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_cmds", []), \
+                patch.object(bridge, "tv_state_order", {}), \
                 bridge.Server(("127.0.0.1", 0), bridge.Handler) as server:
             runner = threading.Thread(target=server.serve_forever, daemon=True)
             runner.start()
@@ -53,6 +54,14 @@ class PlaybackTest(unittest.TestCase):
             self.assertTrue(commands[1]["enabled"])
             self.assertEqual(commands[2]["code"], 19)
             self.assertEqual([(c["action"], c["sec"]) for c in commands[3:]], [("seek_delta", -90), ("seek_delta", 300)])
-            post("/tv/state", {"page": "iptv", "playing": True, "title": "Live"})
+            post("/tv/state", {"page": "iptv", "playing": True, "title": "Live",
+                               "stateSession": "tv-test", "stateSeq": 8})
+            # A delayed report from PLAY.ER cannot undo the switch to IPTV.ER.
+            post("/tv/state", {"page": "play", "playing": True, "item": item, "tracks": tracks,
+                               "stateSession": "tv-test", "stateSeq": 7})
             self.assertEqual(rpc("Player.GetItem")["result"]["item"]["type"], "channel")
             self.assertEqual(rpc("Player.GetProperties", properties=["subtitles"])["result"]["subtitles"], [])
+            # A freshly opened app can start at the beginning of its own sequence.
+            post("/tv/state", {"page": "play", "playing": True, "item": item,
+                               "stateSession": "reopened-tv", "stateSeq": 1})
+            self.assertEqual(rpc("Player.GetItem")["result"]["item"]["type"], "episode")

@@ -79,7 +79,14 @@ test('the shared bridge applies TV audio even when no media is playing', () => {
     ]});
     poll.onload();
     assert.deepEqual(otherCommands, []);
-    assert.deepEqual(requests.at(-1).body, {page: 'iptv', playing: false, volume: 33, muted: true, audioSeq: 2});
+    const reports = () => requests.filter(x => x.request.url.pathname === '/tv/state');
+    assert.equal(reports().length, 1);
+    reports()[0].request.onload();
+    assert.equal(reports().length, 2);
+    const {stateSession, stateSeq, ...state} = reports()[1].body;
+    assert.equal(stateSession, reports()[0].body.stateSession);
+    assert.equal(stateSeq, 2);
+    assert.deepEqual(state, {page: 'iptv', playing: false, volume: 33, muted: true, audioSeq: 2});
 });
 
 test('page navigation leaves the next command for the new page', () => {
@@ -90,7 +97,7 @@ test('page navigation leaves the next command for the new page', () => {
         this.open = (method, url) => { this.url = new URL(url); };
         this.setRequestHeader = () => {};
         this.abort = () => {};
-        this.send = () => { requests.push(this); };
+        this.send = body => { this.body = body && JSON.parse(body); requests.push(this); };
     }
     const globals = {sessionStorage, localStorage, XMLHttpRequest: Xhr,
         setTimeout: () => 1, setInterval: () => 1, clearTimeout: () => {}, clearInterval: () => {}};
@@ -108,9 +115,14 @@ test('page navigation leaves the next command for the new page', () => {
     ]});
     poll.onload();
     assert.deepEqual(delivered, [3]);
+    const previousReport = requests.find(x => x.url.pathname === '/tv/state');
+    assert.equal(previousReport.onload, null);
     ctx = vm.createContext({...globals});
     loadScript('trakt.js', ctx);
     ctx.trakt.startRemote({getState: () => ({page: 'play'}), onCmd: cmd => delivered.push(cmd.seq)});
+    const currentReport = requests.filter(x => x.url.pathname === '/tv/state').at(-1);
+    assert.equal(currentReport.body.stateSession, previousReport.body.stateSession);
+    assert.equal(currentReport.body.stateSeq, previousReport.body.stateSeq + 1);
     const followUp = requests.at(-1);
     assert.equal(followUp.url.searchParams.get('since'), '3');
     assert.equal(followUp.url.searchParams.get('epoch'), 'new');

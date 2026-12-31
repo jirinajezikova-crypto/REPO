@@ -863,8 +863,18 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(se
     // ---- TV Remote & Yatse Bridge ----
 
     var remRunning = false, remPollXhr = null, remNextTimer = 0, remStateTimer = 0, remSeq = -1, remOpts = null;
+    var remStateXhr = null, remStatePending = false;
+    var remStateSession = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+    var remStateSeq = 0;
     var remAudioSeq = 0;
     var remEpoch = '';
+    try {
+        var report = JSON.parse(sessionStorage.getItem('yatseStateOrder') || '{}');
+        if (report && typeof report.session === 'string' && typeof report.seq === 'number') {
+            remStateSession = report.session;
+            remStateSeq = report.seq;
+        }
+    } catch (e) {}
     try {
         var cursor = JSON.parse(sessionStorage.getItem('yatseCursor') || '{}');
         if (cursor && typeof cursor.seq === 'number') {
@@ -902,11 +912,22 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(se
             try { remPollXhr.abort(); } catch (e) {}
             remPollXhr = null;
         }
+        remStatePending = false;
+        if (remStateXhr) {
+            remStateXhr.onload = remStateXhr.onerror = remStateXhr.ontimeout = null;
+            try { remStateXhr.abort(); } catch (e) {}
+            remStateXhr = null;
+        }
     }
 
     function pushState() {
         var base = getLanBase();
         if (!base || !remRunning || !remOpts || !remOpts.getState) return;
+        if (remStateXhr) {
+            remStatePending = true;
+            return;
+        }
+        var x;
         try {
             var st = remOpts.getState();
             try {
@@ -916,12 +937,26 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(se
                 st.audioSeq = remAudioSeq;
                 if (remEpoch) st.epoch = remEpoch;
             } catch (audioError) {}
-            var x = new XMLHttpRequest();
+            st.stateSession = remStateSession;
+            st.stateSeq = ++remStateSeq;
+            try {
+                sessionStorage.setItem('yatseStateOrder', JSON.stringify({session: remStateSession, seq: remStateSeq}));
+            } catch (e) {}
+            x = remStateXhr = new XMLHttpRequest();
             x.open('POST', base + '/tv/state', true);
             x.setRequestHeader('Content-Type', 'application/json');
             try { x.timeout = 4000; } catch (e) {}
+            x.onload = x.onerror = x.ontimeout = function () {
+                if (remStateXhr !== x) return;
+                remStateXhr = null;
+                if (!remStatePending) return;
+                remStatePending = false;
+                pushState();
+            };
             x.send(JSON.stringify(st));
-        } catch (e) {}
+        } catch (e) {
+            if (remStateXhr === x) remStateXhr = null;
+        }
     }
 
     function startRemote(opts) {

@@ -1155,6 +1155,7 @@ tv_cond = threading.Condition()
 tv_cmd_seq = 0
 tv_cmds = []
 tv_epoch = str(time.time_ns())
+tv_state_order = {}
 tv_state = {
     "page": "iptv",
     "playing": False,
@@ -1282,6 +1283,16 @@ def queue_audio(key, value):
 def update_tv_state(state):
     with tv_cond:
         state = dict(state)
+        session = state.pop("stateSession", "")
+        revision = state.pop("stateSeq", 0)
+        if isinstance(session, str) and re.fullmatch(r"[a-z0-9-]{1,48}", session) and type(revision) is int and revision > 0:
+            if revision <= tv_state_order.get(session, 0):
+                return
+            # Keep insertion order as a small LRU for TV/browser session changes.
+            tv_state_order.pop(session, None)
+            tv_state_order[session] = revision
+            if len(tv_state_order) > 16:
+                del tv_state_order[next(iter(tv_state_order))]
         seq = state.pop("audioSeq", 0)
         if state.pop("epoch", tv_epoch) != tv_epoch:
             seq = 0
@@ -2604,7 +2615,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, {"seq": cur_seq, "epoch": tv_epoch, "cmds": pending})
 
         if path == "/tv/state":
-            return self.send_json(200, tv_state)
+            with tv_cond:
+                snapshot = tv_state.copy()
+            return self.send_json(200, snapshot)
 
         if path == "/share":
             uri = (qs.get("url") or qs.get("q") or [""])[0]
