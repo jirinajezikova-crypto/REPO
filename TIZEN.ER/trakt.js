@@ -889,6 +889,24 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
         callbacks.forEach(function (done) { try { done(ok); } catch (e) {} });
     }
 
+    // Navigation aborts XHR on some TVs. Give pending playback updates a brief
+    // chance to finish, without making the next screen depend on Trakt.
+    function afterScrobbles(done) {
+        var pending = scrobblePending.slice(), remaining = pending.length;
+        if (!remaining) return done();
+        var timer = setTimeout(finish, 750);
+        function finish() {
+            if (!done) return;
+            var next = done;
+            done = null;
+            clearTimeout(timer);
+            next();
+        }
+        pending.forEach(function (sent) {
+            sent.callbacks.push(function () { if (--remaining === 0) finish(); });
+        });
+    }
+
     function cancelScrobbles() {
         var cancelled = scrobblePending;
         scrobblePending = [];
@@ -1336,6 +1354,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
             hasEpisode: hasEpisode,
             resolveMedia: resolveMedia,
             scrobble: scrobble,
+            afterScrobbles: afterScrobbles,
             startRemote: startRemote,
             stopRemote: stopRemote,
             pushState: pushState,

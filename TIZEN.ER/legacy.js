@@ -998,6 +998,7 @@
     function handleKey(k, repeat, e) {
         var f = d.activeElement, i = Array.prototype.indexOf.call(tabs, f);
         var ev = e || { keyCode: k, repeat: !!repeat, preventDefault: function () {} };
+        if(leaving){ev.preventDefault();return;}
         if(ptLogin.key(ev))return;
         if(traktUI.key(ev))return;
         if(!playing&&pending&&k===413){
@@ -1593,8 +1594,17 @@
                 fetchPage(0);
             }
 
+            var leaving = false;
+            function leavePlaybackPage(url) {
+                leaving = true;
+                function navigate() { location.replace(url); }
+                if (typeof trakt !== 'undefined' && trakt.afterScrobbles) trakt.afterScrobbles(navigate);
+                else navigate();
+            }
+
             // ---- Remote & Yatse Share Handler ----
             function openTube(cmd) {
+                if (leaving) return;
                 try { localStorage.setItem('tubeLaunch', JSON.stringify({from:'play', cmd:cmd||null})); }
                 catch (e) { return hint('TubeHaus nelze otevřít: úložiště TV není dostupné.'); }
                 trakt.stopRemote();
@@ -1604,11 +1614,11 @@
                 cancel();
                 quiet();
                 if(playing)stop();
-                location.replace('tube.html');
+                leavePlaybackPage('tube.html');
             }
 
             function runRemoteCmd(cmd) {
-                if (!cmd || !cmd.action) return;
+                if (leaving || !cmd || !cmd.action) return;
                 if (cmd.playSession && cmd.playSession !== playSession()) return;
                 if (cmd.action === 'tube_play' || (cmd.action === 'nav' && cmd.target === 'tube')) return openTube(cmd);
                 if (cmd.action === 'key') {
@@ -1631,7 +1641,7 @@
                     ptLogin.stop();
                     cancel();
                     if (playing) stop();
-                    location.replace('index.html#remote=1');
+                    leavePlaybackPage('index.html#remote=1');
                     return;
                 }
                 if (cmd.action === 'seek_pct' && playing && ready) {
@@ -1720,11 +1730,12 @@
             paintTraktHeader();
             var incoming=location.hash.match(/^#(live|list|trakt|remote)=(.*)$/),tvTitle='',waiting=0;
             function returnTV(){
+                if(leaving)return;
                 ptLogin.stop();
                 if(typeof trakt!=='undefined'){trakt.stopDeviceAuth();if(trakt.stopRemote)trakt.stopRemote();}
                 clearTimeout(waiting);cancel();quiet();
                 if(playing)stop();
-                location.replace('index.html'+(incoming&&incoming[1]==='live'?'#live':'#list'));
+                leavePlaybackPage('index.html'+(incoming&&incoming[1]==='live'?'#live':'#list'));
             }
             el('#tvSwitch').onclick=returnTV;
             if(incoming&&incoming[1]!=='trakt'&&incoming[1]!=='remote')try{tvTitle=decodeURIComponent(incoming[2]).trim().slice(0,100)}catch(e){}

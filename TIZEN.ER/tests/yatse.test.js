@@ -133,7 +133,7 @@ test('Trakt show lookup and cache retain explicit special numbers without invent
     assert.equal(requests.length, 1);
 });
 
-function scrobbleFixture() {
+function scrobbleFixture(timers = {clearTimeout() {}}) {
     const localStorage = storage(), requests = [];
     localStorage.setItem('traktAuth', JSON.stringify({access_token: 'fixture', created_at: Math.floor(Date.now() / 1000), expires_in: 86400}));
     function Xhr() {
@@ -142,7 +142,7 @@ function scrobbleFixture() {
         this.setRequestHeader = (key, value) => { this.headers[key] = value; };
         this.send = body => { this.body = body && JSON.parse(body); requests.push(this); };
     }
-    const ctx = vm.createContext({localStorage, XMLHttpRequest: Xhr, clearTimeout() {}});
+    const ctx = vm.createContext({localStorage, XMLHttpRequest: Xhr, ...timers});
     loadScript('trakt.js', ctx);
     return {trakt: ctx.trakt, localStorage, requests, finish(request, status, data = {}) {
         request.status = status;
@@ -435,4 +435,28 @@ test('playback reports acknowledge the command cursor independently of Samsung T
     assert.equal(report.body.commandSeq, 4);
     assert.equal(report.body.epoch, 'fixture');
     assert.equal(report.body.paused, true);
+});
+
+test('screen handoff waits briefly for pending scrobbles and navigates only once', () => {
+    const media = {traktType: 'movie', traktIds: {trakt: 42}};
+    for (const offline of [false, true]) {
+        let deadline, navigations = 0;
+        const fx = scrobbleFixture({
+            setTimeout(fn, ms) { assert.equal(ms, 750); deadline = fn; return 1; },
+            clearTimeout() {},
+        });
+        fx.trakt.afterScrobbles(() => navigations++);
+        assert.equal(navigations, 1, 'no request means no wait');
+        fx.trakt.scrobble('start', media, 30);
+        fx.trakt.scrobble('stop', media, 51);
+        fx.trakt.afterScrobbles(() => navigations++);
+        fx.finish(fx.requests[0], 201);
+        assert.equal(navigations, 1);
+        if (offline) deadline();
+        else fx.finish(fx.requests[1], 201);
+        assert.equal(navigations, 2);
+        if (offline) fx.finish(fx.requests[1], 201);
+        else deadline();
+        assert.equal(navigations, 2);
+    }
 });

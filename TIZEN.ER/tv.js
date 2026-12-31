@@ -263,6 +263,12 @@ function sources(){
 var av=window.webapis&&window.webapis.avplay,vid=$('video'),obj=$('object'),nativeMode=false,seq=0,watch,reconnectTimer;
 var LIVE_STALL_MS=18000,LIVE_STABLE_MS=60000,LIVE_RETRY_MS=1000;
 var osdPinned=false,osdIndex=0,activeShow='',activeEp='',swapping=false;
+function leaveIptvPage(url){
+    playing=false;
+    function navigate(){location.replace(url)}
+    if(typeof trakt!=='undefined'&&trakt.afterScrobbles)trakt.afterScrobbles(navigate);
+    else navigate()
+}
 function openPlayer(title,ep){
     if(swapping)return;
     swapping=true;
@@ -274,7 +280,7 @@ function openPlayer(title,ep){
     if(playing)cleanup();
     var q=title||'';
     if(q&&ep&&!/\bS\d{1,2}E\d{1,3}\b|\b\d{1,2}x\d{1,3}\b/i.test(q))q+=' '+ep;
-    location.replace('play.html#'+(resume?'live':'list')+'='+encodeURIComponent(q.slice(0,100)))
+    leaveIptvPage('play.html#'+(resume?'live':'list')+'='+encodeURIComponent(q.slice(0,100)))
 }
 function openTraktSetup(){
     if(swapping)return;
@@ -284,7 +290,7 @@ function openTraktSetup(){
     save('tvBookmark',{key:v?v.key:'',group:groups[group]});
     clearTimeout(jt);clearTimeout(ot);
     if(playing)cleanup();
-    location.replace('play.html#trakt=');
+    leaveIptvPage('play.html#trakt=');
 }
 function openRemoteInPlayer(cmd){
     if(swapping)return;
@@ -295,7 +301,7 @@ function openRemoteInPlayer(cmd){
     save('remoteLaunch',cmd);
     clearTimeout(jt);clearTimeout(ot);
     if(playing)cleanup();
-    location.replace('play.html#remote=1');
+    leaveIptvPage('play.html#remote=1');
 }
 function openTube(cmd){
     if(swapping)return;
@@ -306,7 +312,7 @@ function openTube(cmd){
     if(typeof trakt!=='undefined'&&trakt.stopRemote)trakt.stopRemote();
     clearTimeout(jt);clearTimeout(ot);
     if(playing)cleanup();
-    location.replace('tube.html');
+    leaveIptvPage('tube.html');
 }
 function liveData(){
     var v=current(),a=v?programs(v):[],now=Date.now()/1000;
@@ -966,7 +972,7 @@ function handleKey(k, repeat, e){
             if(k===82)openPlayer('')
 }
 
-document.addEventListener('keydown',function(e){handleKey(e.keyCode,e.repeat,e)});
+document.addEventListener('keydown',function(e){if(swapping)e.preventDefault();else handleKey(e.keyCode,e.repeat,e)});
 ['ChannelUp','ChannelDown','ColorF0Red','ColorF1Green','ColorF2Yellow','ColorF3Blue','Guide','Info','MediaStop','MediaPlay','MediaRewind','MediaFastForward','0','1','2','3','4','5','6','7','8','9'].forEach(function(k){try{window.tizen.tvinputdevice.registerKey(k)}catch(e){}});
 document.addEventListener('visibilitychange',function(){if(document.hidden&&playing)stop()});
 if(source==='builtin:nova'&&!novaEnabled){source=urls[0];save('source',source)}
