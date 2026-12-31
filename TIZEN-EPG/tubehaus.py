@@ -358,31 +358,30 @@ def ordered(items, params):
                   reverse=sort.get("order") == "descending")
 
 
-def play_queue(files, position):
+def play_queue(files, position, kind="music"):
     if not catalog.enabled:
         return None
-    items, selected, sources = [], None, {}
+    if kind not in ("music", "video") or not 0 <= position < len(files):
+        return None
+    items, sources = [], {}
     start = (position // MAX_QUEUE) * MAX_QUEUE
-    for index, file in enumerate(files[start:start + MAX_QUEUE], start):
+    for file in files[start:start + MAX_QUEUE]:
         base, query = split_path(file)
-        match = re.fullmatch(r"tizen://tube/music/(playlist|likes|recent|search)(?:/([\w-]{1,128}))?"
+        match = re.fullmatch(rf"tizen://tube/{kind}/({SOURCES})(?:/([\w-]{{1,128}}))?"
                              r"/play/([A-Za-z0-9_-]{11})(?:/(\d{1,6}))?", base, flags=re.ASCII)
         if not match:
-            continue
+            return None
         source, pid, mid, occurrence = match.groups()
         if (source == "playlist") != bool(pid) or (source == "search") != bool(query):
-            continue
+            return None
         key = (source, pid, query)
         if key not in sources:
-            sources[key] = {(row["id"], row["occurrence"]): row for row in catalog.entries("music", source, pid, query)}
+            sources[key] = {(row["id"], row["occurrence"]): row for row in catalog.entries(kind, source, pid, query)}
         track = sources[key].get((mid, int(occurrence or 0)))
-        if track:
-            if index == position:
-                selected = len(items)
-            items.append(track_command(track, "music", pid))
-    if selected is None:
-        return None
-    return {"action": "tube_play", "kind": "music", "items": items, "position": selected}
+        if not track:
+            return None
+        items.append(track_command(track, kind, pid))
+    return {"action": "tube_play", "kind": kind, "items": items, "position": position - start}
 
 
 def track_command(row, kind, pid):

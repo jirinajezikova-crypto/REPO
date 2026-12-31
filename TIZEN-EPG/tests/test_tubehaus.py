@@ -122,6 +122,31 @@ class TubeHausTest(unittest.TestCase):
         self.rpc("Playlist.Clear", playlistid=0)
         self.assertEqual(self.rpc("Playlist.GetItems", playlistid=1)["result"]["limits"]["total"], 1)
 
+    def test_video_queue_uses_yatse_order_across_sources_and_keeps_duplicates(self):
+        clip = tubehaus.path_for("video", "playlist", "clip-set", "abcdefghiv1")
+        feed = tubehaus.path_for("video", "feed", None, "abcdefghiv2")
+        items = [{"file": clip, "label": "Klip"}, {"file": feed, "label": "Odběr"}, {"file": clip, "label": "Klip"}]
+        self.assertEqual(self.rpc("Playlist.Add", playlistid=1, item=items)["result"], "OK")
+        queue = self.rpc("Playlist.GetItems", playlistid=1)["result"]["items"]
+        self.assertEqual([item["type"] for item in queue], ["musicvideo"] * 3)
+        self.assertEqual(self.rpc("Player.Open", item={"playlistid": 1, "position": 1})["result"], "OK")
+        cmd = bridge.tv_cmds[-1]
+        self.assertEqual(cmd["kind"], "video")
+        self.assertEqual(cmd["position"], 1)
+        self.assertEqual([item["title"] for item in cmd["items"]], ["Klip", "Odběr", "Klip"])
+
+    def test_unavailable_track_or_mixed_video_queue_does_not_start_wrong_items(self):
+        clip = tubehaus.path_for("video", "playlist", "clip-set", "abcdefghiv1")
+        missing = tubehaus.path_for("video", "feed", None, "abcdefghiv0")
+        self.rpc("Playlist.Add", playlistid=1, item=[{"file": clip}, {"file": missing}])
+        response = self.rpc("Player.Open", item={"playlistid": 1, "position": 0})
+        self.assertEqual(response["error"]["code"], -32602)
+        self.assertEqual(bridge.tv_cmds, [])
+        self.rpc("Playlist.Clear", playlistid=1)
+        self.rpc("Playlist.Add", playlistid=1, item=[{"file": clip}, {"file": "tizen://play?title=Film"}])
+        self.assertEqual(self.rpc("Player.Open", item={"playlistid": 1, "position": 0})["error"]["code"], -32602)
+        self.assertEqual(bridge.tv_cmds, [])
+
     def test_no_upstream_redirects_and_bad_path_not_forwarded(self):
         with self.assertRaises(tubehaus.Unavailable):
             self.catalog.fetch("/redirect")

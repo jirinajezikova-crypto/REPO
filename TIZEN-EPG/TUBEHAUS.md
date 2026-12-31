@@ -39,7 +39,13 @@ Služba EPG nemá v Compose závislost na TubeHaus. Start, kanály IPTV, knihovn
 
 <!-- coderabbit-ai-generated-section:v1:474d0fecd64ce1bb96770ce33c68eb1b2363df62de1938b2b3152c14665ff4f7 -->
 
-Výchozí chování při výběru skladby nebo videoklipu z playlistu je přehrát vybranou položku a pokračovat v seznamu. Fronty Hudby a Videa v Yatse jsou nezávislé.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:96daf082f6ae5f4e8055592b3c7139bf1815481186b367d7b13417ae7b1fb2af -->
+
+Výchozí chování při výběru skladby nebo videoklipu z playlistu je přehrát vybranou položku a pokračovat v seznamu. Fronty Hudby a Videa v Yatse jsou nezávislé. Pokud v Yatse sestavíte vlastní frontu výhradně ze skladeb TubeHaus nebo výhradně z videoklipů TubeHaus, zachová se jejich pořadí i opakované položky. Jedno spuštění obsahuje nejvýše 500 položek z fronty; pro pozdější položku spusťte přehrávání z její pozice. Video frontu kombinující položky TubeHaus a PLAY.ER nelze jako celek přehrát; lze spouštět jednotlivé položky.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 - Na obrazovce TubeHaus otevře modré tlačítko hledání v právě vybraném režimu. Pokud Yatse pošle text na tuto obrazovku, hledá se také jen v tomto režimu.
 

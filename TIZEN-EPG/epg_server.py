@@ -2229,6 +2229,8 @@ def _handle_jsonrpc_one(req):
                 pos = max(0, min(len(playlist) - 1, int(item.get("position") or 0)))
                 if item.get("playlistid") == 0:
                     cmd = tubehaus.play_queue([row["file"] for row in playlist], pos)
+                elif playlist[pos].get("file", "").startswith(tubehaus.PLAY_ROOT + "/video/"):
+                    cmd = tubehaus.play_queue([row["file"] for row in playlist], pos, kind="video")
                 else:
                     cmd = resolve_share_uri(playlist[pos].get("file") or "")
         if not cmd:
@@ -2274,8 +2276,9 @@ def _handle_jsonrpc_one(req):
                 return err(-32602, "Unknown playlist item")
             if playlist is kodi_audio_playlist and not item["file"].startswith(tubehaus.PLAY_ROOT + "/music/"):
                 return err(-32602, "Unknown playlist item")
-            entries.append({"file": item["file"], "label": item.get("label") or item["file"],
-                            "type": "song" if playlist is kodi_audio_playlist else "unknown"})
+            item_type = ("song" if playlist is kodi_audio_playlist else
+                         "musicvideo" if item["file"].startswith(tubehaus.PLAY_ROOT + "/video/") else "unknown")
+            entries.append({"file": item["file"], "label": item.get("label") or item["file"], "type": item_type})
         if method == "Playlist.Insert":
             pos = max(0, int(params.get("position") or 0))
             playlist[pos:pos] = entries
