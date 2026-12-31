@@ -297,6 +297,13 @@ class Catalogue:
             r = db.execute('SELECT value FROM meta WHERE key=?', (key,)).fetchone()
             return r[0] if r else default
 
+    def has_playable_channels(self):
+        with self.connect() as db:
+            return bool(db.execute(
+                'SELECT 1 FROM channels c WHERE c.nsfw=0 '
+                'AND EXISTS (SELECT 1 FROM streams s WHERE s.channel=c.id) LIMIT 1'
+            ).fetchone())
+
     def set_meta(self, key, value):
         with self.connect() as db:
             db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', (str(key), str(value)))

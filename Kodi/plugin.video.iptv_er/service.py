@@ -198,12 +198,13 @@ def main():
             if now - last_bg >= 60:
                 last_bg = now
                 updated = int(rt.DB.meta('updated'))
-                if rt.enabled('auto_sync', True) and updated and now - last_sync > 900:
+                available = bool(updated) or rt.DB.has_playable_channels()
+                if rt.enabled('auto_sync', True) and available and now - last_sync > 900:
                     last_sync = now
-                    if now - updated > rt.number('sync_hours', 24, 6, 168) * 3600:
+                    if not updated or now - updated > rt.number('sync_hours', 24, 6, 168) * 3600:
                         rt.sync()
 
-                if rt.enabled('auto_cz_epg', True) and updated and now - last_cz > 900:
+                if rt.enabled('auto_cz_epg', True) and available and now - last_cz > 900:
                     last_cz = now
                     if now - int(rt.DB.meta('cz_epg_updated')) > 6 * 3600:
                         try:

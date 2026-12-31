@@ -28,7 +28,17 @@ externí daemon ani API klíč.
   V IPTV Simple Client nastav tento soubor jako místní XMLTV zdroj.
 - Aktualizace stejného addon ID zachová existující SQLite, oblíbené a historii.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:3a217f94be246b1330006c9fdfdf70ac89c1260994664ff7843f0916e9db9b04 -->
+
+## První spuštění s NOVA TV
+
+Přibalené stanice NOVA TV jsou dostupné ihned i před stažením hlavního katalogu. Doplněk může z těchto stanic vytvořit PVR playlist. Při zapnuté automatické aktualizaci se hlavní katalog načte na pozadí, jakmile bude zdroj dostupný. Pro aktualizaci lze také použít správu katalogu.
+
 ## Instalace
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 1. V Kodi: Nastavení → Systém → Doplňky → Neznámé zdroje (je-li třeba).
 2. Doplňky → Instalovat ze souboru ZIP → vyber instalační ZIP.

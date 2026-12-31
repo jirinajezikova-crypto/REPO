@@ -199,7 +199,7 @@ def filters(p):
 
 
 def ensure(p):
-    if int(rt.DB.meta('updated')):
+    if int(rt.DB.meta('updated')) or rt.DB.has_playable_channels():
         return True
     if p.get('widget') == '1':
         return False
@@ -758,7 +758,7 @@ def run(argv=None):
             xbmcgui.Dialog().ok(rt.NAME, msg)
             finish(handle, success=False)
         elif action == 'refresh_pvr':
-            if not int(rt.DB.meta('updated')):
+            if not rt.DB.has_playable_channels():
                 rt.notify('Nejprve aktualizuj katalog.')
             else:
                 rt.refresh_pvr_files(silent=False, reload_client=True)

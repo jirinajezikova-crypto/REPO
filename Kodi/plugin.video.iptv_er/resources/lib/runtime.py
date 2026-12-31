@@ -161,7 +161,7 @@ def pvr_is_configured():
 
 
 def refresh_pvr_files(silent=False, reload_client=True):
-    if not int(DB.meta('updated')):
+    if not DB.has_playable_channels():
         return 0, 0
     m3u_path = os.path.join(DATA_DIR, 'pvr.m3u8')
     epg_path = os.path.join(DATA_DIR, 'pvr-epg.xml')

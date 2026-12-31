@@ -15,7 +15,7 @@ from pathlib import Path
 root, folder = sys.argv[1:]
 settings = {'nova_enabled': True, 'pvr_auto_refresh': True}
 xbmc = types.ModuleType('xbmc')
-xbmc.LOGINFO, xbmc.LOGWARNING = 1, 2
+xbmc.LOGINFO, xbmc.LOGWARNING, xbmc.LOGERROR = 1, 2, 3
 xbmc.log = lambda *args: None
 xbmc.Monitor = type('Monitor', (), {})
 xbmc.Player = type('Player', (), {})
@@ -30,9 +30,62 @@ class Addon:
 addon.Addon = Addon
 vfs = types.ModuleType('xbmcvfs')
 vfs.translatePath = lambda value: folder if value.startswith('special://') else value
-sys.modules.update(xbmc=xbmc, xbmcaddon=addon, xbmcvfs=vfs, xbmcgui=types.ModuleType('xbmcgui'))
+sys.modules.update(xbmc=xbmc, xbmcaddon=addon, xbmcvfs=vfs, xbmcgui=types.ModuleType('xbmcgui'), xbmcplugin=types.ModuleType('xbmcplugin'))
 from resources.lib import runtime as rt
+from resources.lib import plugin
 import service
+
+# A fresh installation already has the bundled stations before the upstream catalogue is ready.
+assert rt.DB.meta('updated') == '0'
+calls = []
+original_sync = rt.sync
+rt.sync = lambda: calls.append('unexpected network request')
+assert plugin.ensure({'widget': '1'}) is True
+assert plugin.ensure({}) is True
+assert not calls
+assert rt.refresh_pvr_files(silent=True, reload_client=False)[0] == 7
+assert 'Nova.cz' in Path(folder, 'pvr.m3u8').read_text()
+
+# The long-running service still tries the main catalogue automatically on a fresh installation.
+settings.update(auto_sync=True, auto_cz_epg=False, auto_epg=False, health_background=False)
+class OneIteration:
+    def __init__(self):
+        import threading
+        self.settings_changed = threading.Event()
+        self.waits = 0
+    def waitForAbort(self, seconds):
+        self.waits += 1
+        return self.waits > 1
+    def abortRequested(self): return False
+class Player:
+    def check_stall(self): pass
+    def isPlayingVideo(self): return False
+    def isPlaying(self): return False
+original_monitor, original_player = service._Monitor, service._PlayerWatcher
+service._Monitor, service._PlayerWatcher = OneIteration, Player
+rt.trigger_artwork_bg = lambda: None
+rt.sync = lambda: calls.append('background')
+service.main()
+assert calls == ['background']
+service._Monitor, service._PlayerWatcher = original_monitor, original_player
+rt.sync = original_sync
+
+# When the bundled source is disabled and no catalogue exists, preserve first-run failure behavior.
+rt.DB.set_nova(False, '')
+calls.clear()
+def unavailable():
+    calls.append('attempted')
+    raise OSError('offline')
+rt.sync = unavailable
+rt.notify = lambda message: None
+assert plugin.ensure({'widget': '1'}) is False
+assert not calls
+assert plugin.ensure({}) is False
+assert calls == ['attempted']
+assert rt.refresh_pvr_files(silent=True, reload_client=False) == (0, 0)
+rt.sync = original_sync
+rt.sync_nova()
+
 rt.DB.replace({'channels':[{'id':'Other.cz','name':'Other','country':'CZ'}],
                'streams':[{'channel':'Other.cz','url':'https://example.invalid/stream'}],
                'logos':[], 'feeds':[]})
