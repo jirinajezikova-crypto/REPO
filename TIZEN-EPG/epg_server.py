@@ -1406,12 +1406,12 @@ def load_lan_epg():
     return read_json_file("epg.json", {})
 
 
-def resolve_share_uri(uri):
+def resolve_share_uri(uri, *, capture_tube_queue=False):
     uri = (uri or "").strip()
     if not uri:
         return None
     if uri.startswith(tubehaus.PLAY_ROOT + "/"):
-        return tubehaus.catalog.play(uri)
+        return tubehaus.catalog.play(uri, capture_queue=capture_tube_queue)
     if uri.startswith("tizen://channel/"):
         key = urllib.parse.unquote(uri[len("tizen://channel/"):])
         return {"action": "tune", "key": key}
@@ -2274,7 +2274,8 @@ def _handle_jsonrpc_one(req, open_playlist):
         cmd, queue_files = None, None
         if isinstance(item.get("file"), str):
             file = item["file"]
-            cmd = tubehaus.play_folder(file) if file.startswith(tubehaus.ROOT + "/") else resolve_share_uri(file)
+            cmd = (tubehaus.play_folder(file) if file.startswith(tubehaus.ROOT + "/") else
+                   resolve_share_uri(file, capture_tube_queue=True))
         elif isinstance(item.get("path"), str) and item["path"].startswith(tubehaus.ROOT + "/"):
             cmd = tubehaus.play_folder(item["path"])
         elif "channelid" in item:
@@ -2286,7 +2287,7 @@ def _handle_jsonrpc_one(req, open_playlist):
         elif "albumid" in item or "songid" in item:
             songs = tube_audio_selection(item)
             if songs:
-                cmd = resolve_share_uri(songs[0]["file"])
+                cmd = resolve_share_uri(songs[0]["file"], capture_tube_queue=True)
         elif "movieid" in item:
             movies, _ = build_kodi_library_items()
             mid = int(item["movieid"])
@@ -2319,6 +2320,8 @@ def _handle_jsonrpc_one(req, open_playlist):
                 cmd = resolve_share_uri(playlist[pos].get("file") or "")
         if not cmd:
             return err(-32602, "Unknown library item")
+        source_files = cmd.pop("_queueFiles", None)
+        queue_files = queue_files or source_files
         if cmd["action"] == "search":
             resume = (params.get("options") or {}).get("resume")
             if resume is False:

@@ -51,7 +51,13 @@ TV načítá nejvýše 500 položek najednou. U vlastní fronty Yatse odpovídá
 
 <!-- coderabbit-ai-generated-section:v1:bf16e0ea0988ad6422e8f0633fa401f8e21c8fb850d1ff10f479f95d20c2ec66 -->
 
-Ve vlastní frontě Yatse se po dohrání načte další blok automaticky. Mezi bloky fungují i příkazy Další a Předchozí.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:64ecc5180d55ea1268c77c29da9f6ed4d9d5b5235ac9a03ef290dd22fd9cbc69 -->
+
+Po dohrání se načte další blok automaticky, ať jste spustili vlastní frontu Yatse, nebo položku přímo ze seznamu TubeHaus. Mezi bloky fungují i příkazy Další a Předchozí.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

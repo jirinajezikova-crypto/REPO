@@ -122,6 +122,24 @@ class TubeHausTest(unittest.TestCase):
         self.rpc("Playlist.Clear", playlistid=0)
         self.assertEqual(self.rpc("Playlist.GetItems", playlistid=1)["result"]["limits"]["total"], 1)
 
+    def test_direct_tubehaus_selection_captures_all_blocks_and_duplicate_items(self):
+        path = "tizen://dir/tube/music/playlist/my-music"
+        with (patch.object(tubehaus, "MAX_QUEUE", 2),
+              patch.object(bridge, "tube_queue_sessions", {})):
+            files = self.rpc("Files.GetDirectory", directory=path, tizenCompact=True)["result"]["files"]
+            self.assertEqual(self.rpc("Player.Open", item={"file": files[2]["file"]})["result"], "OK")
+            opened = bridge.tv_cmds[-1]
+            self.assertNotIn("_queueFiles", opened)
+            self.assertEqual((opened["queueStart"], opened["position"], opened["queueSize"]), (2, 0, 3))
+            first = self.rpc("TubeHaus.GetQueueBlock", queueId=opened["queueId"], position=0)["result"]
+            self.assertEqual([row["title"] for row in first["items"]], ["Jedna", "Druhá"])
+            self.assertNotEqual(opened["items"][0]["libraryId"], first["items"][0]["libraryId"])
+            self.assertEqual(self.rpc("Player.Open", item={"path": path})["result"], "OK")
+            folder = bridge.tv_cmds[-1]
+            last = self.rpc("TubeHaus.GetQueueBlock", queueId=folder["queueId"], position=2)["result"]
+            self.assertEqual(last["items"], opened["items"])
+            self.assertEqual(self.requests, [("/api/p/yt/pl?id=my-music", True)])
+
     def test_compact_directory_keeps_playback_data_and_yatse_still_gets_art(self):
         params = {"directory": "tizen://dir/tube/music/playlist/my-music"}
         compact = self.rpc("Files.GetDirectory", tizenCompact=True, **params)["result"]

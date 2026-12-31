@@ -231,7 +231,7 @@ class Catalog:
         with ThreadPoolExecutor(max_workers=4) as pool:
             return list(zip(albums, pool.map(self.album_tracks, albums)))
 
-    def play(self, path):
+    def play(self, path, *, capture_queue=False):
         base, query = split_path(path)
         match = re.fullmatch(rf"tizen://tube/(music|video)/({SOURCES})"
                              r"(?:/([\w-]{1,128}))?/play/([A-Za-z0-9_-]{11})(?:/(\d{1,6}))?", base, flags=re.ASCII)
@@ -244,10 +244,7 @@ class Catalog:
         index = next((i for i, row in enumerate(rows) if row["id"] == mid and row["occurrence"] == int(occurrence or 0)), None)
         if index is None:
             return None
-        start = (index // MAX_QUEUE) * MAX_QUEUE
-        return {"action": "tube_play", "kind": kind,
-                "items": [track_command(row, kind, pid) for row in rows[start:start + MAX_QUEUE]],
-                "position": index - start}
+        return source_queue(kind, source, pid, query, rows, index, capture_queue)
 
 
 catalog = Catalog(os.environ.get("TUBEHAUS_URL", ""), os.environ.get("TUBEHAUS_AUTH_FILE", ""))
@@ -259,6 +256,16 @@ def path_for(kind, source, pid=None, mid=None, occurrence=0, query=""):
     if not mid:
         return ROOT + path + suffix
     return PLAY_ROOT + path + "/play/" + mid + (f"/{occurrence}" if occurrence else "") + suffix
+
+
+def source_queue(kind, source, pid, query, rows, index, capture_queue):
+    start = (index // MAX_QUEUE) * MAX_QUEUE
+    cmd = {"action": "tube_play", "kind": kind, "position": index - start,
+           "items": [track_command(row, kind, pid) for row in rows[start:start + MAX_QUEUE]]}
+    if capture_queue and len(rows) > MAX_QUEUE:
+        cmd["queueStart"] = start
+        cmd["_queueFiles"] = tuple(path_for(kind, source, pid, row["id"], row["occurrence"], query) for row in rows)
+    return cmd
 
 
 def uri(mid):
@@ -307,8 +314,7 @@ def play_folder(path):
     items = catalog.entries(kind, source, pid, query)
     if not items:
         return None
-    return {"action": "tube_play", "kind": kind, "position": 0,
-            "items": [track_command(row, kind, pid) for row in items[:MAX_QUEUE]]}
+    return source_queue(kind, source, pid, query, items, 0, True)
 
 
 def directory(path, image, *, compact=False):
