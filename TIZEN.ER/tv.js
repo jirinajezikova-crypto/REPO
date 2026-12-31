@@ -92,7 +92,7 @@ function placeChannelLogo(slot,parent,cls,v){
     paintChannelLogo(slot,v);
     return slot
 }
-var epgDetailLogo=null,osdLogo=null;
+var epgDetailLogo=null,osdLogo=null,epgGridLogos=[];
 var channelSlots=[],channelRows=null,channelBase=-1,channelPageSize=7;
 function paintChannelRows(force){
     pos=Math.max(0,Math.min(pos,rows.length-1));
@@ -129,7 +129,7 @@ function draw(){
     var nav=$('nav');nav.innerHTML='';
     var start=Math.max(0,Math.min(group-2,groups.length-6));groups.slice(start,start+6).forEach(function(g,i){node(nav,'span',g.slice(0,13),start+i===group?'on':'')});
     paintChannelRows(true);panel();statusBar();
-    if(menu==='guide')renderEpg();
+    if(menu==='guide')renderEpg(true);
 }
 function select(g,key){
     group=(g+groups.length)%groups.length;rows=all.filter(function(v){return !group||(group===1?fav(v):v.g===groups[group])});pos=0;
@@ -187,7 +187,7 @@ var deferred=null;
 function flush(){if(deferred&&!menu&&!playing){apply(deferred[0],deferred[1]);deferred=null}}
 function closeMenu(holdPlaylist){
     dialog.style.display='none';dialog.innerHTML='';
-    $('#epg').style.display='none';$('#epg').innerHTML='';
+    $('#epg').style.display='none';$('#epg').innerHTML='';epgView=null;
     closeEpgAct();
     menu='';if(holdPlaylist!==true)flush()
 }
@@ -307,6 +307,7 @@ function osd(extra,pin){
 // ---- TV-style EPG Timeline Grid ----
 var EPG_WIN = 10800; // 3 hours
 var EPG_ROWS = 7;
+var epgView = null;
 var epgRow = 0, epgWinStart = 0, epgCursorTime = 0, epgActOpen = false, epgActIdx = 0;
 
 function epgDayLabel(ts){
@@ -329,7 +330,10 @@ function epgProgsInWin(v, wStart, wEnd){
 }
 
 function epgPickProgram(v, wStart, wEnd, cursorT){
-    var vis = epgProgsInWin(v, wStart, wEnd);
+    return epgPickVisible(epgProgsInWin(v, wStart, wEnd), cursorT);
+}
+
+function epgPickVisible(vis, cursorT){
     if(!vis.length) return null;
     for(var i=0;i<vis.length;i++){
         if(vis[i][0] <= cursorT && vis[i][1] > cursorT) return vis[i];
@@ -385,32 +389,13 @@ function openEpgAct(){
     });
 }
 
-function renderEpg(){
-    if(menu !== 'guide') return;
-    var el = $('#epg'), now = Date.now()/1000;
-    if(!epgWinStart) epgWinStart = Math.floor(now / 1800) * 1800;
-    if(!epgCursorTime) epgCursorTime = now;
-    var wStart = epgWinStart, wEnd = wStart + EPG_WIN;
-
-    el.innerHTML = '';
-    el.style.display = 'block';
-
-    var head = node(el, 'div', '', ''); head.id = 'epgHead';
-    node(head, 'span', 'TV PROGRAM');
-    node(head, 'span', groups[group] || 'Vše', 'epgCat');
-    node(head, 'span', (rows.length ? (epgRow + 1) : 0) + ' / ' + rows.length + ' stanic', 'epgCnt');
-    node(head, 'span', time(now), 'epgNowClock');
-    node(head, 'span', epgDayLabel(wStart) + '   ·   ' + time(wStart) + ' – ' + time(wEnd), 'epgWin');
-
-    var det = node(el, 'div', '', ''); det.id = 'epgDetail';
-    if(!rows.length){
+function renderEpgDetail(det, curCh, selP, now){
+    det.innerHTML = '';
+    if(!curCh){
         node(det, 'div', 'Žádné stanice v této kategorii', '').id = 'epgDetTitle';
         node(det, 'div', 'Stiskni [ ZELENÉ ] pro změnu kategorie nebo [ ZPĚT ] pro zavření.', '').id = 'epgDetSub';
     } else {
-        epgRow = Math.max(0, Math.min(epgRow, rows.length - 1));
-        var curCh = rows[epgRow];
         epgDetailLogo=placeChannelLogo(epgDetailLogo,det,'logo epgDetailLogo',curCh);
-        var selP = epgPickProgram(curCh, wStart, wEnd, epgCursorTime);
         var dTop = node(det, 'div', curCh.num + '. ' + curCh.name + (fav(curCh) ? '  ★' : '') + '   ·   ' + curCh.g, '');
         dTop.id = 'epgDetTop';
         if(selP){
@@ -438,6 +423,46 @@ function renderEpg(){
         }
     }
 
+}
+
+function renderEpg(force){
+    if(menu !== 'guide') return;
+    var now = Date.now()/1000;
+    if(!epgWinStart) epgWinStart = Math.floor(now / 1800) * 1800;
+    if(!epgCursorTime) epgCursorTime = now;
+    epgRow = Math.max(0, Math.min(epgRow, rows.length - 1));
+    var base = Math.floor(epgRow / EPG_ROWS) * EPG_ROWS;
+    if(force || !epgView || epgView.rows !== rows || epgView.base !== base || epgView.start !== epgWinStart){
+        epgView = buildEpgPage(base, now);
+    }
+    var view = epgView, slot = view.slots[epgRow - base];
+    var program = slot ? epgPickVisible(slot.programs, epgCursorTime) : null;
+    var selected = slot ? slot.cells[program ? slot.programs.indexOf(program) : 0] : null;
+    if(view.selected && view.selected !== selected) view.selected.el.className = view.selected.cls;
+    if(view.active && view.active !== slot) view.active.row.className = 'epgRow';
+    if(slot && view.active !== slot) slot.row.className = 'epgRow on';
+    if(selected && view.selected !== selected) selected.el.className = selected.cls + ' sel';
+    view.selected = selected;
+    view.active = slot;
+    view.count.textContent = (rows.length ? epgRow + 1 : 0) + ' / ' + rows.length + ' stanic';
+    view.clock.textContent = time(now);
+    renderEpgDetail(view.detail, rows[epgRow], program, now);
+}
+
+function buildEpgPage(pageBase, now){
+    var el = $('#epg'), wStart = epgWinStart, wEnd = wStart + EPG_WIN;
+    var view = {rows:rows, base:pageBase, start:wStart, slots:[]};
+    el.innerHTML = '';
+    el.style.display = 'block';
+
+    var head = node(el, 'div', '', ''); head.id = 'epgHead';
+    node(head, 'span', 'TV PROGRAM');
+    node(head, 'span', groups[group] || 'Vše', 'epgCat');
+    view.count = node(head, 'span', '', 'epgCnt');
+    view.clock = node(head, 'span', '', 'epgNowClock');
+    node(head, 'span', epgDayLabel(wStart) + '   ·   ' + time(wStart) + ' – ' + time(wEnd), 'epgWin');
+    view.detail = node(el, 'div', '', ''); view.detail.id = 'epgDetail';
+
     var axis = node(el, 'div', '', ''); axis.id = 'epgAxis';
     var aLeft = node(axis, 'div', 'STANICE', ''); aLeft.id = 'epgAxisLeft';
     var aRight = node(axis, 'div', '', ''); aRight.id = 'epgAxisRight';
@@ -453,15 +478,13 @@ function renderEpg(){
 
     var rowsBox = node(el, 'div', '', ''); rowsBox.id = 'epgRows';
     if(rows.length){
-        var pageBase = Math.floor(epgRow / EPG_ROWS) * EPG_ROWS;
         rows.slice(pageBase, pageBase + EPG_ROWS).forEach(function(v, idx){
             var rIdx = pageBase + idx;
-            var activeRow = (rIdx === epgRow);
-            var rDiv = node(rowsBox, 'div', '', 'epgRow' + (activeRow ? ' on' : ''));
+            var rDiv = node(rowsBox, 'div', '', 'epgRow');
             var chDiv = node(rDiv, 'div', '', 'epgCh');
             if(fav(v)) node(chDiv, 'b', '★');
             node(chDiv, 'small', String(v.num));
-            node(chDiv, 'span', badge(v), 'epgBadge');
+            epgGridLogos[idx] = placeChannelLogo(epgGridLogos[idx], chDiv, 'logo epgGridLogo', v);
             chDiv.appendChild(document.createTextNode(v.name));
             chDiv.onclick = function(){
                 if(epgRow !== rIdx){ epgRow = rIdx; renderEpg(); }
@@ -479,9 +502,11 @@ function renderEpg(){
             }
 
             var vis = epgProgsInWin(v, wStart, wEnd);
-            var rowSelP = activeRow ? epgPickProgram(v, wStart, wEnd, epgCursorTime) : null;
+            var slot = {row:rDiv, programs:vis, cells:[]};
+            view.slots.push(slot);
             if(!vis.length){
-                var emp = node(trDiv, 'div', 'Program není k dispozici', 'epgProg empty' + (activeRow ? ' sel' : ''));
+                var emp = node(trDiv, 'div', 'Program není k dispozici', 'epgProg empty');
+                slot.cells.push({el:emp, cls:'epgProg empty'});
                 emp.style.left = '0%';
                 emp.style.width = '100%';
                 emp.onclick = function(){ epgRow = rIdx; renderEpg(); openEpgAct(); };
@@ -493,9 +518,9 @@ function renderEpg(){
                     var leftPct = (sClamped - wStart) / EPG_WIN * 100;
                     var widthPct = Math.max(0.5, (eClamped - sClamped) / EPG_WIN * 100);
                     var isPNow = (p[0] <= now && p[1] > now);
-                    var isSel = !!(rowSelP && rowSelP[0] === p[0] && rowSelP[2] === p[2]);
-                    var pCls = 'epgProg' + (isPNow ? ' live' : '') + (isSel ? ' sel' : '');
+                    var pCls = 'epgProg' + (isPNow ? ' live' : '');
                     var pDiv = node(trDiv, 'div', '', pCls);
+                    slot.cells.push({el:pDiv, cls:pCls});
                     pDiv.style.left = leftPct + '%';
                     pDiv.style.width = widthPct + '%';
                     var prefix = p[0] < wStart ? '◀ ' : '';
@@ -519,6 +544,7 @@ function renderEpg(){
 
     var foot = node(el, 'div', '', ''); foot.id = 'epgFoot';
     foot.innerHTML = '<b class="keycap">[ <b class="kwhite">↑ ↓</b> ]</b> STANICE　 <b class="keycap">[ <b class="kwhite">← →</b> ]</b> POŘAD / ČAS　 <b class="keycap">[ <b class="kwhite">CH ±</b> ]</b> STRÁNKA　 <b class="keycap">[ <b class="kwhite">OK</b> ]</b> AKCE　 <b class="keycap">[ <b class="kwhite">▶</b> ]</b> SLEDOVAT　 <b class="keycap">[ <b class="kgreen">KATEGORIE</b> ]</b>　 <b class="keycap">[ <b class="kyellow">OBLÍBENÉ</b> ]</b>　 <b class="keycap">[ <b class="kred">PLAY.ER</b> ]</b>　 <b class="keycap">[ <b class="kwhite">ZPĚT</b> ]</b> ZAVŘÍT';
+    return view;
 }
 
 function epgShift(deltaX){
@@ -532,8 +558,9 @@ function epgShift(deltaX){
     var minWin = Math.floor(now / 1800) * 1800;
     var maxWin = minWin + 118800;
     var wStart = epgWinStart, wEnd = wStart + EPG_WIN;
-    var vis = epgProgsInWin(v, wStart, wEnd);
-    var cur = epgPickProgram(v, wStart, wEnd, epgCursorTime);
+    var slot = epgView && epgView.rows === rows && epgView.start === wStart && epgView.slots[epgRow - epgView.base];
+    var vis = slot ? slot.programs : epgProgsInWin(v, wStart, wEnd);
+    var cur = epgPickVisible(vis, epgCursorTime);
     var idx = -1;
     if(cur){
         for(var i=0;i<vis.length;i++) if(vis[i][0]===cur[0]&&vis[i][2]===cur[2]){ idx=i; break; }
@@ -718,9 +745,8 @@ function handleEpgKey(k, back, repeat){
         renderEpg(); return;
     }
     if(k === 404 || k === 71){
-        select(group + 1);
         epgRow = 0;
-        renderEpg(); return;
+        select(group + 1); return;
     }
     if(k === 48){
         var now = Date.now()/1000;
@@ -847,7 +873,7 @@ if(typeof trakt!=='undefined'&&trakt.startRemote){
 }
 setInterval(function(){
     statusBar();panel();
-    if(menu==='guide')renderEpg();
+    if(menu==='guide')renderEpg(true);
     if(playing)tickIptvScrobble();
     if(!playing&&!menu&&!request){
         if(!playlistIsFresh()&&Date.now()>=playlistRetry)fetchList(source,false);

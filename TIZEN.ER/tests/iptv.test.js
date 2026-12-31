@@ -9,9 +9,9 @@ const playlist = (...ids) => '#EXTM3U\n' + ids.map(entry => {
     return `#EXTINF:-1 tvg-id="${id}"${logo ? ` tvg-logo="${logo}"` : ''}${group ? ` group-title="${group}"` : ''},${id}\nhttps://stream.invalid/${id}.m3u8\n`;
 }).join('');
 
-function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3u"} = {}) {
+function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3u", programs = () => []} = {}) {
     const nodes = new Map();
-    const requests = [], opened = [];
+    const requests = [], opened = [], intervals = [];
     const stored = key ? {remoteTune: {key}} : {};
     if (cachedIds) {
         stored.cache = {url: cacheUrl, s: playlist(...cachedIds)};
@@ -45,12 +45,12 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         window: {webapis: {avplay}}, location: {hash: key ? '#remote=1' : ''},
         LAN_EPG_BASE: 'http://epg.invalid', builtin: playlist('First'),
         load: (k, fallback) => stored[k] || fallback, save: (k, value) => { stored[k] = value; },
-        epgStatus: '', mapping: {}, epgPrograms: () => [], updateGuide() {},
-        XMLHttpRequest: XHR, setTimeout() {}, setInterval() {}, clearTimeout() {},
+        epgStatus: '', mapping: {}, epgPrograms: programs, updateGuide() {},
+        XMLHttpRequest: XHR, setTimeout() {}, setInterval(fn) { intervals.push(fn); }, clearTimeout() {},
         trakt: {syncLocalCsfd() {}, pushState() {}, startRemote(options) { remote = options; }},
     });
     vm.runInContext(fs.readFileSync(require.resolve('../tv.js'), 'utf8'), ctx);
-    return {opened, requests, nodes, remote, respond(...ids) {
+    return {opened, requests, nodes, remote, refreshGuide: () => intervals.at(-1)(), respond(...ids) {
         const request = requests.at(-1);
         request.status = 200;
         request.responseText = playlist(...ids);
@@ -170,4 +170,47 @@ test('the program guide updates artwork for the selected station and the playbac
     assert.equal(image.src, 'https://images.invalid/sport.png');
     tv.remote.onCmd({action: 'key', code: 13});
     assert.equal(findPanelLogo().children[1], image);
+});
+
+test('the guide keeps visible programs and logos while navigating, then replaces them on a new page', () => {
+    const now = Math.floor(Date.now() / 1000);
+    const read = [];
+    let suffix = '';
+    const tv = boot(null, {
+        cachedIds: ['First', ...Array.from({length: 6}, (_, i) => 'X' + i),
+            {id: 'Sport', logo: 'https://images.invalid/sport.png', group: 'Sports'}],
+        programs: channel => {
+            read.push(channel.id);
+            return [[now - 2700, now + 900, 'Live ' + channel.id + suffix],
+                [now + 900, now + 1200, 'Next ' + channel.id + suffix]];
+        },
+    });
+    const command = code => tv.remote.onCmd({action: 'key', code});
+    const section = id => tv.nodes.get('#epg').children.find(el => el.id === id);
+    command(406);
+    const firstPage = section('epgRows');
+    const categoryIcon = firstPage.children[0].children[0].children.find(el => el.className === 'logo epgGridLogo');
+    assert.equal(categoryIcon.children[1].src, 'iptv-art/undefined.png');
+    read.length = 0;
+    command(40);
+    assert.equal(section('epgRows'), firstPage);
+    assert.equal(firstPage.children[1].className, 'epgRow on');
+    assert.equal(firstPage.children[0].className, 'epgRow');
+    assert.equal(section('epgDetail').children.find(el => el.id === 'epgDetTitle').textContent, 'Live X0');
+    assert.deepEqual(read, []);
+
+    command(39);
+    assert.equal(section('epgRows'), firstPage);
+    assert.equal(section('epgDetail').children.find(el => el.id === 'epgDetTitle').textContent, 'Next X0');
+    command(38);
+    command(427);
+    assert.notEqual(section('epgRows'), firstPage);
+    assert.equal(section('epgRows').children.length, 1);
+    const logo = section('epgRows').children[0].children[0].children.find(el => el.className === 'logo epgGridLogo');
+    assert.equal(logo.children[1].src, 'https://images.invalid/sport.png');
+    logo.children[1].onerror();
+    assert.equal(logo.children[1].src, 'iptv-art/sports.png');
+    suffix = ' updated';
+    tv.refreshGuide();
+    assert.match(section('epgDetail').children.find(el => el.id === 'epgDetTitle').textContent, / updated$/);
 });
