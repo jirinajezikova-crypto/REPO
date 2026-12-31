@@ -292,3 +292,21 @@ test('Android music keeps its audio queue and leaving the foreground cancels the
     tv.flush(5000);
     assert.equal(tv.requests.length, count);
 });
+
+test('one Android receiver reply resolves only the newest valid selection and keeps subsequent controls', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 12, cmds: [
+        {cmd: {type: 'play', id: items[0].id}},
+        {cmd: {type: 'music', queue: items.map(row => row.id), index: 0}},
+        {cmd: {type: 'play', id: items[1].id}},
+        {cmd: {type: 'music', queue: ['bad'], index: 0}},
+        {cmd: {type: 'pause'}},
+    ]});
+    const streams = tv.requests.filter(req => req.x.url.includes('/api/v1/videos/'));
+    assert.equal(streams.length, 1);
+    assert.match(streams[0].x.url, /\/videos\/abcdefghi02\?/);
+    tv.respond({formatStreams: [progressive]}, streams[0]);
+    assert.equal(tv.remote.getState().paused, true);
+    assert.equal(tv.remote.getState().mediaType, 'video');
+});

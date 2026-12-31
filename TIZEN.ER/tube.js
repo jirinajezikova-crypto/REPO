@@ -525,21 +525,37 @@
         castPlaying = false;
     }
 
-    function castCommand(cmd) {
-        if (!cmd || typeof cmd !== 'object' || settings) return;
+    function castSelection(cmd) {
+        if (!cmd || (cmd.type !== 'music' && cmd.type !== 'play')) return null;
         var music = cmd.type === 'music';
-        if (music || cmd.type === 'play') {
-            var ids = music ? cmd.queue : [cmd.id];
-            var index = music ? cmd.index : 0;
-            if (!Array.isArray(ids) || !ids.length || ids.length > 500 ||
-                typeof index !== 'number' || !ids[index] ||
-                !ids.every(function (id) { return typeof id === 'string' && idPattern.test(id); })) return;
-            playCommand({kind: music ? 'music' : 'video', position: index,
-                start: Math.max(0, Math.min(604799, Math.floor(Number(cmd.t) || 0))),
-                paused: music && !!cmd.paused,
-                items: ids.map(function (id) { return {id: id, title: 'TubeHaus'}; })}, true);
-            return;
+        var ids = music ? cmd.queue : [cmd.id];
+        var index = music ? cmd.index : 0;
+        if (!Array.isArray(ids) || !ids.length || ids.length > 500 ||
+            typeof index !== 'number' || !ids[index] ||
+            !ids.every(function (id) { return typeof id === 'string' && idPattern.test(id); })) return null;
+        return {kind: music ? 'music' : 'video', position: index,
+            start: Math.max(0, Math.min(604799, Math.floor(Number(cmd.t) || 0))),
+            paused: music && !!cmd.paused,
+            items: ids.map(function (id) { return {id: id, title: 'TubeHaus'}; })};
+    }
+
+    function applyCastBatch(events) {
+        if (settings) return;
+        var i, selection;
+        // A new selection replaces the player, so only controls after the final selection apply to it.
+        for (i = events.length - 1; i >= 0; i--) {
+            selection = castSelection(events[i] && events[i].cmd);
+            if (selection) {
+                playCommand(selection, true);
+                break;
+            }
         }
+        for (i++; i < events.length; i++) {
+            if (events[i] && events[i].cmd) castControl(events[i].cmd);
+        }
+    }
+
+    function castControl(cmd) {
         if (!castPlaying) return;
         if (cmd.type === 'stop') return stop('');
         if (cmd.type === 'next' || cmd.type === 'previous') return step(cmd.type === 'next' ? 1 : -1, false);
@@ -561,7 +577,7 @@
                     Array.isArray(reply.cmds);
                 if (valid) {
                     castCursor = reply.seq;
-                    reply.cmds.forEach(function (event) { if (event) castCommand(event.cmd); });
+                    applyCastBatch(reply.cmds);
                 }
                 if (!leaving && !d.hidden) castTimer = setTimeout(pollCast, valid ? 80 : 5000);
             });
