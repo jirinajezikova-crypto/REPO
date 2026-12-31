@@ -281,30 +281,55 @@ def write_json_file(filename, obj):
         return False
 
 
-def merge_m3u(texts, skip_ids=None):
+def valid_iptv_logo(url):
+    url = str(url or "").strip()
+    if url.startswith("//"):
+        url = "https:" + url
+    return url if re.fullmatch(r'https?://[^\s"<>]+', url) else ""
+
+
+def with_m3u_logo(line, logo):
+    for attribute in ATTR_RE.finditer(line):
+        if attribute[1] == "tvg-logo":
+            return line[:attribute.start(2)] + logo + line[attribute.end(2):]
+    offset = re.match(r"#EXTINF:[^,\s]*", line).end()
+    return line[:offset] + f' tvg-logo="{logo}"' + line[offset:]
+
+
+def merge_m3u(texts, skip_ids=None, fallback_logos=None):
     skip_ids = skip_ids or set()
-    seen = set()
-    lines = ["#EXTM3U"]
+    fallback_logos = fallback_logos or {}
+    entries = {}
+    logos = {}
     for text in texts:
-        block, tid = [], ""
+        block, attrs = [], {}
         for raw_line in text.splitlines():
             l = raw_line.strip()
             if not l or l.startswith("#EXTM3U"):
                 continue
             if l.startswith("#EXTINF:"):
                 block = [l]
-                tid = dict(ATTR_RE.findall(l)).get("tvg-id", "")
+                attrs = dict(ATTR_RE.findall(l))
             elif l.startswith("#"):
                 if block:
                     block.append(l)
             elif re.match(r"^https?://", l, re.I):
                 if block:
                     block.append(l)
-                    key = tid or l
-                    if key not in seen and tid not in skip_ids:
-                        seen.add(key)
-                        lines.append("\n".join(block))
-                    block, tid = [], ""
+                    tid = attrs.get("tvg-id", "")
+                    if tid not in skip_ids:
+                        entries.setdefault(tid or l, (block, tid, attrs.get("tvg-logo")))
+                        logo = valid_iptv_logo(attrs.get("tvg-logo"))
+                        if tid and logo:
+                            logos.setdefault(tid, logo)
+                    block, attrs = [], {}
+    lines = ["#EXTM3U"]
+    for block, tid, original_logo in entries.values():
+        if not valid_iptv_logo(original_logo):
+            logo = logos.get(tid) or valid_iptv_logo(fallback_logos.get(tid))
+            if logo:
+                block[0] = with_m3u_logo(block[0], logo)
+        lines.append("\n".join(block))
     return ("\n".join(lines) + "\n").encode("utf-8")
 
 
@@ -396,7 +421,7 @@ def match_id(cid, exact, norm):
     return None
 
 
-def parse_xmltv(raw_bytes, wanted, now, skip_targets=None):
+def parse_xmltv(raw_bytes, wanted, now, skip_targets=None, logos=None):
     exact, norm, names = wanted
     skip_targets = skip_targets or set()
     min_stop = now - 600
@@ -416,6 +441,14 @@ def parse_xmltv(raw_bytes, wanted, now, skip_targets=None):
             if elem.tag == "channel":
                 cid = elem.attrib.get("id", "")
                 if cid:
+                    # Match artwork only by playlist ID or explicit EPG mapping, never by name.
+                    logo_target = exact.get(cid)
+                    if logos is not None and logo_target and logo_target not in logos:
+                        for icon in elem.findall("icon"):
+                            logo = valid_iptv_logo(icon.get("src"))
+                            if logo:
+                                logos[logo_target] = logo
+                                break
                     target = match_id(cid, exact, norm)
                     if not target:
                         for dn_el in elem.findall("display-name"):
@@ -471,6 +504,12 @@ def update_lang(lang):
     cfg = SOURCES[lang]
     now = time.time()
     channels = []
+    previous_logos = {}
+    try:
+        with open(os.path.join(DATA_DIR, cfg["m3u_out"]), encoding="utf-8", errors="replace") as old:
+            previous_logos = {ch["id"]: ch["logo"] for ch in parse_m3u(old.read()) if ch["id"] and ch["logo"]}
+    except OSError:
+        pass
     info = {
         "updated": int(now),
         "m3u_ok": False,
@@ -493,7 +532,7 @@ def update_lang(lang):
                 print(f"[{lang}] M3U failed ({m_url}): {me}")
         if not m3u_texts:
             raise RuntimeError("no M3U source fetched")
-        m3u_bytes = merge_m3u(m3u_texts, cfg.get("skip"))
+        m3u_bytes = merge_m3u(m3u_texts, cfg.get("skip"), previous_logos)
         m3u_text = m3u_bytes.decode("utf-8", errors="replace")
         channels = parse_m3u(m3u_text)
         if channels:
@@ -506,6 +545,7 @@ def update_lang(lang):
 
     wanted = build_wanted(channels, use_mapping=(lang == "cz"))
     merged = {}
+    epg_logos = {}
     total_eps = 0
     errors = []
 
@@ -513,7 +553,10 @@ def update_lang(lang):
         try:
             print(f"[{lang}] Fetching EPG: {url}")
             raw = fetch_bytes(url, timeout=90)
-            part, eps = parse_xmltv(raw, wanted, now, skip_targets=set(merged.keys()))
+            part_logos = {}
+            part, eps = parse_xmltv(raw, wanted, now, skip_targets=set(merged), logos=part_logos)
+            for target, logo in part_logos.items():
+                epg_logos.setdefault(target, logo)
             added = 0
             for k, arr in part.items():
                 if k not in merged and arr:
@@ -525,6 +568,20 @@ def update_lang(lang):
         except Exception as e:
             errors.append(f"{url}: {e}")
             print(f"[{lang}] EPG failed ({url}): {e}")
+
+    if info["m3u_ok"] and epg_logos:
+        enriched_logos = dict(previous_logos)
+        for ch in channels:
+            base = ch["base"]
+            target = (MAPPING.get(base) if lang == "cz" else None) or base
+            if ch["id"] and target in epg_logos:
+                enriched_logos[ch["id"]] = epg_logos[target]
+        enriched = merge_m3u(m3u_texts, cfg.get("skip"), enriched_logos)
+        if enriched != m3u_bytes:
+            try:
+                atomic_write(cfg["m3u_out"], enriched)
+            except OSError as exc:
+                print(f"[{lang}] Could not save EPG logos: {exc}")
 
     merged_norm = set()
     for k in merged.keys():
