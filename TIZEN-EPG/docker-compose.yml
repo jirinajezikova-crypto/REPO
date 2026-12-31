@@ -39,6 +39,8 @@ services:
       TZ: "${TIME}"
       PORT: "58082"
       ES_ADVERTISED_PORT: "9977"
+      TUBEHAUS_URL: "${TUBEHAUS_URL:-}"
+      TUBEHAUS_AUTH_FILE: "${TUBEHAUS_AUTH_FILE:-}"
       INTERVAL_SEC: "14400"
       HOURS_AHEAD: "48"
 
@@ -52,6 +54,12 @@ services:
           create_host_path: false
 
       - ./DATA:/app/data
+      - type: bind
+        source: ./tubehaus.py
+        target: /app/tubehaus.py
+        read_only: true
+        bind:
+          create_host_path: false
 
 
     tmpfs:

@@ -22,6 +22,8 @@ import zlib
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import tubehaus
+
 
 
 
@@ -1169,6 +1171,7 @@ tv_state = {
     "updated": 0,
 }
 kodi_playlist = []
+kodi_audio_playlist = []
 pending_audio = {}
 VOLUME_ACTIONS = {
     "volumeup": ("volume", "increment"), "volup": ("volume", "increment"),
@@ -1235,6 +1238,9 @@ def dispatch_kodi_action_or_button(name):
     if m_act:
         low = m_act.group(1).strip()
     if "activatewindow" in low:
+        if "music" in low and tubehaus.catalog.enabled:
+            push_tv_cmd({"action": "nav", "target": "tube"})
+            return True
         if "tv" in low or "pvr" in low:
             push_tv_cmd({"action": "nav", "target": "iptv"})
             return True
@@ -1350,6 +1356,8 @@ def resolve_share_uri(uri):
     uri = (uri or "").strip()
     if not uri:
         return None
+    if uri.startswith(tubehaus.PLAY_ROOT + "/"):
+        return tubehaus.catalog.play(uri)
     if uri.startswith("tizen://channel/"):
         key = urllib.parse.unquote(uri[len("tizen://channel/"):])
         return {"action": "tune", "key": key}
@@ -1753,7 +1761,69 @@ def kodi_time_obj(sec):
     return {"hours": sec // 3600, "minutes": (sec % 3600) // 60, "seconds": sec % 60, "milliseconds": 0}
 
 
+def tube_audio_selection(item):
+    if not tubehaus.catalog.enabled:
+        return []
+    albums = tubehaus.pick_albums(item, tubehaus.catalog.albums())
+    if "songid" in item:
+        cached = tubehaus.catalog.lookup_song(item["songid"])
+        if cached:
+            return [cached]
+        for album in albums:
+            for song in tubehaus.music_rows([album], kodi_image_uri):
+                if song["songid"] == item["songid"]:
+                    return [song]
+        return []
+    return tubehaus.music_rows(albums, kodi_image_uri)
+
+
+def tube_audio_library(method, params):
+    supported = {
+        "AudioLibrary.GetAlbums", "AudioLibrary.GetArtists", "AudioLibrary.GetSongs",
+        "AudioLibrary.GetAlbumDetails", "AudioLibrary.GetSongDetails", "AudioLibrary.GetArtistDetails",
+        "AudioLibrary.GetGenres", "AudioLibrary.GetRecentlyAddedAlbums", "AudioLibrary.GetRecentlyAddedSongs",
+    }
+    if method not in supported:
+        return None
+    if method == "AudioLibrary.GetGenres":
+        return kodi_page("genres", [{"genreid": 1, "label": "TubeHaus", "title": "TubeHaus"}], params)
+    if method == "AudioLibrary.GetSongDetails":
+        if not params.get("songid"):
+            return None
+        songs = tube_audio_selection(params)
+        return {"songdetails": songs[0]} if songs else None
+    albums = tubehaus.pick_albums(params, tubehaus.catalog.albums())
+    if method == "AudioLibrary.GetAlbumDetails":
+        return {"albumdetails": tubehaus.album_object(albums[0], kodi_image_uri)} if albums and params.get("albumid") else None
+    if method in ("AudioLibrary.GetAlbums", "AudioLibrary.GetRecentlyAddedAlbums"):
+        rows = [tubehaus.album_object(a, kodi_image_uri) for a in albums]
+        return kodi_page("albums", tubehaus.ordered(rows, params), params)
+    songs = tubehaus.music_rows(albums, kodi_image_uri)
+    filters = params.get("filter") or {}
+    if isinstance(filters, dict) and filters.get("artistid"):
+        songs = [song for song in songs if filters["artistid"] in song["artistid"]]
+    if method in ("AudioLibrary.GetSongs", "AudioLibrary.GetRecentlyAddedSongs"):
+        return kodi_page("songs", tubehaus.ordered(songs, params), params)
+    artists = {}
+    for song in songs:
+        aid, artist = song["artistid"][0], song["artist"][0]
+        artists.setdefault(aid, {"artistid": aid, "label": artist, "artist": artist, "thumbnail": song["thumbnail"],
+                                 "art": song["art"], "genre": song["genre"]})
+    if method == "AudioLibrary.GetArtistDetails":
+        detail = artists.get(params.get("artistid"))
+        return {"artistdetails": detail} if detail else None
+    return kodi_page("artists", tubehaus.ordered(list(artists.values()), params), params)
+
+
 def handle_jsonrpc_one(req):
+    try:
+        return _handle_jsonrpc_one(req)
+    except tubehaus.Unavailable:
+        return {"jsonrpc": "2.0", "id": req.get("id"),
+                "error": {"code": -32100, "message": "TubeHaus catalog unavailable"}}
+
+
+def _handle_jsonrpc_one(req):
     if not isinstance(req, dict):
         return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}
     rid = req.get("id")
@@ -1790,6 +1860,8 @@ def handle_jsonrpc_one(req):
             "Player.GetItem", "Player.Open", "Player.PlayPause", "Player.Stop", "Player.Seek", "Player.GoTo",
             "Player.SetAudioStream", "Player.SetSubtitle",
             "Playlist.GetPlaylists", "Playlist.GetItems", "Playlist.Clear", "Playlist.Add", "Playlist.Insert",
+            "AudioLibrary.GetAlbums", "AudioLibrary.GetSongs", "AudioLibrary.GetArtists",
+            "AudioLibrary.GetAlbumDetails", "AudioLibrary.GetSongDetails", "AudioLibrary.GetArtistDetails",
             "VideoLibrary.GetMovies", "VideoLibrary.GetMovieDetails", "VideoLibrary.GetTVShows",
             "VideoLibrary.GetTVShowDetails", "VideoLibrary.GetSeasons", "VideoLibrary.GetEpisodes", "VideoLibrary.GetEpisodeDetails",
             "VideoLibrary.GetRecentlyAddedMovies", "VideoLibrary.GetRecentlyAddedEpisodes",
@@ -1841,6 +1913,7 @@ def handle_jsonrpc_one(req):
             charts = csfd.get("charts") or []
             known = [it for tab in trakt_list_mem.copy().values() for it in tab.get("items", [])]
             known.extend(csfd.get("favs") or [])
+            vals["Library.HasContent(Music)"] = tubehaus.catalog.enabled
             vals["Library.HasContent(TVShows)"] = any(it.get("series") for it in known) or any(charts[1::2])
             vals["Library.HasContent(Movies)"] = any(not it.get("series") for it in known) or any(charts[::2])
         indexed = {k.lower(): v for k, v in vals.items()}
@@ -1867,7 +1940,9 @@ def handle_jsonrpc_one(req):
     if method == "GUI.ActivateWindow":
         win = str(params.get("window") or "").lower()
         print(f"[jsonrpc] GUI.ActivateWindow win={win!r}")
-        if "tv" in win or "pvr" in win:
+        if "music" in win and tubehaus.catalog.enabled:
+            push_tv_cmd({"action": "nav", "target": "tube"})
+        elif "tv" in win or "pvr" in win:
             push_tv_cmd({"action": "nav", "target": "iptv"})
         elif "video" in win or "movie" in win:
             push_tv_cmd({"action": "nav", "target": "play"})
@@ -1901,8 +1976,11 @@ def handle_jsonrpc_one(req):
             push_tv_cmd({"action": "search", "title": txt, "altTitle": "", "year": "", "isSeries": False, "season": 0, "episode": 0})
         return ok("OK")
 
+    audio = tv_state.get("page") == "tube" and tv_state.get("mediaType") == "audio"
+    active_id = 0 if audio else 1
+    active_type = "audio" if audio else "video"
     if method == "Player.GetActivePlayers":
-        return ok([{"playerid": 1, "playertype": "internal", "type": "video"}]) if tv_state.get("playing") else ok([])
+        return ok([{"playerid": active_id, "playertype": "internal", "type": active_type}]) if tv_state.get("playing") else ok([])
 
     if method == "Player.GetPlayers":
         return ok([{"name": "TizenAVPlay", "playerid": 1, "playsaudio": True, "playsvideo": True, "type": "internal"}])
@@ -1912,12 +1990,12 @@ def handle_jsonrpc_one(req):
         pct = (t * 100.0 / d) if d > 0 else 0.0
         result = {
             "audiostreams": [], "canrepeat": False,
-            "canseek": d > 0 and tv_state.get("page") == "play" and bool(tv_state.get("playing")), "canshuffle": False,
+            "canseek": d > 0 and tv_state.get("page") in ("play", "tube") and bool(tv_state.get("playing")), "canshuffle": False,
             "currentaudiostream": {}, "currentsubtitle": {}, "partymode": False,
-            "percentage": round(pct, 2), "playlistid": 1, "position": 0, "repeat": "off", "shuffled": False,
+            "percentage": round(pct, 2), "playlistid": active_id, "position": tv_state.get("position", 0), "repeat": "off", "shuffled": False,
             "speed": 0 if tv_state.get("paused") else (1 if tv_state.get("playing") else 0),
             "subtitleenabled": False, "subtitles": [],
-            "time": kodi_time_obj(t), "totaltime": kodi_time_obj(d), "type": "video",
+            "time": kodi_time_obj(t), "totaltime": kodi_time_obj(d), "type": active_type,
         }
         tracks = tv_state.get("tracks")
         if tv_state.get("playing") and isinstance(tracks, dict):
@@ -1955,7 +2033,7 @@ def handle_jsonrpc_one(req):
         result = {"label": title, "title": title, "file": "", "type": "unknown"}
         item = tv_state.get("item")
         if tv_state.get("playing") and isinstance(item, dict):
-            result.update({key: item[key] for key in ("id", "type", "season", "episode", "showtitle", "title") if key in item})
+            result.update({key: item[key] for key in ("id", "type", "season", "episode", "showtitle", "title", "artist", "duration", "album") if key in item})
             result["label"] = result["title"]
             year = str(item.get("year") or "")
             result["year"] = int(year) if year.isdigit() else 0
@@ -1988,7 +2066,7 @@ def handle_jsonrpc_one(req):
         val = params.get("value")
         duration = tv_state.get("duration") or 0
         current = tv_state.get("time") or 0
-        if tv_state.get("page") != "play" or not tv_state.get("playing") or duration <= 0:
+        if tv_state.get("page") not in ("play", "tube") or not tv_state.get("playing") or duration <= 0:
             return err(-32100, "This player is not seekable")
         step = val.get("step") if isinstance(val, dict) else val
         jumps = {"smallforward": 60, "smallbackward": -60, "bigforward": 300, "bigbackward": -300}
@@ -2018,7 +2096,9 @@ def handle_jsonrpc_one(req):
 
     if method == "Player.GoTo":
         to = params.get("to")
-        if to == "next":
+        if tv_state.get("page") == "tube" and to in ("next", "previous"):
+            push_tv_cmd({"action": "tube_step", "delta": 1 if to == "next" else -1})
+        elif to == "next":
             push_tv_cmd({"action": "key", "code": 39})
         elif to == "previous":
             push_tv_cmd({"action": "key", "code": 37})
@@ -2035,6 +2115,10 @@ def handle_jsonrpc_one(req):
                 if c["num"] == cid:
                     cmd = {"action": "tune", "key": c["key"]}
                     break
+        elif "albumid" in item or "songid" in item:
+            songs = tube_audio_selection(item)
+            if songs:
+                cmd = resolve_share_uri(songs[0]["file"])
         elif "movieid" in item:
             movies, _ = build_kodi_library_items()
             mid = int(item["movieid"])
@@ -2050,9 +2134,14 @@ def handle_jsonrpc_one(req):
                 selected = next((s for s in shows if s["tvshowid"] == int(item["tvshowid"])), None)
             if selected:
                 cmd = resolve_share_uri(selected["file"])
-        elif "playlistid" in item and kodi_playlist:
-            pos = max(0, min(len(kodi_playlist) - 1, int(item.get("position") or 0)))
-            cmd = resolve_share_uri(kodi_playlist[pos].get("file") or "")
+        elif "playlistid" in item:
+            playlist = kodi_audio_playlist if item.get("playlistid") == 0 else kodi_playlist
+            if playlist:
+                pos = max(0, min(len(playlist) - 1, int(item.get("position") or 0)))
+                if item.get("playlistid") == 0:
+                    cmd = tubehaus.play_queue([row["file"] for row in playlist], pos)
+                else:
+                    cmd = resolve_share_uri(playlist[pos].get("file") or "")
         if not cmd:
             return err(-32602, "Unknown library item")
         if cmd["action"] == "search":
@@ -2066,8 +2155,9 @@ def handle_jsonrpc_one(req):
 
     if method == "Playlist.GetPlaylists":
         return ok([{"playlistid": 0, "type": "audio"}, {"playlistid": 1, "type": "video"}])
+    playlist = kodi_audio_playlist if params.get("playlistid") == 0 else kodi_playlist
     if method == "Playlist.Clear":
-        kodi_playlist.clear()
+        playlist.clear()
         return ok("OK")
     if method in ("Playlist.Add", "Playlist.Insert"):
         items = params.get("item") or {}
@@ -2075,6 +2165,13 @@ def handle_jsonrpc_one(req):
         library = None
         entries = []
         for item in items:
+            if "songid" in item or "albumid" in item:
+                songs = tube_audio_selection(item)
+                if not songs or playlist is not kodi_audio_playlist:
+                    return err(-32602, "Unknown playlist item")
+                entries.extend({"file": song["file"], "label": song["label"], "type": "song",
+                                "id": song["songid"]} for song in songs)
+                continue
             if "movieid" in item or "episodeid" in item:
                 if library is None:
                     library = build_kodi_library_items()
@@ -2084,15 +2181,25 @@ def handle_jsonrpc_one(req):
                     item = find_kodi_episode(item["episodeid"], library[1]) or {}
             if not item.get("file"):
                 return err(-32602, "Unknown playlist item")
-            entries.append({"file": item["file"], "label": item.get("label") or item["file"]})
+            if playlist is kodi_audio_playlist and not item["file"].startswith(tubehaus.PLAY_ROOT + "/music/"):
+                return err(-32602, "Unknown playlist item")
+            entries.append({"file": item["file"], "label": item.get("label") or item["file"],
+                            "type": "song" if playlist is kodi_audio_playlist else "unknown"})
         if method == "Playlist.Insert":
             pos = max(0, int(params.get("position") or 0))
-            kodi_playlist[pos:pos] = entries
+            playlist[pos:pos] = entries
         else:
-            kodi_playlist.extend(entries)
+            playlist.extend(entries)
         return ok("OK")
     if method == "Playlist.GetItems":
-        return ok(kodi_page("items", [dict(x, type="unknown") for x in kodi_playlist], params))
+        return ok(kodi_page("items", [{"type": "unknown"} | x for x in playlist], params))
+
+    if method.startswith("AudioLibrary.") and tubehaus.catalog.enabled:
+        result = tube_audio_library(method, params)
+        if result is not None:
+            return ok(result)
+        if method in ("AudioLibrary.GetAlbumDetails", "AudioLibrary.GetSongDetails", "AudioLibrary.GetArtistDetails"):
+            return err(-32602, "Unknown audio item")
 
     if method in ("VideoLibrary.GetMovies", "VideoLibrary.GetRecentlyAddedMovies"):
         movies, _ = build_kodi_library_items()
@@ -2213,12 +2320,18 @@ def handle_jsonrpc_one(req):
             {"file": "tizen://dir/csfd3", "label": "ČSFD : Populární seriály"},
             {"file": "tizen://dir/iptv", "label": "IPTV : TV Stanice"},
         ]
-        return ok({"sources": srcs, "limits": {"start": 0, "end": len(srcs), "total": len(srcs)}})
+        if params.get("media") == "music":
+            srcs = [{"file": tubehaus.ROOT + "/music", "label": "TUBEHAUS : Hudba"}] if tubehaus.catalog.enabled else []
+        elif tubehaus.catalog.enabled:
+            srcs.append({"file": tubehaus.ROOT + "/video", "label": "TUBEHAUS : Videa"})
+        return ok(kodi_page("sources", srcs, params))
 
     if method == "Files.GetDirectory":
         dpath = str(params.get("directory") or "")
         files = []
-        if dpath == "tizen://dir/iptv":
+        if dpath.startswith(tubehaus.ROOT + "/"):
+            files = tubehaus.directory(dpath, kodi_image_uri)
+        elif dpath == "tizen://dir/iptv":
             for c in load_lan_channels():
                 k_logo = kodi_image_uri(c.get("logo") or "")
                 files.append({

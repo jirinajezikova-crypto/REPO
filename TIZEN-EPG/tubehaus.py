@@ -1,0 +1,302 @@
+"""Read-only TubeHaus catalog. Stream resolution stays on the paired TV bridge."""
+import base64
+import json
+import os
+import re
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import zlib
+from concurrent.futures import ThreadPoolExecutor
+
+PLAYLIST_ID = re.compile(r"[\w-]{1,128}", re.ASCII)
+MEDIA_ID = re.compile(r"[A-Za-z0-9_-]{11}")
+ROOT = "tizen://dir/tube"
+PLAY_ROOT = "tizen://tube"
+MAX_QUEUE = 500
+
+
+def media_id(*parts):
+    return (zlib.crc32("\x00".join(parts).encode()) & 0x7FFFFFFF) or 1
+
+
+def text(value, limit=200):
+    return value.strip()[:limit] if isinstance(value, str) else ""
+
+
+def timestamp(value):
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def seconds(value):
+    return min(604800, timestamp(value))
+
+
+class Unavailable(Exception):
+    pass
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+class Catalog:
+    def __init__(self, base="", auth_file=""):
+        self.base = base.rstrip("/")
+        self.auth_file = auth_file
+        self.cache = {}
+        self.songs = {}
+        self.lock = threading.Lock()
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+
+    @property
+    def enabled(self):
+        return bool(self.base and self.auth_file)
+
+    def fetch(self, path, **params):
+        now = time.monotonic()
+        endpoint = path + ("?" + urllib.parse.urlencode(params) if params else "")
+        with self.lock:
+            pair = self.cache.get(endpoint)
+        if pair and now - pair[0] < 60:
+            return pair[1]
+        try:
+            parsed = urllib.parse.urlsplit(self.base)
+            if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+                raise ValueError("Invalid TubeHaus base")
+            with open(self.auth_file, encoding="utf-8") as stream:
+                account = json.load(stream)["account"]
+            if not isinstance(account, list) or len(account) != 2 or not all(isinstance(part, str) for part in account):
+                raise ValueError("Invalid TubeHaus account file")
+            credential = base64.b64encode(":".join(account).encode()).decode()
+            request = urllib.request.Request(self.base + endpoint, headers={"Authorization": "Basic " + credential,
+                                                                            "Accept": "application/json"})
+            with self.opener.open(request, timeout=5) as response:
+                raw = response.read(4_000_001)
+            if len(raw) > 4_000_000:
+                raise ValueError("TubeHaus catalog too large")
+            result = json.loads(raw)
+            if not isinstance(result, (dict, list)):
+                raise ValueError("Invalid TubeHaus response")
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            if isinstance(exc, urllib.error.HTTPError):
+                exc.close()
+            if pair and now - pair[0] < 600:
+                return pair[1]
+            raise Unavailable("TubeHaus catalog unavailable") from exc
+        with self.lock:
+            if len(self.cache) >= 256 and endpoint not in self.cache:
+                self.cache.pop(next(iter(self.cache)))
+            self.cache[endpoint] = (time.monotonic(), result)
+        return result
+
+    def remember_songs(self, songs):
+        with self.lock:
+            now = time.monotonic()
+            for song in songs:
+                sid = song["songid"]
+                if len(self.songs) >= 12000 and sid not in self.songs:
+                    self.songs.pop(next(iter(self.songs)))
+                self.songs[sid] = (now, song)
+
+    def lookup_song(self, sid):
+        with self.lock:
+            hit = self.songs.get(sid)
+        return hit[1] if hit and time.monotonic() - hit[0] < 600 else None
+
+    def playlists(self, kind):
+        data = self.fetch("/api/p/yt/lib")
+        raw = data.get("playlists") if isinstance(data, dict) else {}
+        rows = []
+        for pid, row in (raw.items() if isinstance(raw, dict) else ()):
+            if not PLAYLIST_ID.fullmatch(pid) or not isinstance(row, dict):
+                continue
+            declared = row.get("music")
+            music = declared in (True, 1, "1", "true")
+            if declared is not None and music != (kind == "music"):
+                continue
+            rows.append({"id": pid, "albumid": media_id("tube-album", pid),
+                         "title": text(row.get("title") or row.get("name")) or "Playlist TubeHaus",
+                         "description": text(row.get("description"), 1000),
+                         "count": seconds(row.get("count")), "updated": timestamp(row.get("updated")),
+                         "first": text(row.get("first"))})
+        return sorted(rows, key=lambda row: (-row["updated"], row["title"].casefold()))
+
+    def entries(self, kind, source, pid=None):
+        if source == "playlist" and pid and PLAYLIST_ID.fullmatch(pid):
+            data = self.fetch("/api/p/yt/pl", id=pid)
+            items = data.get("items") if isinstance(data, dict) else []
+        elif kind == "music" and source in ("likes", "recent"):
+            data = self.fetch("/api/p/yt/mstate")
+            items = data.get(source) if isinstance(data, dict) else []
+        elif kind == "video" and source in ("feed", "trending"):
+            data = self.fetch("/api/p/yt/feed") if source == "feed" else self.fetch("/api/v1/trending", region="CZ")
+            items = data.get("items") if isinstance(data, dict) else data
+        else:
+            return []
+        out = []
+        seen = set()
+        for item in items if isinstance(items, list) else []:
+            if not isinstance(item, dict) or item.get("kind") or any(item.get(k) for k in ("live", "liveNow", "isUpcoming")):
+                continue
+            mid = text(item.get("id") or item.get("videoId"))
+            if not MEDIA_ID.fullmatch(mid) or mid in seen:
+                continue
+            seen.add(mid)
+            performer = item.get("artist") or item.get("author")
+            if isinstance(performer, list):
+                performer = ", ".join(text(p if isinstance(p, str) else p.get("name")) for p in performer
+                                      if isinstance(p, (str, dict)))
+            out.append({"id": mid, "title": text(item.get("title")) or mid,
+                        "artist": text(performer), "duration": seconds(item.get("len") or item.get("lengthSeconds")),
+                        "thumb": f"https://i.ytimg.com/vi/{mid}/mqdefault.jpg"})
+        return out
+
+    def albums(self):
+        return self.playlists("music")
+
+    def album_tracks(self, album):
+        return self.entries("music", "playlist", album["id"])
+
+    def collections(self, albums):
+        if not albums:
+            return []
+        # One bounded pool per cold library view; no per-track calls.
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            return list(zip(albums, pool.map(self.album_tracks, albums)))
+
+    def play(self, path):
+        match = re.fullmatch(r"tizen://tube/(music|video)/(playlist|likes|recent|feed|trending)"
+                             r"(?:/([\w-]{1,128}))?/play/([A-Za-z0-9_-]{11})", path, flags=re.ASCII)
+        if not self.enabled or not match:
+            return None
+        kind, source, pid, mid = match.groups()
+        if (source == "playlist") != bool(pid):
+            return None
+        rows = self.entries(kind, source, pid)
+        index = next((i for i, row in enumerate(rows) if row["id"] == mid), None)
+        if index is None:
+            return None
+        start = (index // MAX_QUEUE) * MAX_QUEUE
+        return {"action": "tube_play", "kind": kind,
+                "items": [track_command(row, kind, pid) for row in rows[start:start + MAX_QUEUE]],
+                "position": index - start}
+
+
+catalog = Catalog(os.environ.get("TUBEHAUS_URL", ""), os.environ.get("TUBEHAUS_AUTH_FILE", ""))
+
+
+def path_for(kind, source, pid=None, mid=None):
+    path = f"/{kind}/{source}" + ("/" + pid if pid else "")
+    return (PLAY_ROOT + path + "/play/" + mid) if mid else ROOT + path
+
+
+def uri(mid):
+    return f"https://i.ytimg.com/vi/{mid}/mqdefault.jpg" if MEDIA_ID.fullmatch(mid) else ""
+
+
+def album_object(album, image):
+    cover = image(uri(album["first"]))
+    return {"albumid": album["albumid"], "label": album["title"], "title": album["title"],
+            "albumlabel": album["title"], "artist": ["TubeHaus"], "description": album["description"],
+            "type": "album", "genre": ["TubeHaus"], "year": 0, "thumbnail": cover,
+            "art": {"thumb": cover} if cover else {}, "playcount": 0}
+
+
+def song_object(album, row, number, image):
+    cover = image(row["thumb"])
+    artist = row["artist"] or "TubeHaus"
+    return {"songid": media_id("tube-song", album["id"], row["id"]),
+            "albumid": album["albumid"], "label": row["title"], "title": row["title"],
+            "artist": [artist], "artistid": [media_id("tube-artist", artist)], "album": album["title"],
+            "duration": row["duration"], "track": number, "disc": 1, "genre": ["TubeHaus"],
+            "thumbnail": cover, "art": {"thumb": cover} if cover else {}, "playcount": 0,
+            "file": path_for("music", "playlist", album["id"], row["id"])}
+
+
+def music_rows(albums, image):
+    songs = [song_object(album, row, i, image) for album, items in catalog.collections(albums)
+             for i, row in enumerate(items, 1)]
+    catalog.remember_songs(songs)
+    return songs
+
+
+def directory(path, image):
+    match = re.fullmatch(r"tizen://dir/tube/(music|video)(?:/(playlist|likes|recent|feed|trending)"
+                         r"(?:/([\w-]{1,128}))?)?/?", path, flags=re.ASCII)
+    if not catalog.enabled or not match:
+        return []
+    kind, source, pid = match.groups()
+    if not source:
+        extras = (("likes", "Oblíbené"), ("recent", "Nedávné")) if kind == "music" else (("feed", "Odběry"), ("trending", "Trendy"))
+        folders = [{"file": path_for(kind, source), "filetype": "directory", "label": title,
+                    "type": "unknown"} for source, title in extras]
+        for album in catalog.playlists(kind):
+            folder = album_object(album, image)
+            folders.append(dict(folder, file=path_for(kind, "playlist", album["id"]), filetype="directory"))
+        return folders
+    if (source == "playlist") != bool(pid):
+        return []
+    rows = []
+    for i, row in enumerate(catalog.entries(kind, source, pid), 1):
+        cover = image(row["thumb"])
+        tag = {"file": path_for(kind, source, pid, row["id"]), "filetype": "file",
+               "type": "song" if kind == "music" else "musicvideo", "label": row["title"], "title": row["title"],
+               "artist": [row["artist"]] if row["artist"] else [], "duration": row["duration"], "track": i,
+               "thumbnail": cover, "art": {"thumb": cover} if cover else {}}
+        rows.append(tag)
+    return rows
+
+
+def pick_albums(params, albums):
+    filters = params.get("filter") or {}
+    if not isinstance(filters, dict):
+        return albums
+    albumid = params.get("albumid", filters.get("albumid"))
+    title = filters.get("album")
+    return [a for a in albums if (albumid is None or a["albumid"] == albumid)
+            and (not title or a["title"] == title)]
+
+
+def ordered(items, params):
+    sort = params.get("sort") or {}
+    key = {"title": "title", "label": "label", "album": "album", "artist": "label",
+           "track": "track", "duration": "duration"}.get(sort.get("method"))
+    if not key:
+        return items
+    return sorted(items, key=lambda item: item[key].casefold() if isinstance(item.get(key), str) else item.get(key, 0),
+                  reverse=sort.get("order") == "descending")
+
+
+def play_queue(files, position):
+    if not catalog.enabled:
+        return None
+    items, selected, sources = [], None, {}
+    start = (position // MAX_QUEUE) * MAX_QUEUE
+    for index, file in enumerate(files[start:start + MAX_QUEUE], start):
+        match = re.fullmatch(r"tizen://tube/music/(playlist|likes|recent)(?:/([\w-]{1,128}))?"
+                             r"/play/([A-Za-z0-9_-]{11})", file, flags=re.ASCII)
+        if not match:
+            continue
+        source, pid, mid = match.groups()
+        key = (source, pid)
+        if key not in sources:
+            sources[key] = {row["id"]: row for row in catalog.entries("music", source, pid)}
+        track = sources[key].get(mid)
+        if track:
+            if index == position:
+                selected = len(items)
+            items.append(track_command(track, "music", pid))
+    if selected is None:
+        return None
+    return {"action": "tube_play", "kind": "music", "items": items, "position": selected}
+
+
+def track_command(row, kind, pid):
+    return dict(row, libraryId=media_id("tube-song", pid, row["id"]) if kind == "music" and pid else 0)
