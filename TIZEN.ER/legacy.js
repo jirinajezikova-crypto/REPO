@@ -1172,6 +1172,7 @@
                 modeButton.onclick = function () { yatse.toggleMode(); paintMode(); };
                 paintMode();
                 add(pop, 'p', 'Díl seriálu se spustí automaticky jen při shodě názvu, řady a dílu.');
+                add(pop, 'button', 'TubeHaus · Hudba a videoklipy').onclick = function () { openTube(); };
             }
             function episodeMenu() {
                 modal = 'episode';
@@ -1398,8 +1399,22 @@
             }
 
             // ---- Remote & Yatse Share Handler ----
+            function openTube(cmd) {
+                try { localStorage.setItem('tubeLaunch', JSON.stringify({from:'play', cmd:cmd||null})); }
+                catch (e) { return hint('TubeHaus nelze otevřít: úložiště TV není dostupné.'); }
+                trakt.stopRemote();
+                trakt.stopDeviceAuth();
+                ptLogin.stop();
+                clearTimeout(waiting);
+                cancel();
+                quiet();
+                if(playing)stop();
+                location.replace('tube.html');
+            }
+
             function runRemoteCmd(cmd) {
                 if (!cmd || !cmd.action) return;
+                if (cmd.action === 'tube_play' || (cmd.action === 'nav' && cmd.target === 'tube')) return openTube(cmd);
                 if (cmd.action === 'key') {
                     handleKey(cmd.code, false, null);
                     if (typeof trakt !== 'undefined' && trakt.pushState) trakt.pushState();

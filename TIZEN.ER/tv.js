@@ -98,6 +98,7 @@ function sources(){
     node(dialog,'button','Trakt.tv účet'+trUser).onclick=function(){closeMenu();openTraktSetup()};
     node(dialog,'button','Nápověda').onclick=helpTV;
     node(dialog,'button','Přejít do PLAY.ER').onclick=function(){openPlayer('')};
+    node(dialog,'button','TubeHaus · Hudba a videoklipy').onclick=function(){openTube()};
     node(dialog,'label','Vlastní URL playlistu (M3U / M3U8)','urlSep');
     var input=node(dialog,'input');input.placeholder=lanPl||urls[0];input.value=load('custom','')||source;
     node(dialog,'button','Uložit a načíst playlist').onclick=function(){var u=input.value.trim();if(!/^https?:\/\//i.test(u))return notice('Zadej adresu začínající http:// nebo https://');save('custom',u);closeMenu();fetchList(u,true)};
@@ -142,6 +143,17 @@ function openRemoteInPlayer(cmd){
     clearTimeout(jt);clearTimeout(ot);
     if(playing)cleanup();
     location.replace('play.html#remote=1');
+}
+function openTube(cmd){
+    if(swapping)return;
+    var v=current();
+    save('tvBookmark',{key:v?v.key:'',group:groups[group]});
+    save('tubeLaunch',{from:'iptv',cmd:cmd||null});
+    swapping=true;
+    if(typeof trakt!=='undefined'&&trakt.stopRemote)trakt.stopRemote();
+    clearTimeout(jt);clearTimeout(ot);
+    if(playing)cleanup();
+    location.replace('tube.html');
 }
 function liveData(){
     var v=current(),a=v?programs(v):[],now=Date.now()/1000;
@@ -711,6 +723,7 @@ if(typeof trakt!=='undefined'&&trakt.startRemote){
                 return;
             }
             if(cmd.action==='search'||cmd.action==='play_url'){return openRemoteInPlayer(cmd)}
+            if(cmd.action==='tube_play'||(cmd.action==='nav'&&cmd.target==='tube')){return openTube(cmd)}
             if(cmd.action==='nav'&&cmd.target==='play'){return openPlayer('')}
             if(cmd.action==='notice'&&cmd.text){notice(cmd.text)}
         }

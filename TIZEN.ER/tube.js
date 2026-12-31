@@ -1,0 +1,383 @@
+'use strict';
+(function () {
+    var d = document, w = window, av = w.webapis && w.webapis.avplay;
+    function el(id) { return d.getElementById(id); }
+    function put(id, value) { el(id).textContent = value || ''; }
+    function show(id, value) { el(id).style.display = value ? 'block' : 'none'; }
+    function read(key, fallback) {
+        try { return JSON.parse(localStorage.getItem(key) || 'null') || fallback; }
+        catch (e) { return fallback; }
+    }
+    var lan = trakt.getLanBase(), root = 'tizen://dir/tube/', idPattern = /^[A-Za-z0-9_-]{11}$/;
+    var cfg = read('tubeBridge', {}), launch = read('tubeLaunch', {}), returnTo = launch.from === 'play' ? 'play' : 'iptv';
+    try { localStorage.removeItem('tubeLaunch'); } catch (e) {}
+    var kind = launch.cmd && launch.cmd.kind === 'video' ? 'video' : 'music';
+    var folders = [], rows = [], pointer = 0, directory = root + kind, generation = 0, rpcId = 0;
+    var queue = [], position = -1, playing = false, ready = false, paused = false, wantPause = false;
+    var serial = 0, request = null, timeout = 0, source = null, offset = 0, duration = 0;
+    var settings = false, pending = null, leaving = false, hudTimer = 0;
+    var address = lan.replace(/:\d+\/?$/, '').replace(/\/+$/, '') + ':58081';
+
+    function xhr(method, url, body, limit, cb) {
+        var x = new XMLHttpRequest();
+        function finish(data) {
+            x.onload = x.onerror = x.ontimeout = null;
+            cb(data, x.status);
+        }
+        try {
+            x.open(method, url, true);
+            x.timeout = limit;
+            if (body) x.setRequestHeader('Content-Type', 'application/json');
+            x.onload = function () {
+                var value = null;
+                try { value = JSON.parse(x.responseText); } catch (e) {}
+                finish(value);
+            };
+            x.onerror = x.ontimeout = function () { finish(null); };
+            x.send(body ? JSON.stringify(body) : null);
+        } catch (e) { setTimeout(function () { finish(null); }, 0); }
+        return x;
+    }
+
+    function rpc(method, params, done) {
+        return xhr('POST', lan + '/jsonrpc', {jsonrpc: '2.0', id: ++rpcId, method: method, params: params}, 15000,
+            function (res) { done(res && !res.error ? res.result : null); });
+    }
+
+    function draw() {
+        el('music').className = kind === 'music' ? 'active' : '';
+        el('video').className = kind === 'video' ? 'active' : '';
+        el('rows').textContent = '';
+        var start = Math.floor(pointer / 7) * 7;
+        rows.slice(start, start + 7).forEach(function (row, i) {
+            var div = d.createElement('div');
+            div.className = start + i === pointer ? 'active' : '';
+            div.textContent = (row.filetype === 'directory' ? '›  ' : '▶  ') + row.label;
+            div.onclick = function () { pointer = start + i; select(); };
+            el('rows').appendChild(div);
+        });
+    }
+
+    function browse(path, selected) {
+        var token = ++generation;
+        directory = path;
+        rows = [];
+        pointer = 0;
+        put('status', 'Načítám TubeHaus…');
+        draw();
+        rpc('Files.GetDirectory', {media: kind === 'music' ? 'music' : 'video', directory: path}, function (res) {
+            if (token !== generation) return;
+            rows = res && res.files || [];
+            pointer = Math.min(selected || 0, Math.max(0, rows.length - 1));
+            put('status', !res ? 'Katalog TubeHaus neodpovídá.' : !rows.length ? 'Žádné položky. Zkontroluj nastavení TubeHaus na serveru.' :
+                (folders.length ? folders[folders.length - 1].title : 'Seznamy TubeHaus') + '  ·  ' + rows.length);
+            draw();
+        });
+    }
+
+    function switchKind(next) {
+        if (next !== kind) kind = next;
+        folders = [];
+        browse(root + kind, 0);
+    }
+
+    function select() {
+        var row = rows[pointer];
+        if (!row) return browse(directory, pointer);
+        if (row.filetype === 'directory') {
+            folders.push({path: directory, pointer: pointer, title: row.label});
+            browse(row.file, 0);
+        } else {
+            var token = generation;
+            put('status', 'Načítám přehrávání…');
+            rpc('Player.Open', {item: {file: row.file}}, function (ok) {
+                if (!ok && token === generation && !playing) put('status', 'Položku nelze otevřít.');
+            });
+        }
+    }
+
+    function openSetup() {
+        settings = true;
+        el('bridgeAddress').value = cfg.address || address;
+        el('bridgeCode').value = cfg.code || '';
+        put('setupStatus', '');
+        show('browser', false);
+        show('setup', true);
+        el('bridgeCode').focus();
+    }
+
+    function closeSetup() {
+        settings = false;
+        show('setup', false);
+        show('browser', !playing);
+    }
+
+    el('apply').onclick = function () {
+        var next = {address: el('bridgeAddress').value.trim(), code: el('bridgeCode').value.trim()};
+        if (!tubeMedia.bridgeBase(next.address, next.code)) return put('setupStatus', 'Zkontroluj adresu a párovací klíč.');
+        try { localStorage.setItem('tubeBridge', JSON.stringify(next)); }
+        catch (e) { return put('setupStatus', 'Nastavení nelze uložit.'); }
+        cfg = next;
+        el('bridgeCode').value = '';
+        closeSetup();
+        if (pending) {
+            var cmd = pending;
+            pending = null;
+            playCommand(cmd);
+        }
+    };
+
+    function clearPlayer() {
+        serial++;
+        clearTimeout(timeout);
+        clearTimeout(hudTimer);
+        if (request) {
+            request.onload = request.onerror = request.ontimeout = null;
+            try { request.abort(); } catch (e) {}
+            request = null;
+        }
+        if (av && source) {
+            try { av.stop(); } catch (e) {}
+            try { av.close(); } catch (e) {}
+        }
+        ready = false;
+        source = null;
+        show('avplayer', false);
+        show('stage', false);
+        show('hud', false);
+    }
+
+    function stop(message) {
+        clearPlayer();
+        playing = false;
+        paused = false;
+        position = -1;
+        show('browser', !settings);
+        if (message) put('status', message);
+        trakt.pushState();
+    }
+
+    function currentTime() {
+        if (!ready || !av) return offset;
+        try { return Math.max(0, offset + av.getCurrentTime() / 1000); }
+        catch (e) { return offset; }
+    }
+
+    function clock(sec) {
+        sec = Math.floor(sec || 0);
+        return Math.floor(sec / 60) + ':' + ('0' + (sec % 60)).slice(-2);
+    }
+
+    function paintPlayer() {
+        var row = queue[position];
+        if (!row || !playing) return;
+        put('now', !ready ? 'Načítám…' : (paused ? 'Ⅱ ' : '') + row.title);
+        put('time', clock(currentTime()) + (duration ? ' / ' + clock(duration) : ''));
+        el('progress').value = duration ? Math.min(100, currentTime() * 100 / duration) : 0;
+    }
+
+    function reveal() {
+        show('hud', true);
+        paintPlayer();
+        clearTimeout(hudTimer);
+        if (kind === 'video' && ready && !paused) hudTimer = setTimeout(function () { show('hud', false); }, 5000);
+    }
+
+    function setPaused(value) {
+        wantPause = value;
+        if (!ready || !av) return;
+        try {
+            if (wantPause !== paused) {
+                if (wantPause) av.pause();
+                else av.play();
+                paused = wantPause;
+            }
+        } catch (e) {}
+        reveal();
+        trakt.pushState();
+    }
+
+    function begin(index, start, pause) {
+        clearPlayer();
+        var row = queue[index], base = tubeMedia.bridgeBase(cfg.address, cfg.code);
+        if (!row || !idPattern.test(row.id) || !base || !av) return stop('Přehrávání vyžaduje Samsung AVPlay a spárovaný most.');
+        var token = serial;
+        position = index;
+        duration = row.duration || 0;
+        offset = start;
+        playing = true;
+        paused = false;
+        wantPause = pause;
+        show('browser', false);
+        show('stage', true);
+        put('title', row.title);
+        put('artist', row.artist);
+        el('cover').src = 'https://i.ytimg.com/vi/' + row.id + '/mqdefault.jpg';
+        show('cover', true);
+        reveal();
+        function fail(status) {
+            if (token !== serial) return;
+            var denied = status === 401 || status === 403;
+            stop(denied ? 'Most TV odmítl spojení. Zkontroluj IP televizoru a párovací klíč.' :
+                'Stream není dostupný nebo nemá podporovaný formát.');
+        }
+        timeout = setTimeout(fail, 45000);
+        request = xhr('GET', base + '/api/v1/videos/' + row.id + '?local=true&fast=1', null, 18000,
+            function (info, status) {
+                if (token !== serial) return;
+                request = null;
+                var format = status === 200 && info ? tubeMedia.selectFormat(info, kind) : null;
+                if (!format) return fail(status);
+                source = format;
+                duration = Number(info.lengthSeconds) || duration;
+                try {
+                    av.open(base + source.path + (source.joined ? '?start=' + start : ''));
+                    if (kind === 'video') {
+                        av.setDisplayRect(0, 0, 1920, 1080);
+                        show('avplayer', true);
+                    }
+                    av.setListener({
+                        onstreamcompleted: function () { setTimeout(function () {
+                            if (token === serial) step(1, true);
+                        }, 0); },
+                        onerror: function () { setTimeout(fail, 0); }
+                    });
+                    av.prepareAsync(function () {
+                        if (token !== serial) return;
+                        try {
+                            av.play();
+                            if (!source.joined) {
+                                offset = 0;
+                                if (start) av.seekTo(start * 1000);
+                            }
+                            clearTimeout(timeout);
+                            ready = true;
+                            show('stage', kind === 'music');
+                            setPaused(wantPause);
+                        } catch (e) { fail(); }
+                    }, fail);
+                } catch (e) { fail(); }
+            });
+    }
+
+    function step(delta, end) {
+        var newPosition = position + delta;
+        if (newPosition >= 0 && newPosition < queue.length) begin(newPosition, 0, false);
+        else if (end) stop('Konec seznamu.');
+    }
+
+    function seek(seconds) {
+        if (!playing) return;
+        var target = Math.max(0, Math.floor(seconds || 0));
+        if (duration) target = Math.min(target, Math.max(0, duration - 1));
+        if (ready && source && !source.joined) {
+            try { av.seekTo(target * 1000, function () { reveal(); trakt.pushState(); }, function () {}); }
+            catch (e) {}
+        } else begin(position, target, wantPause);
+    }
+
+    function playCommand(cmd) {
+        if (!Array.isArray(cmd.items) || cmd.items.length > 500 || !cmd.items[cmd.position] ||
+            !cmd.items.every(function (row) { return row && idPattern.test(row.id); }) ||
+            (cmd.kind !== 'music' && cmd.kind !== 'video')) return;
+        if (!tubeMedia.bridgeBase(cfg.address, cfg.code)) {
+            pending = cmd;
+            if (!settings) openSetup();
+            return;
+        }
+        if (settings) closeSetup();
+        if (cmd.kind !== kind) switchKind(cmd.kind);
+        queue = cmd.items;
+        begin(cmd.position, 0, false);
+    }
+
+    function leave(page, cmd) {
+        if (leaving) return;
+        leaving = true;
+        trakt.stopRemote();
+        clearPlayer();
+        var dest = page === 'play' ? 'play.html' : 'index.html';
+        if (cmd && (cmd.action === 'tune' || cmd.action === 'search' || cmd.action === 'play_url')) {
+            var key = cmd.action === 'tune' ? 'remoteTune' : 'remoteLaunch';
+            try { localStorage.setItem(key, JSON.stringify(cmd)); }
+            catch (e) {}
+            dest += '#remote=1';
+        }
+        location.replace(dest);
+    }
+
+    function key(code) {
+        var back = code === 27 || code === 10009 || code === 461;
+        if (settings) {
+            if (back) { pending = null; closeSetup(); }
+            var controls = [el('bridgeAddress'), el('bridgeCode'), el('apply')];
+            if (code === 38 || code === 40) controls[(controls.indexOf(d.activeElement) + (code === 38 ? 2 : 1)) % 3].focus();
+            if (code === 13 && d.activeElement === el('apply')) el('apply').click();
+            return;
+        }
+        if (playing) {
+            if (back || code === 413) return stop('');
+            if (code === 19 || code === 415 || code === 13 || code === 10252) return setPaused(code === 19 || (code !== 415 && !wantPause));
+            if (code === 37 || code === 39 || code === 412 || code === 417) return seek(currentTime() + (code === 37 || code === 412 ? -15 : 15));
+            if (code === 38 || code === 40 || code === 427 || code === 428) return step(code === 38 || code === 428 ? -1 : 1, false);
+            if (code === 457) return reveal();
+            return;
+        }
+        if (back) {
+            if (!folders.length) return leave(returnTo);
+            var previous = folders.pop();
+            return browse(previous.path, previous.pointer);
+        }
+        if (code === 403 || code === 37 || code === 39) return switchKind(kind === 'music' ? 'video' : 'music');
+        if (code === 404) return openSetup();
+        if (code === 13 || code === 415) return select();
+        if (code === 38 || code === 40 || code === 427 || code === 428) {
+            pointer = Math.max(0, Math.min(rows.length - 1, pointer + (code === 38 ? -1 : code === 40 ? 1 : code === 427 ? 7 : -7)));
+            draw();
+        }
+    }
+
+    function onCommand(cmd) {
+        if (!cmd) return;
+        if (cmd.action === 'key') return key(cmd.code);
+        if (cmd.action === 'tube_play') return playCommand(cmd);
+        if (cmd.action === 'tube_step' && playing) {
+            if (typeof cmd.position === 'number' && queue[cmd.position]) return begin(cmd.position, 0, false);
+            return step(cmd.delta, false);
+        }
+        if (cmd.action === 'seek_pct' && playing) return seek(duration * cmd.pct / 100);
+        if (cmd.action === 'seek_sec' && playing) return seek(cmd.sec);
+        if (cmd.action === 'seek_delta' && playing) return seek(currentTime() + cmd.sec);
+        if (cmd.action === 'tune') return leave('iptv', cmd);
+        if (cmd.action === 'search' || cmd.action === 'play_url') return leave('play', cmd);
+        if (cmd.action === 'nav' && (cmd.target === 'play' || cmd.target === 'iptv')) return leave(cmd.target);
+        if (cmd.action === 'nav' && cmd.target === 'tube' && !playing) return switchKind('music');
+        if (cmd.action === 'notice' && !playing) put('status', cmd.text);
+    }
+
+    d.addEventListener('keydown', function (e) {
+        var code = e.keyCode;
+        if (settings && d.activeElement.tagName === 'INPUT' && [27,38,40,461,10009].indexOf(code) === -1) return;
+        e.preventDefault();
+        if (!e.repeat || [37,38,39,40,427,428].indexOf(code) !== -1) key(code);
+    });
+    d.addEventListener('visibilitychange', function () { if (d.hidden && playing) stop(''); });
+    ['ColorF0Red','ColorF1Green','ChannelUp','ChannelDown','MediaPlay','MediaPause','MediaPlayPause',
+        'MediaStop','MediaRewind','MediaFastForward','Info'].forEach(function (name) {
+        try { w.tizen.tvinputdevice.registerKey(name); } catch (e) {}
+    });
+    el('music').onclick = function () { switchKind('music'); };
+    el('video').onclick = function () { switchKind('video'); };
+    setInterval(paintPlayer, 1000);
+    trakt.startRemote({syncTrakt: false, onCmd: onCommand, getState: function () {
+        var row = queue[position], item = ready && row ? {
+            type: kind === 'music' ? 'song' : 'musicvideo', id: row.libraryId || 0, title: row.title,
+            artist: row.artist ? [row.artist] : [], thumb: row.thumb || '', duration: duration
+        } : null;
+        return {page: 'tube', mediaType: kind === 'music' ? 'audio' : 'video', playing: ready && playing,
+            paused: paused, time: Math.round(currentTime()), position: position, duration: duration,
+            title: item && item.title || '', item: item, show: '', channel: '', channelKey: ''};
+    }});
+    browse(directory, 0);
+    if (launch.cmd) onCommand(launch.cmd);
+}());

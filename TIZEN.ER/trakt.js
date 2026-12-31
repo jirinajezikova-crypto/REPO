@@ -930,7 +930,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(se
         if (!base) return;
         remOpts = opts;
         remRunning = true;
-        syncSessionToServer();
+        if (opts.syncTrakt !== false) syncSessionToServer();
         pushState();
         remStateTimer = setInterval(pushState, 3000);
 
@@ -1206,6 +1206,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(se
 
         return {
             getAppCfg: getAppCfg,
+            getLanBase: getLanBase,
             saveAppCfg: saveAppCfg,
             loadLanConfig: loadLanConfig,
             getAuth: getAuth,

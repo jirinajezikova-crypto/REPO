@@ -1,0 +1,110 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const test = require('node:test');
+const vm = require('node:vm');
+
+const audio = {type: 'audio/mp4; codecs="mp4a.40.2"', itag: '140', url: '/media/aaaaaaaaaaaaaaaaaaaaaaaa'};
+const separateVideo = {type: 'video/mp4; codecs="avc1.64001F"', qualityLabel: '720p', url: '/media/bbbbbbbbbbbbbbbbbbbbbbbb'};
+const progressive = {type: 'video/mp4; codecs="avc1.64001F, mp4a.40.2"', itag: 22, qualityLabel: '720p', url: '/media/cccccccccccccccccccccccc'};
+
+function load(context, file) {
+    vm.runInContext(fs.readFileSync(require.resolve('../' + file), 'utf8'), context);
+}
+
+test('music stays audio even when TubeHaus also returns video representations', () => {
+    const ctx = vm.createContext({});
+    load(ctx, 'tube-media.js');
+    const info = {adaptiveFormats: [audio, separateVideo], formatStreams: [progressive]};
+    assert.equal(ctx.tubeMedia.selectFormat(info, 'music').path, audio.url + '/audio.ts');
+    assert.equal(ctx.tubeMedia.selectFormat(info, 'video').path, progressive.url);
+    assert.match(ctx.tubeMedia.selectFormat({adaptiveFormats: [audio, separateVideo]}, 'video').path, /^\/join\//);
+    assert.equal(ctx.tubeMedia.selectFormat({formatStreams: [progressive]}, 'music'), null);
+    assert.equal(ctx.tubeMedia.selectFormat({adaptiveFormats: [{...audio, url: '//other-host/file'}]}, 'music'), null);
+    assert.equal(ctx.tubeMedia.bridgeBase('http://example.test:58081/path', 'local-key'), '');
+    assert.equal(ctx.tubeMedia.bridgeBase('http://example.test:58081', '../bad'), '');
+});
+
+function screen({paired = true} = {}) {
+    const nodes = new Map(), requests = [], played = [], redirects = [], listeners = {};
+    function element() {
+        return {style: {}, value: '', textContent: '', appendChild() {}, focus() {}, tagName: 'DIV'};
+    }
+    const storage = new Map(paired ? [['tubeBridge', JSON.stringify({address: 'http://bridge.invalid:58081', code: 'fictional-code'})]] : []);
+    const d = {getElementById(id) {
+        if (!nodes.has(id)) nodes.set(id, element());
+        return nodes.get(id);
+    }, createElement: element, addEventListener(name, callback) { listeners[name] = callback; }};
+    function Xhr() {
+        this.open = (method, url) => { this.method = method; this.url = url; };
+        this.setRequestHeader = () => {};
+        this.abort = () => {};
+        this.send = body => { requests.push({x: this, body: body ? JSON.parse(body) : null}); };
+    }
+    const av = {
+        open(url) { played.push(url); }, setListener() {}, setDisplayRect() {},
+        prepareAsync(done) { done(); }, play() {}, pause() {}, stop() {}, close() {}, getCurrentTime() { return 30000; },
+        seekTo(_ms, done) { if (done) done(); },
+    };
+    let remote;
+    const ctx = vm.createContext({
+        document: d, window: {webapis: {avplay: av}},
+        trakt: {getLanBase: () => 'http://epg.invalid:58082',
+            startRemote(opts) { remote = opts; }, stopRemote() {}, pushState() {}},
+        localStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value),
+            removeItem: key => storage.delete(key)},
+        location: {replace: url => redirects.push(url)}, XMLHttpRequest: Xhr,
+        setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1,
+    });
+    load(ctx, 'tube-media.js');
+    load(ctx, 'tube.js');
+    return {nodes, played, redirects, requests, remote, storage, respond(data, request = requests.at(-1)) {
+        request.x.status = 200;
+        request.x.responseText = JSON.stringify(data);
+        request.x.onload();
+    }};
+}
+
+const items = [
+    {id: 'abcdefghi01', title: 'One', artist: 'Artist', libraryId: 11, duration: 100},
+    {id: 'abcdefghi02', title: 'Two', artist: 'Artist', libraryId: 22, duration: 180},
+];
+
+test('TV handles Yatse music queue, reports audio player state and advances', () => {
+    const tv = screen();
+    assert.equal(tv.requests[0].body.params.directory, 'tizen://dir/tube/music');
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 0});
+    tv.respond({adaptiveFormats: [audio, separateVideo], lengthSeconds: 100});
+    assert.match(tv.played[0], /\/audio\.ts\?start=0$/);
+    assert.equal(tv.remote.getState().mediaType, 'audio');
+    assert.equal(tv.remote.getState().item.id, 11);
+    tv.remote.onCmd({action: 'tube_step', delta: 1});
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 180});
+    assert.equal(tv.remote.getState().item.title, 'Two');
+    tv.remote.onCmd({action: 'seek_delta', sec: 15});
+    tv.respond({adaptiveFormats: [audio]});
+    assert.match(tv.played.at(-1), /\?start=45$/);
+});
+
+test('video queue switches section and requests a video stream', () => {
+    const tv = screen();
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 1});
+    assert.equal(tv.requests[1].body.params.directory, 'tizen://dir/tube/video');
+    tv.respond({adaptiveFormats: [audio], formatStreams: [progressive]});
+    assert.match(tv.played[0], /\/media\/c+$/);
+    assert.equal(tv.remote.getState().item.type, 'musicvideo');
+    assert.equal(tv.remote.getState().mediaType, 'video');
+    tv.remote.onCmd({action: 'nav', target: 'play'});
+    assert.deepEqual(tv.redirects, ['play.html']);
+});
+
+test('an unpaired TV prompts locally and never calls the bridge before saving its pairing', () => {
+    const tv = screen({paired: false});
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 0});
+    assert.equal(tv.requests.length, 1);
+    assert.equal(tv.nodes.get('setup').style.display, 'block');
+    tv.nodes.get('bridgeCode').value = 'fictional-code';
+    tv.nodes.get('apply').onclick();
+    assert.equal(tv.requests.at(-1).x.method, 'GET');
+    assert.match(tv.requests.at(-1).x.url, /\/api\/v1\/videos\/abcdefghi01\?/);
+});

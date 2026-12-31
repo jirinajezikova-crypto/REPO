@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=1280">
+<title>TubeHaus · TIZEN.ER</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0c1622;color:#f6fafc;font:23px Arial,sans-serif}
+main,#stage,#setup{width:1280px;height:720px;padding:36px 50px}
+header{height:64px;font-size:31px;color:#50e6bf;font-weight:bold}
+nav{margin-bottom:12px}nav span{display:inline-block;padding:9px 20px;margin-right:12px;background:#162535;border-radius:6px}
+nav .active{background:#ff9b43;color:#0c1622}
+#status,#artist,#time{color:#b8cada}#status{height:48px;padding:9px 0}
+#rows{height:408px}#rows div{height:52px;margin-bottom:6px;background:#162535;border-radius:7px;padding:12px 18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#rows .active{background:#ff9b43;color:#101721}footer{padding-top:14px;color:#b8cada;font-size:17px}
+#setup,#stage,object,#hud{display:none}object{position:absolute;left:0;top:0;width:100%;height:100%}
+#stage{position:absolute;left:0;top:0;background:#0c1622 url('icon.png') no-repeat 50px 85px;padding-top:240px}
+#cover{display:none;position:absolute;top:94px;left:50px;width:230px;max-height:140px;border-radius:6px}
+#hud{position:absolute;left:0;right:0;bottom:0;background:rgba(12,22,34,.92);padding:22px 50px}
+#hud progress{width:850px;height:18px;margin-right:20px}#now{padding-bottom:10px}
+#setup label,#setup button,#setup input{display:block;margin:12px 0}#setup input,#setup button{padding:12px;font:23px Arial;color:#fff;background:#162535;border:2px solid transparent;border-radius:7px}
+#setup input{width:690px}#setup input:focus,#setup button:focus{border-color:#ff9b43;outline:0}
+</style>
+<script src="$WEBAPIS/webapis/webapis.js"></script>
+</head>
+<body>
+<main id="browser">
+  <header>TubeHaus · TIZEN.ER</header>
+  <nav><span id="music">Hudba</span><span id="video">Videoklipy</span></nav>
+  <div id="status" role="status"></div><div id="rows"></div>
+  <footer>[ ↑ ↓ ] VÝBĚR　 [ ← → / ČERVENÉ ] HUDBA / VIDEOKLIPY　 [ OK ] OTEVŘÍT　 [ CH ± ] STRÁNKA　 [ ZELENÉ ] MOST　 [ ZPĚT ] NÁVRAT</footer>
+</main>
+<section id="setup">
+  <header>Most TubeHaus</header>
+  <label for="bridgeAddress">Adresa mostu ZMRD-TV na domácí síti</label>
+  <input id="bridgeAddress" type="url" autocomplete="off" spellcheck="false">
+  <label for="bridgeCode">Stávající párovací klíč TV pro most ZMRD-TV</label>
+  <input id="bridgeCode" type="password" autocomplete="off" maxlength="128">
+  <button id="apply" type="button">Uložit na této TV</button>
+  <p id="setupStatus" role="status"></p>
+  <footer>[ ↑ ↓ ] POLE　 [ OK ] ULOŽIT　 [ ZPĚT ] ZAVŘÍT</footer>
+</section>
+<object id="avplayer" type="application/avplayer"></object>
+<section id="stage"><img id="cover" alt=""><h1 id="title"></h1><p id="artist"></p></section>
+<div id="hud"><div id="now"></div><progress id="progress" max="100" value="0"></progress><span id="time"></span>
+<footer>[ OK ] PAUZA / HRÁT　 [ ← → ] POSUN 15 S　 [ ↑ ↓ ] PŘEDCHOZÍ / DALŠÍ　 [ ZPĚT ] ZASTAVIT</footer></div>
+<script src="lan.js"></script><script src="trakt.js"></script><script src="tube-media.js"></script><script src="tube.js"></script>
+</body>
+</html>

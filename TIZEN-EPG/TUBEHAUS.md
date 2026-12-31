@@ -1,0 +1,28 @@
+<!-- coderabbit-ai-generated:v1 -->
+
+# TubeHaus v TIZEN.ER a Yatse
+
+Hudba a videoklipy mají oddělené seznamy i přehrávače. Pro ovládání stačí jeden existující hostitel Kodi v Yatse. Samostatná aplikace ZMRD.TV může na TV zůstat, pro přehrávání přes tento hostitel otevřete aktualizovanou aplikaci TIZEN.ER. Soubory `ZMRD.TV-1.0.5.wgt` a `ZMRD-TV.zip` zůstávají původní.
+
+## Server
+
+Aktualizujte službu `TIZEN-EPG`. Používá dva různé cíle:
+
+| Připojení | K čemu slouží | Příklad |
+| --- | --- | --- |
+| TIZEN-EPG → TubeHaus | Načtení seznamů s existujícím účtem TubeHaus | `http://zmrd-haus:3010` na společné síti Docker |
+| TV → most ZMRD-TV | Přehrávání streamu v Samsung AVPlay | `http://192.168.200.100:58081` |
+
+1. Nastavte v prostředí nebo v `TIZEN-EPG/.env` hodnoty `TUBEHAUS_URL` a `TUBEHAUS_AUTH_FILE`. První musí označovat přímo službu TubeHaus dostupnou z kontejneru EPG. Druhá je cesta k souboru **uvnitř** kontejneru, například `/app/data/.tubehaus-account.json`.
+2. Do místního souboru `TIZEN-EPG/DATA/.tubehaus-account.json` uložte JSON s polem `account` se dvěma prvky: existujícím jménem a heslem TubeHaus. Soubor je ignorovaný v Gitu. Zpřístupněte jej pro čtení uživateli kontejneru EPG (UID 65534) a nezpřístupňujte jej jako veřejný soubor.
+3. Vytvořte nový kontejner EPG s aktualizovaným Compose, aby převzal příslušné proměnné a nový modul. Most ZMRD-TV na portu 58081 se nemění; pořád přijímá přehrávání jen od své spárované TV.
+4. Nechte hostitel Yatse a oba mosty v důvěryhodné síti. Povolením katalogu zpřístupníte názvy svých seznamů klientům, kteří se v LAN dostanou k rozhraní Kodi služby EPG. Bez obou nastavených proměnných se zdroje TubeHaus v Yatse nezobrazí.
+
+## TV a Yatse
+
+1. Aktualizujte balíček TIZEN.ER. Na TV otevřete **PLAY.ER → Nastavení → TubeHaus · Hudba a videoklipy** nebo **IPTV.ER → zelené tlačítko → TubeHaus · Hudba a videoklipy**.
+2. Zeleným tlačítkem na obrazovce TubeHaus otevřete nastavení mostu a uložte jeho adresu a existující párovací klíč. Při prvním přehrávání je možné klíč zadat i z výzvy na TV. Klíč se ukládá lokálně na TV a neodesílá se Yatse.
+3. V Yatse znovu načtěte knihovnu existujícího hostitele. V **Hudba → Alba** najdete hudební playlisty jako kolekce skladeb. V **Soubory → TUBEHAUS : Hudba** jsou navíc oblíbené a nedávno přehrávané skladby. **TUBEHAUS : Videa** v Souborech obsahuje video playlisty, odběry a trendy.
+4. Zkuste spustit druhou skladbu playlistu a přeskočit na další. Pak spusťte videoklip a ověřte, že se zobrazí obraz. V obou režimech ověřte hlasitost, pauzu a návrat na seznam. Na TV mezi hudbou a klipy přepínají vlevo/vpravo nebo červené tlačítko.
+
+Výchozí chování při výběru skladby nebo videoklipu z playlistu je přehrát vybranou položku a pokračovat v seznamu. Fronty Hudby a Videa v Yatse jsou nezávislé.

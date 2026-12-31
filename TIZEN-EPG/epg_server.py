@@ -1252,6 +1252,9 @@ def dispatch_kodi_action_or_button(name):
     if low in VOLUME_ACTIONS:
         queue_audio(*VOLUME_ACTIONS[low])
         return True
+    if tv_state.get("page") == "tube" and low in ("skipnext", "next", "skipplus", "skipprevious", "previous", "skipminus"):
+        push_tv_cmd({"action": "tube_step", "delta": -1 if low in ("skipprevious", "previous", "skipminus") else 1})
+        return True
     if low in KEY_NAME_TO_CODE:
         push_tv_cmd({"action": "key", "code": KEY_NAME_TO_CODE[low]})
         return True
@@ -1283,6 +1286,7 @@ def update_tv_state(state):
             seq = 0
         state.setdefault("item", None)
         state.setdefault("tracks", {})
+        state.setdefault("position", 0)
         for key, cls in (("volume", int), ("muted", bool)):
             if key not in state:
                 continue
@@ -2098,6 +2102,8 @@ def _handle_jsonrpc_one(req):
         to = params.get("to")
         if tv_state.get("page") == "tube" and to in ("next", "previous"):
             push_tv_cmd({"action": "tube_step", "delta": 1 if to == "next" else -1})
+        elif tv_state.get("page") == "tube" and type(to) is int and to >= 0:
+            push_tv_cmd({"action": "tube_step", "position": to})
         elif to == "next":
             push_tv_cmd({"action": "key", "code": 39})
         elif to == "previous":
