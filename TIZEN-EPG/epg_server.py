@@ -1649,19 +1649,33 @@ pvr_id_lock = threading.Lock()
 PVR_ID_FILE = "pvr-channel-ids.json"
 
 
+def file_fingerprint(path):
+    try:
+        info = os.stat(path)
+        return info.st_ino, info.st_mtime_ns, info.st_size
+    except FileNotFoundError:
+        return None
+
+
+@lru_cache(maxsize=4)
+def pvr_id_registry(path, fingerprint):
+    if fingerprint is None:
+        return {}
+    with open(path, "r", encoding="utf-8") as stream:
+        ids = json.load(stream)
+    if (not isinstance(ids, dict) or any(not isinstance(key, str) or type(value) is not int or
+                                         not 0 < value < 1 << 31 for key, value in ids.items()) or
+            len(set(ids.values())) != len(ids)):
+        raise ValueError("invalid PVR station ID registry")
+    return ids
+
+
 def pvr_channels(channels):
     if not channels:
         return []
     with pvr_id_lock:
-        try:
-            with open(os.path.join(DATA_DIR, PVR_ID_FILE), "r", encoding="utf-8") as stream:
-                ids = json.load(stream)
-        except FileNotFoundError:
-            ids = {}
-        if (not isinstance(ids, dict) or any(type(value) is not int or not 0 < value < 1 << 31
-                                             for value in ids.values()) or
-                len(set(ids.values())) != len(ids)):
-            raise ValueError("invalid PVR station ID registry")
+        path = os.path.join(DATA_DIR, PVR_ID_FILE)
+        ids = pvr_id_registry(path, file_fingerprint(path)).copy()
         next_id = max(ids.values(), default=0) + 1
         dirty = False
         for channel in channels:
@@ -1682,9 +1696,14 @@ def pvr_channel_id(channel):
 
 
 @lru_cache(maxsize=2)
-def read_lan_channels(path, fingerprint):
+def read_lan_playlist(path, fingerprint):
     with open(path, "r", encoding="utf-8", errors="replace") as f:
-        return pvr_channels(parse_m3u(f.read()))
+        return parse_m3u(f.read())
+
+
+@lru_cache(maxsize=2)
+def read_lan_channels(path, fingerprint, registry_fingerprint):
+    return pvr_channels(read_lan_playlist(path, fingerprint))
 
 
 def load_lan_channels():
@@ -1692,7 +1711,9 @@ def load_lan_channels():
     try:
         stat = os.stat(path)
         # Playlist updates replace the file atomically; check the identity before reusing its parsed rows.
-        return read_lan_channels(path, (stat.st_ino, stat.st_mtime_ns, stat.st_size))
+        registry = os.path.join(DATA_DIR, PVR_ID_FILE)
+        return read_lan_channels(path, (stat.st_ino, stat.st_mtime_ns, stat.st_size),
+                                 file_fingerprint(registry))
     except (OSError, ValueError):
         return []
 

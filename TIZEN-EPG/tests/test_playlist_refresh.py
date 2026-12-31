@@ -153,3 +153,35 @@ class NovaYatseTest(unittest.TestCase):
                 self.assertEqual(len(rpc('PVR.GetChannels')['result']['channels']), 2)
                 self.assertIn('error', rpc('Player.Open', item={'channelid': nova_id}))
                 self.assertIn('error', rpc('Player.Open', item={'broadcastid': bid}))
+
+    def test_pvr_registry_is_reused_and_rechecked_when_replaced(self):
+        import builtins
+
+        with (tempfile.TemporaryDirectory() as folder, patch.object(bridge, 'DATA_DIR', folder),
+              patch.object(bridge, 'tv_state', {}), patch.object(bridge, 'tv_state_seen', None)):
+            Path(folder, 'ces.m3u').write_bytes(stations('First', 'Second'))
+            with patch.object(bridge, 'load_nova_channels', return_value=bridge.parse_m3u(stations('First').decode())):
+                bridge.update_tv_state({'page': 'iptv', 'playing': False, 'novaEnabled': True})
+                before = rpc('PVR.GetChannels')['result']['channels']
+                registry = Path(folder, bridge.PVR_ID_FILE)
+                real_open = builtins.open
+                reads = []
+
+                def tracked_open(path, *args, **kwargs):
+                    if str(path) == str(registry):
+                        reads.append(str(path))
+                    return real_open(path, *args, **kwargs)
+
+                with patch('builtins.open', side_effect=tracked_open):
+                    for _ in range(12):
+                        rows = rpc('PVR.GetChannels')['result']['channels']
+                        route = bridge.CHANNEL_ART.fullmatch(bridge.decode_kodi_image_path(rows[2]['icon']))
+                        bridge.fetch_channel_art(route)
+                    self.assertEqual(len(reads), 1)
+
+                    # A changed file must be revalidated even while playlist contents remain cached.
+                    data = json.loads(registry.read_text())
+                    data['nova:First.cz@SD'] = data['First.cz@SD']
+                    bridge.atomic_write(bridge.PVR_ID_FILE, json.dumps(data).encode())
+                    self.assertEqual(rpc('PVR.GetChannels')['result']['channels'], [])
+                    self.assertIn('error', rpc('Player.Open', item={'channelid': before[0]['channelid']}))
