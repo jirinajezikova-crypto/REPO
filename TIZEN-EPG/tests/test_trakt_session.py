@@ -264,5 +264,20 @@ class TraktSessionTest(unittest.TestCase):
             self.assertEqual(bridge.trakt_list_mem, {})
 
 
+    def test_repeated_tv_session_sync_keeps_lists_until_credentials_change(self):
+        self.post('/trakt/session?sync=tv-fixture&seq=1', self.old)
+        cached = {"at": time.time(), "items": [{"n": "Existing list"}]}
+        with (patch.object(bridge, 'trakt_list_mem', {6: cached}),
+              patch.object(bridge, 'trakt_http', side_effect=AssertionError('cached read reached upstream'))):
+            epoch = bridge.trakt_session_epoch
+            self.post('/trakt/session?sync=tv-fixture&seq=2', {**self.old, 'name': 'Updated profile'})
+            self.assertEqual(bridge.build_trakt_list(6), (200, cached["items"]))
+            self.assertEqual(bridge.trakt_session_epoch, epoch)
+            self.assertEqual(bridge.get_trakt_session()["name"], "Updated profile")
+            self.post('/trakt/session?sync=tv-fixture&seq=3', {**self.old, 'client_id': 'different-client'})
+            self.assertEqual(bridge.trakt_list_mem, {})
+            self.assertGreater(bridge.trakt_session_epoch, epoch)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -704,9 +704,9 @@ def save_trakt_session(sess, preserve_epoch=False):
                     return False
         elif not write_json_file("trakt_session.json", sess):
             return False
+        auth_fields = ("access_token", "refresh_token", "client_id", "client_secret", "redirect_uri")
         if not preserve_epoch and (not isinstance(previous, dict) or not isinstance(sess, dict) or
-                                   (previous.get("access_token"), previous.get("refresh_token")) !=
-                                   (sess.get("access_token"), sess.get("refresh_token"))):
+                                   any(previous.get(key) != sess.get(key) for key in auth_fields)):
             trakt_session_epoch += 1
             invalidate_trakt_lists()
         trakt_session_revision += 1
@@ -3456,9 +3456,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 sess = json.loads(raw.decode("utf-8")) if raw else None
                 qs = urllib.parse.parse_qs(parsed.query)
-                saved = sync_trakt_session(sess, (qs.get("sync") or [""])[0], (qs.get("seq") or [""])[0])
-                if saved:
-                    invalidate_trakt_lists()
+                sync_trakt_session(sess, (qs.get("sync") or [""])[0], (qs.get("seq") or [""])[0])
                 return self.send_json(200, {"ok": True})
             except (ValueError, TypeError):
                 return self.send_json(400, {"error": "invalid json"})
@@ -3554,15 +3552,13 @@ class Handler(BaseHTTPRequestHandler):
                             "client_secret": req_data.get("client_secret") or "",
                             "redirect_uri": req_data.get("redirect_uri") or "http://localhost",
                         })
-                        if save_trakt_session(cur, preserve_epoch=sub_path == "/oauth/token"):
-                            invalidate_trakt_lists()
+                        save_trakt_session(cur, preserve_epoch=sub_path == "/oauth/token")
             elif is_auth and sub_path == "/oauth/revoke":
                 req_data = json.loads(body.decode("utf-8")) if body else {}
                 with trakt_session_lock:
                     cur = get_trakt_session() or {}
                     if req_data.get("token") and req_data.get("token") == cur.get("access_token"):
-                        if save_trakt_session(None):
-                            invalidate_trakt_lists()
+                        save_trakt_session(None)
             elif (not is_auth and method == "POST" and st in (200, 201, 204) and
                   sub_path.startswith(("/sync/favorites", "/sync/watchlist", "/scrobble/"))):
                 invalidate_trakt_lists()
