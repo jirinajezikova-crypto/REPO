@@ -1733,21 +1733,35 @@ def kodi_episode(show, number, row, ids=None):
     }
 
 
+def kodi_tracked_episodes(show):
+    tracked = show.get("_continue", {})
+    raw = show["_raw"]
+    if not tracked and raw.get("episode") and raw.get("season") is not None:
+        return {(raw["season"], raw["episode"]): raw}
+    return tracked
+
+
+def kodi_season_counts(show, catalog):
+    numbers = {}
+    for season, episode in kodi_tracked_episodes(show):
+        numbers.setdefault(season, set()).add(episode)
+    for season in catalog.get("seasons", []):
+        if season["episodes"]:
+            numbers.setdefault(season["number"], set()).update(row["number"] for row in season["episodes"])
+    return {season: len(episodes) for season, episodes in numbers.items()}
+
+
 def kodi_episodes(show, catalog, season=-1):
     found = {}
-    raw = show["_raw"]
-    tracked = show.get("_continue", {})
-    if raw.get("episode") and raw.get("season") is not None and not tracked:
-        tracked = {(raw["season"], raw["episode"]): raw}
-    for (number, ep), info in tracked.items():
+    for (number, ep), info in kodi_tracked_episodes(show).items():
         if season in (-1, number):
-            found[(number, ep)] = kodi_episode(show, number, {"number": ep, "title": info.get("epTitle")})
+            found[(number, ep)] = ({"number": ep, "title": info.get("epTitle")}, None)
     for s in catalog.get("seasons", []):
         if season not in (-1, s["number"]):
             continue
         for row in s["episodes"]:
-            found[(s["number"], row["number"])] = kodi_episode(show, s["number"], row, catalog["ids"])
-    return [found[key] for key in sorted(found)]
+            found[(s["number"], row["number"])] = (row, catalog["ids"])
+    return [kodi_episode(show, key[0], *found[key]) for key in sorted(found)]
 
 
 def find_kodi_episode(eid, shows):
@@ -1783,7 +1797,7 @@ def kodi_show_directory(show, season=None):
     if season is not None:
         return [kodi_file_entry(ep, "episode") for ep in kodi_episodes(show, catalog, season)]
     sid = show["tvshowid"]
-    numbers = sorted({ep["season"] for ep in kodi_episodes(show, catalog)})
+    numbers = sorted(kodi_season_counts(show, catalog))
     entries = [kodi_file_entry(show, "season", "directory", f"tizen://dir/show/{sid}/{number}") |
                {"label": f"Řada {number}" if number else "Speciály", "season": number} for number in numbers]
     entries.append(kodi_file_entry(show, "unknown") | {"label": "Vyhledat celý seriál"})
@@ -2438,9 +2452,7 @@ def _handle_jsonrpc_one(req, open_playlist):
         if show:
             catalog = fetch_kodi_catalog(show)
             if method == "VideoLibrary.GetSeasons":
-                counts = {}
-                for ep in kodi_episodes(show, catalog):
-                    counts[ep["season"]] = counts.get(ep["season"], 0) + 1
+                counts = kodi_season_counts(show, catalog)
                 titles = {s["number"]: s["title"] for s in catalog.get("seasons", [])}
                 result = []
                 for number, count in sorted(counts.items()):

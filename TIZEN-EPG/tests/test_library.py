@@ -91,3 +91,24 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(bridge.tv_cmds[-1]["progress"], 0)
         self.rpc("Player.Open", item={"episodeid": second["episodeid"]}, options={"resume": 72.5})
         self.assertEqual(bridge.tv_cmds[-1]["progress"], 72.5)
+
+    def test_season_browsing_counts_catalog_and_tracked_episodes_without_building_playback_items(self):
+        bridge.trakt_list_mem[5] = {"at": bridge.time.time(), "items": [
+            dict(self.show, season=2, episode=2, epTitle="Duplicate", progress=42),
+            dict(self.show, season=3, episode=1, epTitle="Tracked only", progress=15),
+        ]}
+        self.api.return_value = (200, [
+            {"number": 0, "episodes": [{"number": 1, "title": "Special"}]},
+            {"number": 1, "title": "First season", "episodes": [{"number": n} for n in range(1, 1001)]},
+            {"number": 2, "episodes": [{"number": 2}, {"number": 2}]},
+        ])
+
+        with patch.object(bridge, "kodi_episode", wraps=bridge.kodi_episode) as build:
+            seasons = self.rpc("VideoLibrary.GetSeasons", tvshowid=10)["seasons"]
+            files = self.rpc("Files.GetDirectory", directory="tizen://dir/show/10")["files"]
+            self.assertEqual([(s["season"], s["episode"]) for s in seasons], [(0, 1), (1, 1000), (2, 1), (3, 1)])
+            self.assertEqual(seasons[1]["title"], "First season")
+            self.assertEqual([f["season"] for f in files if f["filetype"] == "directory"], [0, 1, 2, 3])
+            self.assertEqual(files[-1]["label"], "Vyhledat celý seriál")
+            self.assertEqual(build.call_count, 0)
+        self.api.assert_called_once()
