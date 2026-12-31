@@ -73,7 +73,8 @@ class PlaybackTest(unittest.TestCase):
 
     def test_custom_iptv_station_exposes_local_category_art(self):
         with patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None), \
-                patch.object(bridge, "load_lan_channels", return_value=[]), \
+                patch.object(bridge, "load_lan_channels", return_value=[
+                    {"num": 5, "key": "Custom.cz", "name": "Different LAN station", "logo": ""}]), \
                 bridge.Server(("127.0.0.1", 0), bridge.Handler) as server:
             runner = threading.Thread(target=server.serve_forever, daemon=True)
             runner.start()
@@ -83,7 +84,7 @@ class PlaybackTest(unittest.TestCase):
                     return bridge.handle_jsonrpc_one({"method": method, "id": 1, "params": params})["result"]
                 for group, filename in (("Sports", "sports"), ("unexpected", "undefined")):
                     bridge.update_tv_state({"page": "iptv", "playing": True, "channelKey": "Custom.cz",
-                                            "channel": "Custom", "channelArtGroup": group})
+                                            "channel": "Custom", "channelSource": "external", "channelArtGroup": group})
                     item = rpc("Player.GetItem")["item"]
                     self.assertEqual(item["type"], "channel")
                     self.assertNotIn("id", item)

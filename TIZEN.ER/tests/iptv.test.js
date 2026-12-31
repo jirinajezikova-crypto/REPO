@@ -729,3 +729,13 @@ test('IPTV live status reads only the first matching programmes and handles a ga
     assert.equal(tv.ctx.liveData().current, null);
     assert.equal(tv.ctx.liveData().next[2], 'Programme 501');
 });
+
+test('a custom playlist reports its own source even when a station ID could match the server', () => {
+    const source = 'https://custom.invalid/stations.m3u';
+    const tv = boot('Shared.cz', {cachedIds: [{id: 'Shared.cz', group: 'Sports'}], cacheUrl: source, saved: {source}});
+    tv.prepared[0].ready();
+    const state = tv.remote.getState();
+    assert.equal(state.channelKey, 'Shared.cz');
+    assert.equal(state.channelSource, 'external');
+    assert.equal(state.channelArtGroup, 'Sports');
+});

@@ -1784,6 +1784,8 @@ def active_iptv_channel(state):
     if not key:
         return None
     source = state.get("channelSource")
+    if source == "external":
+        return None
     channels = load_pvr_channels() if source == "nova" else load_lan_channels()
     wanted = "nova:" + key if source == "nova" else key
     return next((channel for channel in channels if channel["key"] == wanted), None)
