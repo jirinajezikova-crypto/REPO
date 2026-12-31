@@ -1,4 +1,6 @@
+import io
 import json
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 import tempfile
 import threading
@@ -258,3 +260,43 @@ class PlaybackTest(unittest.TestCase):
                 self.assertEqual(data, Path(bridge.__file__).with_name("iptv-art").joinpath(asset).read_bytes())
                 self.assertEqual(ctype, "image/png")
             fetch.assert_not_called()
+
+    def test_concurrent_image_requests_share_one_download_without_blocking_other_logos(self):
+        logo = "https://art.test/station.png"
+        other = "https://art.test/other.png"
+        entered, follower, release = threading.Event(), threading.Event(), threading.Event()
+
+        class ObservableFuture(Future):
+            def result(self, timeout=None):
+                follower.set()
+                return super().result(timeout)
+
+        def response(request, timeout):
+            url = request.full_url
+            if url == logo:
+                if entered.is_set():
+                    follower.set()
+                entered.set()
+                if not release.wait(4):
+                    raise TimeoutError("image fixture was not released")
+            data = io.BytesIO(b"image-one" if url == logo else b"image-two")
+            data.headers = {"Content-Type": "image/png"}
+            return data
+
+        with (tempfile.TemporaryDirectory() as folder, patch.object(bridge, "DATA_DIR", folder),
+              patch.object(bridge, "Future", ObservableFuture),
+              patch.object(bridge.urllib.request, "urlopen", side_effect=response) as upstream,
+              ThreadPoolExecutor(max_workers=3) as workers):
+            first = workers.submit(bridge.fetch_cached_image, logo)
+            try:
+                self.assertTrue(entered.wait(2))
+                same = workers.submit(bridge.fetch_cached_image, logo)
+                self.assertTrue(follower.wait(2))
+                another = workers.submit(bridge.fetch_cached_image, other)
+                self.assertEqual(another.result(timeout=2), (b"image-two", "image/png"))
+            finally:
+                release.set()
+            self.assertEqual(first.result(timeout=2), (b"image-one", "image/png"))
+            self.assertEqual(same.result(timeout=2), (b"image-one", "image/png"))
+            self.assertEqual(bridge.fetch_cached_image(logo), (b"image-one", "image/png"))
+            self.assertEqual([call.args[0].full_url for call in upstream.call_args_list], [logo, other])

@@ -1210,11 +1210,36 @@ def channel_badge_png(number):
             + chunk(b"IDAT", zlib.compress(b"".join(b"\0" + row for row in pixels))) + chunk(b"IEND", b""))
 
 
+image_fetch_lock = threading.Lock()
+image_fetch_inflight = {}
+
+
 def fetch_cached_image(url, *, timeout=10):
     if not url or not url.startswith(("http://", "https://")):
         return None, ""
     cache_dir = os.path.join(DATA_DIR, "img_cache")
-    os.makedirs(cache_dir, exist_ok=True)
+    key = (cache_dir, url)
+    with image_fetch_lock:
+        pending = image_fetch_inflight.get(key)
+        leader = pending is None
+        if leader:
+            pending = image_fetch_inflight[key] = Future()
+    if not leader:
+        return pending.result()
+    try:
+        result = read_or_download_image(url, cache_dir, timeout)
+    except Exception as exc:
+        pending.set_exception(exc)
+        raise
+    else:
+        pending.set_result(result)
+        return result
+    finally:
+        with image_fetch_lock:
+            image_fetch_inflight.pop(key, None)
+
+
+def read_or_download_image(url, cache_dir, timeout):
     h = hashlib.sha1(url.encode("utf-8")).hexdigest()
     data_path = os.path.join(cache_dir, h + ".bin")
     meta_path = os.path.join(cache_dir, h + ".meta")
@@ -1246,10 +1271,15 @@ def fetch_cached_image(url, *, timeout=10):
                 ctype = "image/webp"
             else:
                 ctype = "image/jpeg"
-        with open(data_path, "wb") as f:
-            f.write(data)
-        with open(meta_path, "w", encoding="utf-8") as f:
-            f.write(ctype)
+        try:
+            os.makedirs(cache_dir, exist_ok=True)
+            with open(data_path, "wb") as f:
+                f.write(data)
+            with open(meta_path, "w", encoding="utf-8") as f:
+                f.write(ctype)
+        except OSError:
+            # The downloaded artwork can still be served when disk caching is unavailable.
+            pass
         return data, ctype
     except Exception:
         return None, ""
