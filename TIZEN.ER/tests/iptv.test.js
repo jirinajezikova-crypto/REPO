@@ -11,7 +11,8 @@ const playlist = (...ids) => '#EXTM3U\n' + ids.map(entry => {
 
 function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3u", programs = () => []} = {}) {
     const nodes = new Map();
-    const requests = [], opened = [], prepared = [], intervals = [], played = [];
+    const requests = [], opened = [], prepared = [], intervals = [], played = [], listeners = [], htmlPlayed = [];
+    let now = Date.now();
     const timers = new Map(), handlers = {};
     let reports = 0;
     let timerId = 0;
@@ -26,18 +27,19 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         set innerHTML(_value) { this.children = []; },
         appendChild(child) { this.children.push(child); },
         removeChild(child) { this.children.splice(this.children.indexOf(child), 1); },
-        pause() {}, load() {}, removeAttribute() {},
+        pause() {}, load() {}, play() { htmlPlayed.push(this.src); }, removeAttribute() {},
     });
     function XHR() {
         this.open = () => {};
         this.send = () => requests.push(this);
     }
     const avplay = {
-        open: url => opened.push(url), setDisplayRect() {}, setListener() {},
+        open: url => opened.push(url), setDisplayRect() {}, setListener(listener) { listeners.push(listener); },
         prepareAsync(ready, fail) { prepared.push({ready, fail}); },
         play() { played.push(opened.at(-1)); }, stop() {}, close() {},
     };
     const ctx = vm.createContext({
+        Date: class extends Date { static now() { return now; } },
         document: {
             querySelector: id => {
                 if (id === '#list .selected') return nodes.get('#list')?.children.find(el => el.className === 'row selected');
@@ -52,15 +54,16 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         epgStatus: '', mapping: {}, epgPrograms: programs, updateGuide() {},
         iptvStationArt: {'DisneyJunior.cz': 'iptv-art/stations/DisneyJunior.cz.png'},
         XMLHttpRequest: XHR,
-        setTimeout(fn, delay) { timers.set(++timerId, {fn, delay}); return timerId; },
+        setTimeout(fn, delay) { timers.set(++timerId, {fn, at: now + delay}); return timerId; },
         setInterval(fn) { intervals.push(fn); }, clearTimeout(id) { timers.delete(id); },
-        trakt: {syncLocalCsfd() {}, pushState() { reports++; }, startRemote(options) { remote = options; }},
+        trakt: {syncLocalCsfd() {}, isSignedIn() { return false; }, pushState() { reports++; }, startRemote(options) { remote = options; }},
     });
     vm.runInContext(fs.readFileSync(require.resolve('../tv.js'), 'utf8'), ctx);
-    return {opened, prepared, played, requests, nodes, remote, reports: () => reports,
+    return {opened, prepared, played, htmlPlayed, listeners, requests, nodes, remote, reports: () => reports,
         press: keyCode => handlers.keydown({keyCode, preventDefault() {}}), flush(delay) {
-        for (const [id, timer] of [...timers]) {
-            if (timer.delay <= delay && timers.delete(id)) timer.fn();
+        now += delay;
+        for (const [id, timer] of [...timers].sort(([, a], [, b]) => a.at - b.at)) {
+            if (timer.at <= now && timers.delete(id)) timer.fn();
         }
     }, refreshGuide: () => intervals.at(-1)(), respond(...ids) {
         const request = requests.at(-1);
@@ -287,4 +290,84 @@ test('Stop and direct station choices cancel queued channel steps', () => {
     tv.remote.onCmd({action: 'tune', key: 'Third'});
     tv.flush(250);
     assert.deepEqual(tv.opened, ['First', 'First', 'Third'].map(cid => 'https://stream.invalid/' + cid + '.m3u8'));
+});
+
+test('an AVPlay stall after real playback reconnects once, then falls back to the TV web player', () => {
+    const tv = boot('First', {cachedIds: ['First']});
+    const url = 'https://stream.invalid/First.m3u8';
+    tv.prepared[0].ready();
+    tv.listeners[0].oncurrentplaytime(3000);
+    tv.flush(10000);
+    tv.listeners[0].oncurrentplaytime(6000);
+    tv.flush(8000);
+    assert.deepEqual(tv.opened, [url], 'a progressing stream is not interrupted');
+    tv.listeners[0].oncurrentplaytime(6000);
+    tv.flush(11000);
+    assert.match(tv.nodes.get('#osd').children.find(node => node.className === 'osdStation').children.at(-1).nodeValue,
+        /Obnovuji připojení/);
+    tv.flush(1200);
+    assert.deepEqual(tv.opened, [url, url]);
+    assert.deepEqual(tv.htmlPlayed, []);
+    tv.prepared[1].ready();
+    tv.listeners[1].oncurrentplaytime(1000);
+    tv.listeners[1].onerror();
+    assert.deepEqual(tv.opened, [url, url]);
+    assert.deepEqual(tv.htmlPlayed, [url], 'the second failure uses the original fallback');
+    tv.nodes.get('video').onerror();
+    assert.equal(tv.remote.getState().playing, false);
+    tv.flush(60000);
+    assert.deepEqual(tv.opened, [url, url]);
+});
+
+test('Stop and a direct tune cancel reconnects and discard late callbacks', () => {
+    const tv = boot('First', {cachedIds: ['First', 'Second']});
+    const url = 'https://stream.invalid/First.m3u8';
+    tv.prepared[0].ready();
+    tv.listeners[0].oncurrentplaytime(1000);
+    tv.listeners[0].onerror();
+    tv.press(406);
+    tv.press(413);
+    tv.flush(1300);
+    tv.listeners[0].onstreamcompleted();
+    assert.deepEqual(tv.opened, [url]);
+    assert.deepEqual(tv.htmlPlayed, []);
+    assert.equal(tv.remote.getState().playing, false);
+    assert.equal(tv.nodes.get('#epg').style.display, 'none');
+
+    tv.remote.onCmd({action: 'tune', key: 'First'});
+    tv.prepared[1].ready();
+    tv.listeners[1].oncurrentplaytime(1000);
+    tv.listeners[1].onerror();
+    tv.remote.onCmd({action: 'tune', key: 'Second'});
+    tv.flush(1300);
+    assert.deepEqual(tv.opened, [url, url, 'https://stream.invalid/Second.m3u8']);
+    assert.equal(tv.remote.getState().channelKey, 'Second');
+    assert.deepEqual(tv.htmlPlayed, []);
+});
+
+test('an initial native preparation failure falls back immediately', () => {
+    const tv = boot('First', {cachedIds: ['First']});
+    tv.prepared[0].fail();
+    assert.deepEqual(tv.htmlPlayed, ['https://stream.invalid/First.m3u8']);
+    assert.equal(tv.opened.length, 1);
+});
+
+test('the web fallback can reconnect once after reaching playback', () => {
+    const tv = boot('First', {cachedIds: ['First']});
+    const url = 'https://stream.invalid/First.m3u8';
+    tv.prepared[0].fail();
+    const video = tv.nodes.get('video');
+    video.onplaying();
+    video.currentTime = 3;
+    video.ontimeupdate();
+    video.onerror();
+    tv.flush(1200);
+    assert.deepEqual(tv.htmlPlayed, [url, url]);
+    video.onplaying();
+    video.currentTime = 6;
+    video.ontimeupdate();
+    video.onerror();
+    tv.flush(20000);
+    assert.deepEqual(tv.htmlPlayed, [url, url], 'a second outage does not loop');
+    assert.equal(tv.remote.getState().playing, false);
 });

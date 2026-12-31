@@ -216,7 +216,8 @@ function sources(){
     node(dialog,'small','').innerHTML='<b class="keycap">[ <b class="kwhite">↑ ↓</b> ]</b> VÝBĚR　 <b class="keycap">[ <b class="kwhite">OK</b> ]</b> POTVRDIT　 <b class="keycap">[ <b class="kwhite">ZPĚT</b> ]</b> ZAVŘÍT　 ·　 URL pole jsou na konci kvůli klávesnici';
     dialog.querySelectorAll('button')[Math.max(0,urls.indexOf(source))].focus()
 }
-var av=window.webapis&&window.webapis.avplay,vid=$('video'),obj=$('object'),nativeMode=false,seq=0,watch;
+var av=window.webapis&&window.webapis.avplay,vid=$('video'),obj=$('object'),nativeMode=false,seq=0,watch,reconnectTimer;
+var LIVE_STALL_MS=18000,LIVE_STABLE_MS=60000,LIVE_RETRY_MS=1000;
 var osdPinned=false,osdIndex=0,activeShow='',activeEp='',swapping=false;
 function openPlayer(title,ep){
     if(swapping)return;
@@ -695,30 +696,83 @@ function tickIptvScrobble(){
     });
 }
 
-function cleanup(){
+function cleanup(keepScrobble){
     cancelChannelStep();
-    finishIptvScrobble();
-    hideOsd();++seq;clearTimeout(watch);if(nativeMode){try{av.stop()}catch(e){}try{av.close()}catch(e){}}
-    nativeMode=false;vid.onerror=vid.onplaying=vid.onended=null;vid.pause();vid.removeAttribute('src');vid.load();vid.style.display=obj.style.display=$('#osd').style.display='none'
+    if(!keepScrobble)finishIptvScrobble();
+    hideOsd();++seq;clearTimeout(watch);clearTimeout(reconnectTimer);
+    if(nativeMode){try{av.stop()}catch(e){}try{av.close()}catch(e){}}
+    nativeMode=false;
+    vid.onerror=vid.onplaying=vid.onended=vid.ontimeupdate=null;
+    vid.pause();vid.removeAttribute('src');vid.load();
+    vid.style.display=obj.style.display=$('#osd').style.display='none'
 }
 function stop(error){cancelNumberTune();cleanup();playing=false;$('main').style.display='block';flush();draw();if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();if(error)notice(error)}
-function play(html){
-    if(!current())return;if(html!==true)pendingTune='';cleanup();var v=current(),token=seq;playing=true;$('main').style.display='none';osd('Připojuji…');
+function play(html,retries){
+    if(!current())return;
+    var continuing=typeof retries==='number';
+    if(!continuing){pendingTune='';retries=0}
+    cleanup(continuing);
+    var v=current(),token=seq,lastPosition=-1,firstAdvance=0,lastAdvance=0,announced=false;
+    playing=true;$('main').style.display='none';
+    osd(retries?'Obnovuji připojení…':'Připojuji…');
+
     function failed(){
         if(token!==seq)return;
         if(channelStep>=0)return commitChannelStep();
-        if(nativeMode)play(true);else stop('Stanici nelze přehrát. Zkus jinou stanici nebo obnov playlist.')
+        if(lastAdvance&&!retries){
+            cleanup(true);
+            var retryToken=seq;
+            osd('Obnovuji připojení…');
+            reconnectTimer=setTimeout(function(){
+                if(retryToken!==seq||!playing||swapping)return;
+                if(channelStep>=0)return commitChannelStep();
+                play(html,1)
+            },LIVE_RETRY_MS);
+            return;
+        }
+        if(nativeMode)play(true,retries);
+        else stop('Stanici nelze přehrát. Zkus jinou stanici nebo obnov playlist.')
     }
-    function ready(){if(token!==seq)return;clearTimeout(watch);save('last',v.key);tickIptvScrobble();if(!menu)osd();if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState()}
+    function checkProgress(){
+        if(token!==seq)return;
+        var remaining=LIVE_STALL_MS-(Date.now()-lastAdvance);
+        if(remaining>0)watch=setTimeout(checkProgress,remaining);
+        else failed()
+    }
+    function progress(position){
+        if(token!==seq||!(position>0)||!isFinite(position)||position===lastPosition)return;
+        lastPosition=position;lastAdvance=Date.now();
+        if(!firstAdvance){
+            firstAdvance=lastAdvance;
+            clearTimeout(watch);watch=setTimeout(checkProgress,LIVE_STALL_MS)
+        }
+        if(retries&&lastAdvance-firstAdvance>=LIVE_STABLE_MS)retries=0
+    }
+    function ready(){
+        if(token!==seq||announced)return;
+        announced=true;
+        // Some live formats on older models do not report a changing clock. Watch for stalls only after movement.
+        if(!lastAdvance)clearTimeout(watch);
+        save('last',v.key);tickIptvScrobble();
+        if(!menu)osd();
+        if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState()
+    }
     watch=setTimeout(failed,15000);
     if(av&&html!==true){
         nativeMode=true;obj.style.display='block';try{
             av.open(v.url);av.setDisplayRect(0,0,1920,1080);
             if(v.ua)try{av.setStreamingProperty('USER_AGENT',v.ua)}catch(e){}
-            av.setListener({onerror:failed,onstreamcompleted:failed,oncurrentplaytime:function(t){if(t>0&&watch&&token===seq){clearTimeout(watch);watch=0}}});
+            av.setListener({onerror:failed,onstreamcompleted:failed,oncurrentplaytime:progress});
             av.prepareAsync(function(){if(token!==seq)return;try{av.play();ready()}catch(e){failed()}},failed)
         }catch(e){failed()}
-    }else{vid.style.display='block';vid.onerror=vid.onended=failed;vid.onplaying=ready;vid.src=v.url;try{var p=vid.play();if(p&&p.catch)p.catch(failed)}catch(e){failed()}}
+    }else{
+        vid.style.display='block';
+        vid.onerror=vid.onended=failed;
+        vid.onplaying=ready;
+        vid.ontimeupdate=function(){progress(vid.currentTime)};
+        vid.src=v.url;
+        try{var p=vid.play();if(p&&p.catch)p.catch(failed)}catch(e){failed()}
+    }
 }
 function cancelNumberTune(){clearTimeout(jt);jump=''}
 function cancelChannelStep(){
@@ -818,6 +872,7 @@ function handleEpgKey(k, back, repeat){
 function handleKey(k, repeat, e){
     var back=k===10009||k===27||k===461;
     if(back||k===413){pendingTune='';cancelChannelStep();cancelNumberTune()}
+    if(k===413&&playing){if(e)e.preventDefault();if(menu)closeMenu(true);return stop()}
     if(menu==='guide'){if(e)e.preventDefault();return handleEpgKey(k,back,repeat)}
     if(k===403&&!repeat){if(e)e.preventDefault();return openPlayer('')}
     if(menu==='sources'){
@@ -833,7 +888,6 @@ function handleKey(k, repeat, e){
             if(playing){
                 if(k===406||k===458){return schedule()}
                 if(k===405||k===89){toggle();if(osdPinned)osd('',true);return}
-                if(k===413)return stop();
                 if(k===427||k===38)return move(1);
                 if(k===428||k===40)return move(-1);
                 if(osdPinned){
