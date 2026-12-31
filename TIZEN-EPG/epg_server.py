@@ -2670,6 +2670,9 @@ def _handle_jsonrpc_one(req, open_playlist):
 
     state = tv_state_snapshot()
     audio = tv_player_id(state) == 0
+    ready = bool(state.get("playing"))
+    queue_session = state.get("tubeQueueSession")
+    has_player = ready or bool(queue_session)
     if method == "Application.GetProperties":
         props = params.get("properties") or []
         res = {"volume": state["volume"], "muted": state["muted"], "name": "TizenER", "version": {"major": 21, "minor": 1, "revision": "20261231", "tag": "stable"}}
@@ -2687,13 +2690,13 @@ def _handle_jsonrpc_one(req, open_playlist):
 
     if method == "XBMC.GetInfoBooleans":
         bools = params.get("booleans") or []
-        is_pl = bool(state.get("playing"))
         is_pa = bool(state.get("paused"))
         vals = {
             "System.ScreenSaverActive": False,
-            "Player.HasMedia": is_pl, "Player.HasVideo": is_pl and not audio, "Player.HasAudio": is_pl and audio,
-            "Player.Playing": is_pl and not is_pa, "Player.Paused": is_pl and is_pa,
-            "Pvr.IsPlayingTv": is_pl and state.get("page") == "iptv",
+            "Player.HasMedia": has_player, "Player.HasVideo": has_player and not audio,
+            "Player.HasAudio": has_player and audio,
+            "Player.Playing": ready and not is_pa, "Player.Paused": ready and is_pa,
+            "Pvr.IsPlayingTv": ready and state.get("page") == "iptv",
         }
         if any(str(b).lower().startswith("library.hascontent(") for b in bools):
             csfd = get_csfd_cache()
@@ -2801,13 +2804,12 @@ def _handle_jsonrpc_one(req, open_playlist):
         transport_scope["playerId"] = player_id
 
     if method == "Player.GetActivePlayers":
-        return ok([{"playerid": active_id, "playertype": "internal", "type": active_type}]) if state.get("playing") else ok([])
+        return ok([{"playerid": active_id, "playertype": "internal", "type": active_type}] if has_player else [])
 
     if method == "Player.GetPlayers":
         return ok([{"name": "TizenAVPlay", "playerid": 1, "playsaudio": True, "playsvideo": True, "type": "internal"}])
 
-    queue_session = state.get("tubeQueueSession")
-    tube_modes_available = state.get("page") == "tube" and (queue_session or state.get("playing"))
+    tube_modes_available = state.get("page") == "tube" and has_player
     can_repeat = tube_modes_available and state.get("tubeCanRepeat") is True
     repeat = state.get("tubeRepeat")
     if not can_repeat or repeat not in ("off", "all", "one"):
@@ -2836,7 +2838,8 @@ def _handle_jsonrpc_one(req, open_playlist):
         return ok("OK")
 
     if method == "Player.GetProperties":
-        t, d = float(state.get("time") or 0), float(state.get("duration") or 0)
+        # Between blocks the TV can still have the previous item's timing.
+        t, d = (0, 0) if queue_session and not ready else (float(state.get("time") or 0), float(state.get("duration") or 0))
         pct = (t * 100.0 / d) if d > 0 else 0.0
         result = {
             "audiostreams": [], "canrepeat": bool(can_repeat),

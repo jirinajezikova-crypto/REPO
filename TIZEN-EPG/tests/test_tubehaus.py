@@ -337,6 +337,30 @@ class TubeHausTest(unittest.TestCase):
             bridge.update_tv_state(dict(state, playing=False, tubeQueueSession="bad-token"))
             self.assertIn("error", self.rpc("Player.SetShuffle", playerid=0, shuffle=True))
 
+    def test_yatse_keeps_a_loading_queue_active_without_showing_previous_media(self):
+        with patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None):
+            for player_id, media_type in ((0, "audio"), (1, "video")):
+                with self.subTest(media_type=media_type):
+                    state = {"page": "tube", "playing": False, "mediaType": media_type, "position": 501,
+                             "tubeQueueSession": "queue-100-1", "tubeCanRepeat": True,
+                             "time": 45, "duration": 180}
+                    bridge.update_tv_state(state)
+                    self.assertEqual(self.rpc("Player.GetActivePlayers")["result"],
+                                     [{"playerid": player_id, "playertype": "internal", "type": media_type}])
+                    properties = self.rpc("Player.GetProperties", playerid=player_id)["result"]
+                    self.assertEqual([properties[k] for k in ("canrepeat", "canseek", "speed", "position", "time", "totaltime")],
+                                     [True, False, 0, 501, bridge.kodi_time_obj(0), bridge.kodi_time_obj(0)])
+                    flags = ["Player.HasMedia", "Player.HasAudio", "Player.HasVideo", "Player.Playing", "Player.Paused"]
+                    self.assertEqual(self.rpc("XBMC.GetInfoBooleans", booleans=flags)["result"],
+                                     dict(zip(flags, [True, player_id == 0, player_id == 1, False, False])))
+                    self.assertEqual(self.rpc("Player.GetItem", playerid=player_id)["result"]["item"]["type"], "unknown")
+                    with patch.object(bridge, "tv_state_seen", 1), patch.object(bridge.time, "monotonic", return_value=30):
+                        self.assertEqual(self.rpc("Player.GetActivePlayers")["result"], [])
+                    bridge.update_tv_state(dict(state, tubeQueueSession=""))
+                    self.assertEqual(self.rpc("Player.GetActivePlayers")["result"], [])
+                    bridge.update_tv_state(dict(state, page="iptv"))
+                    self.assertEqual(self.rpc("Player.GetActivePlayers")["result"], [])
+
     def test_search_is_separate_for_music_and_video_and_results_are_playable(self):
         for kind, expected in (("music", "Píseň A&B"), ("video", "Klip A&B")):
             result = self.rpc("Files.GetDirectory", directory=f"tizen://dir/tube/{kind}/search?q=A%26B")
