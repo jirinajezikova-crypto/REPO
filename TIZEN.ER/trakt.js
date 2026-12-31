@@ -885,8 +885,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
     // Navigation aborts XHR on some TVs. Give pending playback updates a brief
     // chance to finish, without making the next screen depend on Trakt.
     function afterScrobbles(done) {
-        var pending = scrobblePending.slice(), remaining = pending.length;
-        if (!remaining) return done();
+        if (!scrobblePending.length) return done();
         var timer = setTimeout(finish, 750);
         function finish() {
             if (!done) return;
@@ -895,9 +894,15 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
             clearTimeout(timer);
             next();
         }
-        pending.forEach(function (sent) {
-            sent.callbacks.push(function () { if (--remaining === 0) finish(); });
-        });
+        function waitForBatch() {
+            if (!done) return;
+            var pending = scrobblePending.slice(), remaining = pending.length;
+            if (!remaining) return finish();
+            pending.forEach(function (sent) {
+                sent.callbacks.push(function () { if (--remaining === 0) waitForBatch(); });
+            });
+        }
+        waitForBatch();
     }
 
     function cancelScrobbles() {

@@ -687,16 +687,15 @@ var IPTV_SKIP_GROUPS = { 'Zprávy':1, 'Sport':1, 'Hudba':1, 'Politika':1, 'Nábo
 function finishIptvScrobble(){
     var s = iptvScrobble;
     iptvScrobble = null;
-    if(!s || !s.scrobbled || !s.media || typeof trakt === 'undefined' || !trakt.isSignedIn()) return;
+    if(!s || (!s.scrobbled && !s.resolving) || !s.media || typeof trakt === 'undefined' || !trakt.isSignedIn()) return;
     var now = Date.now()/1000;
     var dur = Math.max(1, s.progStop - s.progStart);
     var pct = Math.max(0, Math.min(100, (now - s.progStart) / dur * 100));
     var watchedSec = (Date.now() - s.startedAt) / 1000;
-    if(pct >= 80){
-        trakt.scrobble('stop', s.media, pct);
-    } else if(watchedSec >= 600){
-        trakt.scrobble('pause', s.media, pct);
-    }
+    var action = pct >= 80 ? 'stop' : watchedSec >= 600 ? 'pause' : '';
+    if(!action) return;
+    if(s.scrobbled) trakt.scrobble(action, s.media, pct);
+    else s.finish = {action: action, pct: pct};
 }
 
 function startIptvScrobble(snap){
@@ -704,6 +703,12 @@ function startIptvScrobble(snap){
     var pct = Math.max(0, Math.min(100, (Date.now()/1000 - snap.progStart) / Math.max(1, snap.progStop - snap.progStart) * 100));
     trakt.scrobble('start', snap.media, pct, function(ok){
         snap.resolving = false;
+        if(snap.finish){
+            var finalUpdate = snap.finish;
+            snap.finish = null;
+            if(ok) trakt.scrobble(finalUpdate.action, snap.media, finalUpdate.pct);
+            return;
+        }
         if(!playing || iptvScrobble !== snap) return;
         if(ok){
             snap.scrobbled = true;

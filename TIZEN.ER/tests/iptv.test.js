@@ -557,3 +557,30 @@ test('normal station without a cached list is fetched after leaving NOVA', () =>
     assert.equal(tv.opened.at(-1), 'https://stream.invalid/Other.m3u8');
     assert.equal(tv.remote.getState().channelSource, '');
 });
+
+test('IPTV saves the exit position after a pending Start succeeds', () => {
+    for (const ok of [true, false]) {
+        const now = Date.now() / 1000;
+        const tv = boot('First', {cachedIds: ['First'], programs: () => [[now - 600, now + 1200, 'Series', 'S00E01']]});
+        tv.prepared[0].ready();
+        const calls = [];
+        let finishStart;
+        Object.assign(tv.ctx.trakt, {
+            isSignedIn: () => true,
+            parseTitle: () => ({title: 'Series', season: 0, episode: 1, isSeries: true}),
+            hasEpisode: () => true,
+            resolveMedia(info, done) { done({...info, traktType: 'show', traktIds: {trakt: 42}}); },
+            scrobble(action, _media, pct, done) { calls.push({action, pct}); if (action === 'start') finishStart = done; },
+        });
+        tv.ctx.tickIptvScrobble();
+        tv.ctx.iptvScrobble.startedAt -= 601000;
+        tv.ctx.tickIptvScrobble();
+        tv.ctx.stop();
+        assert.deepEqual(calls.map(call => call.action), ['start']);
+        tv.flush(60000);
+        finishStart(ok);
+        assert.deepEqual(calls.map(call => call.action), ok ? ['start', 'pause'] : ['start']);
+        if (ok) assert.equal(calls[1].pct, calls[0].pct);
+        assert.equal(tv.ctx.iptvScrobble, null);
+    }
+});

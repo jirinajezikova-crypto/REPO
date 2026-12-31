@@ -475,3 +475,18 @@ test('failed requests already sent directly to Trakt are not sent directly again
     assert.equal(fx.requests.length, 3);
     assert.deepEqual(results, [true, false]);
 });
+
+test('screen handoff includes the final update started by a pending callback', () => {
+    let navigations = 0;
+    const fx = scrobbleFixture({setTimeout: () => 1, clearTimeout() {}});
+    const media = {traktType: 'movie', traktIds: {trakt: 42}};
+    fx.trakt.scrobble('start', media, 20, ok => {
+        if (ok) fx.trakt.scrobble('pause', media, 51);
+    });
+    fx.trakt.afterScrobbles(() => navigations++);
+    fx.finish(fx.requests[0], 201);
+    assert.equal(navigations, 0);
+    assert.match(fx.requests[1].url, /\/scrobble\/pause$/);
+    fx.finish(fx.requests[1], 201);
+    assert.equal(navigations, 1);
+});
