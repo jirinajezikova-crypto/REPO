@@ -143,10 +143,7 @@
                 hits.unshift({ u: selected.u, q: q, count: rows.length, when: Date.now() });
                 save('recentMatches', hits);
             }
-            if (auto) {
-                var rank = function (v) { return (year && v.title.indexOf(year) >= 0 ? 20 : 0) + (/cz|česk/i.test(v.title) ? 5 : 0) + (v.duration > 2400 ? 2 : 0) - (/trailer|ukázka|upoutávka/i.test(v.title) ? 15 : 0); };
-                rows.sort(function (a, b) { return rank(b) - rank(a); });
-            }
+            if (auto) rows = yatse.rankSearchRows(rows, remote || selected, year);
             pos = 0;
             if (remote && remote.autoplay && tryAutoplay(remote)) return;
             draw();

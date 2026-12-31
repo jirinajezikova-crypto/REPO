@@ -182,3 +182,20 @@ test('automatic source attempts stop after three exact versions or an explicit S
     assert.equal(stopped.requests.length, 2);
     assert.deepEqual(stopped.opened, []);
 });
+
+test('PLAY.ER gives explicitly Czech audio precedence over subtitles, English and stray CZ letters', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+    const rows = [
+        {title: 'Series S02E01 CZ titulky 1080p', href: '/subtitles'},
+        {title: 'Series S02E01 EN 720p', href: '/english'},
+        {title: 'Series S02E01 Czek release', href: '/unrelated-tag'},
+        {title: 'Series S02E01 český dabing 720p', href: '/czech-audio'},
+    ];
+    searchResult(tv.requests[0], rows);
+    assert.match(tv.requests[1].url, /\/czech-audio$/);
+    videoDetail(tv.requests[1], '<p>No sources.</p>');
+    assert.match(tv.requests[2].url, /\/subtitles$/);
+    videoDetail(tv.requests[2], '<p>No sources.</p>');
+    assert.match(tv.requests[3].url, /\/english$/);
+});

@@ -22,6 +22,30 @@ var yatse = (function () {
             !/(?:^|[^a-z0-9])(?:s\d{1,2}[. _-]*e\d{1,3}|\d{1,2}x\d{1,3})(?=$|[^a-z0-9])/i.test(tail);
     }
 
+
+    function playbackLanguage(tags) {
+        if (!/\b(?:cz|cze|ces|cesky|ceske|ceska|czech)\b/.test(tags)) return 0;
+        if (/\b(?:titulky|tit|subs?)\b/.test(tags)) return 3;
+        return /\b(?:dabing|dab|dubbing)\b/.test(tags) ? 9 : 6;
+    }
+
+    function rankSearchRows(rows, media, year) {
+        var titles = media ? [media.title || media.n, media.altTitle || media.alt, media.origTitle].map(normalize) : [];
+        return rows.map(function (row, index) {
+            var title = normalize(row.title), tags = title, start = 0;
+            titles.forEach(function (name) {
+                if (name && name.length > start && (title === name || title.indexOf(name + ' ') === 0))
+                    start = name.length;
+            });
+            if (start) tags = title.slice(start);
+            var score = (year && (' ' + tags + ' ').indexOf(' ' + year + ' ') >= 0 ? 20 : 0) +
+                playbackLanguage(tags) + (row.duration > 2400 ? 2 : 0) - (extras.test(tags) ? 15 : 0);
+            return {row: row, index: index, score: score};
+        }).sort(function (a, b) {
+            return b.score - a.score || a.index - b.index;
+        }).map(function (result) { return result.row; });
+    }
+
     function canAutoplay(media, row) {
         var title = normalize(row.title), titles = [normalize(media.title), normalize(media.altTitle)];
         if (extras.test(title)) return false;
@@ -36,7 +60,8 @@ var yatse = (function () {
             if (!name || title.indexOf(name) !== 0) return false;
             var rest = title.slice(name.length);
             if (rest && rest.charAt(0) !== ' ') return false;
-            var tags = rest.trim().split(' '), listedYear = /^(?:19|20)\d{2}$/.test(tags[0]) ? tags.shift() : '';
+            var tags = rest.trim().replace(/\b(?:cesky|ceske|ceska|czech) (dabing|dab|titulky|tit)\b/g, 'cz $1')
+                .split(' '), listedYear = /^(?:19|20)\d{2}$/.test(tags[0]) ? tags.shift() : '';
             if (media.year && listedYear && String(media.year) !== listedYear) return false;
             return tags.every(function (tag) {
                 return !tag || /^(?:cz|sk|en|eng|cze|ces|dabing|dab|titulky|tit|uhd|hd|fhd|[1-9]\d{2,3}p|[48]k|hevc|x26[45]|h26[45]|web|dl|webrip|bluray|rip|bdrip|hdr|aac|mp4|mkv)$/.test(tag);
@@ -54,5 +79,5 @@ var yatse = (function () {
         catch (e) {}
     }
 
-    return { episodeMatch: episodeMatch, canAutoplay: canAutoplay, mode: mode, toggleMode: toggleMode };
+    return { episodeMatch: episodeMatch, canAutoplay: canAutoplay, rankSearchRows: rankSearchRows, mode: mode, toggleMode: toggleMode };
 }());

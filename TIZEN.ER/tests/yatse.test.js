@@ -47,6 +47,7 @@ test('a remake, sequel and trailer are not selected for the original movie', () 
     loadScript('yatse.js', ctx);
     const movie = {title: 'Příběh', altTitle: 'A Story', year: '2008'};
     assert.equal(ctx.yatse.canAutoplay(movie, {title: 'A.Story.2008.1080p.CZ'}), true);
+    assert.equal(ctx.yatse.canAutoplay(movie, {title: 'A Story 2008 Český dabing'}), true);
     for (const title of ['A Story 2009', 'A Story 2 2008', 'A Story trailer']) {
         assert.equal(ctx.yatse.canAutoplay(movie, {title}), false);
     }
