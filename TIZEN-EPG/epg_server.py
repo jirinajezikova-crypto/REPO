@@ -1793,6 +1793,15 @@ IPTV_ART_GROUPS = {"documentary", "entertainment", "general", "kids", "movies",
                    "music", "news", "public", "religious", "sports"}
 
 
+def kodi_iptv_fallback_art(state):
+    group = state.get("channelArtGroup")
+    if not isinstance(group, str):
+        return ""
+    group = group.strip().lower()
+    group = group if group in IPTV_ART_GROUPS else "undefined"
+    return kodi_image_uri(f"tizen://iptv-category/{group}.png")
+
+
 @lru_cache(maxsize=11)
 def load_iptv_category_art(group):
     name = group if group in IPTV_ART_GROUPS else "undefined"
@@ -2635,6 +2644,8 @@ def _handle_jsonrpc_one(req, open_playlist):
             channel = active_iptv_channel(state)
             if channel:
                 video_cover = kodi_channel_art(channel)
+            elif state.get("page") == "iptv" and state.get("playing"):
+                video_cover = kodi_iptv_fallback_art(state)
         vals = {
             "system.friendlyname": "Tizen.ER TV", "player.title": t, "videoplayer.title": t,
             "videoplayer.tvshowtitle": state.get("show") or "",
@@ -2781,8 +2792,10 @@ def _handle_jsonrpc_one(req, open_playlist):
             result["type"] = "channel"
             channel = active_iptv_channel(state)
             if channel:
-                logo = kodi_channel_art(channel)
-                result.update(id=pvr_channel_id(channel), thumbnail=logo, art={"thumb": logo, "icon": logo})
+                result["id"] = pvr_channel_id(channel)
+            logo = kodi_channel_art(channel) if channel else kodi_iptv_fallback_art(state)
+            if logo:
+                result.update(thumbnail=logo, art={"thumb": logo, "icon": logo})
         return ok({"item": result})
 
     if method == "Player.PlayPause":
@@ -3318,8 +3331,11 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/image/") or path.startswith("/images/"):
             img_url = decode_kodi_image_path(path)
             channel_logo = CHANNEL_ART.fullmatch(img_url)
+            category_icon = re.fullmatch(r"tizen://iptv-category/([a-z]+)[.]png", img_url)
             if channel_logo:
                 data, ctype, max_age = fetch_channel_art(channel_logo)
+            elif category_icon and category_icon[1] in IPTV_ART_GROUPS | {"undefined"}:
+                data, ctype, max_age = load_iptv_category_art(category_icon[1]), "image/png", 86400
             else:
                 data, ctype, max_age = fetch_cached_image(img_url)
             if not data:

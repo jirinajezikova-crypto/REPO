@@ -71,6 +71,32 @@ class PlaybackTest(unittest.TestCase):
                                "stateSession": "reopened-tv", "stateSeq": 1})
             self.assertEqual(rpc("Player.GetItem")["result"]["item"]["type"], "episode")
 
+    def test_custom_iptv_station_exposes_local_category_art(self):
+        with patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None), \
+                patch.object(bridge, "load_lan_channels", return_value=[]), \
+                bridge.Server(("127.0.0.1", 0), bridge.Handler) as server:
+            runner = threading.Thread(target=server.serve_forever, daemon=True)
+            runner.start()
+            base = f"http://127.0.0.1:{server.server_port}"
+            try:
+                def rpc(method, **params):
+                    return bridge.handle_jsonrpc_one({"method": method, "id": 1, "params": params})["result"]
+                for group, filename in (("Sports", "sports"), ("unexpected", "undefined")):
+                    bridge.update_tv_state({"page": "iptv", "playing": True, "channelKey": "Custom.cz",
+                                            "channel": "Custom", "channelArtGroup": group})
+                    item = rpc("Player.GetItem")["item"]
+                    self.assertEqual(item["type"], "channel")
+                    self.assertNotIn("id", item)
+                    image = item["thumbnail"]
+                    self.assertEqual(rpc("XBMC.GetInfoLabels", labels=["VideoPlayer.Cover"])["VideoPlayer.Cover"], image)
+                    path = rpc("Files.PrepareDownload", path=image)["details"]["path"]
+                    with urllib.request.urlopen(base + "/" + path, timeout=2) as response:
+                        self.assertEqual(response.headers["Content-Type"], "image/png")
+                        self.assertEqual(response.read(), bridge.load_iptv_category_art(filename))
+            finally:
+                server.shutdown()
+                runner.join(2)
+
     def test_poll_reset_response_does_not_hold_the_command_queue_lock(self):
         sending = threading.Event()
         release = threading.Event()
