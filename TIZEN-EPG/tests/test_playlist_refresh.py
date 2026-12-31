@@ -181,7 +181,11 @@ class NovaYatseTest(unittest.TestCase):
             self.assertEqual((active['id'], active['thumbnail']), (original['id'], original['thumbnail']))
             self.assertEqual(bridge.fetch_channel_art(route)[0], image)
             bridge.update_tv_state(dict(state, novaEnabled=False, playing=False))
-            self.assertNotEqual(bridge.fetch_channel_art(route)[0], image)
+            badge, mime, max_age = bridge.fetch_channel_art(route)
+            self.assertNotEqual(badge, image)
+            self.assertEqual((mime, max_age), ("image/png", 0))
+            bridge.update_tv_state(dict(state, playing=False))
+            self.assertEqual(bridge.fetch_channel_art(route), (image, "image/png", 86400))
 
     def test_pvr_registry_is_reused_and_rechecked_when_replaced(self):
         import builtins

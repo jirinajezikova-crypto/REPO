@@ -1913,7 +1913,9 @@ def fetch_channel_art(route):
     category = load_iptv_category_art(name) if group and not station else b""
     still_current = revision == channel_logo_revision(logo, station_revision)
     badge = str(channel["num"]) if channel else number
-    return station or category or channel_badge_png(badge[-5:]), "image/png", 86400 if not logo and still_current else 300
+    # A temporarily hidden station can reappear at the same artwork URL.
+    max_age = (86400 if not logo and still_current else 300) if channel else 0
+    return station or category or channel_badge_png(badge[-5:]), "image/png", max_age
 
 
 @lru_cache(maxsize=2)
@@ -3409,7 +3411,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", f"public, max-age={max_age}")
+            self.send_header("Cache-Control", f"public, max-age={max_age}" if max_age else "no-store")
             self.end_headers()
             self.wfile.write(data)
             return
