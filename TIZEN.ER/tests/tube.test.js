@@ -27,7 +27,7 @@ test('music stays audio even when TubeHaus also returns video representations', 
 
 function screen({paired = true, launch = null, deferSeek = false} = {}) {
     const nodes = new Map(), requests = [], played = [], seeks = [], seekCallbacks = [], redirects = [], reports = [], listeners = {}, timers = new Map();
-    let timerId = 0;
+    let timerId = 0, now = Date.now();
     function element() {
         return {style: {}, value: '', textContent: '', children: [], appendChild(child) { this.children.push(child); },
             focus() { d.activeElement = this; }, blur() {}, tagName: 'DIV'};
@@ -56,6 +56,7 @@ function screen({paired = true, launch = null, deferSeek = false} = {}) {
     };
     let remote;
     const ctx = vm.createContext({
+        Date: class extends Date { static now() { return now; } },
         document: d, window: {webapis: {avplay: av}},
         trakt: {getLanBase: () => 'http://epg.invalid:58082',
             startRemote(opts) { remote = opts; }, stopRemote() {}, pushState() { if (remote) reports.push(remote.getState()); }},
@@ -69,7 +70,10 @@ function screen({paired = true, launch = null, deferSeek = false} = {}) {
     load(ctx, 'tube.js');
     return {nodes, played, seeks, seekCallbacks, redirects, requests, remote, reports, storage,
         hide() { d.hidden = true; listeners.visibilitychange(); },
+        advance(ms) { now += ms; },
         complete() { playerListener.onstreamcompleted(); this.flush(0); },
+        progress(ms) { playerListener.oncurrentplaytime(ms); },
+        failPlayback() { playerListener.onerror('PLAYER_ERROR'); this.flush(0); },
         press(code) { listeners.keydown({keyCode: code, preventDefault() {}}); }, flush(delay) {
         for (const [id, timer] of Array.from(timers)) if (timer.delay === delay && timers.delete(id)) timer.fn();
     }, respond(data, request = requests.at(-1)) {
@@ -599,4 +603,93 @@ test('Yatse is notified while a queue block loads and remains stopped after canc
     delayed();
     assert.equal(tv.reports.at(-1).playing, false);
     assert.equal(tv.reports.at(-1).item, null);
+});
+
+
+test('an interrupted clip refreshes its stream once and resumes at the confirmed position', () => {
+    const tv = screen();
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+    tv.respond({formatStreams: [progressive], lengthSeconds: 100});
+    tv.progress(45000);
+    tv.failPlayback();
+    assert.equal(tv.remote.getState().playing, false);
+    assert.equal(tv.nodes.get('browser').style.display, 'none');
+    tv.flush(1000);
+    assert.match(tv.requests.at(-1).x.url, /\/videos\/abcdefghi01\?/);
+    tv.respond({formatStreams: [progressive], lengthSeconds: 100});
+    assert.deepEqual(tv.seeks, [45000]);
+    assert.equal(tv.remote.getState().item.title, 'One');
+    tv.progress(46000);
+    tv.failPlayback();
+    tv.flush(1000);
+    assert.equal(tv.remote.getState().playing, false);
+    assert.equal(tv.nodes.get('browser').style.display, 'block');
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/videos/abcdefghi01?')).length, 2);
+});
+
+test('an interrupted audio stream uses the absolute joined position and Stop cancels recovery', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 5, cmds: [{cmd: {type: 'music', queue: [items[0].id], index: 0, t: 15}}]});
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    assert.match(tv.played.at(-1), /\/audio\.ts\?start=15$/);
+    const report = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    tv.respond({}, report);
+    tv.progress(20000);
+    tv.failPlayback();
+    const buffering = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    assert.equal(buffering.body.pos, 35000);
+    assert.equal(buffering.body.playing, false);
+    tv.press(19);
+    tv.flush(1000);
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    assert.match(tv.played.at(-1), /\/audio\.ts\?start=35$/);
+    assert.equal(tv.remote.getState().paused, true);
+
+    const next = screen();
+    next.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+    next.respond({formatStreams: [progressive]});
+    next.progress(20000);
+    next.failPlayback();
+    next.press(413);
+    next.flush(1000);
+    assert.equal(next.requests.filter(r => r.x.url.includes('/videos/abcdefghi01?')).length, 1);
+    assert.equal(next.remote.getState().playing, false);
+});
+
+test('a playback error before any progress ends without retrying the same stream', () => {
+    const tv = screen();
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+    tv.respond({formatStreams: [progressive]});
+    tv.failPlayback();
+    tv.flush(1000);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/videos/abcdefghi01?')).length, 1);
+    assert.equal(tv.remote.getState().playing, false);
+});
+
+
+test('a newer selection cancels recovery; a stable stream can recover from a later outage', () => {
+    const tv = screen();
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+    tv.respond({formatStreams: [progressive]});
+    tv.progress(10000);
+    tv.failPlayback();
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 1});
+    const second = tv.requests.findLast(r => r.x.url.includes('/videos/abcdefghi02?'));
+    tv.flush(1000);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/videos/abcdefghi01?')).length, 1);
+    tv.respond({formatStreams: [progressive]}, second);
+    assert.equal(tv.remote.getState().item.title, 'Two');
+
+    tv.progress(10000);
+    tv.failPlayback();
+    tv.flush(1000);
+    tv.respond({formatStreams: [progressive]});
+    tv.progress(1000);
+    tv.advance(61000);
+    tv.progress(2000);
+    tv.failPlayback();
+    tv.flush(1000);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/videos/abcdefghi02?')).length, 3);
+    tv.press(413);
 });

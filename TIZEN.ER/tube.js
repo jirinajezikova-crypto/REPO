@@ -348,11 +348,11 @@
         return typeof value === 'string' ? value.trim().slice(0, 200) : '';
     }
 
-    function begin(index, start, pause, refreshStream) {
+    function begin(index, start, pause, refreshStream, retryCount) {
         clearPlayer();
         var row = queue[index], base = tubeMedia.bridgeBase(cfg.address, cfg.code);
         if (!row || !idPattern.test(row.id) || !base || !av) return stop('Přehrávání vyžaduje Samsung AVPlay a spárovaný most.');
-        var token = serial;
+        var token = serial, retry = retryCount || 0, lastPosition = null, healthySince = 0;
         var cached = !refreshStream && cachedStream && cachedStream.id === row.id && cachedStream.kind === playbackKind &&
             Date.now() - cachedStream.at < 90000;
         position = index;
@@ -383,8 +383,23 @@
         function fail(status) {
             if (token !== serial) return;
             cachedStream = null;
-            if (cached && !ready) return begin(index, offset, wantPause, true);
             var denied = status === 401 || status === 403;
+            if (cached && !ready && !denied) return begin(index, offset, wantPause, true, retry);
+            if (!denied && ready && lastPosition !== null && !retry) {
+                var resume = Math.max(0, Math.floor(lastPosition));
+                if (duration) resume = Math.min(resume, Math.max(0, duration - 1));
+                clearPlayer();
+                offset = resume;
+                var retryToken = serial;
+                show('stage', true);
+                reveal();
+                trakt.pushState();
+                reportCast(false, true);
+                timeout = setTimeout(function () {
+                    if (retryToken === serial && playing) begin(index, resume, wantPause, true, 1);
+                }, 1000);
+                return;
+            }
             stop(denied ? 'Most TV odmítl spojení. Zkontroluj IP televizoru a párovací klíč.' :
                 'Stream není dostupný nebo nemá podporovaný formát.');
         }
@@ -402,7 +417,14 @@
                     onstreamcompleted: function () { setTimeout(function () {
                         if (token === serial) step(1, true);
                     }, 0); },
-                    onerror: function () { setTimeout(fail, 0); }
+                    onerror: function () { setTimeout(fail, 0); },
+                    oncurrentplaytime: function (ms) {
+                        if (token !== serial || !ready || !(ms > 0) || !isFinite(ms)) return;
+                        var current = offset + ms / 1000, now = Date.now();
+                        if (lastPosition === null || current < lastPosition) healthySince = now;
+                        else if (current > lastPosition && retry && now - healthySince >= 60000) retry = 0;
+                        lastPosition = current;
+                    }
                 });
                 av.prepareAsync(function () {
                     if (token !== serial) return;
@@ -568,9 +590,9 @@
         });
     }
 
-    function reportCast(ended) {
+    function reportCast(ended, allowLoading) {
         var row = queue[position];
-        if (!castPlaying || !row || (!ready && !ended)) return;
+        if (!castPlaying || !row || (!ready && !ended && !allowLoading)) return;
         castReportedAt = Date.now();
         sendCastState(tubeMedia.bridgeBase(cfg.address, cfg.code), {
             v: row.id, title: row.title, pos: Math.round(currentTime() * 1000),

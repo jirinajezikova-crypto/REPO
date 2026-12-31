@@ -36,7 +36,13 @@ Služba EPG nemá v Compose závislost na TubeHaus. Start, kanály IPTV, knihovn
 
 Na TV otevřete obrazovku **TubeHaus · Hudba a videoklipy** v TIZEN.ER a nastavte stejný most jako pro ZMRD.TV. V telefonu vyberte přijímač **[ ZMRD.TV ] :: SAMSUNG**. Jeho název a párování určuje stávající most. Pro příjem používejte jednu aplikaci na TV.
 
-Příchozí klip přejde přímo k načtení streamu a nečeká na katalog. Hudební fronta z telefonu se přehrává jako zvuk. Telefon dostává stav přehrávání, může pozastavit, pokračovat, posunout pozici nebo přehrávání ukončit. <!-- coderabbit-ai-generated:v1 -->
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:964cdc45fed5b225f911eb3fa3c916dbb9ac7a29d27729989e88f809174c1ea6 -->
+
+Příchozí klip přejde přímo k načtení streamu a nečeká na katalog. Hudební fronta z telefonu se přehrává jako zvuk. Telefon dostává stav přehrávání, může pozastavit, pokračovat, posunout pozici nebo přehrávání ukončit. Pokud se již rozběhnutý stream přeruší, TV jednou obnoví adresu a zkusí navázat na poslední potvrzenou pozici. Stop nebo nová volba pokus zruší.
+
+<!-- /coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:a23c44bef9958b54e236973397b034f9b5f8091cb3ea75732e82acdbf7dfe416 -->
 
