@@ -1378,10 +1378,13 @@ def channel_badge_png(number):
 
 image_fetch_lock = threading.Lock()
 image_fetch_inflight = {}
+image_fetch_retry_until = {}
 image_download_slots = threading.BoundedSemaphore(4)
 IMAGE_FRESH_AGE = 7 * 86400
 IMAGE_STALE_AGE = 30 * 86400
 IMAGE_RETRY_AGE = 300
+IMAGE_RETRY_DELAY = 30
+IMAGE_RETRY_LIMIT = 512
 
 
 def fetch_cached_image(url, *, timeout=10):
@@ -1412,6 +1415,14 @@ def fetch_cached_image(url, *, timeout=10):
             image_fetch_inflight.pop(key, None)
 
 
+def defer_image_retry(key):
+    with image_fetch_lock:
+        image_fetch_retry_until.pop(key, None)
+        image_fetch_retry_until[key] = time.monotonic() + IMAGE_RETRY_DELAY
+        if len(image_fetch_retry_until) > IMAGE_RETRY_LIMIT:
+            del image_fetch_retry_until[next(iter(image_fetch_retry_until))]
+
+
 def read_or_download_image(url, cache_dir, timeout):
     h = hashlib.sha1(url.encode("utf-8")).hexdigest()
     data_path = os.path.join(cache_dir, h + ".bin")
@@ -1430,6 +1441,11 @@ def read_or_download_image(url, cache_dir, timeout):
                 stale = (data, ctype, IMAGE_RETRY_AGE)
     except (OSError, UnicodeError):
         pass
+    key = (cache_dir, url)
+    with image_fetch_lock:
+        if image_fetch_retry_until.get(key, 0) > time.monotonic():
+            return stale
+        image_fetch_retry_until.pop(key, None)
     hdrs = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
     if "pmgstatic.com" in url:
         hdrs["Referer"] = "https://www.csfd.cz/"
@@ -1445,6 +1461,7 @@ def read_or_download_image(url, cache_dir, timeout):
             image_download_slots.release()
         ctype = ctype.partition(";")[0].strip().lower()
         if not data:
+            defer_image_retry(key)
             return stale
         if not ctype or ctype == "application/octet-stream":
             if data[:8] == b"\x89PNG\r\n\x1a\n":
@@ -1454,6 +1471,7 @@ def read_or_download_image(url, cache_dir, timeout):
             elif data.startswith(b"\xff\xd8\xff"):
                 ctype = "image/jpeg"
         if not ctype.startswith("image/") or "svg" in ctype:
+            defer_image_retry(key)
             return stale
         try:
             os.makedirs(cache_dir, exist_ok=True)
@@ -1466,6 +1484,7 @@ def read_or_download_image(url, cache_dir, timeout):
             pass
         return data, ctype, 86400
     except Exception:
+        defer_image_retry(key)
         return stale
 
 

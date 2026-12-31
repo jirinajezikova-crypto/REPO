@@ -417,6 +417,40 @@ class PlaybackTest(unittest.TestCase):
                 self.assertEqual(bridge.fetch_cached_image(cached_logo), (cached_png, "image/png", 86400))
                 self.assertEqual(bridge.handle_jsonrpc_one({"id": 1, "method": "JSONRPC.Ping"})["result"], "pong")
                 upstream.assert_not_called()
+            response = io.BytesIO(cached_png)
+            response.headers = {"Content-Type": "image/png"}
+            upstream.return_value = response
+            self.assertEqual(bridge.fetch_channel_art(route), (cached_png, "image/png", 86400))
+            upstream.assert_called_once()
+
+    def test_unavailable_logo_waits_before_retry_and_does_not_delay_other_art(self):
+        broken, healthy = "https://art.test/unavailable.png", "https://art.test/available.png"
+        channels = [{"num": n, "logo": url, "group": "News"} for n, url in enumerate((broken, healthy), 1)]
+        now = [1000]
+        logo = bridge.channel_badge_png("8")
+
+        def download(request, timeout):
+            if request.full_url == broken and now[0] < 1030:
+                raise OSError("unavailable")
+            image = io.BytesIO(logo)
+            image.headers = {"Content-Type": "image/png"}
+            return image
+
+        with (tempfile.TemporaryDirectory() as folder, patch.object(bridge, "DATA_DIR", folder),
+              patch.object(bridge, "load_lan_channels", return_value=channels),
+              patch.object(bridge.time, "monotonic", side_effect=lambda: now[0]),
+              patch.object(bridge.urllib.request, "urlopen", side_effect=download) as upstream):
+            routes = [bridge.CHANNEL_ART.fullmatch(bridge.decode_kodi_image_path(bridge.kodi_channel_art(ch)))
+                      for ch in channels]
+            fallback = (bridge.load_iptv_category_art("news"), "image/png", 300)
+            self.assertEqual(bridge.fetch_channel_art(routes[0]), fallback)
+            for _ in range(4):
+                self.assertEqual(bridge.fetch_channel_art(routes[0]), fallback)
+            self.assertEqual(bridge.fetch_channel_art(routes[1]), (logo, "image/png", 86400))
+            self.assertEqual([c.args[0].full_url for c in upstream.call_args_list], [broken, healthy])
+            now[0] += 30
+            self.assertEqual(bridge.fetch_channel_art(routes[0]), (logo, "image/png", 86400))
+            self.assertEqual([c.args[0].full_url for c in upstream.call_args_list], [broken, healthy, broken])
 
     def test_expired_logo_uses_short_lived_last_good_image_until_provider_recovers(self):
         logo = "https://art.test/flaky.png"
@@ -428,8 +462,10 @@ class PlaybackTest(unittest.TestCase):
             image.headers = {"Content-Type": ctype}
             return image
 
+        now = [1000]
         with (tempfile.TemporaryDirectory() as folder, patch.object(bridge, "DATA_DIR", folder),
               patch.object(bridge, "load_lan_channels", return_value=[channel]),
+              patch.object(bridge.time, "monotonic", side_effect=lambda: now[0]),
               patch.object(bridge.urllib.request, "urlopen", side_effect=[
                   response(original), OSError("offline"), response(b"Error", "text/html"), response(replacement)
               ]) as upstream):
@@ -439,8 +475,10 @@ class PlaybackTest(unittest.TestCase):
             expired_at = bridge.time.time() - 8 * 86400
             os.utime(cached, (expired_at, expired_at))
             self.assertEqual(bridge.fetch_channel_art(route), (original, "image/png", 300))
+            now[0] += 30
             self.assertEqual(bridge.fetch_channel_art(route), (original, "image/png", 300))
             self.assertEqual(cached.read_bytes(), original)
+            now[0] += 30
             self.assertEqual(bridge.fetch_channel_art(route), (replacement, "image/png", 86400))
             self.assertEqual(bridge.fetch_channel_art(route), (replacement, "image/png", 86400))
             self.assertEqual(upstream.call_count, 4)
