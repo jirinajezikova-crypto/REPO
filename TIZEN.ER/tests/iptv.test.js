@@ -342,7 +342,11 @@ test('the guide keeps visible programs and logos while navigating, then replaces
     assert.equal(logo.children[1].src, 'https://images.invalid/sport.png');
     logo.children[1].onerror();
     assert.equal(logo.children[1].src, 'iptv-art/sports.png');
+    const lastPage = section('epgRows');
+    tv.refreshGuide();
+    assert.equal(section('epgRows'), lastPage, 'the timer keeps the grid when guide data did not change');
     suffix = ' updated';
+    tv.ctx.guide = {};
     tv.refreshGuide();
     assert.match(section('epgDetail').children.find(el => el.id === 'epgDetTitle').textContent, / updated$/);
 });
@@ -665,4 +669,24 @@ test('IPTV categories reflect a refreshed playlist and favourites still update i
     assert.equal(tv.ctx.current().key, 'Second');
     tv.ctx.toggle();
     assert.equal(tv.nodes.get('#count').textContent, '0 / 0');
+});
+
+test('the guide updates the live programme and time marker without replacing programme cells', () => {
+    const now = Date.now() / 1000;
+    const tv = boot(null, {cachedIds: ['First'], programs: () => [
+        [now - 120, now + 10, 'Before'], [now + 10, now + 600, 'After'],
+    ]});
+    tv.remote.onCmd({action: 'key', code: 406});
+    const section = id => tv.nodes.get('#epg').children.find(el => el.id === id);
+    const track = section('epgRows').children[0].children[1];
+    const cells = track.children.filter(el => el.className.startsWith('epgProg'));
+    const marker = track.children.find(el => el.className === 'epgNowDot');
+    const firstLeft = marker.style.left;
+    assert.match(cells[0].className, /\blive\b/);
+    tv.flush(30000);
+    tv.refreshGuide();
+    assert.equal(section('epgRows').children[0].children[1], track);
+    assert.doesNotMatch(cells[0].className, /\blive\b/);
+    assert.match(cells[1].className, /\blive\b/);
+    assert.ok(parseFloat(marker.style.left) > parseFloat(firstLeft));
 });

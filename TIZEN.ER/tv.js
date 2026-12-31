@@ -510,8 +510,9 @@ function renderEpg(force){
     if(!epgCursorTime) epgCursorTime = now;
     epgRow = Math.max(0, Math.min(epgRow, rows.length - 1));
     var base = Math.floor(epgRow / EPG_ROWS) * EPG_ROWS;
-    if(force || !epgView || epgView.rows !== rows || epgView.base !== base || epgView.start !== epgWinStart){
-        epgView = buildEpgPage(base, now);
+    var data = typeof guide === 'undefined' ? null : guide;
+    if(force || !epgView || epgView.rows !== rows || epgView.base !== base || epgView.start !== epgWinStart || epgView.data !== data){
+        epgView = buildEpgPage(base, data);
     }
     var view = epgView, slot = view.slots[epgRow - base];
     var program = slot ? epgPickVisible(slot.programs, epgCursorTime) : null;
@@ -523,13 +524,43 @@ function renderEpg(force){
     view.selected = selected;
     view.active = slot;
     view.count.textContent = (rows.length ? epgRow + 1 : 0) + ' / ' + rows.length + ' stanic';
-    view.clock.textContent = time(now);
+    var second=Math.floor(now);
+    if(view.clockAt!==second){
+        view.clockAt=second;
+        view.clock.textContent=time(now);
+        var inWindow=now>=view.start&&now<=view.start+EPG_WIN;
+        var left=((now-view.start)/EPG_WIN*100)+'%';
+        view.markers.forEach(function(marker){
+            marker.style.display=inWindow?'':'none';
+            if(inWindow)marker.style.left=left;
+        });
+        view.slots.forEach(function(row){
+            row.cells.forEach(function(cell){
+                var p=cell.program;
+                if(!p)return;
+                var live=p[0]<=now&&p[1]>now;
+                var cls='epgProg'+(live?' live':'');
+                if(cell.cls!==cls){
+                    cell.cls=cls;
+                    cell.el.className=cls+(cell===view.selected?' sel':'');
+                }
+                if(live&&!cell.bar){
+                    cell.bar=node(cell.el,'div','','epgPbar');
+                    cell.fill=node(cell.bar,'i');
+                }
+                if(cell.bar){
+                    cell.bar.style.display=live?'':'none';
+                    if(live)cell.fill.style.width=(Math.max(0,Math.min(100,(now-p[0])/(p[1]-p[0])*100)))+'%';
+                }
+            });
+        });
+    }
     renderEpgDetail(view.detail, rows[epgRow], program, now);
 }
 
-function buildEpgPage(pageBase, now){
+function buildEpgPage(pageBase, data){
     var el = $('#epg'), wStart = epgWinStart, wEnd = wStart + EPG_WIN;
-    var view = {rows:rows, base:pageBase, start:wStart, slots:[]};
+    var view = {rows:rows, base:pageBase, start:wStart, data:data, slots:[], markers:[]};
     el.innerHTML = '';
     el.style.display = 'block';
 
@@ -549,10 +580,7 @@ function buildEpgPage(pageBase, now){
         var tk = node(aRight, 'div', time(tickT), 'epgTick');
         tk.style.left = (m * 100 / 6) + '%';
     }
-    if(now >= wStart && now <= wEnd){
-        var nowDot = node(aRight, 'div', '', 'epgNowDot');
-        nowDot.style.left = ((now - wStart) / EPG_WIN * 100) + '%';
-    }
+    view.markers.push(node(aRight, 'div', '', 'epgNowDot'));
 
     var rowsBox = node(el, 'div', '', ''); rowsBox.id = 'epgRows';
     if(rows.length){
@@ -574,10 +602,7 @@ function buildEpgPage(pageBase, now){
                 var lineEl = node(trDiv, 'div', '', 'epgGridLine');
                 lineEl.style.left = (gl * 100 / 6) + '%';
             }
-            if(now >= wStart && now <= wEnd){
-                var nl = node(trDiv, 'div', '', 'epgNowDot');
-                nl.style.left = ((now - wStart) / EPG_WIN * 100) + '%';
-            }
+            view.markers.push(node(trDiv, 'div', '', 'epgNowDot'));
 
             var vis = epgProgsInWin(v, wStart, wEnd);
             var slot = {row:rDiv, programs:vis, cells:[]};
@@ -595,18 +620,12 @@ function buildEpgPage(pageBase, now){
                     var eClamped = Math.min(p[1], wEnd);
                     var leftPct = (sClamped - wStart) / EPG_WIN * 100;
                     var widthPct = Math.max(0.5, (eClamped - sClamped) / EPG_WIN * 100);
-                    var isPNow = (p[0] <= now && p[1] > now);
-                    var pCls = 'epgProg' + (isPNow ? ' live' : '');
-                    var pDiv = node(trDiv, 'div', '', pCls);
-                    slot.cells.push({el:pDiv, cls:pCls});
+                    var pDiv = node(trDiv, 'div', '', 'epgProg');
+                    slot.cells.push({el:pDiv, cls:'epgProg', program:p});
                     pDiv.style.left = leftPct + '%';
                     pDiv.style.width = widthPct + '%';
                     var prefix = p[0] < wStart ? '◀ ' : '';
                     pDiv.appendChild(document.createTextNode(prefix + showLabel(p)));
-                    if(isPNow){
-                        var pb = node(pDiv, 'div', '', 'epgPbar');
-                        node(pb, 'i').style.width = Math.max(0, Math.min(100, (now - p[0]) / (p[1] - p[0]) * 100)) + '%';
-                    }
                     (function(rowI, prog){
                         pDiv.onclick = function(){
                             epgRow = rowI;
@@ -1057,7 +1076,7 @@ if(typeof trakt!=='undefined'&&trakt.startRemote){
 }
 setInterval(function(){
     statusBar();panel();
-    if(menu==='guide')renderEpg(true);
+    if(menu==='guide')renderEpg();
     if(playing)tickIptvScrobble();
     if(!playing&&!menu&&!request){
         // The displayed list can be a local fallback while the saved source is offline.

@@ -174,6 +174,7 @@ function updateGuide(force){
         }
         if(typeof statusBar==='function')statusBar();
         if(typeof panel==='function')panel();
+        if(ok&&typeof renderEpg==='function')renderEpg();
         if(force&&typeof notice==='function'){
             notice(ok?'TV program aktualizov\u00e1n ('+srcName+', '+count+' stanic'+(ramOnly?', jen v RAM':'')+')':'TV program se nepoda\u0159ilo na\u010d\u00edst'+(reason?': '+reason:''));
         }
