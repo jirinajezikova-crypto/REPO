@@ -500,19 +500,61 @@ def parse_xmltv(raw_bytes, wanted, now, skip_targets=None, logos=None):
     return db, ep_count
 
 
+def refresh_iptv_playlist(cfg, info, persist_ids):
+    filename = cfg["m3u_out"]
+    try:
+        with open(os.path.join(DATA_DIR, filename), encoding="utf-8-sig", errors="replace") as old:
+            previous_text = old.read()
+    except OSError:
+        previous_text = ""
+    previous = parse_m3u(previous_text)
+    previous_logos = {ch["id"]: ch["logo"] for ch in previous if ch["id"] and ch["logo"]}
+    urls = cfg["m3u"] if isinstance(cfg["m3u"], list) else [cfg["m3u"]]
+    texts, errors = [], []
+    for url in urls:
+        try:
+            text = fetch_bytes(url, timeout=30).decode("utf-8-sig", errors="replace")
+            if (not text.lstrip().startswith("#EXTM3U") or
+                    re.search(r"^#EXT-X-(TARGETDURATION|STREAM-INF):", text, re.M) or not parse_m3u(text)):
+                raise ValueError("no valid stations in playlist")
+            texts.append(text)
+        except Exception as exc:
+            errors.append(f"{url}: {exc}")
+            print(f"[iptv] M3U failed ({url}): {exc}")
+
+    # A partial refresh must not drop all stations from the unavailable source.
+    info["m3u_partial"] = bool(errors and texts)
+    if errors and previous:
+        texts = [previous_text]
+        info["m3u_cached"] = True
+    payload = merge_m3u(texts, cfg.get("skip"), previous_logos)
+    channels = parse_m3u(payload.decode("utf-8"))
+    if not channels:
+        errors.append("no playable stations after filtering")
+        info["m3u_cached"] = bool(previous)
+        return previous, previous_logos, [], b"", errors
+    try:
+        if persist_ids:
+            pvr_channels(previous)  # Claim existing IDs before the first reordered playlist is published.
+            pvr_channels(channels)
+        if payload != previous_text.encode("utf-8"):
+            atomic_write(filename, payload)
+    except (OSError, ValueError) as exc:
+        errors.append(f"could not publish playlist: {exc}")
+        info["m3u_cached"] = bool(previous)
+        return previous, previous_logos, [], b"", errors
+    info["m3u_ok"] = not errors
+    return channels, previous_logos, texts, payload, errors
+
+
 def update_lang(lang):
     cfg = SOURCES[lang]
     now = time.time()
-    channels = []
-    previous_logos = {}
-    try:
-        with open(os.path.join(DATA_DIR, cfg["m3u_out"]), encoding="utf-8", errors="replace") as old:
-            previous_logos = {ch["id"]: ch["logo"] for ch in parse_m3u(old.read()) if ch["id"] and ch["logo"]}
-    except OSError:
-        pass
     info = {
         "updated": int(now),
         "m3u_ok": False,
+        "m3u_cached": False,
+        "m3u_partial": False,
         "epg_ok": False,
         "epg_sources": {},
         "channels": 0,
@@ -521,33 +563,14 @@ def update_lang(lang):
         "bytes": 0,
         "error": None,
     }
-
-    try:
-        m3u_urls = cfg["m3u"] if isinstance(cfg["m3u"], list) else [cfg["m3u"]]
-        m3u_texts = []
-        for m_url in m3u_urls:
-            try:
-                m3u_texts.append(fetch_bytes(m_url, timeout=30).decode("utf-8", errors="replace"))
-            except Exception as me:
-                print(f"[{lang}] M3U failed ({m_url}): {me}")
-        if not m3u_texts:
-            raise RuntimeError("no M3U source fetched")
-        m3u_bytes = merge_m3u(m3u_texts, cfg.get("skip"), previous_logos)
-        m3u_text = m3u_bytes.decode("utf-8", errors="replace")
-        channels = parse_m3u(m3u_text)
-        if channels:
-            atomic_write(cfg["m3u_out"], m3u_bytes)
-            info["m3u_ok"] = True
-            info["m3u_channels"] = len(channels)
-    except Exception as e:
-        info["error"] = f"m3u: {e}"
-        print(f"[{lang}] M3U failed: {e}")
+    channels, previous_logos, m3u_texts, m3u_bytes, playlist_errors = refresh_iptv_playlist(cfg, info, lang == "cz")
+    info["m3u_channels"] = len(channels)
+    errors = [f"M3U: {error}" for error in playlist_errors]
 
     wanted = build_wanted(channels, use_mapping=(lang == "cz"))
     merged = {}
     epg_logos = {}
     total_eps = 0
-    errors = []
 
     for url in cfg["epg"]:
         try:
@@ -569,7 +592,7 @@ def update_lang(lang):
             errors.append(f"{url}: {e}")
             print(f"[{lang}] EPG failed ({url}): {e}")
 
-    if info["m3u_ok"] and epg_logos:
+    if m3u_texts and epg_logos:
         enriched_logos = dict(previous_logos)
         for ch in channels:
             base = ch["base"]
@@ -618,7 +641,7 @@ def update_lang(lang):
         info["error"] = "; ".join(errors) or f"too few channels matched ({len(merged)})"
 
     status[lang] = info
-    return info["epg_ok"]
+    return info["epg_ok"] and info["m3u_ok"]
 
 
 def update_all():
@@ -1161,7 +1184,7 @@ def decode_kodi_image_path(path):
     return normalize_image_url(raw)
 
 
-CHANNEL_ART = re.compile(r"tizen://channel-art/([1-9][0-9]{0,4})(?:-([0-9a-f]{8}))?[.]png")
+CHANNEL_ART = re.compile(r"tizen://channel-art/([1-9][0-9]{0,9})(?:-([0-9a-f]{8}))?[.]png")
 
 
 def channel_logo_url(channel, station=b""):
@@ -1182,7 +1205,7 @@ def kodi_channel_art(channel):
     logo = channel_logo_url(channel, station)
     revision = channel_logo_revision(logo, station_revision)
     suffix = f"-{revision}" if revision else ""
-    return kodi_image_uri(f"tizen://channel-art/{channel['num']}{suffix}.png")
+    return kodi_image_uri(f"tizen://channel-art/{pvr_channel_id(channel)}{suffix}.png")
 
 
 @lru_cache(maxsize=128)
@@ -1619,10 +1642,46 @@ def event_server_loop():
             print(f"[es] error: {e}")
 
 
+pvr_id_lock = threading.Lock()
+PVR_ID_FILE = "pvr-channel-ids.json"
+
+
+def pvr_channels(channels):
+    if not channels:
+        return []
+    with pvr_id_lock:
+        try:
+            with open(os.path.join(DATA_DIR, PVR_ID_FILE), "r", encoding="utf-8") as stream:
+                ids = json.load(stream)
+        except FileNotFoundError:
+            ids = {}
+        if (not isinstance(ids, dict) or any(type(value) is not int or not 0 < value < 1 << 31
+                                             for value in ids.values()) or
+                len(set(ids.values())) != len(ids)):
+            raise ValueError("invalid PVR station ID registry")
+        next_id = max(ids.values(), default=0) + 1
+        dirty = False
+        for channel in channels:
+            key = channel["key"]
+            if key not in ids:
+                if next_id >= 1 << 31:
+                    raise ValueError("PVR station IDs exhausted")
+                ids[key] = next_id
+                next_id += 1
+                dirty = True
+        if dirty:
+            atomic_write(PVR_ID_FILE, json.dumps(ids, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        return [dict(ch, pvrid=ids[ch["key"]]) for ch in channels]
+
+
+def pvr_channel_id(channel):
+    return channel.get("pvrid", channel["num"])
+
+
 @lru_cache(maxsize=2)
 def read_lan_channels(path, fingerprint):
     with open(path, "r", encoding="utf-8", errors="replace") as f:
-        return parse_m3u(f.read())
+        return pvr_channels(parse_m3u(f.read()))
 
 
 def load_lan_channels():
@@ -1631,7 +1690,7 @@ def load_lan_channels():
         stat = os.stat(path)
         # Playlist updates replace the file atomically; check the identity before reusing its parsed rows.
         return read_lan_channels(path, (stat.st_ino, stat.st_mtime_ns, stat.st_size))
-    except OSError:
+    except (OSError, ValueError):
         return []
 
 
@@ -1690,7 +1749,7 @@ def channel_station_art(channel):
 
 def fetch_channel_art(route):
     number, revision = route.groups()
-    channel = next((item for item in load_lan_channels() if item["num"] == int(number)), None)
+    channel = next((item for item in load_lan_channels() if pvr_channel_id(item) == int(number)), None)
     station, station_revision = channel_station_art(channel) if channel else (b"", 0)
     logo = channel_logo_url(channel, station) if channel else ""
     if logo and channel_logo_revision(logo, station_revision) == revision:
@@ -1701,7 +1760,8 @@ def fetch_channel_art(route):
     name = group if group in IPTV_ART_GROUPS else "undefined"
     category = load_iptv_category_art(name) if group and not station else b""
     still_current = revision == channel_logo_revision(logo, station_revision)
-    return station or category or channel_badge_png(number), "image/png", 86400 if not logo and still_current else 300
+    badge = str(channel["num"]) if channel else number
+    return station or category or channel_badge_png(badge[-5:]), "image/png", 86400 if not logo and still_current else 300
 
 
 @lru_cache(maxsize=2)
@@ -2599,7 +2659,7 @@ def _handle_jsonrpc_one(req, open_playlist):
             channel = active_iptv_channel(state)
             if channel:
                 logo = kodi_channel_art(channel)
-                result.update(id=channel["num"], thumbnail=logo, art={"thumb": logo, "icon": logo})
+                result.update(id=pvr_channel_id(channel), thumbnail=logo, art={"thumb": logo, "icon": logo})
         return ok({"item": result})
 
     if method == "Player.PlayPause":
@@ -2692,7 +2752,7 @@ def _handle_jsonrpc_one(req, open_playlist):
         elif "channelid" in item:
             cid = int(item["channelid"])
             for c in load_lan_channels():
-                if c["num"] == cid:
+                if pvr_channel_id(c) == cid:
                     cmd = {"action": "tune", "key": c["key"]}
                     break
         elif "albumid" in item or "songid" in item:
@@ -2894,7 +2954,7 @@ def _handle_jsonrpc_one(req, open_playlist):
                     cur_p = p
             k_logo = kodi_channel_art(c)
             return {
-                "channelid": c["num"], "uniqueid": c["num"],
+                "channelid": pvr_channel_id(c), "uniqueid": pvr_channel_id(c),
                 "label": c["name"], "channel": c["name"],
                 "channelnumber": c["num"], "subchannelnumber": 0, "channeltype": "tv",
                 "thumbnail": k_logo, "icon": k_logo,
@@ -2911,7 +2971,7 @@ def _handle_jsonrpc_one(req, open_playlist):
             cid = int(cid)
         if type(cid) is not int or cid < 0:
             return err(-32602, "Invalid channel ID")
-        ch = next((c for c in load_lan_channels() if c["num"] == cid), None)
+        ch = next((c for c in load_lan_channels() if pvr_channel_id(c) == cid), None)
         if not ch:
             return ok(kodi_page("broadcasts", [], params))
         now = time.time()

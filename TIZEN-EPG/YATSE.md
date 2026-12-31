@@ -53,7 +53,20 @@ Na skutečné TV ověřte Volume +/− a Mute z obou obrazovek, poté v Yatse vy
 
 Varianty SD a HD sdílejí program, pokud playlist neposkytne vlastní program pro konkrétní variantu. Volba právě běžícího pořadu naladí stanici v té variantě, ze které jste pořad vybrali. Přehrání dřívějších ani budoucích pořadů IPTV.ER nenabízí.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8d72620b787b6936ddfd50d445aa6db9d03b445d5de3c064755a7ae249a1231d -->
+
 Po aktualizaci z verze 1.0.39 nebo starší jednou obnovte TV program v Yatse. Nová ID pořadů se při přeskupení playlistu ani po odstranění starých pořadů z programu nemění.
+
+### Obnova seznamu stanic
+
+Při výpadku zdroje playlistu server dál používá poslední uložený seznam. Po obnově všech zdrojů se seznam aktualizuje. Na nové instalaci lze při prvním spuštění použít i částečný seznam.
+
+Při prvním spuštění naváže server na stávající ID stanic. Další změny pořadí playlistu mění jen zobrazená čísla stanic, nikoli jejich ID v Yatse. Soubor `DATA/pvr-channel-ids.json` ponechte při aktualizaci i v zálohách. Odstraněná stanice si ponechá rezervované ID, aby stará položka v Yatse nespustila jinou stanici.
+
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 
 <!-- /coderabbit-ai-generated:v1 -->
