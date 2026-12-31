@@ -48,8 +48,10 @@ function badge(v){
     return a
 }
 function paintChannelLogo(slot,v){
-    var label=v?badge(v):'',url=v&&/^https?:\/\//i.test(v.logo||'')?v.logo:'';
-    slot.label.textContent=label;
+    var label=v?badge(v):'',url=v?String(v.logo||'').trim():'';
+    if(url.indexOf('//')===0)url='https:'+url;
+    if(!/^https?:\/\//i.test(url))url='';
+    if(slot.label.textContent!==label)slot.label.textContent=label;
     slot.label.style.fontSize=label.length>4?'14px':'';
     if(slot.logoUrl===url)return;
     if(slot.image)slot.logo.removeChild(slot.image);
@@ -71,6 +73,16 @@ function paintChannelLogo(slot,v){
     };
     image.src=url
 }
+function placeChannelLogo(slot,parent,cls,v){
+    if(slot)parent.appendChild(slot.logo);
+    else {
+        var logo=node(parent,'span','',cls);
+        slot={logo:logo,label:node(logo,'span','')}
+    }
+    paintChannelLogo(slot,v);
+    return slot
+}
+var epgDetailLogo=null,osdLogo=null;
 var channelSlots=[],channelRows=null,channelBase=-1,channelPageSize=7;
 function paintChannelRows(force){
     pos=Math.max(0,Math.min(pos,rows.length-1));
@@ -258,7 +270,9 @@ function osd(extra,pin){
     var r=node(box,'div','','osdRight');
     node(r,'div',time(a.now),'osdTime');
     var trTag=(iptvScrobble&&iptvScrobble.scrobbled)?'   ·   Trakt ✓':'';
-    var st=node(box,'div',v.num+'   '+v.name+'    /    '+(extra||'ŽIVĚ')+trTag,'osdStation');
+    var st=node(box,'div','','osdStation');
+    osdLogo=placeChannelLogo(osdLogo,st,'logo osdLogo',v);
+    st.appendChild(document.createTextNode(v.num+'   '+v.name+'    /    '+(extra||'ŽIVĚ')+trTag));
     if(fav(v))node(st,'span','   ★');
     var tt=node(box,'div',c?c[2]:'Program není dostupný','osdTitle');
     if(activeEp)node(tt,'span',activeEp,'epBadge');
@@ -385,6 +399,7 @@ function renderEpg(){
     } else {
         epgRow = Math.max(0, Math.min(epgRow, rows.length - 1));
         var curCh = rows[epgRow];
+        epgDetailLogo=placeChannelLogo(epgDetailLogo,det,'logo epgDetailLogo',curCh);
         var selP = epgPickProgram(curCh, wStart, wEnd, epgCursorTime);
         var dTop = node(det, 'div', curCh.num + '. ' + curCh.name + (fav(curCh) ? '  ★' : '') + '   ·   ' + curCh.g, '');
         dTop.id = 'epgDetTop';

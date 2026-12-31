@@ -144,3 +144,27 @@ test('IPTV uses playlist artwork and keeps the station badge if the logo fails',
     assert.equal(logo.children.length, 1);
     assert.equal(badge.style.display, '');
 });
+
+test('the program guide updates artwork for the selected station and the playback panel reuses its logo', () => {
+    const tv = boot(null, {cachedIds: [
+        {id: 'News', logo: 'https://images.invalid/news.png'},
+        {id: 'Sport', logo: '//images.invalid/sport.png'},
+    ]});
+    tv.remote.onCmd({action: 'key', code: 406});
+    const findDetailLogo = () => tv.nodes.get('#epg').children
+        .find(el => el.id === 'epgDetail').children.find(el => el.className === 'logo epgDetailLogo');
+    const guideLogo = findDetailLogo();
+    assert.equal(guideLogo.children[1].src, 'https://images.invalid/news.png');
+    tv.remote.onCmd({action: 'key', code: 40});
+    assert.equal(findDetailLogo(), guideLogo);
+    assert.equal(guideLogo.children[1].src, 'https://images.invalid/sport.png');
+
+    tv.remote.onCmd({action: 'tune', key: 'Sport'});
+    const findPanelLogo = () => tv.nodes.get('#osd').children
+        .find(el => el.className === 'osdStation').children.find(el => el.className === 'logo osdLogo');
+    const panelLogo = findPanelLogo();
+    const image = panelLogo.children[1];
+    assert.equal(image.src, 'https://images.invalid/sport.png');
+    tv.remote.onCmd({action: 'key', code: 13});
+    assert.equal(findPanelLogo().children[1], image);
+});
