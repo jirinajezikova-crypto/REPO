@@ -1835,7 +1835,7 @@ def active_iptv_channel(state):
     source = state.get("channelSource")
     if source == "external":
         return None
-    channels = load_pvr_channels() if source == "nova" else load_lan_channels()
+    channels = load_pvr_nova_channels(len(load_lan_channels())) if source == "nova" else load_lan_channels()
     wanted = "nova:" + key if source == "nova" else key
     return next((channel for channel in channels if channel["key"] == wanted), None)
 
@@ -1896,6 +1896,12 @@ def channel_station_art(channel):
 def fetch_channel_art(route):
     number, revision = route.groups()
     channel = next((item for item in load_pvr_channels() if pvr_channel_id(item) == int(number)), None)
+    if channel is None:
+        state = tv_state_snapshot()
+        if state.get("channelSource") == "nova" and state.get("novaEnabled") is not True:
+            active = active_iptv_channel(state)
+            if active and pvr_channel_id(active) == int(number):
+                channel = active
     station, station_revision = channel_station_art(channel) if channel else (b"", 0)
     logo = channel_logo_url(channel, station) if channel else ""
     if logo and channel_logo_revision(logo, station_revision) == revision:
@@ -1944,19 +1950,22 @@ def load_nova_channels():
         return []
 
 
-def load_pvr_channels():
-    channels = load_lan_channels()
-    if tv_state_snapshot().get("novaEnabled") is not True:
-        return channels
-    offset = len(channels)
+def load_pvr_nova_channels(offset):
     extras = [dict(channel, key="nova:" + channel["key"], tuneKey=channel["key"],
                    tuneSource="nova", num=offset + index)
               for index, channel in enumerate(load_nova_channels(), 1)]
     try:
-        return channels + pvr_channels(extras)
+        return pvr_channels(extras)
     except (OSError, ValueError) as exc:
         print(f"[pvr] NOVA station IDs unavailable: {exc}")
+        return []
+
+
+def load_pvr_channels():
+    channels = load_lan_channels()
+    if tv_state_snapshot().get("novaEnabled") is not True:
         return channels
+    return channels + load_pvr_nova_channels(len(channels))
 
 
 def channel_tune_command(channel):

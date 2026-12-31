@@ -160,6 +160,29 @@ class NovaYatseTest(unittest.TestCase):
                 self.assertIn('error', rpc('Player.Open', item={'channelid': nova_id}))
                 self.assertIn('error', rpc('Player.Open', item={'broadcastid': bid}))
 
+    def test_disabled_nova_keeps_artwork_for_the_station_already_playing(self):
+        with (tempfile.TemporaryDirectory() as folder, patch.object(bridge, 'DATA_DIR', folder),
+              patch.object(bridge, 'tv_state', {}), patch.object(bridge, 'tv_state_seen', None),
+              patch.object(bridge, 'load_nova_channels', return_value=[
+                  dict(bridge.parse_m3u(stations('First').decode())[0], group='sports')])):
+            state = {'page': 'iptv', 'playing': True, 'novaEnabled': True,
+                     'channelKey': 'First.cz@SD', 'channelSource': 'nova'}
+            bridge.update_tv_state(state)
+            original = rpc('Player.GetItem')['result']['item']
+            route = bridge.CHANNEL_ART.fullmatch(bridge.decode_kodi_image_path(original['thumbnail']))
+            image = bridge.load_iptv_category_art('sports')
+            self.assertTrue(image)
+            self.assertEqual(bridge.fetch_channel_art(route)[0], image)
+
+            bridge.update_tv_state(dict(state, novaEnabled=False))
+            self.assertEqual(rpc('PVR.GetChannels')['result']['channels'], [])
+            self.assertIn('error', rpc('Player.Open', item={'channelid': original['id']}))
+            active = rpc('Player.GetItem')['result']['item']
+            self.assertEqual((active['id'], active['thumbnail']), (original['id'], original['thumbnail']))
+            self.assertEqual(bridge.fetch_channel_art(route)[0], image)
+            bridge.update_tv_state(dict(state, novaEnabled=False, playing=False))
+            self.assertNotEqual(bridge.fetch_channel_art(route)[0], image)
+
     def test_pvr_registry_is_reused_and_rechecked_when_replaced(self):
         import builtins
 
