@@ -1140,3 +1140,12 @@ test('joined video opens at the latest seek queued while metadata loads', () => 
     tv.flush(250);
     assert.equal(tv.played.length, 1);
 });
+
+test('TubeHaus clips a stale Android resume position to the actual media duration', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[0].id, t: 250}}]});
+    const media = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+    tv.respond({adaptiveFormats: [audio, separateVideo], lengthSeconds: 45}, media);
+    assert.match(tv.played.at(-1), /\/join\/.*\?start=44$/);
+});

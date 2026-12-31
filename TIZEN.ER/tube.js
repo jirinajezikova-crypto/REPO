@@ -355,6 +355,11 @@
         return typeof value === 'string' ? value.trim().slice(0, 200) : '';
     }
 
+    function mediaDuration(value) {
+        var seconds = Number(value);
+        return isFinite(seconds) && seconds > 0 ? seconds : 0;
+    }
+
     function begin(index, start, pause, refreshStream, retryCount) {
         clearPlayer();
         var row = queue[index], base = tubeMedia.bridgeBase(cfg.address, cfg.code);
@@ -363,7 +368,7 @@
         var cached = !refreshStream && cachedStream && cachedStream.id === row.id && cachedStream.kind === playbackKind &&
             Date.now() - cachedStream.at < 90000;
         position = index;
-        duration = row.duration || 0;
+        duration = mediaDuration(row.duration);
         offset = start;
         playing = true;
         paused = false;
@@ -419,11 +424,11 @@
             if (seekTarget !== null) {
                 // Apply a seek queued during metadata loading before opening AVPlay.
                 offset = Math.floor(seekTarget);
-                if (duration) offset = Math.min(offset, Math.max(0, duration - 1));
                 seekTarget = null;
                 clearTimeout(seekTimer);
                 seekTimer = 0;
             }
+            if (duration) offset = Math.min(offset, Math.max(0, Math.floor(duration - 1)));
             try {
                 av.open(base + source.path + (source.joined ? '?start=' + offset : ''));
                 if (playbackKind === 'video') {
@@ -468,7 +473,7 @@
                 (position + 1 < queue.length || (queueId && queueStart + position + 1 < queueSize)))
                 return step(1, false);
             if (!format) return fail(status);
-            var length = Number(info.lengthSeconds) || duration;
+            var length = mediaDuration(info.lengthSeconds) || duration;
             cachedStream = {id: row.id, kind: playbackKind, at: Date.now(), format: format, length: length,
                 title: streamLabel(info.title), artist: streamLabel(info.author)};
             applyCastMetadata(cachedStream);
