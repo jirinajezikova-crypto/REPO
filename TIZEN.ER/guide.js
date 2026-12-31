@@ -1,5 +1,5 @@
 'use strict';
-function load(k,v){try{var s=localStorage.getItem(k);return s!==null?(JSON.parse(s)||v):v}catch(e){return v}}
+function load(k,v){try{var s=localStorage.getItem(k);if(s===null)return v;var p=JSON.parse(s);return typeof v==='boolean'&&typeof p==='boolean'?p:(p||v)}catch(e){return v}}
 function save(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}
 var diaMap={'\u00e1':'a','\u00e4':'a','\u010d':'c','\u010f':'d','\u00e9':'e','\u011b':'e','\u00ed':'i','\u013a':'l','\u013e':'l','\u0148':'n','\u00f3':'o','\u00f4':'o','\u00f6':'o','\u0159':'r','\u0161':'s','\u0165':'t','\u00fa':'u','\u016f':'u','\u00fc':'u','\u00fd':'y','\u017e':'z'};
 function normKey(s){

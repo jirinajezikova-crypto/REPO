@@ -22,8 +22,16 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         stored.playlistChecked = Date.now() - age;
     }
     let remote;
-    const node = () => ({
-        style: {}, children: [], textContent: '',
+    const localStorage = {
+        getItem: k => Object.hasOwn(stored, k) ? JSON.stringify(stored[k]) : null,
+        setItem: (k, value) => { stored[k] = JSON.parse(value); },
+        removeItem: k => { delete stored[k]; },
+    };
+    const guide = vm.createContext({localStorage, seed: {}, mapping: {}});
+    vm.runInContext(fs.readFileSync(require.resolve('../guide.js'), 'utf8'), guide);
+    const node = tag => ({
+        tagName: tag, style: {}, children: [], textContent: '',
+        querySelectorAll(tag) { return this.children.filter(child => child.tagName === tag); }, focus() {},
         set innerHTML(_value) { this.children = []; },
         appendChild(child) { this.children.push(child); },
         removeChild(child) { this.children.splice(this.children.indexOf(child), 1); },
@@ -51,7 +59,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         },
         window: {webapis: {avplay}}, location: {hash: (key || saved.remoteTune) ? '#remote=1' : ''},
         LAN_EPG_BASE: 'http://epg.invalid', builtin: playlist('First'),
-        load: (k, fallback) => stored[k] || fallback, save: (k, value) => { stored[k] = value; },
+        load: guide.load, save: guide.save,
         epgStatus: '', mapping: {}, epgPrograms: programs, updateGuide() {}, novaPlaylist: playlist('Nova'),
         iptvStationArt: {'DisneyJunior.cz': 'iptv-art/stations/DisneyJunior.cz.png'},
         XMLHttpRequest: XHR,
@@ -60,7 +68,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         trakt: {syncLocalCsfd() {}, isSignedIn() { return false; }, pushState() { reports++; }, startRemote(options) { remote = options; }},
     });
     vm.runInContext(fs.readFileSync(require.resolve('../tv.js'), 'utf8'), ctx);
-    return {ctx, opened, prepared, played, htmlPlayed, listeners, requests, nodes, remote, reports: () => reports,
+    return {ctx, opened, prepared, played, htmlPlayed, listeners, requests, nodes, stored, remote, reports: () => reports,
         press: keyCode => handlers.keydown({keyCode, preventDefault() {}}), flush(delay) {
         now += delay;
         for (const [id, timer] of [...timers].sort(([, a], [, b]) => a.at - b.at)) {
@@ -73,6 +81,41 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         request.onload();
     }};
 }
+
+test('IPTV scrobbling stays disabled after the page is reloaded', () => {
+    const tv = boot('First', {cachedIds: ['First'], saved: {iptvScrobble: false}});
+    assert.equal(tv.ctx.iptvScrobbleEnabled, false);
+});
+
+test('disabling IPTV scrobbling finishes the active session and re-enabling starts fresh', () => {
+    const now = Date.now() / 1000;
+    const tv = boot('First', {cachedIds: ['First'], programs: () => [[now - 300, now + 3000, 'Series', 'S00E01']]});
+    tv.prepared[0].ready();
+    const calls = [];
+    Object.assign(tv.ctx.trakt, {
+        isSignedIn: () => true,
+        getAuth: () => ({}),
+        parseTitle: () => ({title: 'Series', season: 0, episode: 1, isSeries: true}),
+        hasEpisode: () => true,
+        resolveMedia(info, done) { done({...info, traktType: 'show', traktIds: {trakt: 42}}); },
+        scrobble(action, _media, _pct, done) { calls.push(action); if (done) done(true); },
+    });
+    tv.ctx.tickIptvScrobble();
+    tv.ctx.iptvScrobble.startedAt -= 601000;
+    tv.ctx.tickIptvScrobble();
+    assert.deepEqual(calls, ['start']);
+    tv.ctx.sources();
+    const toggle = () => tv.nodes.get('#dialog').children.find(el => el.textContent.startsWith('Trakt.tv scrobbling v IPTV:'));
+    toggle().onclick();
+    assert.deepEqual(calls, ['start', 'pause']);
+    assert.equal(tv.ctx.iptvScrobble, null);
+    assert.equal(tv.stored.iptvScrobble, false);
+    assert.equal(boot('First', {cachedIds: ['First'], saved: tv.stored}).ctx.iptvScrobbleEnabled, false);
+    toggle().onclick();
+    tv.ctx.tickIptvScrobble();
+    assert.equal(tv.ctx.iptvScrobble.scrobbled, false);
+    assert.deepEqual(calls, ['start', 'pause']);
+});
 
 test('IPTV scrobbles an explicitly identified season-zero special', () => {
     const now = Date.now() / 1000;

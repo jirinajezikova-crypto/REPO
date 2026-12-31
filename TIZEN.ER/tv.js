@@ -245,7 +245,7 @@ function sources(){
     names.forEach(function(n,i){var b=node(dialog,'button',n+(source===urls[i]?'   ✓':''));b.onclick=function(){closeMenu();fetchList(urls[i],true)}});
     node(dialog,'button','Obnovit playlist a program').onclick=function(){closeMenu();fetchList(source,true);updateGuide(true)};
     var trLabel='Trakt.tv scrobbling v IPTV: '+(iptvScrobbleEnabled?'Zapnuto':'Vypnuto');
-    node(dialog,'button',trLabel).onclick=function(){iptvScrobbleEnabled=!iptvScrobbleEnabled;save('iptvScrobble',iptvScrobbleEnabled);sources()};
+    node(dialog,'button',trLabel).onclick=function(){iptvScrobbleEnabled=!iptvScrobbleEnabled;save('iptvScrobble',iptvScrobbleEnabled);if(!iptvScrobbleEnabled)finishIptvScrobble();sources()};
     var trUser=(typeof trakt!=='undefined'&&trakt.isSignedIn()&&trakt.getAuth()&&trakt.getAuth().username)?(' (@'+trakt.getAuth().username+')'):' (Nepřihlášeno)';
     node(dialog,'button','Trakt.tv účet'+trUser).onclick=function(){closeMenu();openTraktSetup()};
     node(dialog,'button','Nápověda').onclick=helpTV;
