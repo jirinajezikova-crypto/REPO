@@ -1152,6 +1152,7 @@ def fetch_cached_image(url):
 tv_cond = threading.Condition()
 tv_cmd_seq = 0
 tv_cmds = []
+tv_epoch = str(time.time_ns())
 tv_state = {
     "page": "iptv",
     "playing": False,
@@ -1171,7 +1172,9 @@ kodi_playlist = []
 pending_audio = {}
 VOLUME_ACTIONS = {
     "volumeup": ("volume", "increment"), "volup": ("volume", "increment"),
+    "volumeplus": ("volume", "increment"), "volume_up": ("volume", "increment"),
     "volumedown": ("volume", "decrement"), "voldown": ("volume", "decrement"),
+    "volumeminus": ("volume", "decrement"), "volume_down": ("volume", "decrement"),
     "mute": ("muted", "toggle"), "volumemute": ("muted", "toggle"),
 }
 
@@ -1270,6 +1273,8 @@ def update_tv_state(state):
     with tv_cond:
         state = dict(state)
         seq = state.pop("audioSeq", 0)
+        if state.pop("epoch", tv_epoch) != tv_epoch:
+            seq = 0
         state.setdefault("item", None)
         state.setdefault("tracks", {})
         for key, cls in (("volume", int), ("muted", bool)):
@@ -1876,7 +1881,8 @@ def handle_jsonrpc_one(req):
         t, d = float(tv_state.get("time") or 0), float(tv_state.get("duration") or 0)
         pct = (t * 100.0 / d) if d > 0 else 0.0
         result = {
-            "audiostreams": [], "canrepeat": False, "canseek": d > 0, "canshuffle": False,
+            "audiostreams": [], "canrepeat": False,
+            "canseek": d > 0 and tv_state.get("page") == "play" and bool(tv_state.get("playing")), "canshuffle": False,
             "currentaudiostream": {}, "currentsubtitle": {}, "partymode": False,
             "percentage": round(pct, 2), "playlistid": 1, "position": 0, "repeat": "off", "shuffled": False,
             "speed": 0 if tv_state.get("paused") else (1 if tv_state.get("playing") else 0),
@@ -1937,8 +1943,12 @@ def handle_jsonrpc_one(req):
         return ok({"item": result})
 
     if method == "Player.PlayPause":
-        push_tv_cmd({"action": "key", "code": 10252})
-        return ok({"speed": 1 if tv_state.get("paused") else 0})
+        play = params.get("play", "toggle")
+        if play != "toggle" and type(play) is not bool:
+            return err(-32602, "Invalid play mode")
+        code = 10252 if play == "toggle" else (415 if play else 19)
+        push_tv_cmd({"action": "key", "code": code})
+        return ok({"speed": int(bool(tv_state.get("paused")) if play == "toggle" else play)})
 
     if method == "Player.Stop":
         push_tv_cmd({"action": "key", "code": 413})
@@ -1946,17 +1956,35 @@ def handle_jsonrpc_one(req):
 
     if method == "Player.Seek":
         val = params.get("value")
-        if isinstance(val, dict) and "percentage" in val:
-            push_tv_cmd({"action": "seek_pct", "pct": float(val["percentage"])})
-        elif isinstance(val, dict) and "time" in val:
+        duration = tv_state.get("duration") or 0
+        current = tv_state.get("time") or 0
+        if tv_state.get("page") != "play" or not tv_state.get("playing") or duration <= 0:
+            return err(-32100, "This player is not seekable")
+        step = val.get("step") if isinstance(val, dict) else val
+        jumps = {"smallforward": 60, "smallbackward": -60, "bigforward": 300, "bigbackward": -300}
+        if isinstance(step, str) and step in jumps:
+            cmd = {"action": "seek_delta", "sec": jumps[step]}
+            target = current + jumps[step]
+        elif isinstance(val, dict) and type(val.get("seconds")) is int:
+            cmd = {"action": "seek_delta", "sec": val["seconds"]}
+            target = current + val["seconds"]
+        elif isinstance(val, dict) and isinstance(val.get("time"), dict):
             tm = val["time"]
-            sec = int(tm.get("hours", 0)) * 3600 + int(tm.get("minutes", 0)) * 60 + int(tm.get("seconds", 0))
-            push_tv_cmd({"action": "seek_sec", "sec": sec})
-        elif val in ("smallforward", "bigforward"):
-            push_tv_cmd({"action": "key", "code": 427 if val == "bigforward" else 39})
-        elif val in ("smallbackward", "bigbackward"):
-            push_tv_cmd({"action": "key", "code": 428 if val == "bigbackward" else 37})
-        return ok({"percentage": 0, "time": kodi_time_obj(tv_state.get("time")), "totaltime": kodi_time_obj(tv_state.get("duration"))})
+            unit = (("hours", 3600), ("minutes", 60), ("seconds", 1), ("milliseconds", .001))
+            if any(type(tm.get(key, 0)) is not int for key, _ in unit):
+                return err(-32602, "Invalid seek time")
+            target = sum(tm.get(key, 0) * factor for key, factor in unit)
+            cmd = {"action": "seek_sec", "sec": target}
+        else:
+            pct = val.get("percentage") if isinstance(val, dict) else val
+            if type(pct) not in (int, float) or not 0 <= pct <= 100:
+                return err(-32602, "Invalid seek position")
+            target = duration * pct / 100
+            cmd = {"action": "seek_pct", "pct": pct}
+        target = max(0, min(duration, target))
+        push_tv_cmd(cmd)
+        return ok({"percentage": round(target * 100.0 / duration, 2), "time": kodi_time_obj(target),
+                   "totaltime": kodi_time_obj(duration)})
 
     if method == "Player.GoTo":
         to = params.get("to")
@@ -2349,9 +2377,10 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/tv/poll":
             since = int((qs.get("since") or ["-1"])[0] or -1)
+            epoch = (qs.get("epoch") or [""])[0]
             with tv_cond:
-                if since < 0:
-                    return self.send_json(200, {"seq": tv_cmd_seq, "cmds": []})
+                if since < 0 or since > tv_cmd_seq or (epoch and epoch != tv_epoch):
+                    return self.send_json(200, {"seq": tv_cmd_seq, "epoch": tv_epoch, "cmds": []})
                 cutoff = time.time() - 15.0
                 pending = [c for c in tv_cmds if c["seq"] > since and c["ts"] > cutoff]
                 if not pending:
@@ -2359,7 +2388,7 @@ class Handler(BaseHTTPRequestHandler):
                     cutoff = time.time() - 15.0
                     pending = [c for c in tv_cmds if c["seq"] > since and c["ts"] > cutoff]
                 cur_seq = tv_cmd_seq
-            return self.send_json(200, {"seq": cur_seq, "cmds": pending})
+            return self.send_json(200, {"seq": cur_seq, "epoch": tv_epoch, "cmds": pending})
 
         if path == "/tv/state":
             return self.send_json(200, tv_state)

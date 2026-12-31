@@ -1,0 +1,29 @@
+<!-- coderabbit-ai-generated:v1 -->
+
+# Yatse a TIZEN.ER
+
+## Připojení
+
+1. Aktualizujte server v `TIZEN-EPG` a nainstalujte nově sestavený balíček aplikace `TIZEN.ER`. Obě verze patří k sobě: změna hlasitosti vyžaduje nové oprávnění pro zvuk v aplikaci TV.
+2. Pokud server běží na jiné adrese než `192.168.200.100:58082`, upravte adresu v `TIZEN.ER/lan.js` před sestavením. IPTV.ER i PLAY.ER používají stejnou adresu.
+3. V Yatse použijte typ hostitele **Kodi** a adresu serveru, ne televizoru. V dodaném Docker Compose je HTTP port **58082** a UDP port EventServeru **9977**. Pokud server běží přímo mimo Compose, EventServer ve výchozím nastavení poslouchá na **9777**. Pokud mapování UDP upravíte, nastavte `ES_ADVERTISED_PORT` na port dostupný telefonu.
+4. Otevřete aplikaci na TV. Aplikace pošle žebříčky a oblíbené ČSFD na server. Pokud jste měnili stávajícího hostitele v Yatse, znovu načtěte knihovnu.
+
+## Výběr a přehrávání
+
+- **Soubory** zachovávají jednotlivé zdroje Trakt, ČSFD a IPTV. Seriál otevřete jako složku a zvolíte řadu i díl. **Filmy** a **Seriály** zobrazují společnou knihovnu napříč zdroji.
+- Data o řadách a dílech dodává Trakt. U titulů ČSFD je potřeba najít odpovídající záznam v Traktu. Pokud jej server nenajde, seznam dílů může zůstat prázdný. Již známé díly se ukládají do serverové složky `DATA`.
+- V aplikaci **PLAY.ER → Nastavení** najdete volbu **Yatse: Zobrazit výsledky hledání / Spustit první shodu**. Výchozí režim otevře výsledky. Automatické spuštění vyžaduje odpovídající název a u epizody také řadu a číslo dílu; bez bezpečné shody zůstane hledání otevřené.
+- Plakát a pozadí se zobrazí podle dostupných obrázků. Stopy lze přepínat, pokud je Samsung AVPlay pro daný soubor a stav přehrávače zpřístupní. Vlastní zobrazení titulků podporuje textové stopy.
+- U ovládání hlasitosti a ztlumení se používá systémový zvuk televizoru, takže funguje z IPTV.ER i PLAY.ER.
+
+## Místní ověření
+
+Z kořene repozitáře:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=TIZEN-EPG python3 -m unittest discover -s TIZEN-EPG/tests -v
+node --test TIZEN.ER/tests/yatse.test.js
+```
+
+Na skutečné TV ověřte Volume +/− a Mute z obou obrazovek, poté v Yatse vyberte známou epizodu z druhé řady. Ověřte shodný díl, plakát, pozadí, dostupné stopy a chování po přepnutí režimu automatického spuštění.

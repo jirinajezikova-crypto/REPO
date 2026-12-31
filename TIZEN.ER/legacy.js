@@ -1424,6 +1424,10 @@
                     if (a.len > 0) seek(0, Math.max(0, Math.min(1, (Number(cmd.sec) || 0) / a.len)));
                     return;
                 }
+                if (cmd.action === 'seek_delta' && playing && ready) {
+                    seek(Number(cmd.sec) || 0);
+                    return;
+                }
                 if (cmd.action === 'play_url' && cmd.url) {
                     if (playing) stop();
                     if (ptLogin.visible()) ptLogin.stop();

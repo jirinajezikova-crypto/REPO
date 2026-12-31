@@ -31,7 +31,8 @@ class PlaybackTest(unittest.TestCase):
                     "season": 2, "episode": 1, "poster": poster, "fanart": "https://example.com/bg.jpg"}
             tracks = {"audiostreams": [{"index": 3}, {"index": 4}], "currentaudiostream": {"index": 3},
                       "subtitles": [{"index": 5}]}
-            post("/tv/state", {"page": "play", "playing": True, "item": item, "tracks": tracks})
+            post("/tv/state", {"page": "play", "playing": True, "item": item, "tracks": tracks,
+                               "duration": 1200, "time": 300})
             playing = rpc("Player.GetItem", playerid=1)["result"]["item"]
             self.assertEqual((playing["id"], playing["season"], playing["episode"]), (99, 2, 1))
             self.assertEqual(playing["art"]["poster"], playing["art"]["tvshow.poster"])
@@ -40,10 +41,18 @@ class PlaybackTest(unittest.TestCase):
             self.assertEqual(rpc("Player.GetProperties", properties=["audiostreams"])["result"]["audiostreams"], tracks["audiostreams"])
             self.assertEqual(rpc("Player.SetAudioStream", playerid=1, stream="next")["result"], "OK")
             self.assertEqual(rpc("Player.SetSubtitle", playerid=1, subtitle=5, enable=True)["result"], "OK")
+            self.assertEqual(rpc("Player.PlayPause", playerid=1, play=False)["result"]["speed"], 0)
+            seek = rpc("Player.Seek", playerid=1, value={"seconds": -90})["result"]
+            self.assertEqual((seek["time"]["minutes"], seek["time"]["seconds"]), (3, 30))
+            self.assertEqual(rpc("Player.Seek", playerid=1, value={"step": "bigforward"})["result"]["percentage"], 50)
+            with urllib.request.urlopen(base + "/tv/poll?since=0&epoch=previous", timeout=2) as response:
+                self.assertEqual(json.load(response)["cmds"], [])
             with urllib.request.urlopen(base + "/tv/poll?since=0", timeout=2) as response:
                 commands = json.load(response)["cmds"]
-            self.assertEqual([(c["kind"], c["index"]) for c in commands], [("audio", 4), ("subtitle", 5)])
+            self.assertEqual([(c["kind"], c["index"]) for c in commands[:2]], [("audio", 4), ("subtitle", 5)])
             self.assertTrue(commands[1]["enabled"])
+            self.assertEqual(commands[2]["code"], 19)
+            self.assertEqual([(c["action"], c["sec"]) for c in commands[3:]], [("seek_delta", -90), ("seek_delta", 300)])
             post("/tv/state", {"page": "iptv", "playing": True, "title": "Live"})
             self.assertEqual(rpc("Player.GetItem")["result"]["item"]["type"], "channel")
             self.assertEqual(rpc("Player.GetProperties", properties=["subtitles"])["result"]["subtitles"], [])

@@ -81,3 +81,41 @@ test('the shared bridge applies TV audio even when no media is playing', () => {
     assert.deepEqual(otherCommands, []);
     assert.deepEqual(requests.at(-1).body, {page: 'iptv', playing: false, volume: 33, muted: true, audioSeq: 2});
 });
+
+test('page navigation leaves the next command for the new page', () => {
+    const sessionStorage = storage();
+    const localStorage = storage();
+    const requests = [];
+    function Xhr() {
+        this.open = (method, url) => { this.url = new URL(url); };
+        this.setRequestHeader = () => {};
+        this.abort = () => {};
+        this.send = () => { requests.push(this); };
+    }
+    const globals = {sessionStorage, localStorage, XMLHttpRequest: Xhr,
+        setTimeout: () => 1, setInterval: () => 1, clearTimeout: () => {}, clearInterval: () => {}};
+    let ctx = vm.createContext(globals);
+    loadScript('trakt.js', ctx);
+    const delivered = [];
+    ctx.trakt.startRemote({getState: () => ({page: 'iptv'}), onCmd: cmd => {
+        delivered.push(cmd.seq);
+        ctx.trakt.stopRemote();
+    }});
+    const poll = requests.find(x => x.url.pathname === '/tv/poll');
+    poll.status = 200;
+    poll.responseText = JSON.stringify({epoch: 'new', seq: 4, cmds: [
+        {action: 'search', title: 'Series', seq: 3}, {action: 'key', code: 415, seq: 4},
+    ]});
+    poll.onload();
+    assert.deepEqual(delivered, [3]);
+    ctx = vm.createContext({...globals});
+    loadScript('trakt.js', ctx);
+    ctx.trakt.startRemote({getState: () => ({page: 'play'}), onCmd: cmd => delivered.push(cmd.seq)});
+    const followUp = requests.at(-1);
+    assert.equal(followUp.url.searchParams.get('since'), '3');
+    assert.equal(followUp.url.searchParams.get('epoch'), 'new');
+    followUp.status = 200;
+    followUp.responseText = JSON.stringify({epoch: 'new', seq: 4, cmds: [{action: 'key', code: 415, seq: 4}]});
+    followUp.onload();
+    assert.deepEqual(delivered, [3, 4]);
+});

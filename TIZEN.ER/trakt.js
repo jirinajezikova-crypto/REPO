@@ -864,6 +864,21 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(se
 
     var remRunning = false, remPollXhr = null, remNextTimer = 0, remStateTimer = 0, remSeq = -1, remOpts = null;
     var remAudioSeq = 0;
+    var remEpoch = '';
+    try {
+        var cursor = JSON.parse(sessionStorage.getItem('yatseCursor') || '{}');
+        if (cursor && typeof cursor.seq === 'number') {
+            remSeq = cursor.seq;
+            remEpoch = cursor.epoch || '';
+            remAudioSeq = cursor.audioSeq || 0;
+        }
+    } catch (e) {}
+
+    function saveRemoteCursor() {
+        try {
+            sessionStorage.setItem('yatseCursor', JSON.stringify({seq: remSeq, epoch: remEpoch, audioSeq: remAudioSeq}));
+        } catch (e) {}
+    }
 
     function applyRemoteAudio(cmd) {
         try {
@@ -873,6 +888,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(se
         } finally {
             // Report what the TV actually applied, including when an API call failed.
             remAudioSeq = cmd.seq;
+            saveRemoteCursor();
             pushState();
         }
     }
@@ -898,6 +914,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(se
                 st.volume = audio.getVolume();
                 st.muted = audio.isMute();
                 st.audioSeq = remAudioSeq;
+                if (remEpoch) st.epoch = remEpoch;
             } catch (audioError) {}
             var x = new XMLHttpRequest();
             x.open('POST', base + '/tv/state', true);
@@ -920,7 +937,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(se
         function poll() {
             if (!remRunning) return;
             var x = remPollXhr = new XMLHttpRequest();
-            x.open('GET', base + '/tv/poll?since=' + remSeq, true);
+            x.open('GET', base + '/tv/poll?since=' + remSeq + '&epoch=' + encodeURIComponent(remEpoch), true);
             try { x.timeout = 20000; } catch (e) {}
             x.onerror = x.ontimeout = function () {
                 if (remPollXhr !== x || !remRunning) return;
@@ -933,10 +950,15 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(se
                 if (x.status === 200 && x.responseText) {
                     try {
                         var res = JSON.parse(x.responseText);
-                        if (res && typeof res.seq === 'number') remSeq = res.seq;
+                        if (res && res.epoch && res.epoch !== remEpoch) {
+                            remEpoch = res.epoch;
+                            remAudioSeq = 0;
+                        }
                         if (res && res.cmds && res.cmds.length && remOpts && remOpts.onCmd) {
                             for (var i = 0; i < res.cmds.length; i++) {
                                 var cmd = res.cmds[i];
+                                remSeq = cmd.seq;
+                                saveRemoteCursor();
                                 try {
                                     if (cmd.action === 'volume' || cmd.action === 'mute') applyRemoteAudio(cmd);
                                     else remOpts.onCmd(cmd);
@@ -944,8 +966,12 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(se
                                 if (!remRunning) break;
                             }
                         }
+                        if (remRunning && res && typeof res.seq === 'number') {
+                            remSeq = res.seq;
+                            saveRemoteCursor();
+                        }
                     } catch (e) {}
-                    remNextTimer = setTimeout(poll, 80);
+                    if (remRunning) remNextTimer = setTimeout(poll, 80);
                 } else {
                     remNextTimer = setTimeout(poll, 3000);
                 }
