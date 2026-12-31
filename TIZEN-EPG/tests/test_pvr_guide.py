@@ -101,6 +101,47 @@ class PVRGuideTest(unittest.TestCase):
 
 
 class EPGSnapshotTest(unittest.TestCase):
+    def test_partial_guide_refresh_keeps_only_usable_programmes_for_current_stations(self):
+        now = 1800000000
+        station_ids = ("One", "Two", "Three", "Four", "Expired")
+        playlist = ("#EXTM3U\n" + "".join(f'#EXTINF:-1 tvg-id="{key}",{key} renamed\nhttps://tv.test/{key}\n'
+                                           for key in reversed(station_ids))).encode()
+
+        def xmltv(keys, name):
+            rows = "".join(f'<programme channel="{key}" start="20270115075820 +0000" stop="20270115080140 +0000">'
+                           f'<title>{name} {key}</title></programme>' for key in keys)
+            return f"<tv>{rows}</tv>".encode()
+
+        cfg = {"cz": {"m3u": ["playlist"], "epg": ["primary", "secondary"], "m3u_out": "ces.m3u",
+                      "epg_out": "epg.json", "missing_out": "missing.json", "skip": set()}}
+        original = {"One": [[now - 80, now + 80, "Old One"]],
+                    "Four": [[now - 1200, now - 700, "Past"], [now - 80, now + 80, "Cached Four"]],
+                    "Expired": [[now - 1200, now - 700, "Expired"]],
+                    "Removed": [[now - 80, now + 80, "Removed"]]}
+        primary = xmltv(station_ids[:3], "Fresh")
+        with (tempfile.TemporaryDirectory() as directory, patch.object(bridge, "DATA_DIR", directory),
+              patch.object(bridge, "SOURCES", cfg), patch.object(bridge, "status", {}),
+              patch.object(bridge, "load_nova_channels", return_value=[]),
+              patch.object(bridge.time, "time", return_value=now),
+              patch.object(bridge, "fetch_bytes", side_effect=[
+                  playlist, primary, OSError("secondary offline"),
+                  playlist, primary, xmltv(("Four",), "Restored")])):
+            bridge.atomic_write("epg.json", json.dumps(original).encode())
+            self.assertTrue(bridge.update_lang("cz"))
+            partial = bridge.load_lan_epg()
+            self.assertEqual(set(partial), {"One", "Two", "Three", "Four"})
+            self.assertEqual(partial["One"][0][2], "Fresh One")
+            self.assertEqual(partial["Four"], [[now - 80, now + 80, "Cached Four"]])
+            self.assertEqual(bridge.status["cz"]["epg_cached_channels"], 1)
+            self.assertIn("secondary offline", bridge.status["cz"]["error"])
+            channels = rpc("PVR.GetChannels")["result"]["channels"]
+            self.assertEqual(next(c for c in channels if c["label"] == "Four renamed")["broadcastnow"]["title"],
+                             "Cached Four")
+
+            self.assertTrue(bridge.update_lang("cz"))
+            self.assertEqual(bridge.load_lan_epg()["Four"][0][2], "Restored Four")
+            self.assertEqual(bridge.status["cz"]["epg_cached_channels"], 0)
+
     def test_reuses_parsed_guide_until_an_atomic_update_and_recovers_from_invalid_file(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(bridge, "DATA_DIR", directory):
             previous = {"Local.cz": [[50, 100, "First"]]}

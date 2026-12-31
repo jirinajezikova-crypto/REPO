@@ -547,6 +547,29 @@ def refresh_iptv_playlist(cfg, info, persist_ids):
     return channels, previous_logos, texts, payload, errors
 
 
+def retain_missing_epg(merged, channels, cfg, use_mapping, now):
+    path = os.path.join(DATA_DIR, cfg["epg_out"])
+    try:
+        previous = read_lan_epg(path, file_fingerprint(path))
+    except (OSError, ValueError):
+        return 0
+    stations = channels + load_nova_channels() if use_mapping else channels
+    targets = {(MAPPING.get(ch["base"]) if use_mapping else None) or ch["base"] or ch["name"]
+               for ch in stations}
+    cached = 0
+    for target in sorted(targets - merged.keys()):
+        programmes = previous.get(target)
+        if not isinstance(programmes, list):
+            continue
+        active = [p for p in programmes if isinstance(p, list) and len(p) >= 3
+                  and type(p[0]) is int and type(p[1]) is int and isinstance(p[2], str)
+                  and p[1] > now - 600 and p[0] <= now + HOURS_AHEAD * 3600]
+        if active:
+            merged[target] = active
+            cached += 1
+    return cached
+
+
 def update_lang(lang):
     cfg = SOURCES[lang]
     now = time.time()
@@ -556,6 +579,7 @@ def update_lang(lang):
         "m3u_cached": False,
         "m3u_partial": False,
         "epg_ok": False,
+        "epg_cached_channels": 0,
         "epg_sources": {},
         "channels": 0,
         "missing_count": 0,
@@ -571,6 +595,7 @@ def update_lang(lang):
     merged = {}
     epg_logos = {}
     total_eps = 0
+    epg_failed = False
 
     for url in cfg["epg"]:
         try:
@@ -589,6 +614,7 @@ def update_lang(lang):
             info["epg_sources"][url] = added
             print(f"[{lang}] +{added} channels ({eps} eps) from {url}")
         except Exception as e:
+            epg_failed = True
             errors.append(f"{url}: {e}")
             print(f"[{lang}] EPG failed ({url}): {e}")
 
@@ -605,6 +631,10 @@ def update_lang(lang):
                 atomic_write(cfg["m3u_out"], enriched)
             except OSError as exc:
                 print(f"[{lang}] Could not save EPG logos: {exc}")
+
+    fresh_enough = len(merged) >= 3
+    if fresh_enough and epg_failed:
+        info["epg_cached_channels"] = retain_missing_epg(merged, channels, cfg, lang == "cz", now)
 
     merged_norm = set()
     for k in merged.keys():
@@ -626,7 +656,7 @@ def update_lang(lang):
         if not ok:
             missing.append({"id": ch["id"], "name": ch["name"]})
 
-    if len(merged) >= 3:
+    if fresh_enough:
         payload = json.dumps(merged, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         atomic_write(cfg["epg_out"], payload)
         atomic_write(cfg["missing_out"], json.dumps(missing, ensure_ascii=False, indent=2).encode("utf-8"))
