@@ -20,7 +20,7 @@
     var listRequest = null, rowsAt = null, slots = [], paintedRows = null, paintedStart = -1, paintedPointer = -1;
     var PAGE_ROWS = 7, RETURN_CACHE_MS = 30000;
     var queue = [], position = -1, playing = false, ready = false, paused = false, wantPause = false;
-    var queueId = '', queueStart = 0, queueSize = 0, blockPending = false;
+    var queueId = '', queueStart = 0, queueSize = 0, blockPending = false, blockTarget = -1;
     var tubeBootAt = Date.now();
     var serial = 0, request = null, timeout = 0, source = null, offset = 0, duration = 0, cachedStream = null;
     var seekTimer = 0, seekTarget = null, activeSeek = null, seekLimit = 0;
@@ -257,6 +257,7 @@
     function clearPlayer() {
         serial++;
         blockPending = false;
+        blockTarget = -1;
         clearTimeout(timeout);
         clearTimeout(hudTimer);
         clearTimeout(seekTimer);
@@ -310,7 +311,7 @@
         var status = blockPending ? 'Načítám další část fronty' :
             !ready ? 'Načítám' : (seekTarget !== null || activeSeek !== null) ? 'Posun' : paused ? 'Pozastaveno' : 'Přehrává se';
         put('hudStatus', mode + ' · ' + status);
-        put('hudPosition', queueSize > 1 ? (queueStart + position + 1) + ' / ' + queueSize : '');
+        put('hudPosition', queueSize > 1 ? (blockPending ? blockTarget + 1 : queueStart + position + 1) + ' / ' + queueSize : '');
         put('now', row.title);
         var time = requestedTime();
         put('time', clock(time) + (duration ? ' / ' + clock(duration) : ''));
@@ -465,6 +466,7 @@
             target < 0 || target >= queueSize) return;
         clearPlayer();
         blockPending = true;
+        blockTarget = target;
         var token = serial;
         trakt.pushState();
         reveal();
@@ -472,13 +474,28 @@
             if (token !== serial) return;
             request = null;
             if (next && next.continuation === true && next.queueId === queueId &&
-                next.queueStart + next.position === target && playCommand(next, false, wantPause)) return;
+                next.queueStart + next.position === target && Array.isArray(next.items) && next.items[next.position]) {
+                var index = blockTarget - next.queueStart;
+                if (next.items[index]) {
+                    next.position = index;
+                    if (playCommand(next, false, wantPause)) return;
+                } else if (blockTarget !== target) return loadQueueBlock(blockTarget);
+            }
             stop('Další část fronty nelze načíst.');
         });
     }
 
     function step(delta, end) {
-        if (blockPending) return;
+        if (blockPending) {
+            if (end || (delta !== 1 && delta !== -1)) return;
+            var pendingTarget = blockTarget + delta;
+            if (pendingTarget < 0 || pendingTarget >= queueSize) return;
+            var pendingIndex = pendingTarget - queueStart;
+            if (queue[pendingIndex]) return begin(pendingIndex, 0, wantPause);
+            blockTarget = pendingTarget;
+            trakt.pushState();
+            return reveal();
+        }
         var newPosition = position + delta;
         if (newPosition >= 0 && newPosition < queue.length) return begin(newPosition, 0, end ? false : wantPause);
         var target = queueStart + newPosition;
@@ -790,7 +807,8 @@
             artist: row.artist ? [row.artist] : [], thumb: row.thumb || tubeThumbnail(row.id), duration: duration
         } : null;
         return {page: 'tube', mediaType: (playing ? playbackKind : kind) === 'music' ? 'audio' : 'video', playing: ready && playing,
-            paused: paused, playSession: playSession(), time: Math.round(currentTime()), position: position < 0 ? position : position + queueStart,
+            paused: paused, playSession: playSession(), time: Math.round(currentTime()),
+            position: blockPending ? blockTarget : position < 0 ? position : position + queueStart,
             seekPending: seekTarget !== null || activeSeek !== null,
             queueId: playing ? queueId : '', tubeQueueJump: true, duration: duration,
             title: item && item.title || '', item: item, show: '', channel: '', channelKey: ''};

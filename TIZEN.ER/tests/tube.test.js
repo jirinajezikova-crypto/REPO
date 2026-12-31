@@ -254,6 +254,78 @@ test('Stop cancels a queue block requested by the remote at a block boundary', (
     assert.equal(tv.remote.getState().playing, false);
 });
 
+test('rapid Next presses select the latest item from the same loading block', () => {
+    const tv = screen();
+    const cmd = {action: 'tube_play', kind: 'music', queueId: 'current', queueStart: 499,
+        queueSize: 503, position: 0, items: [items[0]]};
+    const third = {id: 'abcdefghi03', title: 'Three'};
+    tv.remote.onCmd(cmd);
+    tv.respond({adaptiveFormats: [audio]});
+    tv.press(19);
+    tv.remote.onCmd({action: 'tube_step', delta: 1});
+    const block = tv.requests.at(-1), count = tv.requests.length;
+    assert.equal(block.body.params.position, 500);
+    tv.remote.onCmd({action: 'tube_step', delta: 1});
+    assert.equal(tv.requests.length, count, 'reuse the block request already in flight');
+    assert.equal(tv.remote.getState().position, 501);
+    tv.respond({result: {...cmd, queueStart: 500, items: [items[1], third], continuation: true}}, block);
+    tv.respond({adaptiveFormats: [audio]});
+    assert.equal(tv.remote.getState().position, 501);
+    assert.equal(tv.remote.getState().item.title, 'Three');
+    assert.equal(tv.remote.getState().paused, true);
+});
+
+test('Previous during block loading immediately returns to the prior block', () => {
+    const tv = screen();
+    const cmd = {action: 'tube_play', kind: 'video', queueId: 'current', queueStart: 499,
+        queueSize: 502, position: 0, items: [items[0]]};
+    tv.remote.onCmd(cmd);
+    tv.respond({formatStreams: [progressive]});
+    tv.remote.onCmd({action: 'tube_step', delta: 1});
+    const block = tv.requests.at(-1), delayed = block.x.onload;
+    tv.press(428);
+    assert.equal(block.x.aborted, true);
+    assert.equal(tv.remote.getState().playing, true);
+    assert.equal(tv.remote.getState().position, 499);
+    block.x.status = 200;
+    block.x.responseText = JSON.stringify({result: {...cmd, queueStart: 500, items: [items[1]], continuation: true}});
+    delayed();
+    assert.equal(tv.remote.getState().item.title, 'One');
+});
+
+test('navigation loads another block if the pending response does not contain the latest target', () => {
+    const tv = screen();
+    const cmd = {action: 'tube_play', kind: 'video', queueId: 'current', queueStart: 499,
+        queueSize: 502, position: 0, items: [items[0]]};
+    tv.remote.onCmd(cmd);
+    tv.respond({formatStreams: [progressive]});
+    tv.remote.onCmd({action: 'tube_step', delta: 1});
+    const first = tv.requests.at(-1);
+    tv.remote.onCmd({action: 'tube_step', delta: 1});
+    tv.respond({result: {...cmd, queueStart: 500, items: [items[1]], continuation: true}}, first);
+    const next = tv.requests.at(-1);
+    assert.notEqual(next, first);
+    assert.equal(next.body.params.position, 501);
+    tv.respond({result: {...cmd, queueStart: 501, items: [items[1]], continuation: true}}, next);
+    tv.respond({formatStreams: [progressive]});
+    assert.equal(tv.remote.getState().position, 501);
+});
+
+test('Next beyond the end does not discard the final pending track', () => {
+    const tv = screen();
+    const cmd = {action: 'tube_play', kind: 'video', queueId: 'current', queueStart: 499,
+        queueSize: 501, position: 0, items: [items[0]]};
+    tv.remote.onCmd(cmd);
+    tv.respond({formatStreams: [progressive]});
+    tv.remote.onCmd({action: 'tube_step', delta: 1});
+    const block = tv.requests.at(-1);
+    tv.remote.onCmd({action: 'tube_step', delta: 1});
+    assert.equal(tv.remote.getState().position, 500);
+    tv.respond({result: {...cmd, queueStart: 500, items: [items[1]], continuation: true}}, block);
+    tv.respond({formatStreams: [progressive]});
+    assert.equal(tv.remote.getState().position, 500);
+});
+
 test('a scoped Yatse jump reloads its block when TV has already moved to another block', () => {
     const tv = screen();
     const cmd = {action: 'tube_play', kind: 'music', queueId: 'current', queueStart: 0,
