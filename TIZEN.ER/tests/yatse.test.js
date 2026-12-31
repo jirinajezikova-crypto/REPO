@@ -518,6 +518,32 @@ test('Yatse text follows the receiving screen despite a stale server page report
     }
 });
 
+test('delayed transport commands only reach the player they were addressed to', () => {
+    for (const [page, mediaType, playerId] of [
+        ['iptv', 'video', 1], ['play', 'video', 1], ['tube', 'video', 1], ['tube', 'audio', 0],
+    ]) {
+        const requests = [], delivered = [];
+        function Xhr() {
+            this.open = (_, url) => { this.url = url; };
+            this.setRequestHeader = () => {};
+            this.send = () => requests.push(this);
+        }
+        const ctx = vm.createContext({sessionStorage: storage(), localStorage: storage(), XMLHttpRequest: Xhr,
+            setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {}});
+        loadScript('trakt.js', ctx);
+        ctx.trakt.startRemote({getState: () => ({page, mediaType}), onCmd: cmd => delivered.push(cmd.seq)});
+        const poll = requests.find(x => x.url.includes('/tv/poll?'));
+        poll.status = 200;
+        poll.responseText = JSON.stringify({seq: 3, cmds: [
+            {seq: 1, action: 'key', code: 413, playerId: 1 - playerId},
+            {seq: 2, action: 'key', code: 19, playerId},
+            {seq: 3, action: 'key', code: 413},
+        ]});
+        poll.onload();
+        assert.deepEqual(delivered, [2, 3], page + '/' + mediaType);
+    }
+});
+
 test('Yatse polling recovers after the TV rejects opening a request', () => {
     const requests = [], timers = new Map(), delivered = [];
     let failOpen = true, timerId = 0;

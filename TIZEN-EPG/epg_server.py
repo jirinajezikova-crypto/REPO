@@ -1599,27 +1599,34 @@ def queue_audio(key, value):
         return value
 
 
-def queue_play_pause(play):
+def tv_player_id(state):
+    return 0 if state.get("page") == "tube" and state.get("mediaType") == "audio" else 1
+
+
+def queue_play_pause(play, scope):
     global pending_pause
     with tv_cond:
         state = tv_state_snapshot()
+        if scope and scope["playerId"] != tv_player_id(state):
+            return None
         session = state.get("playSession") if state.get("playing") else ""
         playing = bool(state.get("paused")) if play == "toggle" else play
         if session:
-            entry = push_tv_cmd({"action": "key", "code": 415 if playing else 19, "playSession": session})
+            entry = push_tv_cmd({"action": "key", "code": 415 if playing else 19, "playSession": session, **scope})
             pending_pause = (session, entry["seq"], not playing, time.monotonic())
         else:
             code = 10252 if play == "toggle" else (415 if play else 19)
-            push_tv_cmd({"action": "key", "code": code})
+            push_tv_cmd({"action": "key", "code": code, **scope})
         return int(playing)
 
 
-def queue_seek(cmd):
+def queue_seek(cmd, scope):
     global pending_seek
     with tv_cond:
         state = tv_state_snapshot()
         duration = state.get("duration") or 0
-        if state.get("page") not in ("play", "tube") or not state.get("playing") or duration <= 0:
+        if (state.get("page") not in ("play", "tube") or not state.get("playing") or duration <= 0
+                or (scope and scope["playerId"] != tv_player_id(state))):
             return None
         if cmd["action"] == "seek_delta":
             target = (state.get("time") or 0) + cmd["sec"]
@@ -1630,11 +1637,14 @@ def queue_seek(cmd):
         session = state.get("playSession")
         if session and type(state.get("seekPending")) is bool:
             target = max(0, min(duration - 1, target))
-            entry = push_tv_cmd({"action": "seek_sec", "sec": target, "playSession": session})
+            entry = push_tv_cmd({"action": "seek_sec", "sec": target, "playSession": session, **scope})
             pending_seek = (session, entry["seq"], target, time.monotonic())
         else:
             target = max(0, min(duration, target))
-            push_tv_cmd(dict(cmd, playSession=session) if session else cmd)
+            command = {**cmd, **scope}
+            if session:
+                command["playSession"] = session
+            push_tv_cmd(command)
         return target, duration
 
 
@@ -2659,7 +2669,7 @@ def _handle_jsonrpc_one(req, open_playlist):
         return ok(True)
 
     state = tv_state_snapshot()
-    audio = state.get("page") == "tube" and state.get("mediaType") == "audio"
+    audio = tv_player_id(state) == 0
     if method == "Application.GetProperties":
         props = params.get("properties") or []
         res = {"volume": state["volume"], "muted": state["muted"], "name": "TizenER", "version": {"major": 21, "minor": 1, "revision": "20261231", "tag": "stable"}}
@@ -2781,6 +2791,15 @@ def _handle_jsonrpc_one(req, open_playlist):
 
     active_id = 0 if audio else 1
     active_type = "audio" if audio else "video"
+    transport_scope = {}
+    if method in ("Player.PlayPause", "Player.Stop", "Player.Seek", "Player.GoTo") and "playerid" in params:
+        player_id = params["playerid"]
+        if type(player_id) is not int or player_id not in (0, 1):
+            return err(-32602, "Invalid player ID")
+        if player_id != active_id:
+            return err(-32100, "This player is not active")
+        transport_scope["playerId"] = player_id
+
     if method == "Player.GetActivePlayers":
         return ok([{"playerid": active_id, "playertype": "internal", "type": active_type}]) if state.get("playing") else ok([])
 
@@ -2899,10 +2918,11 @@ def _handle_jsonrpc_one(req, open_playlist):
         play = params.get("play", "toggle")
         if play != "toggle" and type(play) is not bool:
             return err(-32602, "Invalid play mode")
-        return ok({"speed": queue_play_pause(play)})
+        speed = queue_play_pause(play, transport_scope)
+        return err(-32100, "This player is not active") if speed is None else ok({"speed": speed})
 
     if method == "Player.Stop":
-        push_tv_cmd({"action": "key", "code": 413})
+        push_tv_cmd({"action": "key", "code": 413, **transport_scope})
         return ok("OK")
 
     if method == "Player.Seek":
@@ -2925,7 +2945,7 @@ def _handle_jsonrpc_one(req, open_playlist):
             if type(pct) not in (int, float) or not 0 <= pct <= 100:
                 return err(-32602, "Invalid seek position")
             cmd = {"action": "seek_pct", "pct": pct}
-        seek_result = queue_seek(cmd)
+        seek_result = queue_seek(cmd, transport_scope)
         if seek_result is None:
             return err(-32100, "This player is not seekable")
         target, duration = seek_result
@@ -2935,7 +2955,7 @@ def _handle_jsonrpc_one(req, open_playlist):
     if method == "Player.GoTo":
         to = params.get("to")
         if state.get("page") == "tube" and to in ("next", "previous"):
-            push_tv_cmd({"action": "tube_step", "delta": 1 if to == "next" else -1})
+            push_tv_cmd({"action": "tube_step", "delta": 1 if to == "next" else -1, **transport_scope})
         elif state.get("page") == "tube" and type(to) is int and to >= 0:
             queue_id = state.get("queueId")
             if queue_id:
@@ -2944,7 +2964,7 @@ def _handle_jsonrpc_one(req, open_playlist):
                     return err(-32602, "Invalid or expired queue position")
                 current = state.get("position", 0)
                 if state.get("tubeQueueJump") is True:
-                    push_tv_cmd({"action": "tube_step", "position": to, "queueId": queue_id})
+                    push_tv_cmd({"action": "tube_step", "position": to, "queueId": queue_id, **transport_scope})
                 elif type(current) is not int or to // tubehaus.MAX_QUEUE != current // tubehaus.MAX_QUEUE:
                     if not tube_rpc_slots.acquire(blocking=False):
                         return err(-32100, "TubeHaus catalog busy")
@@ -2954,15 +2974,15 @@ def _handle_jsonrpc_one(req, open_playlist):
                         tube_rpc_slots.release()
                     if cmd is None:
                         return err(-32602, "Queue item unavailable")
-                    push_tv_cmd(cmd)
+                    push_tv_cmd({**cmd, **transport_scope})
                 else:
-                    push_tv_cmd({"action": "tube_step", "position": to, "queueId": queue_id})
+                    push_tv_cmd({"action": "tube_step", "position": to, "queueId": queue_id, **transport_scope})
             else:
-                push_tv_cmd({"action": "tube_step", "position": to})
+                push_tv_cmd({"action": "tube_step", "position": to, **transport_scope})
         elif to == "next":
-            push_tv_cmd({"action": "key", "code": 39})
+            push_tv_cmd({"action": "key", "code": 39, **transport_scope})
         elif to == "previous":
-            push_tv_cmd({"action": "key", "code": 37})
+            push_tv_cmd({"action": "key", "code": 37, **transport_scope})
         return ok("OK")
 
     if method == "Player.Open":

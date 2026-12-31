@@ -1077,6 +1077,12 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
         return cmd;
     }
 
+    function remotePlayerMatches(cmd) {
+        if (typeof cmd.playerId === 'undefined') return true;
+        var state = remOpts.getState && remOpts.getState();
+        return state && cmd.playerId === (state.page === 'tube' && state.mediaType === 'audio' ? 0 : 1);
+    }
+
     function startRemote(opts) {
         stopRemote();
         var base = getLanBase();
@@ -1121,7 +1127,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                                 saveRemoteCursor();
                                 try {
                                     if (cmd.action === 'volume' || cmd.action === 'mute') applyRemoteAudio(cmd);
-                                    else remOpts.onCmd(routeRemoteText(cmd));
+                                    else if (remotePlayerMatches(cmd)) remOpts.onCmd(routeRemoteText(cmd));
                                 } catch (ce) {}
                                 if (!remRunning) break;
                             }

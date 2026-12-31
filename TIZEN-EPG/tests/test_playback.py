@@ -466,6 +466,31 @@ class PlaybackTest(unittest.TestCase):
             self.assertEqual(bridge.tv_cmds[-1]["step"], "next")
             self.assertEqual(bridge.tv_cmds[-1]["trackSession"], "1700000000000-5")
 
+    def test_yatse_transport_does_not_send_music_commands_to_a_video_player(self):
+        with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "tv_cmds", []), patch.object(bridge, "pending_pause", None),
+              patch.object(bridge, "pending_seek", None)):
+            def rpc(method, **params):
+                return bridge.handle_jsonrpc_one({"id": 1, "method": method, "params": params})
+
+            methods = {"Player.PlayPause": {"play": False}, "Player.Stop": {},
+                       "Player.Seek": {"value": 12}, "Player.GoTo": {"to": "next"}}
+            for page, media_type, player_id in (("tube", "audio", 0), ("iptv", "video", 1), ("play", "video", 1)):
+                bridge.update_tv_state({"page": page, "mediaType": media_type, "playing": True, "duration": 120})
+                before = len(bridge.tv_cmds)
+                for method, args in methods.items():
+                    with self.subTest(page=page, method=method):
+                        self.assertEqual(rpc(method, playerid=1 - player_id, **args)["error"]["code"], -32100)
+                self.assertEqual(len(bridge.tv_cmds), before)
+
+                for method, args in methods.items():
+                    if page == "iptv" and method == "Player.Seek":
+                        continue
+                    self.assertIn("result", rpc(method, playerid=player_id, **args))
+                    self.assertEqual(bridge.tv_cmds[-1]["playerId"], player_id)
+            self.assertEqual(rpc("Player.Stop")["result"], "OK")
+            self.assertNotIn("playerId", bridge.tv_cmds[-1])
+
     def test_rapid_play_pause_replies_follow_pending_intent_until_tv_acknowledges_it(self):
         with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
               patch.object(bridge, "tv_cmds", []), patch.object(bridge, "pending_pause", None)):
