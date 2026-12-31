@@ -675,6 +675,7 @@ trakt_session_order = {}
 trakt_trans_mem = None
 trakt_img_mem = None
 trakt_list_mem = {}
+trakt_list_revision = 0
 GENRE_CS = {
     "action": "Akční", "adventure": "Dobrodružný", "animation": "Animovaný", "anime": "Anime",
     "comedy": "Komedie", "crime": "Krimi", "documentary": "Dokumentární", "drama": "Drama",
@@ -707,7 +708,7 @@ def save_trakt_session(sess, preserve_epoch=False):
                                    (previous.get("access_token"), previous.get("refresh_token")) !=
                                    (sess.get("access_token"), sess.get("refresh_token"))):
             trakt_session_epoch += 1
-            trakt_list_mem.clear()
+            invalidate_trakt_lists()
         trakt_session_revision += 1
         return True
 
@@ -1040,11 +1041,19 @@ def enrich_trakt_images_bg(items, max_fetch=25):
     threading.Thread(target=_worker, daemon=True).start()
 
 
+def invalidate_trakt_lists():
+    global trakt_list_revision
+    with trakt_session_lock:
+        trakt_list_revision += 1
+        trakt_list_mem.clear()
+
+
 def build_trakt_list(tab, force=False):
     now = time.time()
     ttl = 90 if tab == 5 else (180 if tab in (6, 7) else 300)
     with trakt_session_lock:
         epoch = trakt_session_epoch
+        cache_revision = trakt_list_revision
         cached = trakt_list_mem.get(tab)
         if not force and cached and (now - cached["at"]) < ttl:
             return 200, cached["items"]
@@ -1056,7 +1065,9 @@ def build_trakt_list(tab, force=False):
         with trakt_session_lock:
             if epoch != trakt_session_epoch:
                 return 401, {"error": "Přihlášení Trakt.tv se změnilo"}
-            trakt_list_mem[tab] = {"at": now, "items": items}
+            current = trakt_list_mem.get(tab)
+            if cache_revision == trakt_list_revision and (not current or current["at"] <= now):
+                trakt_list_mem[tab] = {"at": now, "items": items}
             return 200, items
 
     if tab == 5:
@@ -3447,7 +3458,7 @@ class Handler(BaseHTTPRequestHandler):
                 qs = urllib.parse.parse_qs(parsed.query)
                 saved = sync_trakt_session(sess, (qs.get("sync") or [""])[0], (qs.get("seq") or [""])[0])
                 if saved:
-                    trakt_list_mem.clear()
+                    invalidate_trakt_lists()
                 return self.send_json(200, {"ok": True})
             except (ValueError, TypeError):
                 return self.send_json(400, {"error": "invalid json"})
@@ -3544,16 +3555,16 @@ class Handler(BaseHTTPRequestHandler):
                             "redirect_uri": req_data.get("redirect_uri") or "http://localhost",
                         })
                         if save_trakt_session(cur, preserve_epoch=sub_path == "/oauth/token"):
-                            trakt_list_mem.clear()
+                            invalidate_trakt_lists()
             elif is_auth and sub_path == "/oauth/revoke":
                 req_data = json.loads(body.decode("utf-8")) if body else {}
                 with trakt_session_lock:
                     cur = get_trakt_session() or {}
                     if req_data.get("token") and req_data.get("token") == cur.get("access_token"):
                         if save_trakt_session(None):
-                            trakt_list_mem.clear()
+                            invalidate_trakt_lists()
             elif not is_auth and st in (200, 201, 204) and sub_path.startswith(("/sync/favorites", "/sync/watchlist", "/scrobble/")):
-                trakt_list_mem.clear()
+                invalidate_trakt_lists()
         except Exception:
             pass
 

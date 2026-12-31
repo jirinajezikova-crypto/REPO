@@ -15,7 +15,7 @@ class TraktSessionTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         for name, value in (("DATA_DIR", temp.name), ("trakt_session_revision", 0),
-                            ("trakt_session_epoch", 0), ("trakt_session_order", {})):
+                            ("trakt_session_epoch", 0), ("trakt_session_order", {}), ("trakt_list_revision", 0)):
             p = patch.object(bridge, name, value, create=True)
             p.start()
             self.addCleanup(p.stop)
@@ -218,6 +218,36 @@ class TraktSessionTest(unittest.TestCase):
                 release.set()
             self.assertEqual(pending.result(timeout=2)[0], 401)
             self.assertEqual(bridge.build_trakt_list(6)[1][0]["n"], 'Current account')
+
+
+    def test_successful_scrobble_prevents_inflight_list_from_repopulating_cache(self):
+        started, release = threading.Event(), threading.Event()
+        self.post('/trakt/session', self.old)
+        progress = [15]
+        def fake_api(path, **kwargs):
+            if '/playback/movies' in path:
+                return 200, [{"movie": {"title": "Film", "ids": {"trakt": 42}}, "progress": progress[0]}]
+            return 200, []
+        def enrich(items, **kwargs):
+            if items[0]["progress"] == 15:
+                started.set()
+                self.assertTrue(release.wait(3))
+            return items
+        with (patch.object(bridge, 'trakt_api_json', side_effect=fake_api),
+              patch.object(bridge, 'trakt_http', return_value=(201, b'{}')),
+              patch.object(bridge, 'enrich_cs_titles', side_effect=enrich),
+              patch.object(bridge, 'enrich_trakt_images_bg'),
+              patch.object(bridge, 'trakt_list_mem', {}), ThreadPoolExecutor(max_workers=2) as pool):
+            pending = pool.submit(bridge.build_trakt_list, 5)
+            try:
+                self.assertTrue(started.wait(2))
+                progress[0] = 51
+                self.post('/trakt/api/scrobble/pause', {"progress": 51})
+            finally:
+                release.set()
+            self.assertEqual(pending.result(timeout=2)[0], 200)
+            self.assertNotIn(5, bridge.trakt_list_mem)
+            self.assertEqual(bridge.build_trakt_list(5)[1][0]["progress"], 51)
 
 
 if __name__ == '__main__':
