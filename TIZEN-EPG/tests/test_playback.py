@@ -212,3 +212,38 @@ class PlaybackTest(unittest.TestCase):
             replacement.replace(playlist)
             self.assertEqual(bridge.load_lan_channels()[0]["name"], "Film")
             self.assertEqual(parse.call_count, 2)
+
+    def test_live_iptv_item_and_cover_reuse_the_exact_channel_artwork(self):
+        channels = [
+            {"num": 3, "name": "News", "key": "News.cz@SD", "epg": "News.cz", "logo": ""},
+            {"num": 4, "name": "News", "key": "News.cz@HD", "epg": "News.cz", "logo": "https://art.test/news.png"},
+        ]
+        with (patch.object(bridge, "load_lan_channels", return_value=channels),
+              patch.object(bridge, "load_lan_epg", return_value={}),
+              patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None)):
+            def rpc(method, **params):
+                return bridge.handle_jsonrpc_one({"id": 1, "method": method, "params": params})["result"]
+
+            def playing(key, active=True):
+                bridge.update_tv_state({"page": "iptv", "playing": active, "channelKey": key,
+                                        "channel": "News", "title": "Evening programme"})
+
+            def cover():
+                return rpc("XBMC.GetInfoLabels", labels=["VideoPlayer.Cover"])["VideoPlayer.Cover"]
+
+            pvr = rpc("PVR.GetChannels")["channels"]
+            for i, channel in enumerate(channels):
+                playing(channel["key"])
+                item = rpc("Player.GetItem")["item"]
+                self.assertEqual((item["type"], item["title"], item["id"]),
+                                 ("channel", "Evening programme", channel["num"]))
+                self.assertEqual(item["art"]["thumb"], pvr[i]["thumbnail"])
+                self.assertEqual(item["thumbnail"], pvr[i]["icon"])
+                self.assertEqual(cover(), pvr[i]["icon"])
+
+            playing("OtherNews.custom")
+            self.assertNotIn("art", rpc("Player.GetItem")["item"])
+            self.assertEqual(cover(), "")
+            playing(channels[1]["key"], active=False)
+            self.assertEqual(rpc("Player.GetItem")["item"]["type"], "unknown")
+            self.assertEqual(cover(), "")

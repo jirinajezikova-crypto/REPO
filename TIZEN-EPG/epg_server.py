@@ -1515,6 +1515,15 @@ def load_lan_channels():
         return []
 
 
+def active_iptv_channel(state):
+    if not state.get("playing") or state.get("page") != "iptv":
+        return None
+    key = state.get("channelKey")
+    if not key:
+        return None
+    return next((channel for channel in load_lan_channels() if channel["key"] == key), None)
+
+
 def fetch_channel_art(route):
     number, revision = route.groups()
     if revision:
@@ -2224,6 +2233,11 @@ def _handle_jsonrpc_one(req, open_playlist):
             artist = ""
         poster = kodi_image_uri(item.get("poster"))
         thumb = kodi_image_uri(item.get("thumb")) or poster
+        video_cover = (poster or thumb) if not audio else ""
+        if any(str(label).lower() == "videoplayer.cover" for label in labels):
+            channel = active_iptv_channel(state)
+            if channel:
+                video_cover = kodi_channel_art(channel)
         vals = {
             "system.friendlyname": "Tizen.ER TV", "player.title": t, "videoplayer.title": t,
             "videoplayer.tvshowtitle": state.get("show") or "",
@@ -2231,7 +2245,7 @@ def _handle_jsonrpc_one(req, open_playlist):
             "musicplayer.artist": artist if audio else "",
             "musicplayer.album": item.get("album") or "" if audio else "",
             "musicplayer.cover": thumb if audio else "",
-            "videoplayer.cover": (poster or thumb) if not audio else "",
+            "videoplayer.cover": video_cover,
         }
         return ok({lb: vals.get(str(lb).lower(), "") for lb in labels})
 
@@ -2363,6 +2377,10 @@ def _handle_jsonrpc_one(req, open_playlist):
                         result["art"]["tvshow." + key] = result["art"][key]
         elif state.get("page") == "iptv" and state.get("playing"):
             result["type"] = "channel"
+            channel = active_iptv_channel(state)
+            if channel:
+                logo = kodi_channel_art(channel)
+                result.update(id=channel["num"], thumbnail=logo, art={"thumb": logo, "icon": logo})
         return ok({"item": result})
 
     if method == "Player.PlayPause":
