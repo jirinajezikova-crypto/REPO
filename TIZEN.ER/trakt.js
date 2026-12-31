@@ -1038,7 +1038,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                 st.audioSeq = remAudioSeq;
                 if (remEpoch) st.epoch = remEpoch;
             } catch (audioError) {}
-            if (st.playSession) {
+            if (st.playSession || st.tubeQueueSession) {
                 st.commandSeq = remSeq;
                 if (remEpoch) st.epoch = remEpoch;
             }
@@ -1077,10 +1077,11 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
         return cmd;
     }
 
-    function remotePlayerMatches(cmd) {
-        if (typeof cmd.playerId === 'undefined') return true;
+    function remoteTargetMatches(cmd) {
+        if (typeof cmd.playerId === 'undefined' && !cmd.queueSession) return true;
         var state = remOpts.getState && remOpts.getState();
-        return state && cmd.playerId === (state.page === 'tube' && state.mediaType === 'audio' ? 0 : 1);
+        return state && (!cmd.queueSession || cmd.queueSession === state.tubeQueueSession) &&
+            (typeof cmd.playerId === 'undefined' || cmd.playerId === (state.page === 'tube' && state.mediaType === 'audio' ? 0 : 1));
     }
 
     function startRemote(opts) {
@@ -1127,7 +1128,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                                 saveRemoteCursor();
                                 try {
                                     if (cmd.action === 'volume' || cmd.action === 'mute') applyRemoteAudio(cmd);
-                                    else if (remotePlayerMatches(cmd)) remOpts.onCmd(routeRemoteText(cmd));
+                                    else if (remoteTargetMatches(cmd)) remOpts.onCmd(routeRemoteText(cmd));
                                 } catch (ce) {}
                                 if (!remRunning) break;
                             }

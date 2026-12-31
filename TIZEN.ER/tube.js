@@ -340,7 +340,10 @@
 
     function setPaused(value) {
         wantPause = value;
-        if (!ready || !av) return;
+        if (!ready || !av) {
+            if (playing && !castPlaying) trakt.pushState();
+            return;
+        }
         try {
             if (wantPause !== paused) {
                 if (wantPause) av.pause();
@@ -899,11 +902,13 @@
             type: playbackKind === 'music' ? 'song' : 'musicvideo', id: row.libraryId || 0, title: row.title,
             artist: row.artist ? [row.artist] : [], thumb: row.thumb || tubeThumbnail(row.id), duration: duration
         } : null;
+        var session = queueSession();
         return {page: 'tube', mediaType: (playing ? playbackKind : kind) === 'music' ? 'audio' : 'video', playing: ready && playing,
             paused: paused, playSession: playSession(), time: Math.round(currentTime()),
             position: blockPending ? blockTarget : position < 0 ? position : position + queueStart,
             seekPending: seekTarget !== null || activeSeek !== null,
-            queueId: playing ? queueId : '', tubeQueueJump: true, tubeQueueSession: queueSession(),
+            queueId: playing ? queueId : '', tubeQueueJump: true, tubeQueueSession: session,
+            tubeQueuePaused: session ? (ready ? paused : wantPause) : null,
             tubeCanShuffle: canShuffle(), tubeShuffled: canShuffle() && !!shuffleOrder,
             tubeCanRepeat: playing && !castPlaying, tubeRepeat: playing && !castPlaying ? queueRepeat : 'off', duration: duration,
             title: item && item.title || '', item: item, show: '', channel: '', channelKey: ''};

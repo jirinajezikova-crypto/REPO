@@ -437,6 +437,38 @@ test('playback reports acknowledge the command cursor independently of Samsung T
     assert.equal(report.body.paused, true);
 });
 
+test('a loading TubeHaus queue acknowledges only commands addressed to its queue', () => {
+    const requests = [], delivered = [];
+    function Xhr() {
+        this.open = (_, url) => { this.url = new URL(url); };
+        this.setRequestHeader = () => {};
+        this.send = body => { this.body = body && JSON.parse(body); requests.push(this); };
+    }
+    const ctx = vm.createContext({sessionStorage: storage(), localStorage: storage(), XMLHttpRequest: Xhr,
+        setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {}});
+    loadScript('trakt.js', ctx);
+    const state = {page: 'tube', mediaType: 'video', playing: false, tubeQueueSession: 'queue-100-2'};
+    ctx.trakt.startRemote({syncTrakt: false, getState: () => ({...state}), onCmd: cmd => {
+        delivered.push(cmd.seq);
+        state.tubeQueuePaused = true;
+        ctx.trakt.pushState();
+    }});
+    const initial = requests.find(x => x.url.pathname === '/tv/state');
+    const poll = requests.find(x => x.url.pathname === '/tv/poll');
+    poll.status = 200;
+    poll.responseText = JSON.stringify({seq: 2, epoch: 'fixture', cmds: [
+        {seq: 1, action: 'key', code: 19, playerId: 1, queueSession: 'queue-100-1'},
+        {seq: 2, action: 'key', code: 19, playerId: 1, queueSession: 'queue-100-2'},
+    ]});
+    poll.onload();
+    initial.onload();
+    assert.deepEqual(delivered, [2]);
+    const report = requests.at(-1).body;
+    assert.equal(report.commandSeq, 2);
+    assert.equal(report.epoch, 'fixture');
+    assert.equal(report.tubeQueuePaused, true);
+});
+
 test('screen handoff waits briefly for pending scrobbles and navigates only once', () => {
     const media = {traktType: 'movie', traktIds: {trakt: 42}};
     for (const offline of [false, true]) {

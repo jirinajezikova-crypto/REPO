@@ -1603,16 +1603,26 @@ def tv_player_id(state):
     return 0 if state.get("page") == "tube" and state.get("mediaType") == "audio" else 1
 
 
+def pause_session(state):
+    if state.get("tubeQueueSession") and type(state.get("tubeQueuePaused")) is bool:
+        return ("queueSession", state["tubeQueueSession"])
+    if state.get("playing") and state.get("playSession"):
+        return ("playSession", state["playSession"])
+    return None
+
+
 def queue_play_pause(play, scope):
     global pending_pause
     with tv_cond:
         state = tv_state_snapshot()
         if scope and scope["playerId"] != tv_player_id(state):
             return None
-        session = state.get("playSession") if state.get("playing") else ""
-        playing = bool(state.get("paused")) if play == "toggle" else play
+        session = pause_session(state)
+        queue_scoped = session and session[0] == "queueSession"
+        playing = bool(state.get("tubeQueuePaused" if queue_scoped else "paused")) if play == "toggle" else play
         if session:
-            entry = push_tv_cmd({"action": "key", "code": 415 if playing else 19, "playSession": session, **scope})
+            scope_key, token = session
+            entry = push_tv_cmd({"action": "key", "code": 415 if playing else 19, scope_key: token, **scope})
             pending_pause = (session, entry["seq"], not playing, time.monotonic())
         else:
             code = 10252 if play == "toggle" else (415 if play else 19)
@@ -1675,9 +1685,11 @@ def update_tv_state(state):
             queue_session if state.get("page") == "tube" and isinstance(queue_session, str)
             and re.fullmatch(r"queue-\d{1,16}-\d{1,16}", queue_session) else ""
         )
+        if not state["tubeQueueSession"] or type(state.get("tubeQueuePaused")) is not bool:
+            state["tubeQueuePaused"] = None
         if pending_pause:
             expected_session, expected_seq, _, _ = pending_pause
-            if (not state.get("playing") or playback != expected_session or
+            if (pause_session(state) != expected_session or
                     (type(command_seq) is int and command_seq >= expected_seq)):
                 pending_pause = None
         if type(state.get("seekPending")) is not bool:
@@ -1720,9 +1732,11 @@ def tv_state_snapshot():
         snapshot.update(playing=False, paused=False, title="", show="", item=None, tracks={},
                         channel="", channelKey="", time=0, duration=0, position=0, playSession="", queueId="",
                         tubeQueueSession="")
-    if (waiting and snapshot.get("playing") and snapshot.get("playSession") == waiting[0] and
-            now - waiting[3] < PAUSE_COMMAND_TTL):
-        snapshot["paused"] = waiting[2]
+    if waiting and pause_session(snapshot) == waiting[0] and now - waiting[3] < PAUSE_COMMAND_TTL:
+        if waiting[0][0] == "queueSession":
+            snapshot["tubeQueuePaused"] = waiting[2]
+        if snapshot.get("playing"):
+            snapshot["paused"] = waiting[2]
     if (seeking and snapshot.get("playing") and snapshot.get("playSession") == seeking[0] and
             now - seeking[3] < SEEK_COMMAND_TTL):
         snapshot["time"] = seeking[2]

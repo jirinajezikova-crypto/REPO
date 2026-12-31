@@ -518,6 +518,36 @@ class PlaybackTest(unittest.TestCase):
             self.assertEqual(rpc("Player.PlayPause"), {"speed": 0})
             self.assertEqual(bridge.tv_cmds[-1]["code"], 10252)
 
+    def test_tube_pause_toggles_remain_ordered_while_the_next_track_buffers(self):
+        with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "tv_cmds", []), patch.object(bridge, "pending_pause", None)):
+            state = {"page": "tube", "mediaType": "audio", "playing": True, "paused": False,
+                     "playSession": "tube-first", "tubeQueueSession": "queue-100-1", "tubeQueuePaused": False}
+
+            def toggle():
+                return bridge.handle_jsonrpc_one({"id": 1, "method": "Player.PlayPause",
+                                                  "params": {"playerid": 0}})["result"]["speed"]
+
+            bridge.update_tv_state(state)
+            self.assertEqual(toggle(), 0)
+            loading = dict(state, playing=False, playSession="")
+            bridge.update_tv_state(loading)
+            self.assertEqual(toggle(), 1)
+            pause, play = bridge.tv_cmds
+            for command in (pause, play):
+                self.assertEqual(command["queueSession"], "queue-100-1")
+                self.assertNotIn("playSession", command)
+            self.assertEqual([pause["code"], play["code"]], [19, 415])
+            bridge.update_tv_state(dict(loading, commandSeq=pause["seq"], tubeQueuePaused=True))
+            self.assertIs(bridge.tv_state_snapshot()["tubeQueuePaused"], False)
+            bridge.update_tv_state(dict(loading, commandSeq=play["seq"], tubeQueuePaused=False))
+            self.assertIsNone(bridge.pending_pause)
+            bridge.update_tv_state(dict(loading, tubeQueuePaused=True))
+            self.assertEqual(toggle(), 1)
+            bridge.update_tv_state(dict(loading, tubeQueueSession="queue-100-2", tubeQueuePaused=True))
+            self.assertIsNone(bridge.pending_pause)
+            self.assertIs(bridge.tv_state_snapshot()["tubeQueuePaused"], True)
+
     def test_rapid_seek_uses_latest_target_until_applied_by_tv(self):
         with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
               patch.object(bridge, "tv_cmds", [])):

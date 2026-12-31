@@ -839,8 +839,11 @@ test('Yatse and the Samsung remote keep pause through track changes and a queue 
     const block = tv.requests.at(-1);
     assert.equal(block.body.method, 'TubeHaus.GetQueueBlock');
     // Resume while the next block is being fetched, then pause again.
-    tv.press(415);
-    tv.press(19);
+    const queueSession = tv.remote.getState().tubeQueueSession;
+    tv.remote.onCmd({action: 'key', code: 415, queueSession});
+    assert.equal(tv.reports.at(-1).tubeQueuePaused, false);
+    tv.remote.onCmd({action: 'key', code: 19, queueSession});
+    assert.equal(tv.reports.at(-1).tubeQueuePaused, true);
     tv.respond({result: {...cmd, queueStart: 2, continuation: true, items: [items[0]]}}, block);
     tv.respond({formatStreams: [progressive]});
     assert.equal(tv.remote.getState().position, 2);
