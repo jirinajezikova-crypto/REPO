@@ -130,6 +130,11 @@ class NovaYatseTest(unittest.TestCase):
                 nova_id = rows[2]['channelid']
                 bid = rows[2]['broadcastnow']['broadcastid']
                 self.assertNotEqual(bid, rows[0]['broadcastnow']['broadcastid'])
+                self.assertEqual(rpc('Player.Open', item={'channelid': rows[0]['channelid']})['result'], 'OK')
+                self.assertEqual(bridge.tv_cmds[-1]['source'], 'lan')
+                file = rpc('Files.GetDirectory', directory='tizen://dir/iptv')['result']['files'][0]['file']
+                self.assertEqual(rpc('Player.Open', item={'file': file})['result'], 'OK')
+                self.assertEqual(bridge.tv_cmds[-1]['source'], 'lan')
                 self.assertEqual(rpc('Player.Open', item={'channelid': nova_id})['result'], 'OK')
                 self.assertEqual(bridge.tv_cmds[-1]['source'], 'nova')
                 self.assertEqual(bridge.tv_cmds[-1]['key'], 'First.cz@SD')

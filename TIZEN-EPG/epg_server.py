@@ -1820,10 +1820,8 @@ def load_pvr_channels():
 
 
 def channel_tune_command(channel):
-    cmd = {"action": "tune", "key": channel.get("tuneKey", channel["key"])}
-    if channel.get("tuneSource") == "nova":
-        cmd["source"] = "nova"
-    return cmd
+    return {"action": "tune", "key": channel.get("tuneKey", channel["key"]),
+            "source": "nova" if channel.get("tuneSource") == "nova" else "lan"}
 
 
 def resolve_share_uri(uri, *, capture_tube_queue=False):
@@ -1841,7 +1839,7 @@ def resolve_share_uri(uri, *, capture_tube_queue=False):
         return None
     if uri.startswith("tizen://channel/"):
         key = urllib.parse.unquote(uri[len("tizen://channel/"):])
-        return {"action": "tune", "key": key}
+        return {"action": "tune", "key": key, "source": "lan"}
     if uri.startswith("tizen://play?"):
         qs = {k: v[0] for k, v in urllib.parse.parse_qs(uri.split("?", 1)[1]).items()}
         if not qs.get("title"):

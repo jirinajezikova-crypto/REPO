@@ -150,7 +150,7 @@ function apply(a,url){
 function hasChannel(list,key){return list.some(function(v){return v.key===key})}
 function tuneKnown(key,next){
     if(menu)closeMenu(true);
-    if(next){deferred=null;apply(next[0],next[1])}
+    if(next){deferred=null;save('source',next[1]);apply(next[0],next[1])}
     select(0,key);play()
 }
 function tuneRemote(key,requestedSource){
@@ -160,10 +160,23 @@ function tuneRemote(key,requestedSource){
         if(!novaEnabled)return notice('Seznam NOVA TV je vypnutý.');
         var stationList=parse(novaPlaylist);
         if(!hasChannel(stationList,key))return notice('Stanice není v seznamu NOVA TV.');
+        cancelListRequest();deferred=null;
         if(menu)closeMenu(true);
         save('source','builtin:nova');
         apply(stationList,'builtin:nova');
         select(0,key);play();return
+    }
+    if(requestedSource==='lan'){
+        if(!lanPl)return notice('Serverový playlist není nastaven.');
+        if(source===lanPl&&hasChannel(all,key)){
+            cancelListRequest();if(deferred&&deferred[1]!==lanPl)deferred=null;
+            tuneKnown(key);return
+        }
+        if(deferred&&deferred[1]===lanPl&&hasChannel(deferred[0],key)){tuneKnown(key,deferred);return}
+        var cachedList=cached&&cached.url===lanPl&&typeof cached.s==='string'?parse(cached.s):[];
+        if(hasChannel(cachedList,key)){cancelListRequest();tuneKnown(key,[cachedList,lanPl]);return}
+        pendingTune=key;notice('Hledám stanici v playlistu…');
+        fetchList(lanPl,false);return
     }
     if(deferred&&hasChannel(deferred[0],key)){
         tuneKnown(key,deferred);return
@@ -178,22 +191,28 @@ function playlistIsFresh(){
     var checked=Number(load('playlistChecked',0)),age=Date.now()-checked;
     return checked>0&&age>=0&&age<playlistMaxAge
 }
+function cancelListRequest(){
+    if(!request)return;
+    var old=request;request=null;
+    old.onload=old.onerror=old.ontimeout=null;
+    try{old.abort()}catch(e){}
+}
 function fetchList(url,manual){
     if(url==='builtin:nova'){
         if(!novaEnabled)return;
-        pendingTune='';source=url;save('source',url);
+        cancelListRequest();deferred=null;pendingTune='';source=url;save('source',url);
         refresh='Místní seznam';apply(parse(novaPlaylist),url);
         if(manual)notice('Playlist NOVA TV načten');
         return
     }
     if(manual)pendingTune='';
-    if(request){request.onload=request.onerror=request.ontimeout=null;try{request.abort()}catch(e){}}
+    cancelListRequest();
     var x=request=new XMLHttpRequest();refresh='Načítám seznam';statusBar();
     function fail(){if(request!==x)return;x.onload=x.onerror=x.ontimeout=null;request=null;pendingTune='';playlistRetry=Date.now()+300000;refresh='Uložený seznam';statusBar();notice('Playlist se nepodařilo načíst. '+(x.status?'HTTP '+x.status:'Zkontroluj připojení nebo HTTPS.'))}
     x.onerror=x.ontimeout=fail;x.onload=function(){
         if(x!==request)return;x.onload=x.onerror=x.ontimeout=null;if(x.status!==200||x.responseText.length>6000000||/#EXT-X-(TARGETDURATION|STREAM-INF)/.test(x.responseText))return fail();
         var a=parse(x.responseText);if(!a.length)return fail();
-        request=null;playlistRetry=Date.now()+playlistMaxAge;refresh='Aktuální seznam';save('source',url);save('cache',{url:url,s:x.responseText});save('playlistChecked',Date.now());
+        request=null;playlistRetry=Date.now()+playlistMaxAge;refresh='Aktuální seznam';save('source',url);cached={url:url,s:x.responseText};save('cache',cached);save('playlistChecked',Date.now());
         var tune=pendingTune;pendingTune='';
         if(tune&&!swapping){
             if(hasChannel(a,tune)){

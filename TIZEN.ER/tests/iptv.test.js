@@ -30,7 +30,8 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         pause() {}, load() {}, play() { htmlPlayed.push(this.src); }, removeAttribute() {},
     });
     function XHR() {
-        this.open = () => {};
+        this.open = (method, url) => { this.url = url; };
+        this.abort = () => { this.aborted = true; };
         this.send = () => requests.push(this);
     }
     const avplay = {
@@ -403,4 +404,40 @@ test('NOVA selection handed off from another TV page respects the saved switch',
     disabled.remote.onCmd({action: 'tune', key: 'Nova', source: 'nova'});
     assert.deepEqual(disabled.opened, []);
     assert.match(disabled.nodes.get('#notice').textContent, /vypnutý/);
+});
+
+
+test('Yatse switches from NOVA to the requested normal playlist even for the same station ID', () => {
+    const tv = boot(null, {cachedIds: ['First', 'Nova']});
+    tv.ctx.novaPlaylist = playlist({id: 'Nova', logo: 'https://other.invalid/nova.png'});
+    tv.remote.onCmd({action: 'tune', source: 'nova', key: 'Nova'});
+    assert.equal(tv.remote.getState().channelSource, 'nova');
+    tv.remote.onCmd({action: 'tune', source: 'lan', key: 'Nova'});
+    assert.equal(tv.remote.getState().channelSource, '');
+    assert.deepEqual(tv.opened, ['https://stream.invalid/Nova.m3u8', 'https://stream.invalid/Nova.m3u8']);
+    assert.equal(tv.requests.length, 0);
+});
+
+test('a late background playlist cannot undo a newer NOVA selection', () => {
+    const tv = boot(null);
+    const pending = tv.requests[0];
+    const lateReply = pending.onload;
+    tv.remote.onCmd({action: 'tune', source: 'nova', key: 'Nova'});
+    assert.equal(tv.remote.getState().channelSource, 'nova');
+    pending.status = 200;
+    pending.responseText = playlist('Old');
+    lateReply();
+    tv.press(413);
+    assert.equal(tv.nodes.get('#list').children[0].children.at(-1).nodeValue, 'Nova');
+    assert.equal(pending.aborted, true);
+});
+
+test('normal station without a cached list is fetched after leaving NOVA', () => {
+    const tv = boot(null);
+    tv.remote.onCmd({action: 'tune', source: 'nova', key: 'Nova'});
+    tv.remote.onCmd({action: 'tune', source: 'lan', key: 'Other'});
+    assert.equal(tv.requests.at(-1).url, 'http://epg.invalid/ces.m3u');
+    tv.respond('Other');
+    assert.equal(tv.opened.at(-1), 'https://stream.invalid/Other.m3u8');
+    assert.equal(tv.remote.getState().channelSource, '');
 });
