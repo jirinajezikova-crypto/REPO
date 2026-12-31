@@ -30,12 +30,13 @@
     var address = lan.replace(/:\d+\/?$/, '').replace(/\/+$/, '') + ':58081';
 
     function xhr(method, url, body, limit, cb) {
-        var x = new XMLHttpRequest();
+        var x;
         function finish(data) {
             x.onload = x.onerror = x.ontimeout = null;
             cb(data, x.status);
         }
         try {
+            x = new XMLHttpRequest();
             x.open(method, url, true);
             x.timeout = limit;
             if (body) x.setRequestHeader('Content-Type', 'application/json');
@@ -46,7 +47,12 @@
             };
             x.onerror = x.ontimeout = function () { finish(null); };
             x.send(body ? JSON.stringify(body) : null);
-        } catch (e) { setTimeout(function () { finish(null); }, 0); }
+        } catch (e) {
+            // Keep a unique, cancellable handle even when the TV cannot create XHR.
+            if (!x) x = {status: 0, abort: function () {}};
+            x.onload = x.onerror = x.ontimeout = function () { finish(null); };
+            setTimeout(function () { if (x.onerror) x.onerror(); }, 0);
+        }
         return x;
     }
 

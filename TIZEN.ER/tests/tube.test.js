@@ -27,7 +27,7 @@ test('music stays audio even when TubeHaus also returns video representations', 
 
 function screen({paired = true, launch = null, deferSeek = false} = {}) {
     const nodes = new Map(), requests = [], played = [], seeks = [], seekCallbacks = [], redirects = [], reports = [], listeners = {}, timers = new Map();
-    let timerId = 0, now = Date.now();
+    let timerId = 0, now = Date.now(), failRequest = false;
     function element() {
         return {style: {}, value: '', textContent: '', children: [], appendChild(child) { this.children.push(child); },
             focus() { d.activeElement = this; }, blur() {}, tagName: 'DIV'};
@@ -39,6 +39,10 @@ function screen({paired = true, launch = null, deferSeek = false} = {}) {
         return nodes.get(id);
     }, createElement: element, addEventListener(name, callback) { listeners[name] = callback; }};
     function Xhr() {
+        if (failRequest) {
+            failRequest = false;
+            throw Error('TV network unavailable');
+        }
         this.open = (method, url) => { this.method = method; this.url = url; };
         this.setRequestHeader = () => {};
         this.abort = () => { this.aborted = true; };
@@ -71,6 +75,7 @@ function screen({paired = true, launch = null, deferSeek = false} = {}) {
     return {nodes, played, seeks, seekCallbacks, redirects, requests, remote, reports, storage,
         hide() { d.hidden = true; listeners.visibilitychange(); },
         advance(ms) { now += ms; },
+        failNextRequest() { failRequest = true; },
         complete() { playerListener.onstreamcompleted(); this.flush(0); },
         progress(ms) { playerListener.oncurrentplaytime(ms); },
         failPlayback() { playerListener.onerror('PLAYER_ERROR'); this.flush(0); },
@@ -1105,4 +1110,17 @@ test('Android receives the requested position if audio fails before the seek is 
     tv.flush(1000);
     tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
     assert.match(tv.played.at(-1), /\/audio\.ts\?start=70$/);
+});
+
+test('Android cast polling restarts after the TV cannot construct a request', () => {
+    const tv = screen();
+    tv.failNextRequest();
+    tv.flush(80);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/cast/wait?')).length, 0);
+    tv.flush(0);
+    tv.flush(5000);
+    const poll = tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+    assert.ok(poll);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[0].id, t: 18}}]}, poll);
+    assert.ok(tv.requests.some(r => r.x.url.includes('/api/v1/videos/abcdefghi01')));
 });
