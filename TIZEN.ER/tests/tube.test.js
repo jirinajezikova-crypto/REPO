@@ -1124,3 +1124,19 @@ test('Android cast polling restarts after the TV cannot construct a request', ()
     tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[0].id, t: 18}}]}, poll);
     assert.ok(tv.requests.some(r => r.x.url.includes('/api/v1/videos/abcdefghi01')));
 });
+
+test('joined video opens at the latest seek queued while metadata loads', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [
+        {cmd: {type: 'play', id: items[0].id, t: 10}},
+        {cmd: {type: 'seek', to: 40}},
+        {cmd: {type: 'seek', d: 5}},
+    ]});
+    const media = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+    tv.respond({adaptiveFormats: [audio, separateVideo], lengthSeconds: 100}, media);
+    assert.equal(tv.played.length, 1);
+    assert.match(tv.played[0], /\/join\/.*\?start=45$/);
+    tv.flush(250);
+    assert.equal(tv.played.length, 1);
+});

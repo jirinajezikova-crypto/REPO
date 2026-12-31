@@ -416,6 +416,14 @@
         function openStream(format, length) {
             source = format;
             duration = length || duration;
+            if (seekTarget !== null) {
+                // Apply a seek queued during metadata loading before opening AVPlay.
+                offset = Math.floor(seekTarget);
+                if (duration) offset = Math.min(offset, Math.max(0, duration - 1));
+                seekTarget = null;
+                clearTimeout(seekTimer);
+                seekTimer = 0;
+            }
             try {
                 av.open(base + source.path + (source.joined ? '?start=' + offset : ''));
                 if (playbackKind === 'video') {
