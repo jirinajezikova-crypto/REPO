@@ -1175,6 +1175,7 @@ tv_state = {
 }
 kodi_playlist = []
 kodi_audio_playlist = []
+playlist_lock = threading.Lock()
 tube_rpc_slots = threading.BoundedSemaphore(3)
 pending_audio = {}
 VOLUME_ACTIONS = {
@@ -1845,7 +1846,18 @@ def tube_audio_library(method, params):
     return kodi_page("artists", tubehaus.ordered(list(artists.values()), params), params)
 
 
-def uses_tubehaus(req):
+def open_playlist_snapshot(req):
+    if not isinstance(req, dict) or req.get("method") != "Player.Open":
+        return None
+    params = req.get("params")
+    item = params.get("item") if isinstance(params, dict) else None
+    if not isinstance(item, dict) or type(item.get("playlistid")) is not int or item["playlistid"] not in (0, 1):
+        return None
+    with playlist_lock:
+        return (kodi_audio_playlist if item["playlistid"] == 0 else kodi_playlist)[:]
+
+
+def uses_tubehaus(req, open_playlist):
     if not isinstance(req, dict) or not tubehaus.catalog.enabled:
         return False
     method = req.get("method")
@@ -1862,12 +1874,10 @@ def uses_tubehaus(req):
         item = params.get("item") or {}
         if not isinstance(item, dict):
             return False
-        if item.get("playlistid") == 1:
-            entries = kodi_playlist[:]
-            position = item.get("position") or 0
-            if entries and type(position) is int:
-                position = max(0, min(len(entries) - 1, position))
-                return entries[position]["file"].startswith(tubehaus.PLAY_ROOT + "/")
+        if item.get("playlistid") == 1 and open_playlist:
+            position = item.get("position", 0)
+            if type(position) is int and 0 <= position < len(open_playlist):
+                return open_playlist[position]["file"].startswith(tubehaus.PLAY_ROOT + "/")
         return (
             item.get("playlistid") == 0 or "songid" in item or "albumid" in item or
             str(item.get("file") or "").startswith((tubehaus.PLAY_ROOT + "/", tubehaus.ROOT + "/")) or
@@ -1880,11 +1890,13 @@ def tube_rpc_error(req, message):
 
 
 def handle_jsonrpc_one(req):
-    limited = uses_tubehaus(req)
+    # Use the same queue version for the provider limit and track resolution.
+    open_playlist = open_playlist_snapshot(req)
+    limited = uses_tubehaus(req, open_playlist)
     if limited and not tube_rpc_slots.acquire(blocking=False):
         return tube_rpc_error(req, "TubeHaus catalog busy")
     try:
-        return _handle_jsonrpc_one(req)
+        return _handle_jsonrpc_one(req, open_playlist)
     except tubehaus.Unavailable:
         return tube_rpc_error(req, "TubeHaus catalog unavailable")
     finally:
@@ -1903,7 +1915,7 @@ def resolve_external_share(uri):
         tube_rpc_slots.release()
 
 
-def _handle_jsonrpc_one(req):
+def _handle_jsonrpc_one(req, open_playlist):
     if not isinstance(req, dict):
         return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}
     rid = req.get("id")
@@ -1940,6 +1952,7 @@ def _handle_jsonrpc_one(req):
             "Player.GetItem", "Player.Open", "Player.PlayPause", "Player.Stop", "Player.Seek", "Player.GoTo",
             "Player.SetAudioStream", "Player.SetSubtitle",
             "Playlist.GetPlaylists", "Playlist.GetItems", "Playlist.Clear", "Playlist.Add", "Playlist.Insert",
+            "Playlist.Remove", "Playlist.Swap",
             "AudioLibrary.GetAlbums", "AudioLibrary.GetSongs", "AudioLibrary.GetArtists",
             "AudioLibrary.GetAlbumDetails", "AudioLibrary.GetSongDetails", "AudioLibrary.GetArtistDetails",
             "VideoLibrary.GetMovies", "VideoLibrary.GetMovieDetails", "VideoLibrary.GetTVShows",
@@ -2208,6 +2221,8 @@ def _handle_jsonrpc_one(req):
 
     if method == "Player.Open":
         item = params.get("item") or {}
+        if not isinstance(item, dict):
+            return err(-32602, "Invalid player item")
         cmd = None
         if isinstance(item.get("file"), str):
             file = item["file"]
@@ -2240,15 +2255,18 @@ def _handle_jsonrpc_one(req):
             if selected:
                 cmd = resolve_share_uri(selected["file"])
         elif "playlistid" in item:
-            playlist = kodi_audio_playlist if item.get("playlistid") == 0 else kodi_playlist
-            if playlist:
-                pos = max(0, min(len(playlist) - 1, int(item.get("position") or 0)))
-                if item.get("playlistid") == 0:
-                    cmd = tubehaus.play_queue([row["file"] for row in playlist], pos)
-                elif playlist[pos].get("file", "").startswith(tubehaus.PLAY_ROOT + "/video/"):
-                    cmd = tubehaus.play_queue([row["file"] for row in playlist], pos, kind="video")
-                else:
-                    cmd = resolve_share_uri(playlist[pos].get("file") or "")
+            if open_playlist is None:
+                return err(-32602, "Invalid playlist")
+            pos = item.get("position", 0)
+            if type(pos) is not int or not 0 <= pos < len(open_playlist):
+                return err(-32602, "Invalid playlist position")
+            playlist = open_playlist
+            if item.get("playlistid") == 0:
+                cmd = tubehaus.play_queue([row["file"] for row in playlist], pos)
+            elif playlist[pos].get("file", "").startswith(tubehaus.PLAY_ROOT + "/video/"):
+                cmd = tubehaus.play_queue([row["file"] for row in playlist], pos, kind="video")
+            else:
+                cmd = resolve_share_uri(playlist[pos].get("file") or "")
         if not cmd:
             return err(-32602, "Unknown library item")
         if cmd["action"] == "search":
@@ -2262,9 +2280,26 @@ def _handle_jsonrpc_one(req):
 
     if method == "Playlist.GetPlaylists":
         return ok([{"playlistid": 0, "type": "audio"}, {"playlistid": 1, "type": "video"}])
-    playlist = kodi_audio_playlist if params.get("playlistid") == 0 else kodi_playlist
+    playlistid = params.get("playlistid", 1)
+    if method in ("Playlist.Clear", "Playlist.Add", "Playlist.Insert", "Playlist.Remove", "Playlist.Swap",
+                  "Playlist.GetItems") and (type(playlistid) is not int or playlistid not in (0, 1)):
+        return err(-32602, "Invalid playlist")
+    playlist = kodi_audio_playlist if playlistid == 0 else kodi_playlist
     if method == "Playlist.Clear":
-        playlist.clear()
+        with playlist_lock:
+            playlist.clear()
+        return ok("OK")
+    if method in ("Playlist.Remove", "Playlist.Swap"):
+        remove = method == "Playlist.Remove"
+        positions = [params.get("position")] if remove else [params.get("position1"), params.get("position2")]
+        with playlist_lock:
+            if any(type(pos) is not int or not 0 <= pos < len(playlist) for pos in positions):
+                return err(-32602, "Invalid playlist position")
+            if remove:
+                del playlist[positions[0]]
+            else:
+                first, second = positions
+                playlist[first], playlist[second] = playlist[second], playlist[first]
         return ok("OK")
     if method in ("Playlist.Add", "Playlist.Insert"):
         items = params.get("item") or {}
@@ -2272,6 +2307,8 @@ def _handle_jsonrpc_one(req):
         library = None
         entries = []
         for item in items:
+            if not isinstance(item, dict):
+                return err(-32602, "Invalid playlist item")
             if "songid" in item or "albumid" in item:
                 if playlist is not kodi_audio_playlist:
                     return err(-32602, "Unknown playlist item")
@@ -2288,21 +2325,26 @@ def _handle_jsonrpc_one(req):
                     item = next((m for m in library[0] if m["movieid"] == item["movieid"]), {})
                 else:
                     item = find_kodi_episode(item["episodeid"], library[1]) or {}
-            if not item.get("file"):
+            if not isinstance(item.get("file"), str) or not item["file"]:
                 return err(-32602, "Unknown playlist item")
             if playlist is kodi_audio_playlist and not item["file"].startswith(tubehaus.PLAY_ROOT + "/music/"):
                 return err(-32602, "Unknown playlist item")
             item_type = ("song" if playlist is kodi_audio_playlist else
                          "musicvideo" if item["file"].startswith(tubehaus.PLAY_ROOT + "/video/") else "unknown")
             entries.append({"file": item["file"], "label": item.get("label") or item["file"], "type": item_type})
-        if method == "Playlist.Insert":
-            pos = max(0, int(params.get("position") or 0))
-            playlist[pos:pos] = entries
-        else:
-            playlist.extend(entries)
+        with playlist_lock:
+            if method == "Playlist.Insert":
+                pos = params.get("position", 0)
+                if type(pos) is not int or not 0 <= pos <= len(playlist):
+                    return err(-32602, "Invalid playlist position")
+                playlist[pos:pos] = entries
+            else:
+                playlist.extend(entries)
         return ok("OK")
     if method == "Playlist.GetItems":
-        return ok(kodi_page("items", [{"type": "unknown"} | x for x in playlist], params))
+        with playlist_lock:
+            items = playlist[:]
+        return ok(kodi_page("items", [{"type": "unknown"} | x for x in items], params))
 
     if method.startswith("AudioLibrary.") and tubehaus.catalog.enabled:
         result = tube_audio_library(method, params)

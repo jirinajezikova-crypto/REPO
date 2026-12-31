@@ -135,6 +135,20 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(cmd["position"], 1)
         self.assertEqual([item["title"] for item in cmd["items"]], ["Klip", "Odběr", "Klip"])
 
+    def test_reordered_queue_opens_exact_position_and_rejects_stale_selection(self):
+        clip = tubehaus.path_for("video", "playlist", "clip-set", "abcdefghiv1")
+        feed = tubehaus.path_for("video", "feed", None, "abcdefghiv2")
+        self.rpc("Playlist.Add", playlistid=1, item=[{"file": clip}, {"file": feed}])
+        self.assertEqual(self.rpc("Playlist.Swap", playlistid=1, position1=0, position2=1)["result"], "OK")
+        self.assertEqual(self.rpc("Player.Open", item={"playlistid": 1, "position": 0})["result"], "OK")
+        self.assertEqual([item["title"] for item in bridge.tv_cmds[-1]["items"]], ["Odběr", "Klip"])
+        self.assertEqual(self.rpc("Playlist.Remove", playlistid=1, position=1)["result"], "OK")
+        for position in (1, -1, False, "0"):
+            self.assertEqual(self.rpc("Player.Open", item={"playlistid": 1, "position": position})["error"]["code"], -32602)
+        self.assertEqual(len(bridge.tv_cmds), 1)
+        self.assertEqual(self.rpc("Playlist.Remove", playlistid=0, position=0)["error"]["code"], -32602)
+        self.assertEqual(self.rpc("Playlist.GetItems", playlistid=1)["result"]["limits"]["total"], 1)
+
     def test_unavailable_track_or_mixed_video_queue_does_not_start_wrong_items(self):
         clip = tubehaus.path_for("video", "playlist", "clip-set", "abcdefghiv1")
         missing = tubehaus.path_for("video", "feed", None, "abcdefghiv0")
