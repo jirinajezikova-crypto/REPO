@@ -88,6 +88,80 @@ const items = [
     {id: 'abcdefghi02', title: 'Two', artist: 'Artist', libraryId: 22, duration: 180},
 ];
 
+test('Android receives the new clip and start position while its stream loads', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[0].id, t: 18}}]});
+    const media = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+    const loading = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    assert.ok(loading, 'loading state is sent without waiting for stream metadata');
+    assert.equal(loading.body.v, items[0].id);
+    assert.equal(loading.body.pos, 18000);
+    assert.equal(loading.body.playing, false);
+    assert.equal(tv.played.length, 0);
+    tv.respond({}, loading);
+    tv.respond({title: 'Clip', formatStreams: [progressive], lengthSeconds: 100}, media);
+    const ready = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    assert.equal(ready.body.v, items[0].id);
+    assert.equal(ready.body.title, 'Clip');
+    assert.equal(ready.body.playing, true);
+});
+
+test('Android sees the next music item while it loads, and Stop supersedes the pending state', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'music', queue: items.map(r => r.id), index: 0}}]});
+    const initial = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    assert.ok(initial);
+    tv.respond({}, initial);
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100},
+        tv.requests.findLast(r => r.x.url.includes('/videos/abcdefghi01?')));
+    const ready = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    assert.equal(ready.body.playing, true);
+    tv.respond({}, ready);
+    tv.flush(80);
+    tv.respond({seq: 2, cmds: [{cmd: {type: 'next'}}]});
+    const loading = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    const media = tv.requests.findLast(r => r.x.url.includes('/videos/abcdefghi02?'));
+    const delayed = media.x.onload;
+    assert.equal(loading.body.v, items[1].id);
+    assert.equal(loading.body.playing, false);
+    tv.press(413);
+    assert.equal(media.x.aborted, true);
+    tv.respond({}, loading);
+    const stopped = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    assert.deepEqual(stopped.body, {});
+    media.x.status = 200;
+    media.x.responseText = JSON.stringify({adaptiveFormats: [audio]});
+    delayed();
+    assert.equal(tv.remote.getState().playing, false);
+    assert.equal(tv.requests.findLast(r => r.x.url.endsWith('/cast/state')), stopped);
+});
+
+test('a newer Android selection replaces the pending loading state in order', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[0].id}}]});
+    const firstState = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    const firstMedia = tv.requests.findLast(r => r.x.url.includes('/videos/abcdefghi01?'));
+    tv.flush(80);
+    tv.respond({seq: 2, cmds: [{cmd: {type: 'play', id: items[1].id, t: 12}}]});
+    const secondMedia = tv.requests.findLast(r => r.x.url.includes('/videos/abcdefghi02?'));
+    assert.equal(firstMedia.x.aborted, true);
+    assert.equal(tv.requests.filter(r => r.x.url.endsWith('/cast/state')).length, 1);
+    tv.respond({}, firstState);
+    const secondState = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    assert.equal(secondState.body.v, items[1].id);
+    assert.equal(secondState.body.pos, 12000);
+    assert.equal(secondState.body.playing, false);
+    tv.respond({}, secondState);
+    tv.respond({title: 'Second', formatStreams: [progressive], lengthSeconds: 100}, secondMedia);
+    const ready = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    assert.equal(ready.body.v, items[1].id);
+    assert.equal(ready.body.title, 'Second');
+    assert.equal(ready.body.playing, true);
+});
+
 test('TV handles Yatse music queue, reports audio player state and advances', () => {
     const tv = screen();
     assert.equal(tv.requests[0].body.params.directory, 'tizen://dir/tube/music');
@@ -252,9 +326,12 @@ test('Android video sent through the existing TubeHaus receiver opens without fe
     const poll = tv.requests.at(-1);
     assert.match(poll.x.url, /\/cast\/wait\?since=-1&music=1$/);
     tv.respond({seq: 7, cmds: [{cmd: {type: 'play', id: items[0].id, t: 18}}]}, poll);
-    assert.equal(tv.requests.length, 3);
-    assert.match(tv.requests[2].x.url, /\/api\/v1\/videos\/abcdefghi01\?local=true&fast=1$/);
-    tv.respond({title: 'Phone clip', formatStreams: [progressive], lengthSeconds: '121'});
+    assert.equal(tv.requests.length, 4);
+    const loading = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    const media = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+    assert.match(media.x.url, /\/api\/v1\/videos\/abcdefghi01\?local=true&fast=1$/);
+    tv.respond({}, loading);
+    tv.respond({title: 'Phone clip', formatStreams: [progressive], lengthSeconds: '121'}, media);
     assert.equal(tv.played.length, 1);
     assert.deepEqual(tv.seeks, [18000]);
     assert.equal(tv.remote.getState().item.title, 'Phone clip');
@@ -631,7 +708,9 @@ test('an interrupted audio stream uses the absolute joined position and Stop can
     const tv = screen();
     tv.flush(80);
     tv.respond({seq: 5, cmds: [{cmd: {type: 'music', queue: [items[0].id], index: 0, t: 15}}]});
-    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    const media = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+    tv.respond({}, tv.requests.findLast(r => r.x.url.endsWith('/cast/state')));
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100}, media);
     assert.match(tv.played.at(-1), /\/audio\.ts\?start=15$/);
     const report = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
     tv.respond({}, report);
@@ -730,7 +809,9 @@ test('an Android seek during recovery updates the phone and resumes from that po
     const tv = screen();
     tv.flush(80);
     tv.respond({seq: 5, cmds: [{cmd: {type: 'music', queue: [items[0].id], index: 0}}]});
-    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    const media = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+    tv.respond({}, tv.requests.findLast(r => r.x.url.endsWith('/cast/state')));
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100}, media);
     tv.respond({}, tv.requests.findLast(r => r.x.url.endsWith('/cast/state')));
     tv.flush(80);
     const poll = tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
@@ -784,7 +865,9 @@ test('Android receives the requested position if audio fails before the seek is 
     const tv = screen();
     tv.flush(80);
     tv.respond({seq: 1, cmds: [{cmd: {type: 'music', queue: [items[0].id], index: 0}}]});
-    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    const media = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+    tv.respond({}, tv.requests.findLast(r => r.x.url.endsWith('/cast/state')));
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100}, media);
     tv.respond({}, tv.requests.findLast(r => r.x.url.endsWith('/cast/state')));
     tv.flush(80);
     const poll = tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));

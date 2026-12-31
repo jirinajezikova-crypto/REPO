@@ -372,6 +372,7 @@
         el('cover').src = tubeThumbnail(row.id);
         show('cover', true);
         reveal();
+        reportCast(false, true);
         function applyCastMetadata(meta) {
             if (castPlaying) {
                 row.title = meta.title || row.title;
