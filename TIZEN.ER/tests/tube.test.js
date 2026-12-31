@@ -693,3 +693,56 @@ test('a newer selection cancels recovery; a stable stream can recover from a lat
     assert.equal(tv.requests.filter(r => r.x.url.includes('/videos/abcdefghi02?')).length, 3);
     tv.press(413);
 });
+
+
+test('a seek during recovery becomes the new resume position for video', () => {
+    const tv = screen();
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+    tv.respond({formatStreams: [progressive], lengthSeconds: 100});
+    tv.progress(45000);
+    tv.failPlayback();
+    tv.press(39);
+    tv.flush(250);
+    tv.press(19);
+    tv.flush(1000);
+    tv.respond({formatStreams: [progressive], lengthSeconds: 100});
+    assert.deepEqual(tv.seeks, [60000]);
+    assert.equal(tv.remote.getState().paused, true);
+});
+
+test('a seek queued just before recovery fires is not discarded for joined audio', () => {
+    const tv = screen();
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 0});
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    tv.progress(30000);
+    tv.failPlayback();
+    tv.advance(800);
+    tv.press(39);
+    tv.flush(1000);
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    assert.match(tv.played.at(-1), /\/audio\.ts\?start=45$/);
+    tv.flush(250);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/videos/abcdefghi01?')).length, 2);
+});
+
+
+test('an Android seek during recovery updates the phone and resumes from that position', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 5, cmds: [{cmd: {type: 'music', queue: [items[0].id], index: 0}}]});
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    tv.respond({}, tv.requests.findLast(r => r.x.url.endsWith('/cast/state')));
+    tv.flush(80);
+    const poll = tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+    tv.progress(30000);
+    tv.failPlayback();
+    tv.respond({}, tv.requests.findLast(r => r.x.url.endsWith('/cast/state')));
+    tv.respond({seq: 6, cmds: [{cmd: {type: 'seek', to: 70}}]}, poll);
+    tv.flush(250);
+    const report = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    assert.equal(report.body.pos, 70000);
+    assert.equal(report.body.playing, false);
+    tv.flush(1000);
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    assert.match(tv.played.at(-1), /\/audio\.ts\?start=70$/);
+});

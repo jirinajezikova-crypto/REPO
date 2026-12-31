@@ -396,7 +396,7 @@
                 trakt.pushState();
                 reportCast(false, true);
                 timeout = setTimeout(function () {
-                    if (retryToken === serial && playing) begin(index, resume, wantPause, true, 1);
+                    if (retryToken === serial && playing) begin(index, requestedTime(), wantPause, true, 1);
                 }, 1000);
                 return;
             }
@@ -487,6 +487,8 @@
         if (!ready && (!source || !source.joined)) {
             // Stream resolution or AVPlay preparation can finish using the new position.
             offset = target;
+            trakt.pushState();
+            reportCast(false, true);
             return;
         }
         if (ready && source && !source.joined) {
