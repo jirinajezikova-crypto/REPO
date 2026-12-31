@@ -23,7 +23,7 @@
     var queueId = '', queueStart = 0, queueSize = 0, blockPending = false;
     var tubeBootAt = Date.now();
     var serial = 0, request = null, timeout = 0, source = null, offset = 0, duration = 0, cachedStream = null;
-    var seekTimer = 0, seekTarget = null;
+    var seekTimer = 0, seekTarget = null, activeSeek = null, seekLimit = 0;
     var settings = false, searching = false, pending = null, leaving = false, hudTimer = 0, browserStatus = '';
     var castRequest = null, castTimer = 0, castCursor = -1, castPlaying = false;
     var castReport = null, castPending = null, castReportedAt = 0;
@@ -257,7 +257,9 @@
         clearTimeout(timeout);
         clearTimeout(hudTimer);
         clearTimeout(seekTimer);
-        seekTarget = null;
+        clearTimeout(seekLimit);
+        seekTimer = 0;
+        seekTarget = activeSeek = null;
         if (request) {
             request.onload = request.onerror = request.ontimeout = null;
             try { request.abort(); } catch (e) {}
@@ -303,11 +305,11 @@
         if (!row || !playing) return;
         var mode = playbackKind === 'music' ? 'Hudba' : 'Videoklip';
         var status = blockPending ? 'Načítám další část fronty' :
-            !ready ? 'Načítám' : seekTarget !== null ? 'Posun' : paused ? 'Pozastaveno' : 'Přehrává se';
+            !ready ? 'Načítám' : (seekTarget !== null || activeSeek !== null) ? 'Posun' : paused ? 'Pozastaveno' : 'Přehrává se';
         put('hudStatus', mode + ' · ' + status);
         put('hudPosition', queueSize > 1 ? (queueStart + position + 1) + ' / ' + queueSize : '');
         put('now', row.title);
-        var time = seekTarget === null ? currentTime() : seekTarget;
+        var time = requestedTime();
         put('time', clock(time) + (duration ? ' / ' + clock(duration) : ''));
         var progress = el('progress'), percent = duration ? Math.min(100, Math.floor(time * 100 / duration)) : 0;
         if (progress.value !== percent) progress.value = percent;
@@ -460,28 +462,43 @@
             return;
         }
         if (ready && source && !source.joined) {
-            var token = serial;
-            try {
-                av.seekTo(target * 1000, function () {
-                    if (token !== serial) return;
-                    reveal();
-                    trakt.pushState();
-                    reportCast(false);
-                }, function () {});
-            } catch (e) {}
+            var token = serial, finished = false;
+            activeSeek = target;
+            function done() {
+                if (finished || token !== serial) return;
+                finished = true;
+                clearTimeout(seekLimit);
+                activeSeek = null;
+                if (seekTarget !== null && !seekTimer) return commitSeek();
+                reveal();
+                trakt.pushState();
+                reportCast(false);
+            }
+            seekLimit = setTimeout(done, 7500);
+            try { av.seekTo(target * 1000, done, done); }
+            catch (e) { done(); }
         } else begin(position, target, wantPause);
+    }
+
+    function requestedTime() {
+        return seekTarget !== null ? seekTarget : activeSeek !== null ? activeSeek : currentTime();
+    }
+
+    function commitSeek() {
+        if (activeSeek !== null || seekTarget === null) return;
+        var target = seekTarget;
+        seekTarget = null;
+        seek(target);
     }
 
     function queueSeek(value, relative) {
         if (!playing || blockPending) return;
-        var origin = seekTarget === null ? currentTime() : seekTarget;
-        seekTarget = Math.max(0, (relative ? origin : 0) + (Number(value) || 0));
+        seekTarget = Math.max(0, (relative ? requestedTime() : 0) + (Number(value) || 0));
         if (duration) seekTarget = Math.min(seekTarget, Math.max(0, duration - 1));
         clearTimeout(seekTimer);
         seekTimer = setTimeout(function () {
-            var target = seekTarget;
-            seekTarget = null;
-            seek(target);
+            seekTimer = 0;
+            commitSeek();
         }, 250);
         reveal();
     }
@@ -728,6 +745,7 @@
         } : null;
         return {page: 'tube', mediaType: (playing ? playbackKind : kind) === 'music' ? 'audio' : 'video', playing: ready && playing,
             paused: paused, playSession: playSession(), time: Math.round(currentTime()), position: position < 0 ? position : position + queueStart,
+            seekPending: seekTarget !== null || activeSeek !== null,
             queueId: playing ? queueId : '', duration: duration,
             title: item && item.title || '', item: item, show: '', channel: '', channelKey: ''};
     }});

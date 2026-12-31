@@ -440,3 +440,20 @@ test('a malformed search response offers a retry, while an empty result identifi
     tv.respond({result: {files: []}});
     assert.match(tv.nodes.get('status').textContent, /Píseň.*Žádné položky/);
 });
+
+test('an Android or TV remote jump uses the target of an unfinished AVPlay seek', () => {
+    const tv = screen({deferSeek: true});
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+    tv.respond({formatStreams: [progressive]});
+    tv.press(39);
+    tv.flush(250);
+    tv.press(39);
+    tv.flush(250);
+    assert.deepEqual(tv.seeks, [45000]);
+    assert.equal(tv.remote.getState().seekPending, true);
+    tv.seekCallbacks[0]();
+    assert.deepEqual(tv.seeks, [45000, 60000]);
+    assert.equal(tv.remote.getState().seekPending, true);
+    tv.seekCallbacks[1]();
+    assert.equal(tv.remote.getState().seekPending, false);
+});

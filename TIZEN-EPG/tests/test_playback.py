@@ -400,3 +400,33 @@ class PlaybackTest(unittest.TestCase):
             bridge.update_tv_state({"page": "tube", "playing": True, "paused": False})
             self.assertEqual(rpc("Player.PlayPause"), {"speed": 0})
             self.assertEqual(bridge.tv_cmds[-1]["code"], 10252)
+
+    def test_rapid_seek_uses_latest_target_until_applied_by_tv(self):
+        with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "tv_cmds", [])):
+            base = {"page": "tube", "playing": True, "playSession": "tube-1",
+                    "duration": 500, "time": 30, "seekPending": False}
+
+            def rpc(method, **params):
+                return bridge.handle_jsonrpc_one({"id": 1, "method": method, "params": params})["result"]
+
+            with patch.object(bridge, "pending_seek", None):
+                bridge.update_tv_state(base)
+                for target in (90, 150):
+                    result = rpc("Player.Seek", value="smallforward")
+                    self.assertEqual(result["time"], bridge.kodi_time_obj(target))
+                    self.assertEqual({key: bridge.tv_cmds[-1][key] for key in ("action", "sec", "playSession")},
+                                     {"action": "seek_sec", "sec": target, "playSession": "tube-1"})
+
+                first, second = bridge.tv_cmds
+                for ack in (first, second):
+                    bridge.update_tv_state(dict(base, commandSeq=ack["seq"], seekPending=True))
+                    self.assertEqual(rpc("Player.GetProperties", properties=["time"]),
+                                     {"time": bridge.kodi_time_obj(150)})
+                bridge.update_tv_state(dict(base, commandSeq=second["seq"], time=148))
+                self.assertEqual(rpc("Player.GetProperties", properties=["time"]),
+                                 {"time": bridge.kodi_time_obj(148)})
+                rpc("Player.Seek", value=50)
+                bridge.update_tv_state(dict(base, playSession="tube-2", time=10))
+                self.assertEqual(rpc("Player.GetProperties", properties=["time"]),
+                                 {"time": bridge.kodi_time_obj(10)})

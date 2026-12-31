@@ -1337,6 +1337,8 @@ tube_rpc_slots = threading.BoundedSemaphore(3)
 pending_audio = {}
 pending_pause = None
 PAUSE_COMMAND_TTL = 5.0
+pending_seek = None
+SEEK_COMMAND_TTL = 12.0
 VOLUME_ACTIONS = {
     "volumeup": ("volume", "increment"), "volup": ("volume", "increment"),
     "volumeplus": ("volume", "increment"), "volume_up": ("volume", "increment"),
@@ -1478,8 +1480,32 @@ def queue_play_pause(play):
         return int(playing)
 
 
+def queue_seek(cmd):
+    global pending_seek
+    with tv_cond:
+        state = tv_state_snapshot()
+        duration = state.get("duration") or 0
+        if state.get("page") not in ("play", "tube") or not state.get("playing") or duration <= 0:
+            return None
+        if cmd["action"] == "seek_delta":
+            target = (state.get("time") or 0) + cmd["sec"]
+        elif cmd["action"] == "seek_pct":
+            target = duration * (cmd["pct"] / 100)
+        else:
+            target = cmd["sec"]
+        session = state.get("playSession")
+        if session and type(state.get("seekPending")) is bool:
+            target = max(0, min(duration - 1, target))
+            entry = push_tv_cmd({"action": "seek_sec", "sec": target, "playSession": session})
+            pending_seek = (session, entry["seq"], target, time.monotonic())
+        else:
+            target = max(0, min(duration, target))
+            push_tv_cmd(dict(cmd, playSession=session) if session else cmd)
+        return target, duration
+
+
 def update_tv_state(state):
-    global tv_state_seen, pending_pause
+    global tv_state_seen, pending_pause, pending_seek
     with tv_cond:
         state = dict(state)
         session = state.pop("stateSession", "")
@@ -1505,6 +1531,13 @@ def update_tv_state(state):
             if (not state.get("playing") or playback != expected_session or
                     (type(command_seq) is int and command_seq >= expected_seq)):
                 pending_pause = None
+        if type(state.get("seekPending")) is not bool:
+            state["seekPending"] = None
+        if pending_seek:
+            expected_session, expected_seq, _, _ = pending_seek
+            if (not state.get("playing") or playback != expected_session or
+                    (state["seekPending"] is False and type(command_seq) is int and command_seq >= expected_seq)):
+                pending_seek = None
         state.setdefault("item", None)
         state.setdefault("tracks", {})
         state.setdefault("trackSession", "")
@@ -1528,7 +1561,7 @@ def update_tv_state(state):
 def tv_state_snapshot():
     with tv_cond:
         snapshot = tv_state.copy()
-        seen, waiting = tv_state_seen, pending_pause
+        seen, waiting, seeking = tv_state_seen, pending_pause, pending_seek
     now = time.monotonic()
     if seen is not None and now - seen >= TV_STATE_TTL:
         snapshot.update(playing=False, paused=False, title="", show="", item=None, tracks={},
@@ -1536,6 +1569,9 @@ def tv_state_snapshot():
     if (waiting and snapshot.get("playing") and snapshot.get("playSession") == waiting[0] and
             now - waiting[3] < PAUSE_COMMAND_TTL):
         snapshot["paused"] = waiting[2]
+    if (seeking and snapshot.get("playing") and snapshot.get("playSession") == seeking[0] and
+            now - seeking[3] < SEEK_COMMAND_TTL):
+        snapshot["time"] = seeking[2]
     return snapshot
 
 
@@ -2497,18 +2533,12 @@ def _handle_jsonrpc_one(req, open_playlist):
 
     if method == "Player.Seek":
         val = params.get("value")
-        duration = state.get("duration") or 0
-        current = state.get("time") or 0
-        if state.get("page") not in ("play", "tube") or not state.get("playing") or duration <= 0:
-            return err(-32100, "This player is not seekable")
         step = val.get("step") if isinstance(val, dict) else val
         jumps = {"smallforward": 60, "smallbackward": -60, "bigforward": 300, "bigbackward": -300}
         if isinstance(step, str) and step in jumps:
             cmd = {"action": "seek_delta", "sec": jumps[step]}
-            target = current + jumps[step]
         elif isinstance(val, dict) and type(val.get("seconds")) is int:
             cmd = {"action": "seek_delta", "sec": val["seconds"]}
-            target = current + val["seconds"]
         elif isinstance(val, dict) and isinstance(val.get("time"), dict):
             tm = val["time"]
             unit = (("hours", 3600), ("minutes", 60), ("seconds", 1), ("milliseconds", .001))
@@ -2520,10 +2550,11 @@ def _handle_jsonrpc_one(req, open_playlist):
             pct = val.get("percentage") if isinstance(val, dict) else val
             if type(pct) not in (int, float) or not 0 <= pct <= 100:
                 return err(-32602, "Invalid seek position")
-            target = duration * pct / 100
             cmd = {"action": "seek_pct", "pct": pct}
-        target = max(0, min(duration, target))
-        push_tv_cmd(cmd)
+        seek_result = queue_seek(cmd)
+        if seek_result is None:
+            return err(-32100, "This player is not seekable")
+        target, duration = seek_result
         return ok({"percentage": round(target * 100.0 / duration, 2), "time": kodi_time_obj(target),
                    "totaltime": kodi_time_obj(duration)})
 

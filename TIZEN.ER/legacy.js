@@ -526,7 +526,11 @@
         function done(error){
             if(token!==seekId)return;
             seekId++;clearTimeout(seekLimit);busySeek=false;
-            if(error){goal=-1;hint('Posun se nezdařil.')}
+            if(error){
+                if(goal!==target){commitSeek();return}
+                goal=-1;hint('Posun se nezdařil.');
+                if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
+            }
             else if(goal===target){
                 goal=-1;
                 var a=values();
@@ -1739,6 +1743,7 @@
                             tracks: playbackTracks(),
                             trackSession: trackSession(),
                             playSession: playSession(),
+                            seekPending: goal >= 0 || busySeek,
                                   show: (selected && selected.n) || '',
                                   time: Math.round(a.t),
                                   duration: Math.round(a.len),
