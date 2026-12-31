@@ -7,6 +7,7 @@ var urls=lanPl?[lanPl,root+'languages/ces.m3u',root+'languages/slk.m3u',root+'co
 var names=lanPl?['Vše CZ (LAN)','Čeština','Slovenština','Česko','Slovensko']:['Čeština','Slovenština','Česko','Slovensko'];
 var source=load('source',urls[0]),cached=load('cache',null),favorites=load('iptv.fav',[]),all=[],groups=[],group=0,rows=[],pos=0,playing=false,dialog=$('#dialog'),menu='',request=null,refresh='',playlistRetry=0,nt,ot,jump='',jt;
 var iptvScrobbleEnabled=load('iptvScrobble',true);
+var pendingTune='';
 var labels={General:'Všeobecné',Movies:'Filmy',Kids:'Dětské',Documentary:'Dokumenty',Music:'Hudba',News:'Zprávy',Sports:'Sport',Travel:'Cestování',Undefined:'Ostatní',Cooking:'Vaření',Entertainment:'Zábava',Religious:'Náboženství',Legislative:'Politika',Outdoor:'Příroda'};
 function parse(s){
     var lines=s.split(/\r?\n/),v=null,a=[];
@@ -67,14 +68,39 @@ function apply(a,url){
     select(Math.max(0,groups.indexOf(cat)),old);
     if(!keep&&!playing)setTimeout(function(){updateGuide(false)},400)
 }
+function hasChannel(list,key){return list.some(function(v){return v.key===key})}
+function tuneKnown(key,next){
+    if(menu)closeMenu(true);
+    if(next){deferred=null;apply(next[0],next[1])}
+    select(0,key);play()
+}
+function tuneRemote(key){
+    if(typeof key!=='string'||!key)return;
+    pendingTune='';
+    if(deferred&&hasChannel(deferred[0],key)){
+        tuneKnown(key,deferred);return
+    }
+    if(hasChannel(all,key)){tuneKnown(key);return}
+    pendingTune=key;
+    notice('Hledám stanici v playlistu…');
+    if(!request)fetchList(source,false)
+}
 function fetchList(url,manual){
+    if(manual)pendingTune='';
     if(request){request.onload=request.onerror=request.ontimeout=null;try{request.abort()}catch(e){}}
     var x=request=new XMLHttpRequest();refresh='Načítám seznam';statusBar();
-    function fail(){if(request!==x)return;x.onload=x.onerror=x.ontimeout=null;request=null;playlistRetry=Date.now()+300000;refresh='Uložený seznam';statusBar();notice('Playlist se nepodařilo načíst. '+(x.status?'HTTP '+x.status:'Zkontroluj připojení nebo HTTPS.'))}
+    function fail(){if(request!==x)return;x.onload=x.onerror=x.ontimeout=null;request=null;pendingTune='';playlistRetry=Date.now()+300000;refresh='Uložený seznam';statusBar();notice('Playlist se nepodařilo načíst. '+(x.status?'HTTP '+x.status:'Zkontroluj připojení nebo HTTPS.'))}
     x.onerror=x.ontimeout=fail;x.onload=function(){
         if(x!==request)return;x.onload=x.onerror=x.ontimeout=null;if(x.status!==200||x.responseText.length>6000000||/#EXT-X-(TARGETDURATION|STREAM-INF)/.test(x.responseText))return fail();
         var a=parse(x.responseText);if(!a.length)return fail();
         request=null;playlistRetry=Date.now()+21600000;refresh='Aktuální seznam';save('source',url);save('cache',{url:url,s:x.responseText});save('playlistChecked',Date.now());
+        var tune=pendingTune;pendingTune='';
+        if(tune&&!swapping){
+            if(hasChannel(a,tune)){
+                tuneKnown(tune,[a,url]);return
+            }
+            notice('Stanice není ve vybraném playlistu.')
+        }
         if(playing||menu){deferred=[a,url];if(manual)notice('Playlist aktualizován ('+a.length+' stanic)');return}apply(a,url);
         if(manual)notice('Playlist aktualizován ('+a.length+' stanic)')
     };
@@ -82,11 +108,11 @@ function fetchList(url,manual){
 }
 var deferred=null;
 function flush(){if(deferred&&!menu&&!playing){apply(deferred[0],deferred[1]);deferred=null}}
-function closeMenu(){
+function closeMenu(holdPlaylist){
     dialog.style.display='none';dialog.innerHTML='';
     $('#epg').style.display='none';$('#epg').innerHTML='';
     closeEpgAct();
-    menu='';flush()
+    menu='';if(holdPlaylist!==true)flush()
 }
 function sources(){
     menu='sources';dialog.innerHTML='';dialog.style.display='block';node(dialog,'h2','Nastavení a playlisty');
@@ -564,7 +590,7 @@ function cleanup(){
 }
 function stop(error){cleanup();playing=false;$('main').style.display='block';flush();draw();if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();if(error)notice(error)}
 function play(html){
-    if(!current())return;cleanup();var v=current(),token=seq;playing=true;$('main').style.display='none';osd('Připojuji…');
+    if(!current())return;if(html!==true)pendingTune='';cleanup();var v=current(),token=seq;playing=true;$('main').style.display='none';osd('Připojuji…');
     function failed(){if(token!==seq)return;if(nativeMode)play(true);else stop('Stanici nelze přehrát. Zkus jinou stanici nebo obnov playlist.')}
     function ready(){if(token!==seq)return;clearTimeout(watch);save('last',v.key);tickIptvScrobble();if(!menu)osd();if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState()}
     watch=setTimeout(failed,15000);
@@ -641,6 +667,7 @@ function handleEpgKey(k, back, repeat){
 
 function handleKey(k, repeat, e){
     var back=k===10009||k===27||k===461;
+    if(back||k===413)pendingTune='';
     if(menu==='guide'){if(e)e.preventDefault();return handleEpgKey(k,back,repeat)}
     if(k===403&&!repeat){if(e)e.preventDefault();return openPlayer('')}
     if(menu==='sources'){
@@ -688,13 +715,14 @@ $('#brandSwitch').onclick=function(){openPlayer('')};
 var savedTV=load('tvBookmark',null);
 if(savedTV){select(Math.max(0,groups.indexOf(savedTV.group)),savedTV.key);if(!current()||current().key!==savedTV.key)select(0,savedTV.key)}
 var remoteTune=location.hash==='#remote=1'?load('remoteTune',null):null;
+fetchList(initial,false);
 if(remoteTune){
     save('remoteTune',null);
-    if(remoteTune.key){select(0,remoteTune.key);play();}
+    tuneRemote(remoteTune.key);
 }else{
     var resume=location.hash==='#live';if(resume&&savedTV&&current()&&current().key===savedTV.key)play();
 }
-fetchList(initial,false);setTimeout(function(){updateGuide(false)},6000);
+setTimeout(function(){updateGuide(false)},6000);
 if(typeof trakt!=='undefined'&&trakt.startRemote){
     setTimeout(trakt.syncLocalCsfd,1200);
     trakt.startRemote({
@@ -717,9 +745,7 @@ if(typeof trakt!=='undefined'&&trakt.startRemote){
             if(!cmd||!cmd.action)return;
             if(cmd.action==='key'){handleKey(cmd.code,false,null);trakt.pushState();return}
             if(cmd.action==='tune'&&cmd.key){
-                if(menu)closeMenu();
-                select(0,cmd.key);
-                play();
+                tuneRemote(cmd.key);
                 return;
             }
             if(cmd.action==='search'||cmd.action==='play_url'){return openRemoteInPlayer(cmd)}
