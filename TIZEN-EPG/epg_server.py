@@ -707,6 +707,7 @@ def save_trakt_session(sess, preserve_epoch=False):
                                    (previous.get("access_token"), previous.get("refresh_token")) !=
                                    (sess.get("access_token"), sess.get("refresh_token"))):
             trakt_session_epoch += 1
+            trakt_list_mem.clear()
         trakt_session_revision += 1
         return True
 
@@ -824,11 +825,13 @@ def refresh_trakt_session_if_needed():
             return get_trakt_session() if epoch == trakt_session_epoch else None
 
 
-def trakt_api_json(path, method="GET", body=None, auth=False, client_id="", timeout=12):
+def trakt_api_json(path, method="GET", body=None, auth=False, client_id="", timeout=12, session_epoch=None):
     tok = ""
     if auth:
         with trakt_session_lock:
             epoch = trakt_session_epoch
+            if session_epoch is not None and session_epoch != epoch:
+                return 401, {"error": "Přihlášení Trakt.tv se změnilo"}
         sess = refresh_trakt_session_if_needed()
         with trakt_session_lock:
             changed = epoch != trakt_session_epoch
@@ -1040,16 +1043,28 @@ def enrich_trakt_images_bg(items, max_fetch=25):
 def build_trakt_list(tab, force=False):
     now = time.time()
     ttl = 90 if tab == 5 else (180 if tab in (6, 7) else 300)
-    cached = trakt_list_mem.get(tab)
-    if not force and cached and (now - cached["at"]) < ttl:
-        return 200, cached["items"]
+    with trakt_session_lock:
+        epoch = trakt_session_epoch
+        cached = trakt_list_mem.get(tab)
+        if not force and cached and (now - cached["at"]) < ttl:
+            return 200, cached["items"]
+
+    def list_api(path, **kwargs):
+        return trakt_api_json(path, session_epoch=epoch, **kwargs)
+
+    def publish(items):
+        with trakt_session_lock:
+            if epoch != trakt_session_epoch:
+                return 401, {"error": "Přihlášení Trakt.tv se změnilo"}
+            trakt_list_mem[tab] = {"at": now, "items": items}
+            return 200, items
 
     if tab == 5:
-        st_m, pm = trakt_api_json("/sync/playback/movies?limit=25&extended=full,images", auth=True, timeout=10)
+        st_m, pm = list_api("/sync/playback/movies?limit=25&extended=full,images", auth=True, timeout=10)
         if st_m == 401:
             return 401, {"error": "Přihlas se k Trakt.tv"}
-        st_e, pe = trakt_api_json("/sync/playback/episodes?limit=25&extended=full,images", auth=True, timeout=10)
-        st_w, ws = trakt_api_json("/sync/watched/shows?extended=noseasons", auth=True, timeout=10)
+        st_e, pe = list_api("/sync/playback/episodes?limit=25&extended=full,images", auth=True, timeout=10)
+        st_w, ws = list_api("/sync/watched/shows?extended=noseasons", auth=True, timeout=10)
         out = []
         seen_show = set()
         for row in (pm if isinstance(pm, list) else []):
@@ -1082,7 +1097,7 @@ def build_trakt_list(tab, force=False):
             sid = (sh.get("ids") or {}).get("trakt")
             if not sid or sid in seen_show:
                 continue
-            st_p, prog = trakt_api_json(f"/shows/{sid}/progress/watched?hidden=false&specials=false&count_specials=false", auth=True, timeout=8)
+            st_p, prog = list_api(f"/shows/{sid}/progress/watched?hidden=false&specials=false&count_specials=false", auth=True, timeout=8)
             if st_p == 200 and isinstance(prog, dict) and prog.get("next_episode") and (prog.get("completed", 0) < prog.get("aired", 0)):
                 ne = prog["next_episode"]
                 out.append(normalize_trakt_item("show", sh, {
@@ -1096,15 +1111,14 @@ def build_trakt_list(tab, force=False):
         out.sort(key=lambda x: str(x.get("listedAt") or ""), reverse=True)
         out = enrich_cs_titles(out[:40], max_fetch=8)
         enrich_trakt_images_bg(out, max_fetch=15)
-        trakt_list_mem[tab] = {"at": now, "items": out}
-        return 200, out
+        return publish(out)
 
     if tab in (6, 7):
         kind = "favorites" if tab == 6 else "watchlist"
-        st_m, mv = trakt_api_json(f"/sync/{kind}/movies?page=1&limit=45&extended=full,images", auth=True, timeout=10)
+        st_m, mv = list_api(f"/sync/{kind}/movies?page=1&limit=45&extended=full,images", auth=True, timeout=10)
         if st_m == 401:
             return 401, {"error": "Přihlas se k Trakt.tv"}
-        st_s, sh = trakt_api_json(f"/sync/{kind}/shows?page=1&limit=45&extended=full,images", auth=True, timeout=10)
+        st_s, sh = list_api(f"/sync/{kind}/shows?page=1&limit=45&extended=full,images", auth=True, timeout=10)
         out = []
         for row in (mv if isinstance(mv, list) else []):
             if isinstance(row, dict) and row.get("movie"):
@@ -1115,22 +1129,21 @@ def build_trakt_list(tab, force=False):
         out.sort(key=lambda x: str(x.get("listedAt") or ""), reverse=True)
         out = enrich_cs_titles(out[:80], max_fetch=12)
         enrich_trakt_images_bg(out, max_fetch=25)
-        trakt_list_mem[tab] = {"at": now, "items": out}
-        return 200, out
+        return publish(out)
 
     pg = random.randint(1, 5)
     buckets = []
     if get_trakt_session():
-        _, rm = trakt_api_json("/recommendations/movies?limit=20&ignore_collected=false&extended=full,images", auth=True, timeout=10)
-        _, rs = trakt_api_json("/recommendations/shows?limit=20&ignore_collected=false&extended=full,images", auth=True, timeout=10)
+        _, rm = list_api("/recommendations/movies?limit=20&ignore_collected=false&extended=full,images", auth=True, timeout=10)
+        _, rs = list_api("/recommendations/shows?limit=20&ignore_collected=false&extended=full,images", auth=True, timeout=10)
         for m in (rm if isinstance(rm, list) else []):
             if isinstance(m, dict) and m.get("ids"):
                 buckets.append(normalize_trakt_item("movie", m))
         for s in (rs if isinstance(rs, list) else []):
             if isinstance(s, dict) and s.get("ids"):
                 buckets.append(normalize_trakt_item("show", s))
-    _, tm = trakt_api_json(f"/movies/trending?page={pg}&limit=16&extended=full,images", auth=False, timeout=10)
-    _, ts = trakt_api_json(f"/shows/trending?page={pg}&limit=16&extended=full,images", auth=False, timeout=10)
+    _, tm = list_api(f"/movies/trending?page={pg}&limit=16&extended=full,images", auth=False, timeout=10)
+    _, ts = list_api(f"/shows/trending?page={pg}&limit=16&extended=full,images", auth=False, timeout=10)
     for row in (tm if isinstance(tm, list) else []):
         if isinstance(row, dict) and row.get("movie"):
             buckets.append(normalize_trakt_item("movie", row["movie"]))
@@ -1145,8 +1158,7 @@ def build_trakt_list(tab, force=False):
             out.append(it)
     out = enrich_cs_titles(out[:50], max_fetch=12)
     enrich_trakt_images_bg(out, max_fetch=25)
-    trakt_list_mem[tab] = {"at": now, "items": out}
-    return 200, out
+    return publish(out)
 
 
 # ==============================================================================

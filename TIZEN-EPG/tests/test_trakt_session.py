@@ -192,5 +192,33 @@ class TraktSessionTest(unittest.TestCase):
         self.assertEqual(tokens, ['old-fixture'])
 
 
+    def test_inflight_list_cannot_restore_old_account_items_after_switch(self):
+        started, release = threading.Event(), threading.Event()
+        self.post('/trakt/session', self.old)
+        def fake_api(path, **kwargs):
+            if '/movies' not in path:
+                return 200, []
+            title = 'Previous account' if bridge.get_trakt_session()['access_token'] == 'old-fixture' else 'Current account'
+            return 200, [{"movie": {"title": title, "ids": {"trakt": 42}}}]
+        def enrich(items, **kwargs):
+            if items[0]["n"] == 'Previous account':
+                started.set()
+                self.assertTrue(release.wait(3))
+            return items
+        with (patch.object(bridge, 'trakt_api_json', side_effect=fake_api),
+              patch.object(bridge, 'enrich_cs_titles', side_effect=enrich),
+              patch.object(bridge, 'enrich_trakt_images_bg'),
+              patch.object(bridge, 'trakt_list_mem', {}), ThreadPoolExecutor(max_workers=2) as pool):
+            pending = pool.submit(bridge.build_trakt_list, 6)
+            try:
+                self.assertTrue(started.wait(2))
+                self.post('/trakt/session', self.new)
+                self.assertEqual(bridge.build_trakt_list(6)[1][0]["n"], 'Current account')
+            finally:
+                release.set()
+            self.assertEqual(pending.result(timeout=2)[0], 401)
+            self.assertEqual(bridge.build_trakt_list(6)[1][0]["n"], 'Current account')
+
+
 if __name__ == '__main__':
     unittest.main()
