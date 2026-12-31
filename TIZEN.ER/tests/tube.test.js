@@ -26,7 +26,7 @@ test('music stays audio even when TubeHaus also returns video representations', 
 });
 
 function screen({paired = true, launch = null} = {}) {
-    const nodes = new Map(), requests = [], played = [], redirects = [], listeners = {}, timers = new Map();
+    const nodes = new Map(), requests = [], played = [], seeks = [], redirects = [], listeners = {}, timers = new Map();
     let timerId = 0;
     function element() {
         return {style: {}, value: '', textContent: '', children: [], appendChild(child) { this.children.push(child); },
@@ -48,7 +48,7 @@ function screen({paired = true, launch = null} = {}) {
     const av = {
         open(url) { played.push(url); }, setListener(listener) { playerListener = listener; }, setDisplayRect() {},
         prepareAsync(done) { done(); }, play() {}, pause() {}, stop() {}, close() {}, getCurrentTime() { return 30000; },
-        seekTo(_ms, done) { if (done) done(); },
+        seekTo(ms, done) { seeks.push(ms); if (done) done(); },
     };
     let remote;
     const ctx = vm.createContext({
@@ -63,7 +63,8 @@ function screen({paired = true, launch = null} = {}) {
     });
     load(ctx, 'tube-media.js');
     load(ctx, 'tube.js');
-    return {nodes, played, redirects, requests, remote, storage,
+    return {nodes, played, seeks, redirects, requests, remote, storage,
+        hide() { d.hidden = true; listeners.visibilitychange(); },
         complete() { playerListener.onstreamcompleted(); this.flush(0); },
         press(code) { listeners.keydown({keyCode: code, preventDefault() {}}); }, flush(delay) {
         for (const [id, timer] of Array.from(timers)) if (timer.delay === delay && timers.delete(id)) timer.fn();
@@ -234,4 +235,60 @@ test('Back restores the selected folder and cancels its unfinished request', () 
     assert.equal(tv.nodes.get('listPosition').textContent, '2 / 2');
     assert.equal(tv.nodes.get('rows').children[1].children[1].textContent, 'Druhý');
     assert.equal(tv.requests.length, 2);
+});
+
+test('Android video sent through the existing TubeHaus receiver opens without fetching a video list', () => {
+    const tv = screen();
+    tv.flush(80);
+    const poll = tv.requests.at(-1);
+    assert.match(poll.x.url, /\/cast\/wait\?since=-1&music=1$/);
+    tv.respond({seq: 7, cmds: [{cmd: {type: 'play', id: items[0].id, t: 18}}]}, poll);
+    assert.equal(tv.requests.length, 3);
+    assert.match(tv.requests[2].x.url, /\/api\/v1\/videos\/abcdefghi01\?local=true&fast=1$/);
+    tv.respond({title: 'Phone clip', formatStreams: [progressive], lengthSeconds: '121'});
+    assert.equal(tv.played.length, 1);
+    assert.deepEqual(tv.seeks, [18000]);
+    assert.equal(tv.remote.getState().item.title, 'Phone clip');
+    const firstReport = tv.requests.at(-1);
+    assert.match(firstReport.x.url, /\/cast\/state$/);
+    assert.equal(firstReport.body.v, items[0].id);
+    assert.equal(firstReport.body.playing, true);
+    tv.respond({}, firstReport);
+    tv.flush(80);
+    const next = tv.requests.at(-1);
+    assert.match(next.x.url, /\/cast\/wait\?since=7&music=1$/);
+    tv.respond({seq: 8, cmds: [{cmd: {type: 'pause'}}]}, next);
+    assert.equal(tv.requests.at(-1).body.playing, false);
+    assert.equal(tv.remote.getState().paused, true);
+});
+
+test('a malformed receiver reply backs off without blocking catalog browsing or starting an invalid clip', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 'bad', cmds: []});
+    tv.respond({result: {files: [{label: 'Oblíbené', file: 'tizen://dir/tube/music/fav', filetype: 'directory'}]}}, tv.requests[0]);
+    tv.press(13);
+    assert.equal(tv.requests.at(-1).body.params.directory, 'tizen://dir/tube/music/fav');
+    tv.flush(5000);
+    tv.respond({seq: 3, cmds: [{cmd: {type: 'music', queue: ['invalid'], index: 0}}]});
+    assert.equal(tv.played.length, 0);
+});
+
+test('Android music keeps its audio queue and leaving the foreground cancels the receiver', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'music', queue: items.map(row => row.id), index: 1, paused: true}}]});
+    assert.match(tv.requests.at(-1).x.url, /\/videos\/abcdefghi02\?/);
+    tv.respond({adaptiveFormats: [audio], formatStreams: [progressive]});
+    assert.match(tv.played[0], /\/audio\.ts\?start=0$/);
+    assert.equal(tv.remote.getState().paused, true);
+    tv.flush(80);
+    const poll = tv.requests.at(-1);
+    tv.hide();
+    assert.equal(poll.x.onload, null);
+    assert.equal(tv.remote.getState().playing, false);
+    const count = tv.requests.length;
+    tv.flush(80);
+    tv.flush(5000);
+    assert.equal(tv.requests.length, count);
 });

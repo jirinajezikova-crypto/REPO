@@ -28,7 +28,19 @@ Služba EPG nemá v Compose závislost na TubeHaus. Start, kanály IPTV, knihovn
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:6ac953ab25fb20063f2179550f0e50f1ee7f7688d713da6bb3e7c3238fa7168b -->
+
+## Odesílání z TubeHaus na Androidu
+
+Na TV otevřete obrazovku **TubeHaus · Hudba a videoklipy** v TIZEN.ER a nastavte stejný most jako pro ZMRD.TV. V telefonu vyberte přijímač **[ ZMRD.TV ] :: SAMSUNG**. Jeho název a párování určuje stávající most. Pro příjem používejte jednu aplikaci na TV.
+
+Příchozí klip přejde přímo k načtení streamu a nečeká na katalog. Hudební fronta z telefonu se přehrává jako zvuk. Telefon dostává stav přehrávání, může pozastavit, pokračovat, posunout pozici nebo přehrávání ukončit. Při odchodu z obrazovky TubeHaus aplikace ukončí čekání na příkazy.
+
 ## TV a Yatse
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 1. Aktualizujte balíček TIZEN.ER. Na TV otevřete **PLAY.ER → Nastavení → TubeHaus · Hudba a videoklipy** nebo **IPTV.ER → zelené tlačítko → TubeHaus · Hudba a videoklipy**.
 2. Zeleným tlačítkem na obrazovce TubeHaus otevřete nastavení mostu a uložte jeho adresu a existující párovací klíč. Při prvním přehrávání je možné klíč zadat i z výzvy na TV. Klíč se ukládá lokálně na TV a neodesílá se Yatse.
