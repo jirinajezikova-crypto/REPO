@@ -6,7 +6,7 @@ const vm = require('node:vm');
 
 function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false, traktMock = {}} = {}) {
     const nodes = new Map(), events = {}, requests = [], opened = [], audioSelections = [], subtitleSilence = [], transport = [];
-    let remote, prepared, failed, nativeListener, currentAudio = tracks[0];
+    let remote, prepared, failed, nativeListener, nativeTime = 0, currentAudio = tracks[0];
     function Xhr() {
         this.open = (_method, url) => { this.url = url; };
         this.send = () => requests.push(this);
@@ -44,7 +44,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         document, window: {libraryData: [films, [], [], []], setTimeout() {}, setInterval() {}, webapis: {avplay: {
             open(url) { opened.push(url); }, setDisplayRect() {}, setListener(listener) { nativeListener = listener; },
             play() { transport.push('play'); }, pause() { transport.push('pause'); },
-            getCurrentTime() { return 0; }, getDuration() { return 120000; }, getState() { return 'PLAYING'; },
+            getCurrentTime() { return nativeTime; }, getDuration() { return 120000; }, getState() { return 'PLAYING'; },
             prepareAsync(done, fail) { prepared = done; failed = fail; },
             getCurrentStreamInfo() { return currentAudio ? [currentAudio] : []; },
             getTotalTrackInfo() { return tracks; },
@@ -69,7 +69,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         vm.runInContext(fs.readFileSync(require.resolve('../yatse.js'), 'utf8'), scope);
     }
     vm.runInContext(fs.readFileSync(require.resolve('../legacy.js'), 'utf8'), scope);
-    return {nodes, document, requests, opened, remote, audioSelections, subtitleSilence, transport, prepared() { prepared(); }, failPrepare() { failed(); }, nativeEnded() { nativeListener.onstreamcompleted(); }, key(code) { events.keydown({keyCode: code, preventDefault() {}}); }};
+    return {nodes, document, requests, opened, remote, audioSelections, subtitleSilence, transport, prepared() { prepared(); }, failPrepare() { failed(); }, nativeEnded() { nativeListener.onstreamcompleted(); }, nativeErrorAt(ms) { nativeTime = ms; nativeListener.onerror(); }, key(code) { events.keydown({keyCode: code, preventDefault() {}}); }};
 }
 
 test('PLAY.ER arrow navigation reuses each page and still updates the title details and focus', () => {
@@ -464,4 +464,21 @@ test('late completion from a closed Samsung player cannot end HTML fallback play
     assert.equal(tv.remote.getState().title, 'Clip');
     video.onended();
     assert.equal(tv.remote.getState().playing, false);
+});
+
+test('PLAY.ER resumes the same video at the Samsung position after switching engines', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'play_url', title: 'Clip', url: 'https://example.test/clip.mp4'});
+    tv.prepared();
+    tv.nativeErrorAt(47000);
+    const video = tv.nodes.get('video');
+    video.currentTime = 0;
+    video.duration = 120;
+    video.onplaying();
+    assert.equal(video.currentTime, 47);
+    assert.equal(tv.remote.getState().time, 47);
+    assert.equal(tv.remote.getState().title, 'Clip');
+    video.currentTime = 50;
+    video.onplaying();
+    assert.equal(video.currentTime, 50, 'later playing notifications do not seek backwards');
 });

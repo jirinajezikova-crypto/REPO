@@ -923,6 +923,14 @@
                 function fallback() {
                     if (id !== serial)
                         return;
+                    var resumeAt = 0;
+                    if (nativePlayer && startedOnce) {
+                        resumeAt = lastTime;
+                        try {
+                            var ms = av.getCurrentTime();
+                            if (ms > 0 && isFinite(ms)) resumeAt = ms / 1000;
+                        } catch (e) {}
+                    }
                     id = ++serial; resetPanel();
                     if (nativePlayer) {
                         nativePlayer = false;
@@ -937,7 +945,19 @@
                     obj.style.display = 'none';
                     vid.style.display = 'block';
                     vid.onended = ended;
-                    vid.onplaying = function(){if(id!==serial)return;if(!ready)started();else reveal()};
+                    vid.onplaying = function () {
+                        if (id !== serial) return;
+                        if (ready) return reveal();
+                        if (resumeAt > 0) {
+                            try {
+                                var length = vid.duration;
+                                vid.currentTime = isFinite(length) && length > 0
+                                    ? Math.min(resumeAt, Math.max(0, length - 1)) : resumeAt;
+                            } catch (e) {}
+                            resumeAt = 0;
+                        }
+                        started();
+                    };
                     vid.onerror = function () {
                         playbackFailed('Přehrávání selhalo. Vyzkoušej jinou kvalitu. Kód ' + (vid.error ? vid.error.code : '–'));
                     };
