@@ -132,3 +132,30 @@ test('page navigation leaves the next command for the new page', () => {
     followUp.onload();
     assert.deepEqual(delivered, [3, 4]);
 });
+
+test('playback reports acknowledge the command cursor independently of Samsung TV audio', () => {
+    const requests = [];
+    function Xhr() {
+        this.open = (_method, url) => { this.url = new URL(url); };
+        this.setRequestHeader = () => {};
+        this.send = body => { this.body = body && JSON.parse(body); requests.push(this); };
+    }
+    const ctx = vm.createContext({
+        window: {}, sessionStorage: storage(), localStorage: storage(), XMLHttpRequest: Xhr,
+        setTimeout: () => 1, setInterval: () => 1, clearTimeout() {}, clearInterval() {},
+    });
+    loadScript('trakt.js', ctx);
+    let paused = false;
+    ctx.trakt.startRemote({syncTrakt: false, getState: () => ({page: 'tube', playing: true, paused, playSession: 'tube-1'}),
+        onCmd() { paused = true; ctx.trakt.pushState(); }});
+    const initial = requests.find(x => x.url.pathname === '/tv/state');
+    const poll = requests.find(x => x.url.pathname === '/tv/poll');
+    poll.status = 200;
+    poll.responseText = JSON.stringify({seq: 4, epoch: 'fixture', cmds: [{seq: 4, code: 19, action: 'key'}]});
+    poll.onload();
+    initial.onload();
+    const report = requests.at(-1);
+    assert.equal(report.body.commandSeq, 4);
+    assert.equal(report.body.epoch, 'fixture');
+    assert.equal(report.body.paused, true);
+});

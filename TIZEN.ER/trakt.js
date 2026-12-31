@@ -937,6 +937,10 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(se
                 st.audioSeq = remAudioSeq;
                 if (remEpoch) st.epoch = remEpoch;
             } catch (audioError) {}
+            if (st.playSession) {
+                st.commandSeq = remSeq;
+                if (remEpoch) st.epoch = remEpoch;
+            }
             st.stateSession = remStateSession;
             st.stateSeq = ++remStateSeq;
             try {

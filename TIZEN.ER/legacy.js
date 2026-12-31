@@ -512,13 +512,13 @@
     }
     function hidePanel(){visible=false;focusIndex=-1;panel.className='';clearInterval(clockTimer);clearTimeout(hideTimer);panel.style.display='none'}
     function reveal(){
-        if(!playing||!ready)return;
+        if(!playing||!ready||trackPanelOpen)return;
         if(!visible){visible=true;panel.style.display='block';clockTimer=w.setInterval(paint,500)}
         paint();clearTimeout(hideTimer);
         hideTimer=w.setTimeout(function auto(){if(!playing)return;if(values().paused||busySeek||goal>=0){hideTimer=w.setTimeout(auto,1000);return}hidePanel()},5000)
     }
     function resetPanel(){
-        closeTrackPanel();hidePanel();recentTrackSelection={};ready=false;goal=-1;busySeek=false;seekId++;clearTimeout(seekTimer);clearTimeout(seekLimit);clearTimeout(timer);clearTimeout(resumeTimer);hud.style.display='none'
+        closeTrackPanel();hidePanel();recentTrackSelection={};lastPauseRequest=null;ready=false;goal=-1;busySeek=false;seekId++;clearTimeout(seekTimer);clearTimeout(seekLimit);clearTimeout(timer);clearTimeout(resumeTimer);hud.style.display='none'
     }
     function commitSeek(){
         if(!playing||!ready||goal<0||busySeek)return;
@@ -547,7 +547,8 @@
         goal=Math.max(0,Math.min(Math.max(0,a.len-1),typeof ratio==='number'?ratio*a.len:(goal<0?a.t:goal)+delta));
         clearTimeout(seekTimer);seekTimer=w.setTimeout(commitSeek,240);reveal()
     }
-    function transportKey(k){
+    var lastPauseRequest = null;
+    function transportKey(k, scoped){
         if(k===413)return stop();
         if(!ready)return;
         if(k===405||(k===13&&focusIndex===6))return openTrackPanel();
@@ -563,12 +564,15 @@
         else if(k===13&&focusIndex===5)return stop();
         else if(k===13||k===10252||k===415||k===19){
             try{var p=nativePlayer?av:vid,paused=values().paused;
+                if(scoped&&lastPauseRequest&&Date.now()-lastPauseRequest.at<1500)paused=lastPauseRequest.paused;
                 if(k===19? !paused : k===415?false:!paused){
                     p.pause();
+                    lastPauseRequest={paused:true,at:Date.now()};
                     if(scrobbleMedia&&typeof trakt!=='undefined')trakt.scrobble('pause',scrobbleMedia,currentPct());
                 }
                 else if(paused&&k!==19){
                     var result=p.play();
+                    lastPauseRequest={paused:false,at:Date.now()};
                     if(result&&result.catch)result.catch(function(){hint('Přehrávání nelze obnovit.')});
                     if(scrobbleMedia&&typeof trakt!=='undefined')trakt.scrobble('start',scrobbleMedia,currentPct());
                 }
@@ -636,6 +640,7 @@
         return state;
     }
     var recentTrackSelection = {};
+    function playSession() { return playing && ready ? 'play-' + bootAt + '-' + serial : ''; }
     function trackSession() { return playing && ready && nativePlayer ? bootAt + '-' + serial : ''; }
 
     function selectTrack(kind, index) {
@@ -1600,9 +1605,11 @@
 
             function runRemoteCmd(cmd) {
                 if (!cmd || !cmd.action) return;
+                if (cmd.playSession && cmd.playSession !== playSession()) return;
                 if (cmd.action === 'tube_play' || (cmd.action === 'nav' && cmd.target === 'tube')) return openTube(cmd);
                 if (cmd.action === 'key') {
-                    handleKey(cmd.code, false, null);
+                    if (cmd.playSession && (cmd.code === 19 || cmd.code === 415)) transportKey(cmd.code, true);
+                    else handleKey(cmd.code, false, null);
                     if (typeof trakt !== 'undefined' && trakt.pushState) trakt.pushState();
                     return;
                 }
@@ -1731,6 +1738,7 @@
                             item: nowPlaying,
                             tracks: playbackTracks(),
                             trackSession: trackSession(),
+                            playSession: playSession(),
                                   show: (selected && selected.n) || '',
                                   time: Math.round(a.t),
                                   duration: Math.round(a.len),

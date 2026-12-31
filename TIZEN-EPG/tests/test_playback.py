@@ -373,3 +373,30 @@ class PlaybackTest(unittest.TestCase):
             self.assertEqual(bridge.tv_cmds[-1]["index"], 1)
             self.assertEqual(bridge.tv_cmds[-1]["step"], "next")
             self.assertEqual(bridge.tv_cmds[-1]["trackSession"], "1700000000000-5")
+
+    def test_rapid_play_pause_replies_follow_pending_intent_until_tv_acknowledges_it(self):
+        with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "tv_cmds", []), patch.object(bridge, "pending_pause", None)):
+            base = {"page": "tube", "playing": True, "playSession": "tube-1"}
+
+            def rpc(method, **params):
+                return bridge.handle_jsonrpc_one({"id": 1, "method": method, "params": params})["result"]
+
+            bridge.update_tv_state(dict(base, paused=False))
+            self.assertEqual(rpc("Player.PlayPause"), {"speed": 0})
+            self.assertEqual(rpc("Player.PlayPause"), {"speed": 1})
+            first, second = bridge.tv_cmds
+            self.assertEqual([first["code"], second["code"]], [19, 415])
+            self.assertEqual(first["playSession"], "tube-1")
+
+            bridge.update_tv_state(dict(base, commandSeq=first["seq"], paused=True))
+            self.assertEqual(rpc("Player.GetProperties", properties=["speed"]), {"speed": 1})
+            bridge.update_tv_state(dict(base, commandSeq=second["seq"], paused=True))
+            self.assertEqual(rpc("Player.GetProperties", properties=["speed"]), {"speed": 0})
+            rpc("Player.PlayPause", play=True)
+            bridge.update_tv_state(dict(base, playSession="tube-2", paused=True))
+            self.assertEqual(rpc("Player.GetProperties", properties=["speed"]), {"speed": 0})
+
+            bridge.update_tv_state({"page": "tube", "playing": True, "paused": False})
+            self.assertEqual(rpc("Player.PlayPause"), {"speed": 0})
+            self.assertEqual(bridge.tv_cmds[-1]["code"], 10252)

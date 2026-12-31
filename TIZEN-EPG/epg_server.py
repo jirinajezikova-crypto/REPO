@@ -1335,6 +1335,8 @@ playlist_lock = threading.Lock()
 tube_queue_sessions = {}
 tube_rpc_slots = threading.BoundedSemaphore(3)
 pending_audio = {}
+pending_pause = None
+PAUSE_COMMAND_TTL = 5.0
 VOLUME_ACTIONS = {
     "volumeup": ("volume", "increment"), "volup": ("volume", "increment"),
     "volumeplus": ("volume", "increment"), "volume_up": ("volume", "increment"),
@@ -1461,8 +1463,23 @@ def queue_audio(key, value):
         return value
 
 
+def queue_play_pause(play):
+    global pending_pause
+    with tv_cond:
+        state = tv_state_snapshot()
+        session = state.get("playSession") if state.get("playing") else ""
+        playing = bool(state.get("paused")) if play == "toggle" else play
+        if session:
+            entry = push_tv_cmd({"action": "key", "code": 415 if playing else 19, "playSession": session})
+            pending_pause = (session, entry["seq"], not playing, time.monotonic())
+        else:
+            code = 10252 if play == "toggle" else (415 if play else 19)
+            push_tv_cmd({"action": "key", "code": code})
+        return int(playing)
+
+
 def update_tv_state(state):
-    global tv_state_seen
+    global tv_state_seen, pending_pause
     with tv_cond:
         state = dict(state)
         session = state.pop("stateSession", "")
@@ -1476,8 +1493,18 @@ def update_tv_state(state):
             if len(tv_state_order) > 16:
                 del tv_state_order[next(iter(tv_state_order))]
         seq = state.pop("audioSeq", 0)
+        command_seq = state.pop("commandSeq", 0)
         if state.pop("epoch", tv_epoch) != tv_epoch:
-            seq = 0
+            seq = command_seq = 0
+        playback = state.get("playSession")
+        if not isinstance(playback, str) or not re.fullmatch(r"[a-z0-9-]{1,48}", playback):
+            playback = ""
+        state["playSession"] = playback
+        if pending_pause:
+            expected_session, expected_seq, _, _ = pending_pause
+            if (not state.get("playing") or playback != expected_session or
+                    (type(command_seq) is int and command_seq >= expected_seq)):
+                pending_pause = None
         state.setdefault("item", None)
         state.setdefault("tracks", {})
         state.setdefault("trackSession", "")
@@ -1501,10 +1528,14 @@ def update_tv_state(state):
 def tv_state_snapshot():
     with tv_cond:
         snapshot = tv_state.copy()
-        seen = tv_state_seen
-    if seen is not None and time.monotonic() - seen >= TV_STATE_TTL:
+        seen, waiting = tv_state_seen, pending_pause
+    now = time.monotonic()
+    if seen is not None and now - seen >= TV_STATE_TTL:
         snapshot.update(playing=False, paused=False, title="", show="", item=None, tracks={},
-                        channel="", channelKey="", time=0, duration=0, position=0)
+                        channel="", channelKey="", time=0, duration=0, position=0, playSession="")
+    if (waiting and snapshot.get("playing") and snapshot.get("playSession") == waiting[0] and
+            now - waiting[3] < PAUSE_COMMAND_TTL):
+        snapshot["paused"] = waiting[2]
     return snapshot
 
 
@@ -2458,9 +2489,7 @@ def _handle_jsonrpc_one(req, open_playlist):
         play = params.get("play", "toggle")
         if play != "toggle" and type(play) is not bool:
             return err(-32602, "Invalid play mode")
-        code = 10252 if play == "toggle" else (415 if play else 19)
-        push_tv_cmd({"action": "key", "code": code})
-        return ok({"speed": int(bool(state.get("paused")) if play == "toggle" else play)})
+        return ok({"speed": queue_play_pause(play)})
 
     if method == "Player.Stop":
         push_tv_cmd({"action": "key", "code": 413})

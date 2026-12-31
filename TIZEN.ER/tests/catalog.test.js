@@ -5,7 +5,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false} = {}) {
-    const nodes = new Map(), events = {}, requests = [], opened = [], audioSelections = [], subtitleSilence = [];
+    const nodes = new Map(), events = {}, requests = [], opened = [], audioSelections = [], subtitleSilence = [], transport = [];
     let remote, prepared, currentAudio = tracks[0];
     function Xhr() {
         this.open = (_method, url) => { this.url = url; };
@@ -39,7 +39,9 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
     const films = Array.from({length: 10}, (_, i) => ({u: '/film/' + i, n: 'Film ' + (i + 1), y: '2025'}));
     const scope = vm.createContext({
         document, window: {libraryData: [films, [], [], []], setTimeout() {}, setInterval() {}, webapis: {avplay: {
-            open(url) { opened.push(url); }, setDisplayRect() {}, setListener() {}, play() {},
+            open(url) { opened.push(url); }, setDisplayRect() {}, setListener() {},
+            play() { transport.push('play'); }, pause() { transport.push('pause'); },
+            getCurrentTime() { return 0; }, getDuration() { return 120000; }, getState() { return 'PLAYING'; },
             prepareAsync(done) { prepared = done; },
             getCurrentStreamInfo() { return currentAudio ? [currentAudio] : []; },
             getTotalTrackInfo() { return tracks; },
@@ -62,7 +64,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         vm.runInContext(fs.readFileSync(require.resolve('../yatse.js'), 'utf8'), scope);
     }
     vm.runInContext(fs.readFileSync(require.resolve('../legacy.js'), 'utf8'), scope);
-    return {nodes, document, requests, opened, remote, audioSelections, subtitleSilence, prepared() { prepared(); }, key(code) { events.keydown({keyCode: code, preventDefault() {}}); }};
+    return {nodes, document, requests, opened, remote, audioSelections, subtitleSilence, transport, prepared() { prepared(); }, key(code) { events.keydown({keyCode: code, preventDefault() {}}); }};
 }
 
 test('PLAY.ER arrow navigation reuses each page and still updates the title details and focus', () => {
@@ -322,4 +324,18 @@ test('rapid Yatse track commands advance from the last selection even if AVPlay 
     assert.deepEqual(tv.audioSelections, [['AUDIO', 3], ['AUDIO', 5], ['AUDIO', 3]]);
     assert.equal(typeof trackSession, 'string');
     assert.equal(tv.remote.getState().tracks.currentaudiostream.index, 1);
+});
+
+test('scoped Yatse Pause and Play survive lagging AVPlay state without closing the track menu', () => {
+    const tv = openCatalog({remoteEnabled: true, tracks: [{type: 'AUDIO', index: 1}]});
+    tv.remote.onCmd({action: 'play_url', url: 'https://video.prehrajto.cz/direct.mp4'});
+    tv.prepared();
+    tv.key(405);
+    const {playSession} = tv.remote.getState();
+    assert.match(playSession, /^play-\d+-\d+$/);
+    tv.remote.onCmd({action: 'key', code: 19, playSession});
+    tv.remote.onCmd({action: 'key', code: 415, playSession});
+    tv.remote.onCmd({action: 'key', code: 19, playSession: 'previous-video'});
+    assert.deepEqual(tv.transport, ['play', 'pause', 'play']);
+    assert.equal(tv.nodes.get('#trackPanel').style.display, 'block');
 });

@@ -21,6 +21,7 @@
     var PAGE_ROWS = 7, RETURN_CACHE_MS = 30000;
     var queue = [], position = -1, playing = false, ready = false, paused = false, wantPause = false;
     var queueId = '', queueStart = 0, queueSize = 0, blockPending = false;
+    var tubeBootAt = Date.now();
     var serial = 0, request = null, timeout = 0, source = null, offset = 0, duration = 0, cachedStream = null;
     var seekTimer = 0, seekTarget = null;
     var settings = false, searching = false, pending = null, leaving = false, hudTimer = 0, browserStatus = '';
@@ -671,8 +672,10 @@
         }
     }
 
+    function playSession() { return playing && ready ? 'tube-' + tubeBootAt + '-' + serial : ''; }
+
     function onCommand(cmd) {
-        if (!cmd) return;
+        if (!cmd || (cmd.playSession && cmd.playSession !== playSession())) return;
         if (cmd.action === 'key') return key(cmd.code);
         if (cmd.action === 'tube_play') return playCommand(cmd);
         if (cmd.action === 'tube_search') return search(cmd.query);
@@ -724,7 +727,7 @@
             artist: row.artist ? [row.artist] : [], thumb: row.thumb || tubeThumbnail(row.id), duration: duration
         } : null;
         return {page: 'tube', mediaType: (playing ? playbackKind : kind) === 'music' ? 'audio' : 'video', playing: ready && playing,
-            paused: paused, time: Math.round(currentTime()), position: position < 0 ? position : position + queueStart,
+            paused: paused, playSession: playSession(), time: Math.round(currentTime()), position: position < 0 ? position : position + queueStart,
             queueId: playing ? queueId : '', duration: duration,
             title: item && item.title || '', item: item, show: '', channel: '', channelKey: ''};
     }});
