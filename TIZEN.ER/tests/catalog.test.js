@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false} = {}) {
+function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false} = {}) {
     const nodes = new Map(), events = {}, requests = [], opened = [], audioSelections = [], subtitleSilence = [];
     let remote, prepared, currentAudio = tracks[0];
     function Xhr() {
@@ -47,7 +47,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
             setSelectTrack(type, index) {
                 audioSelections.push([type, index]);
                 if (trackFails) throw Error('Track selection not supported');
-                if (type === 'AUDIO') currentAudio = tracks.find(track => track.type === type && track.index === index);
+                if (type === 'AUDIO' && !lagAudio) currentAudio = tracks.find(track => track.type === type && track.index === index);
             },
         }}},
         XMLHttpRequest: Xhr, signedIn: false,
@@ -303,4 +303,23 @@ test('track names are readable on TV and still carry their original language and
     assert.equal(tracks.audiostreams[0].language, 'cs-CZ');
     assert.equal(tracks.audiostreams[1].codec, 'ac-3');
     assert.equal(tracks.audiostreams[1].channels, 6);
+});
+
+test('rapid Yatse track commands advance from the last selection even if AVPlay reports the old track', () => {
+    const tv = openCatalog({remoteEnabled: true, lagAudio: true, tracks: [
+        {type: 'AUDIO', index: 1}, {type: 'AUDIO', index: 3}, {type: 'AUDIO', index: 5},
+    ]});
+    tv.remote.onCmd({action: 'play_url', url: 'https://video.prehrajto.cz/direct.mp4'});
+    tv.prepared();
+    const state = tv.remote.getState();
+    assert.equal(state.tracks.currentaudiostream.index, 1);
+    const trackSession = state.trackSession;
+    const advance = {action: 'track', kind: 'audio', index: 3, step: 'next', trackSession};
+    tv.remote.onCmd(advance);
+    tv.remote.onCmd(advance);
+    tv.remote.onCmd({...advance, step: 'previous'});
+    tv.remote.onCmd({...advance, trackSession: '100-1'});
+    assert.deepEqual(tv.audioSelections, [['AUDIO', 3], ['AUDIO', 5], ['AUDIO', 3]]);
+    assert.equal(typeof trackSession, 'string');
+    assert.equal(tv.remote.getState().tracks.currentaudiostream.index, 1);
 });

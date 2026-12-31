@@ -518,7 +518,7 @@
         hideTimer=w.setTimeout(function auto(){if(!playing)return;if(values().paused||busySeek||goal>=0){hideTimer=w.setTimeout(auto,1000);return}hidePanel()},5000)
     }
     function resetPanel(){
-        closeTrackPanel();hidePanel();ready=false;goal=-1;busySeek=false;seekId++;clearTimeout(seekTimer);clearTimeout(seekLimit);clearTimeout(timer);clearTimeout(resumeTimer);hud.style.display='none'
+        closeTrackPanel();hidePanel();recentTrackSelection={};ready=false;goal=-1;busySeek=false;seekId++;clearTimeout(seekTimer);clearTimeout(seekLimit);clearTimeout(timer);clearTimeout(resumeTimer);hud.style.display='none'
     }
     function commitSeek(){
         if(!playing||!ready||goal<0||busySeek)return;
@@ -635,13 +635,35 @@
         } catch (e) {}
         return state;
     }
+    var recentTrackSelection = {};
+    function trackSession() { return playing && ready && nativePlayer ? bootAt + '-' + serial : ''; }
+
+    function selectTrack(kind, index) {
+        av.setSelectTrack(kind === 'audio' ? 'AUDIO' : 'TEXT', index);
+        // Some players still report the previous stream immediately after accepting a new one.
+        recentTrackSelection[kind] = {index: index, at: Date.now()};
+    }
+
+    function adjacentTrack(kind, step) {
+        var tracks = playbackTracks(), audio = kind === 'audio';
+        var list = audio ? tracks.audiostreams : tracks.subtitles;
+        if (!list.length) return -1;
+        var current = audio ? tracks.currentaudiostream : tracks.currentsubtitle;
+        var recent = recentTrackSelection[kind];
+        var indices = list.map(function (item) { return item.index; });
+        var active = recent && Date.now() - recent.at < 1500 && indices.indexOf(recent.index) >= 0 ?
+            recent.index : current.index;
+        var i = indices.indexOf(active);
+        return i < 0 ? indices[0] : indices[(i + (step === 'next' ? 1 : -1) + indices.length) % indices.length];
+    }
+
     function preferCzechAudio() {
         var tracks = playbackTracks();
         if (trackLanguageCode(tracks.currentaudiostream.language) === 'cs') return;
         for (var i = 0; i < tracks.audiostreams.length; i++) {
             var track = tracks.audiostreams[i];
             if (trackLanguageCode(track.language) !== 'cs') continue;
-            try { av.setSelectTrack('AUDIO', track.index); }
+            try { selectTrack('audio', track.index); }
             catch (e) { /* Keep the player's default when track switching is unavailable. */ }
             return;
         }
@@ -717,13 +739,16 @@
     }
 
     function setPlaybackTrack(cmd) {
-        if (!playing || !ready || !nativePlayer) return;
+        if (!playing || !ready || !nativePlayer || (cmd.trackSession && cmd.trackSession !== trackSession())) return;
         var audio = cmd.kind === 'audio';
+        var relative = cmd.step === 'next' || cmd.step === 'previous';
+        var index = relative ? adjacentTrack(cmd.kind, cmd.step) : cmd.index;
+        if (relative && index < 0) return;
         try {
-            if (cmd.index >= 0) {
-                av.setSelectTrack(audio ? 'AUDIO' : 'TEXT', cmd.index);
+            if (index >= 0) {
+                selectTrack(cmd.kind, index);
                 if (!audio) {
-                    selectedSubtitle = cmd.index;
+                    selectedSubtitle = index;
                     clearSubtitle();
                 }
             }
@@ -1705,6 +1730,7 @@
                             title: (nowPlaying && nowPlaying.title) || '',
                             item: nowPlaying,
                             tracks: playbackTracks(),
+                            trackSession: trackSession(),
                                   show: (selected && selected.n) || '',
                                   time: Math.round(a.t),
                                   duration: Math.round(a.len),

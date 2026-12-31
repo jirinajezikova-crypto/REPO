@@ -1480,6 +1480,7 @@ def update_tv_state(state):
             seq = 0
         state.setdefault("item", None)
         state.setdefault("tracks", {})
+        state.setdefault("trackSession", "")
         state.setdefault("position", 0)
         state.setdefault("queueId", "")
         for key, cls in (("volume", int), ("muted", bool)):
@@ -2403,11 +2404,16 @@ def _handle_jsonrpc_one(req, open_playlist):
             return err(-32100, "No selectable tracks")
         value = params.get("stream" if is_audio else "subtitle")
         command = {"action": "track", "kind": "audio" if is_audio else "subtitle"}
+        session = state.get("trackSession")
+        if isinstance(session, str) and re.fullmatch(r"[0-9]{1,17}-[0-9]{1,10}", session):
+            command["trackSession"] = session
         indices = [s["index"] for s in streams]
         if not is_audio and value in ("on", "off"):
             command["enabled"] = value == "on"
         else:
             if value in ("previous", "next"):
+                if "trackSession" in command:
+                    command["step"] = value
                 current = tracks.get("currentaudiostream" if is_audio else "currentsubtitle") or {}
                 idx = indices.index(current["index"]) if current.get("index") in indices else -1
                 value = indices[(idx + (1 if value == "next" else -1)) % len(indices)] if idx >= 0 else indices[0]

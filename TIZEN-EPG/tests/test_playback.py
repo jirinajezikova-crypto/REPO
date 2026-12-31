@@ -352,3 +352,24 @@ class PlaybackTest(unittest.TestCase):
             self.assertEqual(bridge.fetch_channel_art(route), (replacement, "image/png", 86400))
             self.assertEqual(bridge.fetch_channel_art(route), (replacement, "image/png", 86400))
             self.assertEqual(upstream.call_count, 4)
+
+    def test_relative_track_command_keeps_a_fixed_index_for_older_tv_and_adds_step_for_newer_tv(self):
+        with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "tv_cmds", [])):
+            fields = {"page": "play", "playing": True, "tracks": {
+                "audiostreams": [{"index": 1}, {"index": 3}, {"index": 5}], "currentaudiostream": {"index": 5},
+            }}
+
+            def next_audio():
+                return bridge.handle_jsonrpc_one({"id": 1, "method": "Player.SetAudioStream",
+                                                  "params": {"playerid": 1, "stream": "next"}})["result"]
+
+            bridge.update_tv_state(fields)
+            self.assertEqual(next_audio(), "OK")
+            self.assertEqual(bridge.tv_cmds[-1]["index"], 1)
+            self.assertNotIn("step", bridge.tv_cmds[-1])
+            bridge.update_tv_state(dict(fields, trackSession="1700000000000-5"))
+            self.assertEqual(next_audio(), "OK")
+            self.assertEqual(bridge.tv_cmds[-1]["index"], 1)
+            self.assertEqual(bridge.tv_cmds[-1]["step"], "next")
+            self.assertEqual(bridge.tv_cmds[-1]["trackSession"], "1700000000000-5")
