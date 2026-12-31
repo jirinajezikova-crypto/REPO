@@ -447,12 +447,12 @@
             pos = candidates[index];
             draw();
             // Only a confirmed detail page without a compatible stream advances the list.
-            detail(index + 1 < candidates.length ? function () { attempt(index + 1); } : null);
+            detail(index + 1 < candidates.length ? function () { attempt(index + 1); } : null, true);
         }
         attempt(0);
         return true;
     }
-    function detail(onUnavailable) {
+    function detail(onUnavailable, automatic) {
         var v = rows[pos];
         if (!v)
             return;
@@ -473,7 +473,7 @@
                 pendingResumePct = remoteSearch.progress;
                 remoteSearch.progress = 0;
             }
-            play(urls[best]);
+            play(urls[best], automatic);
         });
     }
     function hint(s) { hud.textContent = s; hud.style.display = 'block'; clearTimeout(timer); timer = w.setTimeout(function () { hud.style.display = 'none'; }, 2700); }
@@ -611,6 +611,22 @@
         } catch (e) {}
         return state;
     }
+    function preferCzechAudio() {
+        function isCzech(language) {
+            var code = String(language || '').trim().toLowerCase();
+            return /^(?:cs|cze|ces|cz)(?:[-_][a-z0-9]+)*$/.test(code) ||
+                /^(?:czech|čeština|cestina|česky|cesky)$/.test(code);
+        }
+        var tracks = playbackTracks();
+        if (isCzech(tracks.currentaudiostream.language)) return;
+        for (var i = 0; i < tracks.audiostreams.length; i++) {
+            var track = tracks.audiostreams[i];
+            if (!isCzech(track.language)) continue;
+            try { av.setSelectTrack('AUDIO', track.index); }
+            catch (e) { /* Keep the player's default when track switching is unavailable. */ }
+            return;
+        }
+    }
     function setPlaybackTrack(cmd) {
         if (!playing || !ready || !nativePlayer) return;
         var audio = cmd.kind === 'audio';
@@ -684,8 +700,10 @@
         });
     }
 
-    function beginPanel(id){
-        ready=true;clearTimeout(timer);hud.style.display='none';el('#movieName').textContent=rows[pos].title;reveal();
+    function beginPanel(id, automatic){
+        ready=true;
+        if(automatic&&nativePlayer)preferCzechAudio();
+        clearTimeout(timer);hud.style.display='none';el('#movieName').textContent=rows[pos].title;reveal();
         startScrobbling(id);
         if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
         var pct=pendingResumePct;
@@ -744,7 +762,7 @@
         if (reason)
             msg.textContent = reason;
     }
-    function play(url) {
+    function play(url, automatic) {
         if (pending) cancel();
         playing = true;
         nowPlaying = playbackItem(rows[pos]);
@@ -753,7 +771,7 @@
         el('main').style.display = 'none';
         d.body.style.background = 'transparent';
         function started() { if (id !== serial)
-            return; clearTimeout(launchTimer);var v = rows[pos], a = without('hist', v); a.unshift(v); save('hist', a); beginPanel(id); }
+            return; clearTimeout(launchTimer);var v = rows[pos], a = without('hist', v); a.unshift(v); save('hist', a); beginPanel(id, automatic); }
             function ended() { if (id === serial)
                 stop('', true); }
                 function fallback() {

@@ -4,9 +4,9 @@ const fs = require('node:fs');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function openCatalog({remoteEnabled = false, remoteMode = "auto"} = {}) {
-    const nodes = new Map(), events = {}, requests = [], opened = [];
-    let remote;
+function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false} = {}) {
+    const nodes = new Map(), events = {}, requests = [], opened = [], audioSelections = [];
+    let remote, prepared, currentAudio = tracks[0];
     function Xhr() {
         this.open = (_method, url) => { this.url = url; };
         this.send = () => requests.push(this);
@@ -22,6 +22,8 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto"} = {}) {
             set innerHTML(value) { this.markup = value; this.children = []; this.lastChild = null; },
         };
     }
+    nodes.set('#actions', element('div'));
+    for (let i = 0; i < 6; i++) nodes.get('#actions').appendChild(element('button'));
     nodes.set('section', element('section'));
     for (let i = 0; i < 8; i++) nodes.get('section').appendChild(element(i ? 'button' : 'input'));
     const document = {
@@ -36,8 +38,16 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto"} = {}) {
     };
     const films = Array.from({length: 10}, (_, i) => ({u: '/film/' + i, n: 'Film ' + (i + 1), y: '2025'}));
     const scope = vm.createContext({
-        document, window: {libraryData: [films, [], [], []], setTimeout() {}, webapis: {avplay: {
-            open(url) { opened.push(url); }, setDisplayRect() {}, setListener() {}, prepareAsync() {},
+        document, window: {libraryData: [films, [], [], []], setTimeout() {}, setInterval() {}, webapis: {avplay: {
+            open(url) { opened.push(url); }, setDisplayRect() {}, setListener() {}, play() {},
+            prepareAsync(done) { prepared = done; },
+            getCurrentStreamInfo() { return currentAudio ? [currentAudio] : []; },
+            getTotalTrackInfo() { return tracks; },
+            setSelectTrack(type, index) {
+                audioSelections.push([type, index]);
+                if (trackFails) throw Error('Track selection not supported');
+                currentAudio = tracks.find(track => track.type === type && track.index === index);
+            },
         }}},
         XMLHttpRequest: Xhr, signedIn: false,
         localStorage: {getItem: name => name === 'yatsePlayback' ? remoteMode : null, setItem() {}}, location: {hash: ''},
@@ -46,12 +56,12 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto"} = {}) {
     });
     if (remoteEnabled) {
         scope.trakt = {isSignedIn: () => false, hasKeys: () => false, parseTitle: () => ({}),
-            startRemote(options) { remote = options; }};
+            startRemote(options) { remote = options; }, pushState() {}};
         scope.parseSearchResults = html => JSON.parse(html.slice(html.indexOf('\n') + 1));
         vm.runInContext(fs.readFileSync(require.resolve('../yatse.js'), 'utf8'), scope);
     }
     vm.runInContext(fs.readFileSync(require.resolve('../legacy.js'), 'utf8'), scope);
-    return {nodes, document, requests, opened, remote, key(code) { events.keydown({keyCode: code, preventDefault() {}}); }};
+    return {nodes, document, requests, opened, remote, audioSelections, prepared() { prepared(); }, key(code) { events.keydown({keyCode: code, preventDefault() {}}); }};
 }
 
 test('PLAY.ER arrow navigation reuses each page and still updates the title details and focus', () => {
@@ -198,4 +208,47 @@ test('PLAY.ER gives explicitly Czech audio precedence over subtitles, English an
     assert.match(tv.requests[2].url, /\/subtitles$/);
     videoDetail(tv.requests[2], '<p>No sources.</p>');
     assert.match(tv.requests[3].url, /\/english$/);
+});
+
+test('automatic Yatse playback selects the discovered Czech audio once but leaves unidentified tracks alone', () => {
+    const make = (language, trackFails = false) => {
+        const tracks = [
+            {type: 'AUDIO', index: 1, extra_info: '{"language":"eng"}'},
+            {type: 'TEXT', index: 2, extra_info: '{"language":"ces"}'},
+            {type: 'AUDIO', index: 3, extra_info: JSON.stringify({track_lang: language})},
+        ];
+        const tv = openCatalog({remoteEnabled: true, tracks, trackFails});
+        tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+        searchResult(tv.requests[0], [resultRow('01')]);
+        videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/right.mp4",label:"720p"});');
+        tv.prepared();
+        return tv;
+    };
+    const tv = make('cs-CZ');
+    assert.deepEqual(tv.audioSelections, [['AUDIO', 3]]);
+    assert.equal(tv.remote.getState().tracks.currentaudiostream.index, 3);
+    tv.remote.onCmd({action: 'track', kind: 'audio', index: 1});
+    assert.deepEqual(tv.audioSelections, [['AUDIO', 3], ['AUDIO', 1]]);
+    assert.equal(tv.remote.getState().tracks.currentaudiostream.index, 1);
+
+    assert.deepEqual(make('und').audioSelections, []);
+    const refused = make('ces', true);
+    assert.equal(refused.remote.getState().tracks.currentaudiostream.index, 1);
+    assert.equal(refused.remote.getState().playing, true);
+});
+
+test('direct playback and manual result selection preserve the player audio default', () => {
+    const tracks = [{type: 'AUDIO', index: 1, extra_info: '{"language":"eng"}'},
+        {type: 'AUDIO', index: 3, extra_info: '{"language":"ces"}'}];
+    const direct = openCatalog({remoteEnabled: true, tracks});
+    direct.remote.onCmd({action: 'play_url', title: 'Direct', url: 'https://video.prehrajto.cz/direct.mp4'});
+    direct.prepared();
+    assert.deepEqual(direct.audioSelections, []);
+    const manual = openCatalog({remoteEnabled: true, remoteMode: 'search', tracks});
+    manual.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+    searchResult(manual.requests[0], [resultRow('01')]);
+    manual.nodes.get('#list').children[0].onclick();
+    videoDetail(manual.requests[1], 'videos.push({src:"https://video.prehrajto.cz/right.mp4",label:"720p"});');
+    manual.prepared();
+    assert.deepEqual(manual.audioSelections, []);
 });
