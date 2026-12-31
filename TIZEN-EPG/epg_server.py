@@ -20,9 +20,11 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import zlib
 
+from bisect import bisect_right
 from concurrent.futures import Future
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from operator import itemgetter
 
 import tubehaus
 
@@ -1978,12 +1980,22 @@ def fetch_channel_art(route):
     return station or category or channel_badge_png(badge[-5:]), "image/png", max_age
 
 
+class EPGProgrammes(list):
+    __slots__ = ("ordered",)
+
+    def __init__(self, programmes):
+        super().__init__(programmes)
+        self.ordered = None
+
+
 @lru_cache(maxsize=2)
 def read_lan_epg(path, fingerprint):
     # Callers share this snapshot until the file is replaced; do not mutate it.
     with open(path, "r", encoding="utf-8") as stream:
         guide = json.load(stream)
-    return guide if isinstance(guide, dict) else {}
+    if not isinstance(guide, dict):
+        return {}
+    return {key: EPGProgrammes(rows) if isinstance(rows, list) else rows for key, rows in guide.items()}
 
 
 def load_lan_epg():
@@ -2003,9 +2015,44 @@ def lan_channel_programmes(channel, guide):
     return ()
 
 
+programme_start, programme_end = itemgetter(0), itemgetter(1)
+
+
+def first_unfinished_programme(programmes, now):
+    if not isinstance(programmes, EPGProgrammes):
+        return None
+    if programmes.ordered is None:
+        start = end = float("-inf")
+        for row in programmes:
+            if (not isinstance(row, list) or len(row) < 3 or type(row[0]) is not int
+                    or type(row[1]) is not int or not (start <= row[0] < row[1] and end <= row[1])):
+                programmes.ordered = False
+                return None
+            start, end = row[0], row[1]
+        programmes.ordered = True
+    if programmes.ordered:
+        return bisect_right(programmes, now, key=programme_end)
+    return None
+
+
 def lan_programme_pair(channel, guide, now):
+    programmes = lan_channel_programmes(channel, guide)
+    first = None
+    # A short prefix takes less work to scan than two binary searches.
+    if isinstance(programmes, EPGProgrammes) and len(programmes) > 16:
+        boundary = programmes[15]
+        if isinstance(boundary, list) and len(boundary) >= 2 and type(boundary[1]) is int and boundary[1] <= now:
+            first = first_unfinished_programme(programmes, now)
+    if first is not None:
+        if first >= len(programmes):
+            return None, None
+        current = programmes[first]
+        if current[0] > now:
+            return None, current
+        next_index = bisect_right(programmes, now, lo=first + 1, key=programme_start)
+        return current, programmes[next_index] if next_index < len(programmes) else None
     current = None
-    for programme in lan_channel_programmes(channel, guide):
+    for programme in programmes:
         if programme[0] > now:
             return current, programme
         if current is None and now < programme[1]:
@@ -3318,7 +3365,9 @@ def _handle_jsonrpc_one(req, open_playlist):
         if not ch:
             return ok(kodi_page("broadcasts", [], params))
         now = time.time()
-        programmes = [p for p in lan_channel_programmes(ch, load_lan_epg()) if p[1] > now]
+        rows = lan_channel_programmes(ch, load_lan_epg())
+        first = first_unfinished_programme(rows, now)
+        programmes = rows[first:] if first is not None else [p for p in rows if p[1] > now]
         page_params = params if params.get("limits") else {**params, "limits": {"end": 24}}
         return ok(kodi_page("broadcasts", programmes, page_params, lambda p: make_broadcast(ch, p, now)))
 

@@ -139,6 +139,28 @@ class PVRGuideTest(unittest.TestCase):
 
 
 class EPGSnapshotTest(unittest.TestCase):
+    def test_current_next_and_listing_preserve_gaps_and_overlapping_programmes(self):
+        past = [[i * 20, (i + 1) * 20, "Past"] for i in range(20)]
+        ordered = past + [[600, 800, "First"], [750, 850, "Overlap"], [900, 1000, "Later"]]
+        nested = past + [[600, 850, "Long"], [700, 750, "Nested"], [900, 1000, "Later"]]
+        station = {"num": 1, "key": "Local.cz", "name": "Local", "epg": "Local.cz"}
+        with (tempfile.TemporaryDirectory() as directory, patch.object(bridge, "DATA_DIR", directory),
+              patch.object(bridge, "load_pvr_channels", return_value=[station])):
+            for schedule, expected in (
+                (ordered, [(None, "First"), ("First", "Later"), ("Overlap", "Later"), (None, "Later"), ("Later", None)]),
+                (nested, [(None, "Long"), ("Long", "Later"), ("Long", "Later"), (None, "Later"), ("Later", None)]),
+            ):
+                bridge.atomic_write("epg.json", json.dumps({"Local.cz": schedule}).encode())
+                for now, (current, following) in zip((500, 750, 800, 850, 900), expected):
+                    with self.subTest(schedule=schedule[20][2], now=now), patch.object(bridge.time, "time", return_value=now):
+                        row = rpc("PVR.GetChannels")["result"]["channels"][0]
+                        self.assertEqual((row["broadcastnow"].get("title"), row["broadcastnext"].get("title")),
+                                         (current, following))
+                        page = rpc("PVR.GetBroadcasts", channelid=1, limits={"start": 0, "end": 1})["result"]
+                        upcoming = [p[2] for p in schedule if p[1] > now]
+                        self.assertEqual(page["limits"]["total"], len(upcoming))
+                        self.assertEqual([b["title"] for b in page["broadcasts"]], upcoming[:1])
+
     def test_partial_guide_refresh_keeps_only_usable_programmes_for_current_stations(self):
         now = 1800000000
         station_ids = ("One", "Two", "Three", "Four", "Expired")
