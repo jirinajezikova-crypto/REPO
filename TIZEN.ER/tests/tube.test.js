@@ -310,3 +310,28 @@ test('one Android receiver reply resolves only the newest valid selection and ke
     assert.equal(tv.remote.getState().paused, true);
     assert.equal(tv.remote.getState().mediaType, 'video');
 });
+
+test('stopping a video from Android restores the open music folder and selection without reloading', () => {
+    const tv = screen();
+    tv.respond({result: {files: [
+        {label: 'Oblíbené', file: 'tizen://dir/tube/music/likes', filetype: 'directory'},
+    ]}});
+    tv.press(13);
+    tv.respond({result: {files: [
+        {label: 'První skladba', filetype: 'file'},
+        {label: 'Druhá skladba', filetype: 'file'},
+    ]}});
+    tv.press(40);
+    tv.flush(80);
+    tv.respond({seq: 4, cmds: [{cmd: {type: 'play', id: items[0].id}}]});
+    tv.respond({formatStreams: [progressive]});
+    assert.equal(tv.remote.getState().mediaType, 'video');
+
+    tv.press(413);
+    assert.equal(tv.nodes.get('browser').style.display, 'block');
+    assert.equal(tv.nodes.get('listPosition').textContent, '2 / 2');
+    assert.equal(tv.nodes.get('rows').children[1].children[1].textContent, 'Druhá skladba');
+    assert.equal(tv.nodes.get('rows').children[1].className, 'row active');
+    assert.equal(tv.nodes.get('music').className, 'active');
+    assert.equal(tv.requests.filter(req => req.body?.method === 'Files.GetDirectory').length, 2);
+});

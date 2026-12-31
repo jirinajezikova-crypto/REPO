@@ -12,6 +12,7 @@
     var cfg = read('tubeBridge', {}), launch = read('tubeLaunch', {}), returnTo = launch.from === 'play' ? 'play' : 'iptv';
     try { localStorage.removeItem('tubeLaunch'); } catch (e) {}
     var kind = launch.cmd && launch.cmd.kind === 'video' ? 'video' : 'music';
+    var playbackKind = kind;
     var folders = [], rows = [], pointer = 0, directory = root + kind, generation = 0, rpcId = 0;
     var listRequest = null, rowsAt = null, slots = [], paintedRows = null, paintedStart = -1, paintedPointer = -1;
     var PAGE_ROWS = 7, RETURN_CACHE_MS = 30000;
@@ -20,7 +21,6 @@
     var serial = 0, request = null, timeout = 0, source = null, offset = 0, duration = 0, cachedStream = null;
     var seekTimer = 0, seekTarget = null;
     var settings = false, searching = false, pending = null, leaving = false, hudTimer = 0, browserStatus = '';
-    var castNeedsBrowse = false;
     var castRequest = null, castTimer = 0, castCursor = -1, castPlaying = false;
     var castReport = null, castPending = null, castReportedAt = 0;
     var address = lan.replace(/:\d+\/?$/, '').replace(/\/+$/, '') + ':58081';
@@ -113,7 +113,6 @@
         var token = ++generation;
         cancelBrowse();
         directory = path;
-        castNeedsBrowse = false;
         if (saved && saved.at !== null && Date.now() - saved.at < RETURN_CACHE_MS) {
             showRows(saved.rows, selected, saved.at);
             return;
@@ -269,8 +268,7 @@
         paused = false;
         position = -1;
         show('browser', !settings);
-        if (castNeedsBrowse) browse(directory, 0);
-        else put('status', message || browserStatus);
+        put('status', message || browserStatus);
         trakt.pushState();
     }
 
@@ -298,7 +296,7 @@
         show('hud', true);
         paintPlayer();
         clearTimeout(hudTimer);
-        if (kind === 'video' && ready && !paused) hudTimer = setTimeout(function () { show('hud', false); }, 5000);
+        if (playbackKind === 'video' && ready && !paused) hudTimer = setTimeout(function () { show('hud', false); }, 5000);
     }
 
     function setPaused(value) {
@@ -321,7 +319,7 @@
         var row = queue[index], base = tubeMedia.bridgeBase(cfg.address, cfg.code);
         if (!row || !idPattern.test(row.id) || !base || !av) return stop('Přehrávání vyžaduje Samsung AVPlay a spárovaný most.');
         var token = serial;
-        var cached = !refreshStream && cachedStream && cachedStream.id === row.id && cachedStream.kind === kind &&
+        var cached = !refreshStream && cachedStream && cachedStream.id === row.id && cachedStream.kind === playbackKind &&
             Date.now() - cachedStream.at < 90000;
         position = index;
         duration = row.duration || 0;
@@ -350,7 +348,7 @@
             duration = length || duration;
             try {
                 av.open(base + source.path + (source.joined ? '?start=' + start : ''));
-                if (kind === 'video') {
+                if (playbackKind === 'video') {
                     av.setDisplayRect(0, 0, 1920, 1080);
                     show('avplayer', true);
                 }
@@ -370,7 +368,7 @@
                         }
                         clearTimeout(timeout);
                         ready = true;
-                        show('stage', kind === 'music');
+                        show('stage', playbackKind === 'music');
                         setPaused(wantPause);
                     } catch (e) { fail(); }
                 }, fail);
@@ -380,8 +378,8 @@
         request = xhr('GET', base + '/api/v1/videos/' + row.id + '?local=true&fast=1', null, 18000, function (info, status) {
             if (token !== serial) return;
             request = null;
-            var format = status === 200 && info ? tubeMedia.selectFormat(info, kind) : null;
-            if (!format && status === 200 && kind === 'music' && position + 1 < queue.length)
+            var format = status === 200 && info ? tubeMedia.selectFormat(info, playbackKind) : null;
+            if (!format && status === 200 && playbackKind === 'music' && position + 1 < queue.length)
                 return begin(position + 1, 0, wantPause);
             if (!format) return fail(status);
             if (castPlaying && typeof info.title === 'string' && info.title) {
@@ -389,7 +387,7 @@
                 put('title', row.title);
             }
             var length = Number(info.lengthSeconds) || duration;
-            cachedStream = {id: row.id, kind: kind, at: Date.now(), format: format, length: length};
+            cachedStream = {id: row.id, kind: playbackKind, at: Date.now(), format: format, length: length};
             openStream(format, length);
         });
     }
@@ -451,20 +449,8 @@
         }
         if (settings) closeSetup();
         if (fromCast !== true) endCast(false);
-        if (cmd.kind !== kind) {
-            if (fromCast === true) {
-                generation++;
-                cancelBrowse();
-                kind = cmd.kind;
-                directory = root + kind;
-                castNeedsBrowse = true;
-                folders = [];
-                rows = [];
-                rowsAt = null;
-                pointer = 0;
-                draw();
-            } else switchKind(cmd.kind);
-        }
+        if (!fromCast && cmd.kind !== kind) switchKind(cmd.kind);
+        playbackKind = cmd.kind;
         queue = cmd.items;
         queueId = typeof cmd.queueId === 'string' ? cmd.queueId : '';
         queueStart = queueId && typeof cmd.queueStart === 'number' ? cmd.queueStart : 0;
@@ -685,10 +671,10 @@
     }, 1000);
     trakt.startRemote({syncTrakt: false, onCmd: onCommand, getState: function () {
         var row = queue[position], item = ready && row ? {
-            type: kind === 'music' ? 'song' : 'musicvideo', id: row.libraryId || 0, title: row.title,
+            type: playbackKind === 'music' ? 'song' : 'musicvideo', id: row.libraryId || 0, title: row.title,
             artist: row.artist ? [row.artist] : [], thumb: row.thumb || '', duration: duration
         } : null;
-        return {page: 'tube', mediaType: kind === 'music' ? 'audio' : 'video', playing: ready && playing,
+        return {page: 'tube', mediaType: (playing ? playbackKind : kind) === 'music' ? 'audio' : 'video', playing: ready && playing,
             paused: paused, time: Math.round(currentTime()), position: position < 0 ? position : position + queueStart,
             queueId: playing ? queueId : '', duration: duration,
             title: item && item.title || '', item: item, show: '', channel: '', channelKey: ''};
