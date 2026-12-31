@@ -791,3 +791,16 @@ https://stream.invalid/second.m3u8
     assert.deepEqual(tv.opened, ['https://stream.invalid/second.m3u8']);
     assert.equal(tv.remote.getState().channel, 'Second stream');
 });
+
+test('a playlist refresh does not change the station number being entered', () => {
+    for (const digit of [50, 57]) {
+        const tv = boot(null, {cachedIds: ['First', 'Target'], age: 7 * 3600000});
+        tv.press(digit);
+        tv.respond('Other', 'Different');
+        assert.equal(tv.ctx.current().key, 'First');
+        tv.flush(1050);
+        assert.deepEqual(tv.opened, digit === 50 ? ['https://stream.invalid/Target.m3u8'] : []);
+        if (digit === 50) tv.press(413);
+        assert.equal(tv.ctx.current().key, 'Other');
+    }
+});

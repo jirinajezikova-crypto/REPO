@@ -231,13 +231,13 @@ function fetchList(url,manual){
             }
             notice('Stanice není ve vybraném playlistu.')
         }
-        if(playing||menu){deferred=[a,url];if(manual)notice('Playlist aktualizován ('+a.length+' stanic)');return}apply(a,url);
+        if(playing||menu||jump){deferred=[a,url];if(manual)notice('Playlist aktualizován ('+a.length+' stanic)');return}apply(a,url);
         if(manual)notice('Playlist aktualizován ('+a.length+' stanic)')
     };
         try{x.open('GET',url,true);x.timeout=20000;x.send()}catch(e){fail()}
 }
 var deferred=null;
-function flush(){if(deferred&&!menu&&!playing){apply(deferred[0],deferred[1],deferred[2]);deferred=null}}
+function flush(){if(deferred&&!menu&&!playing&&!jump){apply(deferred[0],deferred[1],deferred[2]);deferred=null}}
 function closeMenu(holdPlaylist){
     dialog.style.display='none';dialog.innerHTML='';
     $('#epg').style.display='none';$('#epg').innerHTML='';epgView=null;
@@ -1008,7 +1008,7 @@ function handleEpgKey(k, back, repeat){
 
 function handleKey(k, repeat, e){
     var back=k===10009||k===27||k===461;
-    if(back||k===413){pendingTune='';cancelChannelStep();cancelNumberTune()}
+    if(back||k===413){pendingTune='';cancelChannelStep();var hadNumber=!!jump;cancelNumberTune();if(hadNumber)flush()}
     if(k===413&&playing){if(e)e.preventDefault();if(menu)closeMenu(true);return stop()}
     if(menu==='guide'){if(e)e.preventDefault();return handleEpgKey(k,back,repeat)}
     if(k===403&&!repeat){if(e)e.preventDefault();return openPlayer('')}
@@ -1021,7 +1021,7 @@ function handleKey(k, repeat, e){
         if(menu){
             if(back||k===13||k===406)return closeMenu();if(menu==='help')return;return}
             if(back){if(playing){if(osdPinned)return hideOsd();return stop()}if(group)return select(0);try{window.tizen.application.getCurrentApplication().exit()}catch(err){}return}
-            if(k>=48&&k<=57){cancelChannelStep();pendingTune='';clearTimeout(jt);jump+=String(k-48);notice('Stanice '+jump);jt=setTimeout(function(){var n=+jump;jump='';if(n>0&&n<=all.length){select(0);pos=n-1;play()}},1050);return}
+            if(k>=48&&k<=57){cancelChannelStep();pendingTune='';clearTimeout(jt);jump+=String(k-48);notice('Stanice '+jump);jt=setTimeout(function(){var n=+jump;jump='';if(n>0&&n<=all.length){select(0);pos=n-1;play()}else flush()},1050);return}
             if(playing){
                 if(k===406||k===458){return schedule()}
                 if(k===405||k===89){toggle();if(osdPinned)osd('',true);return}
