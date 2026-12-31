@@ -1021,7 +1021,7 @@ function handleKey(k, repeat, e){
         if(menu){
             if(back||k===13||k===406)return closeMenu();if(menu==='help')return;return}
             if(back){if(playing){if(osdPinned)return hideOsd();return stop()}if(group)return select(0);try{window.tizen.application.getCurrentApplication().exit()}catch(err){}return}
-            if(k>=48&&k<=57){cancelChannelStep();pendingTune='';clearTimeout(jt);jump+=String(k-48);notice('Stanice '+jump);jt=setTimeout(function(){var n=+jump;jump='';if(n>0&&n<=all.length){select(0,all[n-1].key);play()}},1050);return}
+            if(k>=48&&k<=57){cancelChannelStep();pendingTune='';clearTimeout(jt);jump+=String(k-48);notice('Stanice '+jump);jt=setTimeout(function(){var n=+jump;jump='';if(n>0&&n<=all.length){select(0);pos=n-1;play()}},1050);return}
             if(playing){
                 if(k===406||k===458){return schedule()}
                 if(k===405||k===89){toggle();if(osdPinned)osd('',true);return}

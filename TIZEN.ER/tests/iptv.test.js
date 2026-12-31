@@ -776,3 +776,18 @@ test('tuning from the guide keeps the selected station while a playlist refresh 
         assert.equal(tv.ctx.current().key, 'Other', 'Stop applies the downloaded playlist');
     }
 });
+
+test('numeric tuning selects the exact playlist row when two streams share a station ID', () => {
+    const tv = boot(null, {cachedIds: ['First']});
+    tv.ctx.apply(tv.ctx.parse(`#EXTM3U
+#EXTINF:-1 tvg-id="Shared.cz" group-title="General",First stream
+https://stream.invalid/first.m3u8
+#EXTINF:-1 tvg-id="Shared.cz" group-title="General",Second stream
+https://stream.invalid/second.m3u8
+`), 'http://epg.invalid/ces.m3u');
+    tv.ctx.select(2);
+    tv.press(50);
+    tv.flush(1050);
+    assert.deepEqual(tv.opened, ['https://stream.invalid/second.m3u8']);
+    assert.equal(tv.remote.getState().channel, 'Second stream');
+});
