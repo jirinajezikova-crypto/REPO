@@ -1,4 +1,5 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import tempfile
@@ -13,16 +14,19 @@ import tubehaus
 class TubeHausTest(unittest.TestCase):
     def setUp(self):
         requests = self.requests = []
+        started = self.started = threading.Event()
+        resume = self.resume = threading.Event()
         same = "abcdefghi01"
         entries = {
             "/api/p/yt/lib": {"playlists": {
-                "my-music": {"title": "Hudba", "music": True, "count": 3, "first": same},
+                "my-music": {"title": "Hudba", "music": True, "count": 4, "first": same},
                 "clip-set": {"title": "Klipy", "music": False, "count": 1},
             }},
             "/api/p/yt/pl?id=my-music": {"items": [
                 {"videoId": same, "title": "Jedna", "artist": "Interpret", "lengthSeconds": 210},
                 {"id": "abcdefghi02", "title": "Druhá", "len": 180},
                 {"id": "abcdefghi03", "title": "Živě", "live": True},
+                {"videoId": same, "title": "Jedna", "artist": "Interpret", "lengthSeconds": 210},
             ]},
             "/api/p/yt/pl?id=clip-set": {"items": [{"id": "abcdefghiv1", "title": "Klip"}]},
             "/api/p/yt/feed": {"items": [{"id": "abcdefghiv2", "title": "Odběr"}]},
@@ -38,6 +42,17 @@ class TubeHausTest(unittest.TestCase):
                     self.send_response(302)
                     self.send_header("Location", "/untrusted")
                     self.end_headers()
+                    return
+                if self.path == "/slow":
+                    started.set()
+                    if not resume.wait(5):
+                        self.send_error(503)
+                        return
+                    body = b"{}"
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
                     return
                 if self.path not in entries:
                     self.send_error(404)
@@ -73,11 +88,14 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(album["title"], "Hudba")
         self.assertEqual(self.requests, [("/api/p/yt/lib", True)])
         songs = self.rpc("AudioLibrary.GetSongs", filter={"albumid": album["albumid"]})["result"]["songs"]
-        self.assertEqual([song["title"] for song in songs], ["Jedna", "Druhá"])
+        self.assertEqual([song["title"] for song in songs], ["Jedna", "Druhá", "Jedna"])
+        self.assertNotEqual(songs[0]["songid"], songs[2]["songid"])
         self.rpc("Player.Open", item={"songid": songs[1]["songid"]})
         command = bridge.tv_cmds[-1]
         self.assertEqual((command["action"], command["kind"], command["position"]), ("tube_play", "music", 1))
         self.assertEqual(command["items"][0]["duration"], 210)
+        self.rpc("Player.Open", item={"songid": songs[2]["songid"]})
+        self.assertEqual(bridge.tv_cmds[-1]["position"], 2)
         self.assertEqual(len(self.requests), 2)
 
     def test_files_video_and_independent_audio_queue(self):
@@ -86,6 +104,8 @@ class TubeHausTest(unittest.TestCase):
         file, = self.rpc("Files.GetDirectory", directory=clip["file"])["result"]["files"]
         self.rpc("Player.Open", item={"file": file["file"]})
         self.assertEqual(bridge.tv_cmds[-1]["kind"], "video")
+        self.rpc("Player.Open", item={"path": clip["file"]})
+        self.assertEqual(bridge.tv_cmds[-1]["items"][0]["title"], "Klip")
         album, = self.rpc("AudioLibrary.GetAlbums")["result"]["albums"]
         self.rpc("Playlist.Add", playlistid=1, item={"file": file["file"]})
         self.rpc("Playlist.Add", playlistid=0, item={"albumid": album["albumid"]})
@@ -108,3 +128,34 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(source["label"], "IPTV : TV Stanice")
         self.assertEqual(self.rpc("Files.GetSources", media="music")["result"]["sources"], [])
         self.assertEqual(self.requests, [])
+
+    def test_concurrent_views_share_an_inflight_request(self):
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            leader = pool.submit(self.catalog.fetch, "/slow")
+            try:
+                self.assertTrue(self.started.wait(2))
+                pending = self.catalog.inflight["/slow"]
+                waiting = threading.Event()
+                result = pending.result
+
+                def observe_wait():
+                    waiting.set()
+                    return result(timeout=2)
+
+                with patch.object(pending, "result", side_effect=observe_wait):
+                    started = threading.Barrier(4)
+
+                    def view():
+                        started.wait(2)
+                        return self.catalog.fetch("/slow")
+
+                    followers = [pool.submit(view) for _ in range(3)]
+                    started.wait(2)
+                    # Observe followers reaching the pending result before releasing the upstream.
+                    self.assertTrue(waiting.wait(2))
+                    self.resume.set()
+                    self.assertEqual([f.result(timeout=2) for f in followers], [{}, {}, {}])
+            finally:
+                self.resume.set()
+            self.assertEqual(leader.result(timeout=2), {})
+        self.assertEqual(self.requests, [("/slow", True)])

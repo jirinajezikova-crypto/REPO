@@ -2114,7 +2114,10 @@ def _handle_jsonrpc_one(req):
         item = params.get("item") or {}
         cmd = None
         if isinstance(item.get("file"), str):
-            cmd = resolve_share_uri(item["file"])
+            file = item["file"]
+            cmd = tubehaus.play_folder(file) if file.startswith(tubehaus.ROOT + "/") else resolve_share_uri(file)
+        elif isinstance(item.get("path"), str) and item["path"].startswith(tubehaus.ROOT + "/"):
+            cmd = tubehaus.play_folder(item["path"])
         elif "channelid" in item:
             cid = int(item["channelid"])
             for c in load_lan_channels():
