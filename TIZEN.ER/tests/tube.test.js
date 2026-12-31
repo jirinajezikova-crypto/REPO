@@ -44,8 +44,9 @@ function screen({paired = true, launch = null} = {}) {
         this.abort = () => {};
         this.send = body => { requests.push({x: this, body: body ? JSON.parse(body) : null}); };
     }
+    let playerListener;
     const av = {
-        open(url) { played.push(url); }, setListener() {}, setDisplayRect() {},
+        open(url) { played.push(url); }, setListener(listener) { playerListener = listener; }, setDisplayRect() {},
         prepareAsync(done) { done(); }, play() {}, pause() {}, stop() {}, close() {}, getCurrentTime() { return 30000; },
         seekTo(_ms, done) { if (done) done(); },
     };
@@ -63,6 +64,7 @@ function screen({paired = true, launch = null} = {}) {
     load(ctx, 'tube-media.js');
     load(ctx, 'tube.js');
     return {nodes, played, redirects, requests, remote, storage,
+        complete() { playerListener.onstreamcompleted(); this.flush(0); },
         press(code) { listeners.keydown({keyCode: code, preventDefault() {}}); }, flush(delay) {
         for (const [id, timer] of Array.from(timers)) if (timer.delay === delay && timers.delete(id)) timer.fn();
     }, respond(data, request = requests.at(-1)) {
@@ -127,6 +129,44 @@ test('TV reports the full queue position and ignores a stale queue continuation'
     tv.remote.onCmd({...play, queueStart: 1000, continuation: true});
     tv.respond({adaptiveFormats: [audio]});
     assert.equal(tv.remote.getState().position, 1000);
+});
+
+test('TubeHaus requests the next queue block when the current one finishes', () => {
+    const tv = screen();
+    const cmd = {action: 'tube_play', kind: 'music', queueId: 'current', queueStart: 499, queueSize: 501,
+        position: 0, items: [items[0]]};
+    tv.remote.onCmd(cmd);
+    tv.respond({adaptiveFormats: [audio]});
+    tv.complete();
+    assert.equal(tv.requests.at(-1).body.method, 'TubeHaus.GetQueueBlock');
+    assert.deepEqual(tv.requests.at(-1).body.params, {queueId: 'current', position: 500});
+    tv.respond({result: {...cmd, queueStart: 500, continuation: true, items: [items[1]]}});
+    tv.respond({adaptiveFormats: [audio]});
+    assert.equal(tv.remote.getState().item.title, 'Two');
+    assert.equal(tv.remote.getState().position, 500);
+    const count = tv.requests.length;
+    tv.complete();
+    assert.equal(tv.requests.length, count);
+    assert.equal(tv.remote.getState().playing, false);
+});
+
+test('Stop cancels a queue block requested by the remote at a block boundary', () => {
+    const tv = screen();
+    const cmd = {action: 'tube_play', kind: 'music', queueId: 'current', queueStart: 500, queueSize: 501,
+        position: 0, items: [items[1]]};
+    tv.remote.onCmd(cmd);
+    tv.respond({adaptiveFormats: [audio]});
+    tv.remote.onCmd({action: 'tube_step', delta: -1});
+    const block = tv.requests.at(-1);
+    assert.deepEqual(block.body.params, {queueId: 'current', position: 499});
+    const delayed = block.x.onload;
+    tv.press(413);
+    assert.equal(block.x.onload, null);
+    block.x.status = 200;
+    block.x.responseText = JSON.stringify({result: {...cmd, queueStart: 499, continuation: true, items: [items[0]]}});
+    delayed();
+    assert.equal(tv.played.length, 1);
+    assert.equal(tv.remote.getState().playing, false);
 });
 
 test('an unpaired TV prompts locally and never calls the bridge before saving its pairing', () => {

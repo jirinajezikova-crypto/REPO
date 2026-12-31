@@ -47,7 +47,13 @@ Výchozí chování při výběru skladby nebo videoklipu z playlistu je přehr�
 
 <!-- coderabbit-ai-generated-section:v1:f576bd11eaa2ee089aa5c82418529d1d85ae0392ca24160d97e221f785f6b700 -->
 
-TV načítá nejvýše 500 položek najednou. U vlastní fronty Yatse odpovídá zobrazená pozice celé frontě a přímý skok na pozici načte potřebný blok ze stejné fronty. Automatický přechod mezi bloky zatím není k dispozici.
+TV načítá nejvýše 500 položek najednou. U vlastní fronty Yatse odpovídá zobrazená pozice celé frontě a přímý skok na pozici načte potřebný blok ze stejné fronty. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:bf16e0ea0988ad6422e8f0633fa401f8e21c8fb850d1ff10f479f95d20c2ec66 -->
+
+Ve vlastní frontě Yatse se po dohrání načte další blok automaticky. Mezi bloky fungují i příkazy Další a Předchozí.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 --> Video frontu kombinující položky TubeHaus a PLAY.ER nelze jako celek přehrát; lze spouštět jednotlivé položky.
 

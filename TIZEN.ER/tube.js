@@ -16,7 +16,7 @@
     var listRequest = null, rowsAt = null, slots = [], paintedRows = null, paintedStart = -1, paintedPointer = -1;
     var PAGE_ROWS = 7, RETURN_CACHE_MS = 30000;
     var queue = [], position = -1, playing = false, ready = false, paused = false, wantPause = false;
-    var queueId = '', queueStart = 0;
+    var queueId = '', queueStart = 0, queueSize = 0, blockPending = false;
     var serial = 0, request = null, timeout = 0, source = null, offset = 0, duration = 0, cachedStream = null;
     var seekTimer = 0, seekTarget = null;
     var settings = false, searching = false, pending = null, leaving = false, hudTimer = 0, browserStatus = '';
@@ -234,6 +234,7 @@
 
     function clearPlayer() {
         serial++;
+        blockPending = false;
         clearTimeout(timeout);
         clearTimeout(hudTimer);
         clearTimeout(seekTimer);
@@ -380,13 +381,27 @@
     }
 
     function step(delta, end) {
+        if (blockPending) return;
         var newPosition = position + delta;
-        if (newPosition >= 0 && newPosition < queue.length) begin(newPosition, 0, false);
-        else if (end) stop('Konec seznamu.');
+        if (newPosition >= 0 && newPosition < queue.length) return begin(newPosition, 0, false);
+        var target = queueStart + newPosition;
+        if (queueId && target >= 0 && target < queueSize) {
+            clearPlayer();
+            blockPending = true;
+            var token = serial;
+            reveal();
+            request = rpc('TubeHaus.GetQueueBlock', {queueId: queueId, position: target}, function (next) {
+                if (token !== serial) return;
+                request = null;
+                if (next && next.continuation === true && next.queueId === queueId &&
+                    next.queueStart + next.position === target && playCommand(next)) return;
+                stop('Další část fronty nelze načíst.');
+            });
+        } else if (end) stop('Konec seznamu.');
     }
 
     function seek(seconds) {
-        if (!playing) return;
+        if (!playing || blockPending) return;
         var target = Math.max(0, Math.floor(seconds || 0));
         if (duration) target = Math.min(target, Math.max(0, duration - 1));
         if (ready && source && !source.joined) {
@@ -396,7 +411,7 @@
     }
 
     function queueSeek(value, relative) {
-        if (!playing) return;
+        if (!playing || blockPending) return;
         var origin = seekTarget === null ? currentTime() : seekTarget;
         seekTarget = Math.max(0, (relative ? origin : 0) + (Number(value) || 0));
         if (duration) seekTarget = Math.min(seekTarget, Math.max(0, duration - 1));
@@ -425,7 +440,9 @@
         queue = cmd.items;
         queueId = typeof cmd.queueId === 'string' ? cmd.queueId : '';
         queueStart = queueId && typeof cmd.queueStart === 'number' ? cmd.queueStart : 0;
+        queueSize = queueId && typeof cmd.queueSize === 'number' ? cmd.queueSize : queue.length;
         begin(cmd.position, 0, false);
+        return true;
     }
 
     function leave(page, cmd) {

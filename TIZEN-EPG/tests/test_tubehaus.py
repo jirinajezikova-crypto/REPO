@@ -182,6 +182,12 @@ class TubeHausTest(unittest.TestCase):
                              (first["queueId"], 2, 0))
             self.assertEqual([item["title"] for item in page["items"]], ["Klip"])
             self.assertEqual(self.rpc("Player.GoTo", playerid=1, to=3)["error"]["code"], -32602)
+            count = len(bridge.tv_cmds)
+            local = self.rpc("TubeHaus.GetQueueBlock", queueId=first["queueId"], position=2)["result"]
+            self.assertEqual(local["queueSize"], 3)
+            self.assertEqual(local["items"], page["items"])
+            self.assertEqual(len(bridge.tv_cmds), count)
+            self.assertEqual(self.rpc("TubeHaus.GetQueueBlock", queueId="expired", position=2)["error"]["code"], -32602)
 
     def test_unavailable_track_or_mixed_video_queue_does_not_start_wrong_items(self):
         clip = tubehaus.path_for("video", "playlist", "clip-set", "abcdefghiv1")

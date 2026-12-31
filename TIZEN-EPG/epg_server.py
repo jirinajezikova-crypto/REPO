@@ -1242,7 +1242,19 @@ def start_tube_queue(cmd, files):
         tube_queue_sessions[queue_id] = (files, cmd["kind"])
         if len(tube_queue_sessions) > 8:
             del tube_queue_sessions[next(iter(tube_queue_sessions))]
-        push_tv_cmd(dict(cmd, queueId=queue_id))
+        push_tv_cmd(dict(cmd, queueId=queue_id, queueSize=len(files)))
+
+
+def saved_tube_queue(queue_id):
+    with tv_cond:
+        return tube_queue_sessions.get(queue_id) if isinstance(queue_id, str) else None
+
+
+def resolve_tube_queue_block(queue_id, saved, position):
+    if not saved or type(position) is not int or not 0 <= position < len(saved[0]):
+        return None
+    cmd = tubehaus.play_queue(saved[0], position, kind=saved[1])
+    return dict(cmd, queueId=queue_id, queueSize=len(saved[0]), continuation=True) if cmd else None
 
 
 def dispatch_kodi_action_or_button(name):
@@ -1877,6 +1889,8 @@ def uses_tubehaus(req, open_playlist):
         return False
     if method.startswith("AudioLibrary."):
         return True
+    if method == "TubeHaus.GetQueueBlock":
+        return True
     if method == "Files.GetDirectory":
         return str(params.get("directory") or "").startswith(tubehaus.ROOT + "/")
     if method in ("Playlist.Add", "Playlist.Insert"):
@@ -1944,6 +1958,10 @@ def _handle_jsonrpc_one(req, open_playlist):
 
     if method == "JSONRPC.Ping":
         return ok("pong")
+    if method == "TubeHaus.GetQueueBlock":
+        queue_id = params.get("queueId")
+        cmd = resolve_tube_queue_block(queue_id, saved_tube_queue(queue_id), params.get("position"))
+        return ok(cmd) if cmd else err(-32602, "Invalid or expired queue position")
     if method == "JSONRPC.Version":
         return ok({"version": {"major": 13, "minor": 5, "patch": 0}})
     if method == "JSONRPC.Permission":
@@ -2225,8 +2243,7 @@ def _handle_jsonrpc_one(req, open_playlist):
         elif state.get("page") == "tube" and type(to) is int and to >= 0:
             queue_id = state.get("queueId")
             if queue_id and state.get("playing"):
-                with tv_cond:
-                    saved = tube_queue_sessions.get(queue_id) if isinstance(queue_id, str) else None
+                saved = saved_tube_queue(queue_id)
                 if not saved or not 0 <= to < len(saved[0]):
                     return err(-32602, "Invalid or expired queue position")
                 current = state.get("position", 0)
@@ -2234,12 +2251,12 @@ def _handle_jsonrpc_one(req, open_playlist):
                     if not tube_rpc_slots.acquire(blocking=False):
                         return err(-32100, "TubeHaus catalog busy")
                     try:
-                        cmd = tubehaus.play_queue(saved[0], to, kind=saved[1])
+                        cmd = resolve_tube_queue_block(queue_id, saved, to)
                     finally:
                         tube_rpc_slots.release()
                     if cmd is None:
                         return err(-32602, "Queue item unavailable")
-                    push_tv_cmd(dict(cmd, queueId=queue_id, continuation=True))
+                    push_tv_cmd(cmd)
                 else:
                     push_tv_cmd({"action": "tube_step", "position": to, "queueId": queue_id})
             else:
