@@ -727,6 +727,7 @@
             msg.textContent = reason;
     }
     function play(url) {
+        if (pending) cancel();
         playing = true;
         nowPlaying = playbackItem(rows[pos]);
         lastTime=0;lastLen=0;
@@ -835,6 +836,12 @@
         var ev = e || { keyCode: k, repeat: !!repeat, preventDefault: function () {} };
         if(ptLogin.key(ev))return;
         if(traktUI.key(ev))return;
+        if(!playing&&pending&&k===413){
+            ev.preventDefault();cancel();
+            if(remoteSearch)remoteSearch.autoplay=false;
+            draw();msg.textContent='Načítání zrušeno.';
+            return
+        }
         if(!playing&&!modal&&inCat&&i<0&&(k===405||k===70)&&repeat){ev.preventDefault();return;}
         if(!playing&&k===457&&!modal){ev.preventDefault();openAccount();return;}
         if(!playing&&!modal&&pending&&[37,38,39,40,406].indexOf(k)>=0){
@@ -1452,6 +1459,7 @@
                     try { localStorage.setItem('remoteTune', JSON.stringify(cmd)); } catch (e) {}
                     if (typeof trakt !== 'undefined' && trakt.stopRemote) trakt.stopRemote();
                     ptLogin.stop();
+                    cancel();
                     if (playing) stop();
                     location.replace('index.html#remote=1');
                     return;
