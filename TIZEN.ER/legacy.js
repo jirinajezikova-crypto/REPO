@@ -817,7 +817,7 @@
         if(!info || (info.isSeries && !info.episode))return;
         trakt.resolveMedia(info,function(resolved){
             if(id!==serial||!playing||!resolved)return;
-            if(resolved.traktType==='show'&&(!resolved.season||!resolved.episode))return;
+            if(resolved.traktType==='show'&&!trakt.hasEpisode(resolved))return;
             scrobbleMedia=resolved;
             trakt.scrobble('start',scrobbleMedia,currentPct());
             scrobbleBeat=w.setInterval(function(){
@@ -1669,7 +1669,7 @@
                     fromCat = true;
                     pendingResumePct = 0;
                     var isSer = !!cmd.isSeries;
-                    var hasEp = isSer && Number(cmd.episode) > 0;
+                    var hasEp = isSer && trakt.hasEpisode(cmd);
                     season = hasEp ? Number(cmd.season) || 0 : 1;
                     episode = hasEp ? Number(cmd.episode) : 1;
                     remoteSearch = {

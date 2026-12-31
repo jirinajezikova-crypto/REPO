@@ -728,7 +728,7 @@ function tickIptvScrobble(){
         snap.resolving = false;
         snap.resolved = true;
         if(!playing || iptvScrobble !== snap || !media) return;
-        if(media.traktType === 'show' && (!media.season || !media.episode)) return;
+        if(media.traktType === 'show' && !trakt.hasEpisode(media)) return;
         snap.media = media;
         var pct = Math.max(0, Math.min(100, (Date.now()/1000 - snap.progStart) / Math.max(1, snap.progStop - snap.progStart) * 100));
         trakt.scrobble('start', media, pct, function(ok){

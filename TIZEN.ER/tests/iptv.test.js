@@ -74,6 +74,24 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
     }};
 }
 
+test('IPTV scrobbles an explicitly identified season-zero special', () => {
+    const now = Date.now() / 1000;
+    const tv = boot('First', {cachedIds: ['First'], programs: () => [[now - 300, now + 3000, 'Series', 'S00E01']]});
+    const calls = [];
+    Object.assign(tv.ctx.trakt, {
+        isSignedIn: () => true,
+        parseTitle: () => ({title: 'Series', season: 0, episode: 1, isSeries: true}),
+        hasEpisode: info => info.season === 0 && info.episode === 1,
+        resolveMedia(info, done) { done({...info, traktType: 'show', traktIds: {trakt: 42}}); },
+        scrobble(action, media, _pct, done) { calls.push({action, season: media.season, episode: media.episode}); done(true); },
+    });
+    tv.ctx.tickIptvScrobble();
+    assert.ok(tv.ctx.iptvScrobble);
+    tv.ctx.iptvScrobble.startedAt -= 121000;
+    tv.ctx.tickIptvScrobble();
+    assert.deepEqual(calls, [{action: 'start', season: 0, episode: 1}]);
+});
+
 test('a tune handed off to IPTV.ER waits for the requested channel in the starting playlist', () => {
     const tv = boot('Target');
     assert.deepEqual(tv.opened, []);

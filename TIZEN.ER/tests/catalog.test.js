@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false} = {}) {
+function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false, traktMock = {}} = {}) {
     const nodes = new Map(), events = {}, requests = [], opened = [], audioSelections = [], subtitleSilence = [], transport = [];
     let remote, prepared, currentAudio = tracks[0];
     function Xhr() {
@@ -58,8 +58,10 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {},
     });
     if (remoteEnabled) {
-        scope.trakt = {isSignedIn: () => false, hasKeys: () => false, parseTitle: () => ({}),
-            startRemote(options) { remote = options; }, pushState() {}};
+        scope.trakt = Object.assign({isSignedIn: () => false, hasKeys: () => false, parseTitle: () => ({}),
+            hasEpisode: info => info.season != null && info.season !== '' && Number.isInteger(Number(info.season)) &&
+                Number(info.season) >= 0 && Number.isInteger(Number(info.episode)) && Number(info.episode) > 0,
+            startRemote(options) { remote = options; }, pushState() {}}, traktMock);
         scope.parseSearchResults = html => JSON.parse(html.slice(html.indexOf('\n') + 1));
         vm.runInContext(fs.readFileSync(require.resolve('../yatse.js'), 'utf8'), scope);
     }
@@ -125,6 +127,33 @@ function searchResult(request, rows, next = false) {
 function resultRow(episode) {
     return {title: 'Series S02E' + episode, href: '/episode-' + episode};
 }
+
+test('a Yatse special starts scrobbling the correct season-zero episode', () => {
+    const scrobbles = [];
+    const tv = openCatalog({remoteEnabled: true, traktMock: {
+        isSignedIn: () => true, getAuth: () => ({}),
+        resolveMedia(info, done) { done({...info, traktType: 'show', traktIds: {trakt: 42}}); },
+        scrobble(action, media) { scrobbles.push({action, season: media.season, episode: media.episode}); },
+    }});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 0, episode: 1,
+        traktIds: {trakt: 42}, allowAutoplay: true});
+    assert.match(tv.requests[0].url, /Series%20S00E01$/);
+    searchResult(tv.requests[0], [{title: 'Series S00E01', href: '/special'}]);
+    videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/special.mp4",label:"720p"});');
+    tv.prepared();
+    assert.equal(tv.remote.getState().item.season, 0);
+    assert.equal(tv.remote.getState().item.episode, 1);
+    assert.deepEqual(scrobbles, [{action: 'start', season: 0, episode: 1}]);
+});
+
+test('a Yatse episode without a season does not autoplay a guessed special', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, episode: 1, allowAutoplay: true});
+    assert.match(tv.requests[0].url, /\/hledej\/Series$/);
+    searchResult(tv.requests[0], [{title: 'Series S00E01', href: '/special'}]);
+    assert.equal(tv.requests.length, 1);
+    assert.deepEqual(tv.opened, []);
+});
 
 test('PLAY.ER looks on the next page for the exact episode before changing the search title', () => {
     const tv = openCatalog({remoteEnabled: true});

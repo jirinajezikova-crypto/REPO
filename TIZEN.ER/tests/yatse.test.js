@@ -53,6 +53,86 @@ test('a remake, sequel and trailer are not selected for the original movie', () 
     }
 });
 
+test('Trakt recognizes explicit season-zero specials without guessing missing episodes', () => {
+    const ctx = vm.createContext({localStorage: storage()});
+    loadScript('trakt.js', ctx);
+    for (const title of ['Series S00E01', 'Series 0x01']) {
+        const parsed = ctx.trakt.parseTitle(title);
+        assert.equal(parsed.isSeries, true, title);
+        assert.equal(parsed.season, 0);
+        assert.equal(parsed.episode, 1);
+    }
+    assert.equal(ctx.trakt.parseTitle('Series S02E01').isSeries, true);
+    assert.equal(ctx.trakt.parseTitle('A movie 2020').isSeries, false);
+    assert.equal(ctx.trakt.parseTitle('Series S00E00').isSeries, false);
+    let missing;
+    ctx.trakt.resolveMedia({title: 'Series', isSeries: true, episode: 1, traktIds: {trakt: 42}},
+        value => { missing = value; });
+    assert.equal(missing.season, null);
+});
+
+test('Trakt scrobbles season-zero episodes and rejects missing or invalid numbers', () => {
+    const localStorage = storage(), requests = [];
+    localStorage.setItem('traktAuth', JSON.stringify({access_token: 'fixture', created_at: Math.floor(Date.now() / 1000), expires_in: 86400}));
+    function Xhr() {
+        this.open = (method, url) => { this.method = method; this.url = url; };
+        this.setRequestHeader = () => {};
+        this.send = body => { this.body = body && JSON.parse(body); requests.push(this); };
+    }
+    const ctx = vm.createContext({localStorage, XMLHttpRequest: Xhr});
+    loadScript('trakt.js', ctx);
+    const special = {traktType: 'show', traktIds: {trakt: 42}, season: 0, episode: 1};
+    let result;
+    ctx.trakt.scrobble('start', special, 25, ok => { result = ok; });
+    assert.equal(requests.length, 1);
+    assert.match(requests[0].url, /\/scrobble\/start$/);
+    assert.equal(requests[0].body.episode.season, 0);
+    assert.equal(requests[0].body.episode.number, 1);
+    requests[0].status = 200;
+    requests[0].responseText = '{}';
+    requests[0].onload();
+    assert.equal(result, true);
+    ctx.trakt.scrobble('pause', {...special, season: '0', episode: '01'}, 25, () => {});
+    assert.equal(requests[1].body.episode.season, 0);
+    assert.equal(requests[1].body.episode.number, 1);
+    for (const bad of [undefined, null, '', -1, 'bad']) {
+        let accepted;
+        ctx.trakt.scrobble('pause', {...special, season: bad}, 25, ok => { accepted = ok; });
+        assert.equal(accepted, false, String(bad));
+    }
+    for (const bad of [undefined, null, 0, -1, 'bad']) {
+        let accepted;
+        ctx.trakt.scrobble('pause', {...special, episode: bad}, 25, ok => { accepted = ok; });
+        assert.equal(accepted, false, String(bad));
+    }
+    assert.equal(requests.length, 2);
+});
+
+test('Trakt show lookup and cache retain explicit special numbers without inventing a season', () => {
+    const requests = [];
+    function Xhr() {
+        this.open = (method, url) => { this.method = method; this.url = url; };
+        this.setRequestHeader = () => {};
+        this.send = () => requests.push(this);
+    }
+    const ctx = vm.createContext({localStorage: storage(), XMLHttpRequest: Xhr});
+    loadScript('trakt.js', ctx);
+    let found;
+    ctx.trakt.resolveMedia({title: 'Series', isSeries: true, season: 0, episode: 1}, result => { found = result; });
+    assert.match(requests[0].url, /\/search\/show\?query=Series/);
+    requests[0].status = 200;
+    requests[0].responseText = JSON.stringify([{type: 'show', score: 1, show: {title: 'Series', ids: {trakt: 42}}}]);
+    requests[0].onload();
+    assert.equal(found.traktType, 'show');
+    assert.equal(found.season, 0);
+    assert.equal(found.episode, 1);
+    let missing;
+    ctx.trakt.resolveMedia({title: 'Series', isSeries: true, episode: 1}, result => { missing = result; });
+    assert.equal(missing.season, null);
+    assert.equal(ctx.trakt.hasEpisode(missing), false);
+    assert.equal(requests.length, 1);
+});
+
 test('the shared bridge applies TV audio even when no media is playing', () => {
     let volume = 32, muted = false;
     const requests = [];

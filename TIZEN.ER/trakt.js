@@ -753,7 +753,19 @@ var trakt = (function () {
 .replace(/\s*\[[^\]]*\]\s*/g, ' ')
 .replace(/[\s–-]+$/g, '')
 .replace(/\s+/g, ' ').trim();
-return { title: s, year: year, season: season, episode: episode, isSeries: !!(season && episode) };
+return { title: s, year: year, season: season, episode: episode, isSeries: !!(epM && episode) };
+    }
+
+    function episodePart(value, min) {
+        if (typeof value === 'string') {
+            if (!/^\d+$/.test(value)) return false;
+        } else if (typeof value !== 'number') return false;
+        var number = Number(value);
+        return isFinite(number) && number >= min && Math.floor(number) === number;
+    }
+
+    function hasEpisode(media) {
+        return !!media && episodePart(media.season, 0) && episodePart(media.episode, 1);
     }
 
     var memResolve = {};
@@ -765,7 +777,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(se
                 traktIds: cleanIds(info.traktIds),
                       title: info.title || info.altTitle || '',
                       year: info.year ? parseInt(info.year, 10) || 0 : 0,
-                      season: info.season || 0,
+                      season: info.season == null ? null : info.season,
                       episode: info.episode || 0
             });
         }
@@ -782,7 +794,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(se
                 traktIds: hit.traktIds,
                 title: hit.title,
                 year: hit.year,
-                season: info.season || 0,
+                season: info.season == null ? null : info.season,
                 episode: info.episode || 0
             });
         }
@@ -822,7 +834,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(se
                 year: obj.year || 0
                 };
                 memResolve[cacheKey] = resolved;
-                resolved.season = info.season || 0;
+                resolved.season = info.season == null ? null : info.season;
                 resolved.episode = info.episode || 0;
                 cb(resolved);
             });
@@ -841,9 +853,9 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(se
         var pct = Math.max(0, Math.min(100, Math.round((Number(progress) || 0) * 10) / 10));
         var payload = { progress: pct };
         if (media.traktType === 'show') {
-            if (!media.season || !media.episode) { if (cb) cb(false); return; }
+            if (!hasEpisode(media)) { if (cb) cb(false); return; }
             payload.show = { ids: cleanIds(media.traktIds) };
-            payload.episode = { season: media.season, number: media.episode };
+            payload.episode = { season: Number(media.season), number: Number(media.episode) };
         } else {
             payload.movie = { ids: cleanIds(media.traktIds) };
         }
@@ -1266,6 +1278,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(se
             getCzTranslation: getCzTranslation,
             getShowNextEpisode: getShowNextEpisode,
             parseTitle: parseTitle,
+            hasEpisode: hasEpisode,
             resolveMedia: resolveMedia,
             scrobble: scrobble,
             startRemote: startRemote,
