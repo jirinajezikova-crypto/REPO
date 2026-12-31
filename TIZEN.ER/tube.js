@@ -361,6 +361,7 @@
         playing = true;
         paused = false;
         wantPause = pause;
+        trakt.pushState();
         show('browser', false);
         show('stage', true);
         if (cached) applyCastMetadata(cachedStream);
@@ -445,6 +446,7 @@
             clearPlayer();
             blockPending = true;
             var token = serial;
+            trakt.pushState();
             reveal();
             request = rpc('TubeHaus.GetQueueBlock', {queueId: queueId, position: target}, function (next) {
                 if (token !== serial) return;

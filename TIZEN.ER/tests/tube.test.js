@@ -26,7 +26,7 @@ test('music stays audio even when TubeHaus also returns video representations', 
 });
 
 function screen({paired = true, launch = null, deferSeek = false} = {}) {
-    const nodes = new Map(), requests = [], played = [], seeks = [], seekCallbacks = [], redirects = [], listeners = {}, timers = new Map();
+    const nodes = new Map(), requests = [], played = [], seeks = [], seekCallbacks = [], redirects = [], reports = [], listeners = {}, timers = new Map();
     let timerId = 0;
     function element() {
         return {style: {}, value: '', textContent: '', children: [], appendChild(child) { this.children.push(child); },
@@ -58,7 +58,7 @@ function screen({paired = true, launch = null, deferSeek = false} = {}) {
     const ctx = vm.createContext({
         document: d, window: {webapis: {avplay: av}},
         trakt: {getLanBase: () => 'http://epg.invalid:58082',
-            startRemote(opts) { remote = opts; }, stopRemote() {}, pushState() {}},
+            startRemote(opts) { remote = opts; }, stopRemote() {}, pushState() { if (remote) reports.push(remote.getState()); }},
         localStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value),
             removeItem: key => storage.delete(key)},
         location: {replace: url => redirects.push(url)}, XMLHttpRequest: Xhr,
@@ -67,7 +67,7 @@ function screen({paired = true, launch = null, deferSeek = false} = {}) {
     });
     load(ctx, 'tube-media.js');
     load(ctx, 'tube.js');
-    return {nodes, played, seeks, seekCallbacks, redirects, requests, remote, storage,
+    return {nodes, played, seeks, seekCallbacks, redirects, requests, remote, reports, storage,
         hide() { d.hidden = true; listeners.visibilitychange(); },
         complete() { playerListener.onstreamcompleted(); this.flush(0); },
         press(code) { listeners.keydown({keyCode: code, preventDefault() {}}); }, flush(delay) {
@@ -554,4 +554,49 @@ test('saving the same bridge keeps the receiver cursor; changing it resets the c
     tv.nodes.get('apply').onclick();
     tv.flush(80);
     assert.match(tv.requests.at(-1).x.url, /different\.invalid:58081.*\/cast\/wait\?since=-1&music=1$/);
+});
+
+
+test('Yatse receives loading state immediately between TubeHaus tracks and after a new selection', () => {
+    const tv = screen();
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 0});
+    assert.equal(tv.reports.at(-1).playing, false);
+    assert.equal(tv.reports.at(-1).item, null);
+    tv.respond({adaptiveFormats: [audio]});
+    assert.equal(tv.reports.at(-1).item.title, 'One');
+
+    tv.remote.onCmd({action: 'tube_step', delta: 1});
+    const pending = tv.requests.at(-1), late = pending.x.onload;
+    assert.equal(tv.reports.at(-1).playing, false);
+    assert.equal(tv.reports.at(-1).item, null);
+    assert.equal(tv.reports.at(-1).position, 1);
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+    const fresh = tv.requests.at(-1);
+    pending.x.status = 200;
+    pending.x.responseText = JSON.stringify({adaptiveFormats: [audio]});
+    late();
+    assert.equal(tv.reports.at(-1).mediaType, 'video');
+    assert.equal(tv.reports.at(-1).playing, false);
+    tv.respond({formatStreams: [progressive]}, fresh);
+    assert.equal(tv.reports.at(-1).item.title, 'One');
+    assert.equal(tv.reports.at(-1).playing, true);
+});
+
+test('Yatse is notified while a queue block loads and remains stopped after cancellation', () => {
+    const tv = screen();
+    const cmd = {action: 'tube_play', kind: 'music', queueId: 'q1', queueStart: 0, queueSize: 2,
+        position: 0, items: [items[0]]};
+    tv.remote.onCmd(cmd);
+    tv.respond({adaptiveFormats: [audio]});
+    assert.equal(tv.reports.at(-1).playing, true);
+    tv.remote.onCmd({action: 'tube_step', delta: 1});
+    const request = tv.requests.at(-1), delayed = request.x.onload;
+    assert.equal(tv.reports.at(-1).playing, false);
+    assert.equal(tv.reports.at(-1).item, null);
+    tv.press(413);
+    request.x.status = 200;
+    request.x.responseText = JSON.stringify({result: {...cmd, continuation: true, queueStart: 1, items: [items[1]]}});
+    delayed();
+    assert.equal(tv.reports.at(-1).playing, false);
+    assert.equal(tv.reports.at(-1).item, null);
 });

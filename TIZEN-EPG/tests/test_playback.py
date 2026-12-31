@@ -452,3 +452,29 @@ class PlaybackTest(unittest.TestCase):
                 bridge.update_tv_state(dict(base, playSession="tube-2", time=10))
                 self.assertEqual(rpc("Player.GetProperties", properties=["time"]),
                                  {"time": bridge.kodi_time_obj(10)})
+
+    def test_tube_loading_report_clears_previous_item_and_ignores_delayed_reports(self):
+        with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_order", {}),
+              patch.object(bridge, "tv_state_seen", None)):
+            def report(sequence, **state):
+                bridge.update_tv_state(dict(state, stateSession="tube-test", stateSeq=sequence))
+
+            def rpc(method):
+                return bridge.handle_jsonrpc_one({"id": 1, "method": method, "params": {}})["result"]
+
+            first = {"page": "tube", "playing": True, "mediaType": "audio", "playSession": "tube-first",
+                     "title": "First", "item": {"type": "song", "title": "First"}}
+            loading = {"page": "tube", "playing": False, "mediaType": "audio", "playSession": "",
+                       "title": "", "item": None}
+            second = {"page": "tube", "playing": True, "mediaType": "audio", "playSession": "tube-second",
+                      "title": "Second", "item": {"type": "song", "title": "Second"}}
+            report(1, **first)
+            self.assertEqual(rpc("Player.GetItem")["item"]["title"], "First")
+            report(2, **loading)
+            report(1, **first)
+            self.assertEqual(rpc("Player.GetActivePlayers"), [])
+            self.assertEqual(rpc("Player.GetItem")["item"]["type"], "unknown")
+            report(3, **second)
+            report(2, **loading)
+            self.assertEqual(rpc("Player.GetItem")["item"]["title"], "Second")
+            self.assertEqual(rpc("Player.GetActivePlayers")[0]["type"], "audio")
