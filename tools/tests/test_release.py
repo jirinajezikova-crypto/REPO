@@ -1,0 +1,67 @@
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from zipfile import ZipFile
+from xml.etree import ElementTree
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class ReleaseArchiveTest(unittest.TestCase):
+    def test_bundle_is_reproducible_and_keeps_existing_server_data(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+
+            def build(directory):
+                result = subprocess.run(
+                    [sys.executable, str(ROOT / "tools/build_release.py"), "--out-dir", str(directory)],
+                    cwd=ROOT, check=True, text=True, capture_output=True,
+                )
+                return Path(result.stdout.strip())
+
+            first = build(base / "first")
+            second = build(base / "second")
+            self.assertEqual(first.name, second.name)
+            self.assertEqual(first.read_bytes(), second.read_bytes())
+            version = ElementTree.parse(ROOT / "TIZEN.ER" / "config.xml").getroot().attrib["version"]
+            widget_name = f"TIZEN.ER-{version}-unsigned.wgt"
+
+            target = base / "installation"
+            server = target / "TIZEN-EPG"
+            (server / "DATA").mkdir(parents=True)
+            (server / ".env").write_text("LOCAL_SETTINGS=fixture\n")
+            (server / "DATA" / "existing.json").write_text('{"fixture":true}')
+            with ZipFile(first) as archive:
+                self.assertIsNone(archive.testzip())
+                names = archive.namelist()
+                self.assertEqual(set(names), {
+                    "README.md", "SHA256SUMS.txt", "app/BUILD.md",
+                    f"app/{widget_name}",
+                    "TIZEN-EPG/docker-compose.yml", "TIZEN-EPG/epg_server.py",
+                    "TIZEN-EPG/tubehaus.py", "TIZEN-EPG/YATSE.md", "TIZEN-EPG/TUBEHAUS.md",
+                })
+                for line in archive.read("SHA256SUMS.txt").decode().splitlines():
+                    digest, name = line.split("  ", 1)
+                    self.assertEqual(hashlib.sha256(archive.read(name)).hexdigest(), digest)
+                archive.extractall(target)
+
+            self.assertEqual((server / ".env").read_text(), "LOCAL_SETTINGS=fixture\n")
+            self.assertEqual((server / "DATA" / "existing.json").read_text(), '{"fixture":true}')
+            self.assertEqual((server / "tubehaus.py").read_bytes(), (ROOT / "TIZEN-EPG" / "tubehaus.py").read_bytes())
+            self.assertEqual((target / "app" / widget_name).read_bytes(),
+                             (ROOT / "packages" / widget_name).read_bytes())
+
+            env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=str(server))
+            subprocess.run([
+                sys.executable, "-c",
+                "import epg_server as e; "
+                "assert e.handle_jsonrpc_one({'method':'JSONRPC.Ping','id':1})['result']=='pong'",
+            ], cwd=target, env=env, check=True)
+
+
+if __name__ == "__main__":
+    unittest.main()
