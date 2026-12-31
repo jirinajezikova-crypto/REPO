@@ -20,7 +20,7 @@ class PVRGuideTest(unittest.TestCase):
         self.guide = {"Local.cz": [[600, 800, "Earlier"], [800, 900, "Gap before current"],
                                   [950, 1050, "Evening", "S02E01"], [1050, 1200, "Later"]]}
         for context in (patch.object(bridge, "load_lan_channels", return_value=self.channels),
-                        patch.object(bridge, "load_lan_epg", return_value=self.guide),
+                        patch.object(bridge, "load_lan_epg", side_effect=lambda: self.guide),
                         patch.object(bridge, "tv_cmds", []), patch.object(bridge.time, "time", return_value=1000)):
             self.enterContext(context)
 
@@ -50,15 +50,53 @@ class PVRGuideTest(unittest.TestCase):
 
         # The feed can replace both its expired rows and the playlist ordering between requests.
         released_id = listed[0]["broadcastid"]
-        del self.guide["Local.cz"][:2]
+        self.guide = {"Local.cz": self.guide["Local.cz"][2:]}
         self.channels.reverse()
         for index, channel in enumerate(self.channels, 1):
             channel["num"] = index
         self.assertEqual(rpc("Player.Open", item={"broadcastid": released_id})["result"], "OK")
         self.assertEqual(bridge.tv_cmds[-1]["key"], "Local.cz@SD")
-        self.guide["Local.cz"].pop(0)
+        self.guide = {"Local.cz": self.guide["Local.cz"][1:]}
         self.assertIn("error", rpc("Player.Open", item={"broadcastid": released_id}))
         self.assertEqual(len(bridge.tv_cmds), 1)
+
+    def test_broadcast_index_is_reused_and_refreshes_channel_and_guide_data(self):
+        with patch.object(bridge, "broadcast_id", wraps=bridge.broadcast_id) as identify:
+            original = self.channels[0]
+            current = self.guide["Local.cz"][2]
+            bid = bridge.broadcast_id(original, current)
+            self.assertEqual(rpc("PVR.GetBroadcastDetails", broadcastid=bid)["result"]["broadcastdetails"]["title"], "Evening")
+            identify.reset_mock()
+            self.channels[0] = dict(original, name="Renamed SD", num=50)
+            self.channels.reverse()
+            self.assertTrue(rpc("PVR.GetBroadcastIsPlayable", broadcastid=bid)["result"])
+            identify.assert_not_called()
+            channel, programme = bridge.find_lan_broadcast(bid)
+            self.assertEqual((channel["name"], channel["num"], programme), ("Renamed SD", 50, current))
+
+            # Removing a station or swapping in a new guide must invalidate old matches.
+            self.channels.pop()
+            self.assertIn("error", rpc("PVR.GetBroadcastDetails", broadcastid=bid))
+            self.channels.append(original)
+            self.guide = {"Local.cz": [[950, 1050, "Replacement"]]}
+            self.assertIn("error", rpc("PVR.GetBroadcastDetails", broadcastid=bid))
+            new_id = bridge.broadcast_id(original, self.guide["Local.cz"][0])
+            self.assertTrue(rpc("PVR.GetBroadcastIsPlayable", broadcastid=new_id)["result"])
+
+    def test_broadcast_index_does_not_resolve_a_collision(self):
+        duplicate = bridge.BROADCAST_ID_MIN
+        with patch.object(bridge, "broadcast_id", return_value=duplicate):
+            self.assertIn("error", rpc("PVR.GetBroadcastDetails", broadcastid=duplicate))
+            self.assertIn("error", rpc("Player.Open", item={"broadcastid": duplicate}))
+            self.assertEqual(bridge.tv_cmds, [])
+
+    def test_duplicate_station_assignments_do_not_select_an_arbitrary_stream(self):
+        channel = self.channels[0]
+        bid = bridge.broadcast_id(channel, self.guide["Local.cz"][2])
+        self.assertTrue(rpc("PVR.GetBroadcastIsPlayable", broadcastid=bid)["result"])
+        self.channels.append(dict(channel, url="https://tv.test/duplicate"))
+        self.assertIn("error", rpc("Player.Open", item={"broadcastid": bid}))
+        self.assertEqual(bridge.tv_cmds, [])
 
     def test_live_playback_uses_the_same_variant_programme_as_the_channel_list(self):
         self.guide["Local.cz@HD"] = [[980, 1040, "HD Now"], [1040, 1100, "HD Next"]]

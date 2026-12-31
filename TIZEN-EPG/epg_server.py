@@ -1980,6 +1980,7 @@ def fetch_channel_art(route):
 
 @lru_cache(maxsize=2)
 def read_lan_epg(path, fingerprint):
+    # Callers share this snapshot until the file is replaced; do not mutate it.
     with open(path, "r", encoding="utf-8") as stream:
         guide = json.load(stream)
     return guide if isinstance(guide, dict) else {}
@@ -2488,6 +2489,8 @@ def kodi_show_directory(show):
 
 # Keep new broadcast IDs outside the old channel-number/index range. Kodi IDs are signed 32-bit.
 BROADCAST_ID_MIN = 1 << 30
+broadcast_index_lock = threading.Lock()
+broadcast_index_snapshot = None
 
 
 def broadcast_id(channel, programme):
@@ -2495,18 +2498,33 @@ def broadcast_id(channel, programme):
 
 
 def find_lan_broadcast(bid):
+    global broadcast_index_snapshot
     if type(bid) is not int or not BROADCAST_ID_MIN <= bid < BROADCAST_ID_MIN * 2:
         return None
     guide = load_lan_epg()
-    match = None
+    if not guide:
+        return None
+    # Name and playlist order can change without affecting the broadcast IDs.
+    channels, assignments = {}, {}
     for channel in load_pvr_channels():
-        for programme in lan_channel_programmes(channel, guide):
-            if broadcast_id(channel, programme) != bid:
-                continue
-            if match is not None:
-                return None  # A collision must not select another station.
-            match = channel, programme
-    return match
+        ref = (channel["key"], channel.get("epg"), channel.get("id"), channel.get("base"))
+        channels[ref] = channel
+        assignments[ref] = assignments.get(ref, 0) + 1
+    with broadcast_index_lock:
+        cached = broadcast_index_snapshot
+        if cached is None or cached[0] is not guide or cached[1] != assignments:
+            index = {}
+            for ref, channel in channels.items():
+                for programme in lan_channel_programmes(channel, guide):
+                    identifier = broadcast_id(channel, programme)
+                    # A collision must not select another station.
+                    index[identifier] = None if assignments[ref] > 1 or identifier in index else (ref, programme)
+            cached = broadcast_index_snapshot = (guide, assignments, index)
+        match = cached[2].get(bid)
+    if match:
+        ref, programme = match
+        return channels[ref], programme
+    return None
 
 
 def make_broadcast(channel, p, now):
