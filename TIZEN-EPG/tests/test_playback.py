@@ -94,6 +94,13 @@ class PlaybackTest(unittest.TestCase):
             self.assertEqual(rpc("Player.GetActivePlayers"),
                              [{"playerid": 0, "playertype": "internal", "type": "audio"}])
 
+    def test_expired_tv_state_discards_the_tube_queue_identity(self):
+        with patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None):
+            bridge.update_tv_state({"page": "tube", "playing": False, "queueId": "q-test", "position": 1})
+            self.assertEqual(bridge.tv_state_snapshot()["queueId"], "q-test")
+            bridge.tv_state_seen = bridge.time.monotonic() - bridge.TV_STATE_TTL - 1
+            self.assertEqual(bridge.tv_state_snapshot()["queueId"], "")
+
     def test_music_and_video_info_labels_follow_playback_state(self):
         with patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None):
             bridge.update_tv_state({

@@ -1595,7 +1595,7 @@ def tv_state_snapshot():
     now = time.monotonic()
     if seen is not None and now - seen >= TV_STATE_TTL:
         snapshot.update(playing=False, paused=False, title="", show="", item=None, tracks={},
-                        channel="", channelKey="", time=0, duration=0, position=0, playSession="")
+                        channel="", channelKey="", time=0, duration=0, position=0, playSession="", queueId="")
     if (waiting and snapshot.get("playing") and snapshot.get("playSession") == waiting[0] and
             now - waiting[3] < PAUSE_COMMAND_TTL):
         snapshot["paused"] = waiting[2]
@@ -2769,7 +2769,7 @@ def _handle_jsonrpc_one(req, open_playlist):
             push_tv_cmd({"action": "tube_step", "delta": 1 if to == "next" else -1})
         elif state.get("page") == "tube" and type(to) is int and to >= 0:
             queue_id = state.get("queueId")
-            if queue_id and state.get("playing"):
+            if queue_id:
                 saved = saved_tube_queue(queue_id)
                 if not saved or not 0 <= to < len(saved[0]):
                     return err(-32602, "Invalid or expired queue position")

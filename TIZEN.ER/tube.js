@@ -460,6 +460,23 @@
         });
     }
 
+    function loadQueueBlock(target) {
+        if (!queueId || typeof target !== 'number' || !isFinite(target) || Math.floor(target) !== target ||
+            target < 0 || target >= queueSize) return;
+        clearPlayer();
+        blockPending = true;
+        var token = serial;
+        trakt.pushState();
+        reveal();
+        request = rpc('TubeHaus.GetQueueBlock', {queueId: queueId, position: target}, function (next) {
+            if (token !== serial) return;
+            request = null;
+            if (next && next.continuation === true && next.queueId === queueId &&
+                next.queueStart + next.position === target && playCommand(next, false, wantPause)) return;
+            stop('Další část fronty nelze načíst.');
+        });
+    }
+
     function step(delta, end) {
         if (blockPending) return;
         var newPosition = position + delta;
@@ -467,19 +484,9 @@
         var target = queueStart + newPosition;
         if (queueId && target >= 0 && target < queueSize) {
             if (end) wantPause = false;
-            clearPlayer();
-            blockPending = true;
-            var token = serial;
-            trakt.pushState();
-            reveal();
-            request = rpc('TubeHaus.GetQueueBlock', {queueId: queueId, position: target}, function (next) {
-                if (token !== serial) return;
-                request = null;
-                if (next && next.continuation === true && next.queueId === queueId &&
-                    next.queueStart + next.position === target && playCommand(next, false, wantPause)) return;
-                stop('Další část fronty nelze načíst.');
-            });
-        } else if (end) stop('Konec seznamu.', true);
+            return loadQueueBlock(target);
+        }
+        if (end) stop('Konec seznamu.', true);
     }
 
     function seek(seconds) {
@@ -739,6 +746,7 @@
                 if (cmd.queueId && cmd.queueId !== queueId) return;
                 var index = cmd.position - (cmd.queueId ? queueStart : 0);
                 if (queue[index]) return begin(index, 0, wantPause);
+                if (cmd.queueId) return loadQueueBlock(cmd.position);
                 return;
             }
             return step(cmd.delta, false);

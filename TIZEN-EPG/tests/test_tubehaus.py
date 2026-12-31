@@ -207,6 +207,26 @@ class TubeHausTest(unittest.TestCase):
             self.assertEqual(len(bridge.tv_cmds), count)
             self.assertEqual(self.rpc("TubeHaus.GetQueueBlock", queueId="expired", position=2)["error"]["code"], -32602)
 
+    def test_yatse_jumps_keep_queue_identity_while_tv_loads(self):
+        clip = tubehaus.path_for("video", "playlist", "clip-set", "abcdefghiv1")
+        feed = tubehaus.path_for("video", "feed", None, "abcdefghiv2")
+        with (patch.object(tubehaus, "MAX_QUEUE", 2),
+              patch.object(bridge, "tube_queue_sessions", {}),
+              patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "tv_state", {"page": "tube", "playing": False})):
+            self.rpc("Playlist.Add", playlistid=1, item=[{"file": clip}, {"file": feed}, {"file": clip}])
+            self.assertEqual(self.rpc("Player.Open", item={"playlistid": 1, "position": 0})["result"], "OK")
+            queue_id = bridge.tv_cmds[-1]["queueId"]
+            bridge.tv_state.update(queueId=queue_id, position=0)
+            self.assertEqual(self.rpc("Player.GoTo", playerid=1, to=1)["result"], "OK")
+            self.assertEqual(bridge.tv_cmds[-1]["queueId"], queue_id)
+            self.assertEqual(bridge.tv_cmds[-1]["position"], 1)
+            self.assertEqual(self.rpc("Player.GoTo", playerid=1, to=2)["result"], "OK")
+            command = bridge.tv_cmds[-1]
+            self.assertTrue(command["continuation"])
+            self.assertEqual((command["queueId"], command["queueStart"], command["position"]), (queue_id, 2, 0))
+            self.assertEqual(self.rpc("Player.GoTo", playerid=1, to=3)["error"]["code"], -32602)
+
     def test_unavailable_track_or_mixed_video_queue_does_not_start_wrong_items(self):
         clip = tubehaus.path_for("video", "playlist", "clip-set", "abcdefghiv1")
         missing = tubehaus.path_for("video", "feed", None, "abcdefghiv0")

@@ -253,6 +253,53 @@ test('Stop cancels a queue block requested by the remote at a block boundary', (
     assert.equal(tv.remote.getState().playing, false);
 });
 
+test('a scoped Yatse jump reloads its block when TV has already moved to another block', () => {
+    const tv = screen();
+    const cmd = {action: 'tube_play', kind: 'music', queueId: 'current', queueStart: 0,
+        queueSize: 1001, position: 0, items: [items[0]]};
+    tv.remote.onCmd(cmd);
+    tv.respond({adaptiveFormats: [audio]});
+    tv.press(19);
+    tv.remote.onCmd({...cmd, queueStart: 500, continuation: true, items: [items[1]]});
+    tv.respond({adaptiveFormats: [audio]});
+    tv.remote.onCmd({action: 'tube_step', queueId: 'current', position: 0});
+    const block = tv.requests.at(-1);
+    assert.equal(block.body.method, 'TubeHaus.GetQueueBlock');
+    assert.deepEqual(block.body.params, {queueId: 'current', position: 0});
+    tv.respond({result: {...cmd, continuation: true}}, block);
+    tv.respond({adaptiveFormats: [audio]});
+    assert.equal(tv.remote.getState().position, 0);
+    assert.equal(tv.remote.getState().item.title, 'One');
+    assert.equal(tv.remote.getState().paused, true);
+});
+
+test('a later scoped jump cancels a pending block and ignores its delayed response', () => {
+    const tv = screen();
+    const cmd = {action: 'tube_play', kind: 'video', queueId: 'current', queueStart: 500,
+        queueSize: 1001, position: 0, items: [items[0]]};
+    tv.remote.onCmd(cmd);
+    tv.respond({formatStreams: [progressive]});
+    tv.remote.onCmd({action: 'tube_step', queueId: 'current', position: 0});
+    const older = tv.requests.at(-1), delayed = older.x.onload;
+    tv.remote.onCmd({action: 'tube_step', queueId: 'current', position: 1000});
+    const newer = tv.requests.at(-1);
+    assert.notEqual(newer, older);
+    assert.equal(older.x.aborted, true);
+    assert.deepEqual(newer.body.params, {queueId: 'current', position: 1000});
+    older.x.status = 200;
+    older.x.responseText = JSON.stringify({result: {...cmd, queueStart: 0, continuation: true}});
+    delayed();
+    assert.equal(tv.remote.getState().playing, false);
+    tv.respond({result: {...cmd, queueStart: 1000, items: [items[1]], continuation: true}}, newer);
+    tv.respond({formatStreams: [progressive]});
+    assert.equal(tv.remote.getState().position, 1000);
+    assert.equal(tv.remote.getState().item.title, 'Two');
+    const requests = tv.requests.length;
+    tv.remote.onCmd({action: 'tube_step', queueId: 'old', position: 0});
+    tv.remote.onCmd({action: 'tube_step', queueId: 'current', position: 1001});
+    assert.equal(tv.requests.length, requests);
+});
+
 test('an unpaired TV prompts locally and never calls the bridge before saving its pairing', () => {
     const tv = screen({paired: false});
     tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 0});
