@@ -20,6 +20,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import zlib
 
+from concurrent.futures import Future
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import tubehaus
@@ -1632,15 +1633,20 @@ def build_kodi_library_items():
 
 kodi_catalog_lock = threading.Lock()
 kodi_catalogs = None
+kodi_catalog_inflight = {}
 CATALOG_TTL = 86400
 
 
-def get_kodi_catalogs():
+def load_kodi_catalogs_locked():
     global kodi_catalogs
+    if kodi_catalogs is None:
+        kodi_catalogs = read_json_file("kodi_catalogs.json", {})
+    return kodi_catalogs
+
+
+def get_kodi_catalogs():
     with kodi_catalog_lock:
-        if kodi_catalogs is None:
-            kodi_catalogs = read_json_file("kodi_catalogs.json", {})
-        return kodi_catalogs.copy()
+        return load_kodi_catalogs_locked().copy()
 
 
 def trakt_show_ids(raw):
@@ -1676,10 +1682,32 @@ def trakt_show_ids(raw):
 
 def fetch_kodi_catalog(show):
     key = str(show["tvshowid"])
-    cached = get_kodi_catalogs().get(key) or {}
-    now = time.time()
-    if cached and now - cached["at"] < cached.get("ttl", CATALOG_TTL):
-        return cached
+    with kodi_catalog_lock:
+        cached = load_kodi_catalogs_locked().get(key) or {}
+        now = time.time()
+        if cached and now - cached["at"] < cached.get("ttl", CATALOG_TTL):
+            return cached
+        pending = kodi_catalog_inflight.get(key)
+        leader = pending is None
+        if leader:
+            pending = kodi_catalog_inflight[key] = Future()
+
+    if not leader:
+        return pending.result()
+    try:
+        entry = refresh_kodi_catalog(show, key, cached, now)
+    except Exception as exc:
+        pending.set_exception(exc)
+        raise
+    else:
+        pending.set_result(entry)
+        return entry
+    finally:
+        with kodi_catalog_lock:
+            kodi_catalog_inflight.pop(key, None)
+
+
+def refresh_kodi_catalog(show, key, cached, now):
     raw = show["_raw"]
     ids = cached.get("ids") or trakt_show_ids(raw)
     tid = ids.get("trakt") or ids.get("slug")

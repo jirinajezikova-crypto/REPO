@@ -1,5 +1,7 @@
 import tempfile
+import threading
 import unittest
+from concurrent.futures import Future, ThreadPoolExecutor
 from unittest.mock import patch
 
 import epg_server as bridge
@@ -19,6 +21,7 @@ class LibraryTest(unittest.TestCase):
         for name, value in {
             "DATA_DIR": self.folder.name,
             "kodi_catalogs": None,
+            "kodi_catalog_inflight": {},
             "csfd_mem": {"charts": [[], [], [], []], "favs": []},
             "trakt_list_mem": {8: {"at": bridge.time.time(), "items": [self.show]}},
             "tv_cmds": [],
@@ -144,3 +147,41 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(page["limits"], {"start": 1, "end": 3, "total": 25})
         self.assertEqual([ep["episode"] for ep in page["episodes"]], [29, 28])
         self.api.assert_called_once()
+
+    def test_concurrent_views_share_catalog_refresh_while_other_shows_can_load(self):
+        entered, follower, release = threading.Event(), threading.Event(), threading.Event()
+        self.api.return_value = (200, [{"number": 2, "episodes": [{"number": 1}]}])
+        self.rpc("VideoLibrary.GetSeasons", tvshowid=10)
+        bridge.kodi_catalogs["10"]["at"] = 0
+        bridge.trakt_list_mem[8]["items"].append(dict(self.show, traktIds={"trakt": 20}, n="Jiný seriál"))
+        self.api.reset_mock()
+
+        class ObservableFuture(Future):
+            def result(self, timeout=None):
+                follower.set()
+                return super().result(timeout)
+
+        def provider(path, **kwargs):
+            if path.startswith("/shows/10/"):
+                if entered.is_set():
+                    follower.set()
+                entered.set()
+                if not release.wait(4):
+                    raise TimeoutError("catalog fixture was not released")
+                return 503, None
+            return 200, [{"number": 1, "episodes": [{"number": 1, "title": "Other"}]}]
+
+        self.api.side_effect = provider
+        with patch.object(bridge, "Future", ObservableFuture), ThreadPoolExecutor(max_workers=3) as workers:
+            seasons = workers.submit(self.rpc, "VideoLibrary.GetSeasons", tvshowid=10)
+            try:
+                self.assertTrue(entered.wait(2))
+                episode_page = workers.submit(self.rpc, "VideoLibrary.GetEpisodes", tvshowid=10, season=2)
+                self.assertTrue(follower.wait(2))
+                other = workers.submit(self.rpc, "VideoLibrary.GetEpisodes", tvshowid=20)
+                self.assertEqual(other.result(timeout=2)["episodes"][0]["title"], "Other")
+            finally:
+                release.set()
+            self.assertEqual(seasons.result(timeout=2)["seasons"][0]["episode"], 1)
+            self.assertEqual(episode_page.result(timeout=2)["episodes"][0]["episode"], 1)
+        self.assertEqual(sum(call.args[0].startswith("/shows/10/") for call in self.api.call_args_list), 1)
