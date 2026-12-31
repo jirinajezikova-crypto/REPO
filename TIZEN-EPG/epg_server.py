@@ -3210,11 +3210,14 @@ def _handle_jsonrpc_one(req, open_playlist):
             files = tubehaus.directory(dpath, kodi_image_uri, compact=params.get("tizenCompact") is True)
         elif dpath == "tizen://dir/iptv-nova":
             if state.get("novaEnabled") is True:
+                pvr_nova = {c["tuneKey"]: c for c in load_pvr_channels() if c.get("tuneSource") == "nova"}
                 for c in load_nova_channels():
-                    artwork = kodi_image_uri(c["logo"])
+                    associated = pvr_nova.get(c["key"])
+                    artwork = (kodi_channel_art(associated) if associated else
+                               kodi_image_uri(c["logo"]) or kodi_iptv_fallback_art({"channelArtGroup": c.get("group") or ""}))
                     files.append({"file": "tizen://nova/" + urllib.parse.quote(c["key"], safe=""),
                                   "filetype": "file", "label": c["name"], "title": c["name"],
-                                  "thumbnail": artwork, "art": {"thumb": artwork} if artwork else {},
+                                  "thumbnail": artwork, "art": {"thumb": artwork, "icon": artwork},
                                   "type": "channel"})
         elif dpath == "tizen://dir/iptv":
             for c in load_lan_channels():

@@ -95,7 +95,8 @@ class PlaylistRefreshTest(unittest.TestCase):
 class NovaYatseTest(unittest.TestCase):
     def test_nova_is_visible_only_when_tv_enables_it_and_tuning_keeps_source(self):
         from urllib.parse import quote
-        with (patch.object(bridge, 'tv_state', {}), patch.object(bridge, 'tv_state_seen', None),
+        with (tempfile.TemporaryDirectory() as folder, patch.object(bridge, 'DATA_DIR', folder),
+              patch.object(bridge, 'tv_state', {}), patch.object(bridge, 'tv_state_seen', None),
               patch.object(bridge, 'tv_cmds', []),
               patch.object(bridge, 'load_nova_channels', return_value=bridge.parse_m3u(stations('First').decode()))):
             directory = 'tizen://dir/iptv-nova'
@@ -143,6 +144,11 @@ class NovaYatseTest(unittest.TestCase):
                 bridge.update_tv_state({'page': 'iptv', 'playing': True, 'novaEnabled': True,
                                         'channelKey': 'First.cz@SD', 'channelSource': 'nova'})
                 self.assertEqual(rpc('Player.GetItem')['result']['item']['id'], nova_id)
+                nova_file, = rpc('Files.GetDirectory', directory='tizen://dir/iptv-nova')['result']['files']
+                self.assertEqual(nova_file['thumbnail'], rows[2]['icon'])
+                self.assertEqual(nova_file['art']['thumb'], rpc('Player.GetItem')['result']['item']['thumbnail'])
+                self.assertNotEqual(nova_file['thumbnail'], rows[0]['icon'])
+
                 self.assertEqual(rpc('PVR.GetBroadcasts', channelid=nova_id)['result']['broadcasts'][0]['title'], 'Now')
                 image = bridge.CHANNEL_ART.fullmatch(bridge.decode_kodi_image_path(rows[2]['icon']))
                 self.assertTrue(bridge.fetch_channel_art(image)[0])
