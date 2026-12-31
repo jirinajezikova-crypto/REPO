@@ -8,7 +8,7 @@ var names=lanPl?['Vše CZ (LAN)','Čeština','Slovenština','Česko','Slovensko'
 var novaEnabled=!load('iptv.nova.disabled',false);
 var source=load('source',urls[0]),cached=load('cache',null),favorites=load('iptv.fav',[]),all=[],groups=[],group=0,rows=[],pos=0,playing=false,dialog=$('#dialog'),menu='',request=null,refresh='',playlistRetry=0,nt,ot,jump='',jt;
 var iptvScrobbleEnabled=load('iptvScrobble',true);
-var pendingTune='',playlistMaxAge=21600000;
+var pendingTune='',sourceFallback=false,requestUrl='',playlistMaxAge=21600000;
 var channelStep=-1,channelStepTimer=0,channelsByGroup=Object.create(null);
 var labels={General:'Všeobecné',Movies:'Filmy',Kids:'Dětské',Documentary:'Dokumenty',Music:'Hudba',News:'Zprávy',Sports:'Sport',Travel:'Cestování',Undefined:'Ostatní',Cooking:'Vaření',Entertainment:'Zábava',Religious:'Náboženství',Legislative:'Politika',Outdoor:'Příroda'};
 function parse(s){
@@ -140,9 +140,9 @@ function select(g,key){
     group=(g+groups.length)%groups.length;rows=!group?all:group===1?all.filter(fav):channelsByGroup[groups[group]];pos=0;
     if(key)rows.some(function(v,i){if(v.key===key){pos=i;return true}return false});draw()
 }
-function apply(a,url){
+function apply(a,url,fallback){
     var keep=source===url,old=keep&&current()?current().key:load('last',''),cat=keep?groups[group]:null;
-    source=url;all=a;groups=['Vše','★ Oblíbené'];channelsByGroup=Object.create(null);
+    source=url;sourceFallback=fallback===true;all=a;groups=['Vše','★ Oblíbené'];channelsByGroup=Object.create(null);
     a.forEach(function(v){
         var groupRows=channelsByGroup[v.g];
         if(!groupRows){
@@ -158,7 +158,7 @@ function apply(a,url){
 function hasChannel(list,key){return list.some(function(v){return v.key===key})}
 function tuneKnown(key,next){
     if(menu)closeMenu(true);
-    if(next){deferred=null;save('source',next[1]);apply(next[0],next[1])}
+    if(next){deferred=null;save('source',next[1]);apply(next[0],next[1],next[2])}
     select(0,key);play()
 }
 function tuneRemote(key,requestedSource){
@@ -176,15 +176,15 @@ function tuneRemote(key,requestedSource){
     }
     if(requestedSource==='lan'){
         if(!lanPl)return notice('Serverový playlist není nastaven.');
-        if(source===lanPl&&hasChannel(all,key)){
+        if(source===lanPl&&!sourceFallback&&hasChannel(all,key)){
             cancelListRequest();if(deferred&&deferred[1]!==lanPl)deferred=null;
             tuneKnown(key);return
         }
-        if(deferred&&deferred[1]===lanPl&&hasChannel(deferred[0],key)){tuneKnown(key,deferred);return}
+        if(deferred&&deferred[1]===lanPl&&!deferred[2]&&hasChannel(deferred[0],key)){tuneKnown(key,deferred);return}
         var cachedList=cached&&cached.url===lanPl&&typeof cached.s==='string'?parse(cached.s):[];
         if(hasChannel(cachedList,key)){cancelListRequest();tuneKnown(key,[cachedList,lanPl]);return}
         pendingTune=key;notice('Hledám stanici v playlistu…');
-        fetchList(lanPl,false);return
+        if(!request||requestUrl!==lanPl)fetchList(lanPl,false);return
     }
     if(deferred&&hasChannel(deferred[0],key)){
         tuneKnown(key,deferred);return
@@ -218,7 +218,7 @@ function fetchList(url,manual){
     }
     if(manual)pendingTune='';
     cancelListRequest();
-    var x=request=new XMLHttpRequest();refresh='Načítám seznam';statusBar();
+    var x=request=new XMLHttpRequest();requestUrl=url;refresh='Načítám seznam';statusBar();
     function fail(){if(request!==x)return;x.onload=x.onerror=x.ontimeout=null;request=null;pendingTune='';playlistRetry=Date.now()+300000;refresh='Uložený seznam';statusBar();notice('Playlist se nepodařilo načíst. '+(x.status?'HTTP '+x.status:'Zkontroluj připojení nebo HTTPS.'))}
     x.onerror=x.ontimeout=fail;x.onload=function(){
         if(x!==request)return;x.onload=x.onerror=x.ontimeout=null;if(x.status!==200||x.responseText.length>6000000||/#EXT-X-(TARGETDURATION|STREAM-INF)/.test(x.responseText))return fail();
@@ -237,7 +237,7 @@ function fetchList(url,manual){
         try{x.open('GET',url,true);x.timeout=20000;x.send()}catch(e){fail()}
 }
 var deferred=null;
-function flush(){if(deferred&&!menu&&!playing){apply(deferred[0],deferred[1]);deferred=null}}
+function flush(){if(deferred&&!menu&&!playing){apply(deferred[0],deferred[1],deferred[2]);deferred=null}}
 function closeMenu(holdPlaylist){
     dialog.style.display='none';dialog.innerHTML='';
     $('#epg').style.display='none';$('#epg').innerHTML='';epgView=null;
@@ -258,7 +258,7 @@ function sources(){
             closeMenu(true);
             var fallback=parse(builtin);
             save('source',urls[0]);
-            if(playing)deferred=[fallback,urls[0]];else apply(fallback,urls[0]);
+            if(playing)deferred=[fallback,urls[0],true];else apply(fallback,urls[0],true);
             fetchList(urls[0],true);return
         }
         sources()
@@ -1049,7 +1049,7 @@ if(source==='builtin:nova'&&novaEnabled)initialList=parse(novaPlaylist);
 else if(cached&&cached.url===source&&!initialList.length)cached=null;
 var refreshOnOpen=source!=='builtin:nova'&&(!initialList.length||!playlistIsFresh(source));
 refresh='Uložený seznam';
-if(initialList.length)apply(initialList,source);else apply(parse(builtin),urls[0]);
+if(initialList.length)apply(initialList,source);else apply(parse(builtin),urls[0],true);
 initialList=null;
 $('#brandSwitch').onclick=function(){openPlayer('')};
 var savedTV=load('tvBookmark',null);
@@ -1080,7 +1080,7 @@ if(typeof trakt!=='undefined'&&trakt.startRemote){
                       channel:(v&&v.name)||'',
                       channelKey:(v&&v.key)||'',
                       channelArtGroup:(v&&v.artGroup)||'',
-                      channelSource:source==='builtin:nova'?'nova':source===lanPl?'':'external'
+                      channelSource:source==='builtin:nova'?'nova':source===lanPl&&!sourceFallback?'':'external'
             };
         },
         onCmd:function(cmd){

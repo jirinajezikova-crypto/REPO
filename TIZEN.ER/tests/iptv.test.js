@@ -739,3 +739,19 @@ test('a custom playlist reports its own source even when a station ID could matc
     assert.equal(state.channelSource, 'external');
     assert.equal(state.channelArtGroup, 'Sports');
 });
+
+test('Yatse waits for the LAN stream when the offline fallback has the same station ID', () => {
+    const tv = boot('First');
+    tv.prepared[0].ready();
+    assert.equal(tv.remote.getState().channelSource, 'external');
+    const pending = tv.requests[0];
+    tv.remote.onCmd({action: 'tune', source: 'lan', key: 'First'});
+    assert.deepEqual(tv.opened, ['https://stream.invalid/First.m3u8']);
+    assert.equal(pending.aborted, undefined);
+    assert.equal(tv.requests.length, 1);
+    pending.status = 200;
+    pending.responseText = playlist('First').replace('stream.invalid', 'lan-stream.invalid');
+    pending.onload();
+    assert.equal(tv.opened.at(-1), 'https://lan-stream.invalid/First.m3u8');
+    assert.equal(tv.remote.getState().channelSource, '');
+});
