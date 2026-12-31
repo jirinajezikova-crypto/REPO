@@ -2225,7 +2225,10 @@ def _handle_jsonrpc_one(req, open_playlist):
             result["label"] = result["title"]
             year = str(item.get("year") or "")
             result["year"] = int(year) if year.isdigit() else 0
-            poster = kodi_image_uri(item.get("poster") or csfd_poster_for_title(item.get("showtitle") or title, year=year))
+            poster_url = item.get("poster")
+            if not poster_url and state.get("page") != "tube":
+                poster_url = csfd_poster_for_title(item.get("showtitle") or title, year=year)
+            poster = kodi_image_uri(poster_url)
             thumb = kodi_image_uri(item.get("thumb"))
             fanart = kodi_image_uri(item.get("fanart")) or poster or thumb
             result.update(thumbnail=poster or thumb, fanart=fanart,

@@ -325,6 +325,14 @@
         reportCast(false);
     }
 
+    function tubeThumbnail(id) {
+        return 'https://i.ytimg.com/vi/' + id + '/mqdefault.jpg';
+    }
+
+    function streamLabel(value) {
+        return typeof value === 'string' ? value.trim().slice(0, 200) : '';
+    }
+
     function begin(index, start, pause, refreshStream) {
         clearPlayer();
         var row = queue[index], base = tubeMedia.bridgeBase(cfg.address, cfg.code);
@@ -340,11 +348,22 @@
         wantPause = pause;
         show('browser', false);
         show('stage', true);
-        put('title', row.title);
-        put('artist', row.artist);
-        el('cover').src = 'https://i.ytimg.com/vi/' + row.id + '/mqdefault.jpg';
+        if (cached) applyCastMetadata(cachedStream);
+        else {
+            put('title', row.title);
+            put('artist', row.artist);
+        }
+        el('cover').src = tubeThumbnail(row.id);
         show('cover', true);
         reveal();
+        function applyCastMetadata(meta) {
+            if (castPlaying) {
+                row.title = meta.title || row.title;
+                row.artist = meta.artist || row.artist;
+            }
+            put('title', row.title);
+            put('artist', row.artist);
+        }
         function fail(status) {
             if (token !== serial) return;
             cachedStream = null;
@@ -393,12 +412,10 @@
             if (!format && status === 200 && playbackKind === 'music' && position + 1 < queue.length)
                 return begin(position + 1, 0, wantPause);
             if (!format) return fail(status);
-            if (castPlaying && typeof info.title === 'string' && info.title) {
-                row.title = info.title.slice(0, 200);
-                put('title', row.title);
-            }
             var length = Number(info.lengthSeconds) || duration;
-            cachedStream = {id: row.id, kind: playbackKind, at: Date.now(), format: format, length: length};
+            cachedStream = {id: row.id, kind: playbackKind, at: Date.now(), format: format, length: length,
+                title: streamLabel(info.title), artist: streamLabel(info.author)};
+            applyCastMetadata(cachedStream);
             openStream(format, length);
         });
     }
@@ -695,7 +712,7 @@
     trakt.startRemote({syncTrakt: false, onCmd: onCommand, getState: function () {
         var row = queue[position], item = ready && row ? {
             type: playbackKind === 'music' ? 'song' : 'musicvideo', id: row.libraryId || 0, title: row.title,
-            artist: row.artist ? [row.artist] : [], thumb: row.thumb || '', duration: duration
+            artist: row.artist ? [row.artist] : [], thumb: row.thumb || tubeThumbnail(row.id), duration: duration
         } : null;
         return {page: 'tube', mediaType: (playing ? playbackKind : kind) === 'music' ? 'audio' : 'video', playing: ready && playing,
             paused: paused, time: Math.round(currentTime()), position: position < 0 ? position : position + queueStart,

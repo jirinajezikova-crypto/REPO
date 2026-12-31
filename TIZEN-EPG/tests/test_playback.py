@@ -117,3 +117,16 @@ class PlaybackTest(unittest.TestCase):
             self.assertEqual(result["VideoPlayer.Cover"], bridge.kodi_image_uri("https://example.com/poster.jpg"))
             bridge.tv_state_seen = bridge.time.monotonic() - bridge.TV_STATE_TTL - 1
             self.assertEqual(get()["VideoPlayer.Cover"], "")
+
+    def test_tubehaus_current_clip_uses_its_own_thumbnail(self):
+        thumb = "https://i.ytimg.com/vi/abcdefghi01/mqdefault.jpg"
+        with patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None), \
+                patch.object(bridge, "csfd_poster_for_title", return_value="https://example.com/unrelated.jpg") as lookup:
+            bridge.update_tv_state({"page": "tube", "mediaType": "video", "playing": True, "title": "Phone clip",
+                                    "item": {"title": "Phone clip", "type": "musicvideo", "thumb": thumb}})
+            reply = bridge.handle_jsonrpc_one({"id": 1, "method": "Player.GetItem", "params": {"playerid": 1}})
+            playing = reply["result"]["item"]
+            self.assertEqual(playing["label"], "Phone clip")
+            self.assertEqual(playing["thumbnail"], bridge.kodi_image_uri(thumb))
+            self.assertEqual(playing["art"]["fanart"], playing["thumbnail"])
+            lookup.assert_not_called()

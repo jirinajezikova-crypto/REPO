@@ -383,3 +383,22 @@ test('playback panel keeps the clip title visible while loading and reopens on I
     assert.equal(tv.nodes.get('hud').style.display, 'block');
     assert.equal(tv.nodes.get('hudStatus').textContent, 'Videoklip · Pozastaveno');
 });
+
+test('Android cast metadata and artwork survive replay from the stream cache', () => {
+    const tv = screen();
+    const sendClip = seq => {
+        tv.flush(80);
+        const poll = tv.requests.findLast(req => req.x.url.includes('/cast/wait?'));
+        tv.respond({seq, cmds: [{cmd: {type: 'play', id: items[0].id}}]}, poll);
+    };
+    sendClip(1);
+    tv.respond({title: 'Phone clip', author: 'Channel One', formatStreams: [progressive], lengthSeconds: '180'});
+    const first = tv.remote.getState().item;
+    assert.equal(first.thumb, 'https://i.ytimg.com/vi/abcdefghi01/mqdefault.jpg');
+    assert.deepEqual(Array.from(first.artist), ['Channel One']);
+    sendClip(2);
+    const replay = tv.remote.getState().item;
+    assert.deepEqual(replay, first);
+    assert.equal(tv.nodes.get('now').textContent, 'Phone clip');
+    assert.equal(tv.requests.filter(req => req.x.url.includes('/api/v1/videos/')).length, 1);
+});
