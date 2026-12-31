@@ -5,6 +5,7 @@ function time(t){var d=new Date(t*1000);return ('0'+d.getHours()).slice(-2)+':'+
 var root='https://iptv-org.github.io/iptv/',lanPl=(typeof LAN_EPG_BASE==='string'&&LAN_EPG_BASE?LAN_EPG_BASE+'/ces.m3u':'');
 var urls=lanPl?[lanPl,root+'languages/ces.m3u',root+'languages/slk.m3u',root+'countries/cz.m3u',root+'countries/sk.m3u']:[root+'languages/ces.m3u',root+'languages/slk.m3u',root+'countries/cz.m3u',root+'countries/sk.m3u'];
 var names=lanPl?['Vše CZ (LAN)','Čeština','Slovenština','Česko','Slovensko']:['Čeština','Slovenština','Česko','Slovensko'];
+var novaEnabled=!load('iptv.nova.disabled',false);
 var source=load('source',urls[0]),cached=load('cache',null),favorites=load('iptv.fav',[]),all=[],groups=[],group=0,rows=[],pos=0,playing=false,dialog=$('#dialog'),menu='',request=null,refresh='',playlistRetry=0,nt,ot,jump='',jt;
 var iptvScrobbleEnabled=load('iptvScrobble',true);
 var pendingTune='',playlistMaxAge=21600000;
@@ -161,13 +162,21 @@ function tuneRemote(key){
     if(hasChannel(all,key)){tuneKnown(key);return}
     pendingTune=key;
     notice('Hledám stanici v playlistu…');
-    if(!request)fetchList(source,false)
+    if(!request&&source!=='builtin:nova')fetchList(source,false);
+    else if(!request){pendingTune='';notice('Stanice není ve vybraném playlistu.')}
 }
 function playlistIsFresh(){
     var checked=Number(load('playlistChecked',0)),age=Date.now()-checked;
     return checked>0&&age>=0&&age<playlistMaxAge
 }
 function fetchList(url,manual){
+    if(url==='builtin:nova'){
+        if(!novaEnabled)return;
+        pendingTune='';source=url;save('source',url);
+        refresh='Místní seznam';apply(parse(novaPlaylist),url);
+        if(manual)notice('Playlist NOVA TV načten');
+        return
+    }
     if(manual)pendingTune='';
     if(request){request.onload=request.onerror=request.ontimeout=null;try{request.abort()}catch(e){}}
     var x=request=new XMLHttpRequest();refresh='Načítám seznam';statusBar();
@@ -198,6 +207,12 @@ function closeMenu(holdPlaylist){
 }
 function sources(){
     menu='sources';dialog.innerHTML='';dialog.style.display='block';node(dialog,'h2','Nastavení a playlisty');
+    if(novaEnabled)node(dialog,'button','NOVA TV'+(source==='builtin:nova'?'   ✓':'')).onclick=function(){closeMenu();fetchList('builtin:nova',true)};
+    node(dialog,'button','NOVA TV seznam: '+(novaEnabled?'Zapnuto':'Vypnuto')).onclick=function(){
+        novaEnabled=!novaEnabled;save('iptv.nova.disabled',!novaEnabled);
+        if(!novaEnabled&&source==='builtin:nova'){closeMenu();apply(parse(builtin),urls[0]);fetchList(urls[0],true);return}
+        sources()
+    };
     names.forEach(function(n,i){var b=node(dialog,'button',n+(source===urls[i]?'   ✓':''));b.onclick=function(){closeMenu();fetchList(urls[i],true)}});
     node(dialog,'button','Obnovit playlist a program').onclick=function(){closeMenu();fetchList(source,true);updateGuide(true)};
     var trLabel='Trakt.tv scrobbling v IPTV: '+(iptvScrobbleEnabled?'Zapnuto':'Vypnuto');
@@ -914,8 +929,10 @@ function handleKey(k, repeat, e){
 document.addEventListener('keydown',function(e){handleKey(e.keyCode,e.repeat,e)});
 ['ChannelUp','ChannelDown','ColorF0Red','ColorF1Green','ColorF2Yellow','ColorF3Blue','Guide','Info','MediaStop','MediaPlay','MediaRewind','MediaFastForward','0','1','2','3','4','5','6','7','8','9'].forEach(function(k){try{window.tizen.tvinputdevice.registerKey(k)}catch(e){}});
 document.addEventListener('visibilitychange',function(){if(document.hidden&&playing)stop()});
+if(source==='builtin:nova'&&!novaEnabled){source=urls[0];save('source',source)}
 var initial=source,initialList=cached&&cached.url===source&&typeof cached.s==='string'?parse(cached.s):[];
-var refreshOnOpen=!initialList.length||!playlistIsFresh();
+if(source==='builtin:nova'&&novaEnabled)initialList=parse(novaPlaylist);
+var refreshOnOpen=source!=='builtin:nova'&&(!initialList.length||!playlistIsFresh());
 refresh='Uložený seznam';
 if(initialList.length)apply(initialList,source);else apply(parse(builtin),urls[0]);
 initialList=null;
@@ -968,7 +985,7 @@ setInterval(function(){
     if(menu==='guide')renderEpg(true);
     if(playing)tickIptvScrobble();
     if(!playing&&!menu&&!request){
-        if(!playlistIsFresh()&&Date.now()>=playlistRetry)fetchList(source,false);
+        if(source!=='builtin:nova'&&!playlistIsFresh()&&Date.now()>=playlistRetry)fetchList(source,false);
         else updateGuide(false);
     }
 },30000);

@@ -51,7 +51,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         window: {webapis: {avplay}}, location: {hash: key ? '#remote=1' : ''},
         LAN_EPG_BASE: 'http://epg.invalid', builtin: playlist('First'),
         load: (k, fallback) => stored[k] || fallback, save: (k, value) => { stored[k] = value; },
-        epgStatus: '', mapping: {}, epgPrograms: programs, updateGuide() {},
+        epgStatus: '', mapping: {}, epgPrograms: programs, updateGuide() {}, novaPlaylist: playlist('Nova'),
         iptvStationArt: {'DisneyJunior.cz': 'iptv-art/stations/DisneyJunior.cz.png'},
         XMLHttpRequest: XHR,
         setTimeout(fn, delay) { timers.set(++timerId, {fn, at: now + delay}); return timerId; },
@@ -59,7 +59,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         trakt: {syncLocalCsfd() {}, isSignedIn() { return false; }, pushState() { reports++; }, startRemote(options) { remote = options; }},
     });
     vm.runInContext(fs.readFileSync(require.resolve('../tv.js'), 'utf8'), ctx);
-    return {opened, prepared, played, htmlPlayed, listeners, requests, nodes, remote, reports: () => reports,
+    return {ctx, opened, prepared, played, htmlPlayed, listeners, requests, nodes, remote, reports: () => reports,
         press: keyCode => handlers.keydown({keyCode, preventDefault() {}}), flush(delay) {
         now += delay;
         for (const [id, timer] of [...timers].sort(([, a], [, b]) => a.at - b.at)) {
@@ -370,4 +370,15 @@ test('the web fallback can reconnect once after reaching playback', () => {
     tv.flush(20000);
     assert.deepEqual(tv.htmlPlayed, [url, url], 'a second outage does not loop');
     assert.equal(tv.remote.getState().playing, false);
+});
+
+
+test('bundled NOVA list is selectable locally and disabling it is saved', () => {
+    const tv = boot(null, {cachedIds: ['First']});
+    tv.ctx.fetchList('builtin:nova', true);
+    assert.equal(tv.nodes.get('#list').children[0].children.at(-1).nodeValue, 'Nova');
+    assert.equal(tv.requests.length, 0);
+    tv.ctx.novaEnabled = false;
+    tv.ctx.fetchList('builtin:nova', true);
+    assert.equal(tv.requests.length, 0);
 });
