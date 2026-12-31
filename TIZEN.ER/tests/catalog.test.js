@@ -5,7 +5,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false} = {}) {
-    const nodes = new Map(), events = {}, requests = [], opened = [], audioSelections = [];
+    const nodes = new Map(), events = {}, requests = [], opened = [], audioSelections = [], subtitleSilence = [];
     let remote, prepared, currentAudio = tracks[0];
     function Xhr() {
         this.open = (_method, url) => { this.url = url; };
@@ -43,10 +43,11 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
             prepareAsync(done) { prepared = done; },
             getCurrentStreamInfo() { return currentAudio ? [currentAudio] : []; },
             getTotalTrackInfo() { return tracks; },
+            setSilentSubtitle(silent) { subtitleSilence.push(silent); },
             setSelectTrack(type, index) {
                 audioSelections.push([type, index]);
                 if (trackFails) throw Error('Track selection not supported');
-                currentAudio = tracks.find(track => track.type === type && track.index === index);
+                if (type === 'AUDIO') currentAudio = tracks.find(track => track.type === type && track.index === index);
             },
         }}},
         XMLHttpRequest: Xhr, signedIn: false,
@@ -61,7 +62,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         vm.runInContext(fs.readFileSync(require.resolve('../yatse.js'), 'utf8'), scope);
     }
     vm.runInContext(fs.readFileSync(require.resolve('../legacy.js'), 'utf8'), scope);
-    return {nodes, document, requests, opened, remote, audioSelections, prepared() { prepared(); }, key(code) { events.keydown({keyCode: code, preventDefault() {}}); }};
+    return {nodes, document, requests, opened, remote, audioSelections, subtitleSilence, prepared() { prepared(); }, key(code) { events.keydown({keyCode: code, preventDefault() {}}); }};
 }
 
 test('PLAY.ER arrow navigation reuses each page and still updates the title details and focus', () => {
@@ -251,4 +252,33 @@ test('direct playback and manual result selection preserve the player audio defa
     videoDetail(manual.requests[1], 'videos.push({src:"https://video.prehrajto.cz/right.mp4",label:"720p"});');
     manual.prepared();
     assert.deepEqual(manual.audioSelections, []);
+});
+
+test('Samsung remote can switch subtitles in the track menu and return to the running video', () => {
+    const tv = openCatalog({remoteEnabled: true, tracks: [
+        {type: 'AUDIO', index: 1, extra_info: '{"language":"eng"}'},
+        {type: 'AUDIO', index: 3, extra_info: '{"language":"ces"}'},
+        {type: 'TEXT', index: 5, extra_info: '{"language":"ces"}'},
+    ]});
+    tv.remote.onCmd({action: 'play_url', url: 'https://video.prehrajto.cz/direct.mp4'});
+    tv.prepared();
+    tv.key(405);
+    assert.equal(tv.nodes.get('#trackPanel').style.display, 'block');
+    const list = tv.nodes.get('#trackRows');
+    assert.match(list.children[0].textContent, /Zvuk.*eng/);
+    tv.key(40);
+    tv.key(13);
+    assert.equal(tv.remote.getState().tracks.currentaudiostream.index, 3);
+    tv.key(40);
+    tv.key(40);
+    tv.key(13);
+    assert.equal(tv.remote.getState().tracks.currentsubtitle.index, 5);
+    assert.equal(tv.remote.getState().tracks.subtitleenabled, true);
+    tv.remote.onCmd({action: 'track', kind: 'subtitle', enabled: false});
+    assert.deepEqual(tv.subtitleSilence, [false, true]);
+    assert.match(list.children[2].textContent, /Vypnuto.*✓/);
+    tv.key(10009);
+    assert.equal(tv.nodes.get('#trackPanel').style.display, 'none');
+    assert.equal(tv.remote.getState().playing, true);
+    assert.deepEqual(tv.opened, ['https://video.prehrajto.cz/direct.mp4']);
 });

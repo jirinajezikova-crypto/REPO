@@ -507,8 +507,8 @@
         panel.className=focusIndex<0?'timelineFocus':'';
         for(var i=0;i<buttons.length;i++)buttons[i].className=focusIndex===i?'active':'';
         el('#tip').innerHTML=focusIndex<0
-        ?'<b class="keycap">[ <b class="kwhite">← →</b> ]</b> ±60 S　 <b class="keycap">[ <b class="kwhite">OK</b> ]</b> PAUZA　 <b class="keycap">[ <b class="kwhite">↓</b> ]</b> TLAČÍTKA　 <b class="keycap">[ <b class="kwhite">ZPĚT</b> ]</b> UKONČIT'
-        :'<b class="keycap">[ <b class="kwhite">← →</b> ]</b> VÝBĚR　 <b class="keycap">[ <b class="kwhite">OK</b> ]</b> POTVRDIT　 <b class="keycap">[ <b class="kwhite">↑</b> ]</b> ČASOVÁ OSA　 <b class="keycap">[ <b class="kwhite">ZPĚT</b> ]</b> UKONČIT';
+        ?'<b class="keycap">[ <b class="kwhite">← →</b> ]</b> ±60 S　 <b class="keycap">[ <b class="kwhite">OK</b> ]</b> PAUZA　 <b class="keycap">[ <b class="kwhite">↓</b> ]</b> TLAČÍTKA　 <b class="keycap">[ <b class="kyellow">ŽLUTÉ</b> ]</b> STOPY　 <b class="keycap">[ <b class="kwhite">ZPĚT</b> ]</b> UKONČIT'
+        :'<b class="keycap">[ <b class="kwhite">← →</b> ]</b> VÝBĚR　 <b class="keycap">[ <b class="kwhite">OK</b> ]</b> POTVRDIT　 <b class="keycap">[ <b class="kwhite">↑</b> ]</b> ČASOVÁ OSA　 <b class="keycap">[ <b class="kyellow">ŽLUTÉ</b> ]</b> STOPY　 <b class="keycap">[ <b class="kwhite">ZPĚT</b> ]</b> UKONČIT';
     }
     function hidePanel(){visible=false;focusIndex=-1;panel.className='';clearInterval(clockTimer);clearTimeout(hideTimer);panel.style.display='none'}
     function reveal(){
@@ -518,7 +518,7 @@
         hideTimer=w.setTimeout(function auto(){if(!playing)return;if(values().paused||busySeek||goal>=0){hideTimer=w.setTimeout(auto,1000);return}hidePanel()},5000)
     }
     function resetPanel(){
-        hidePanel();ready=false;goal=-1;busySeek=false;seekId++;clearTimeout(seekTimer);clearTimeout(seekLimit);clearTimeout(timer);clearTimeout(resumeTimer);hud.style.display='none'
+        closeTrackPanel();hidePanel();ready=false;goal=-1;busySeek=false;seekId++;clearTimeout(seekTimer);clearTimeout(seekLimit);clearTimeout(timer);clearTimeout(resumeTimer);hud.style.display='none'
     }
     function commitSeek(){
         if(!playing||!ready||goal<0||busySeek)return;
@@ -550,6 +550,7 @@
     function transportKey(k){
         if(k===413)return stop();
         if(!ready)return;
+        if(k===405||(k===13&&focusIndex===6))return openTrackPanel();
         if(k===40)focusIndex=focusIndex<0?2:focusIndex;
         else if(k===38)focusIndex=-1;
         else if((k===37||k===39)&&focusIndex>=0)focusIndex=Math.max(0,Math.min(buttons.length-1,focusIndex+(k===37?-1:1)));
@@ -627,6 +628,74 @@
             return;
         }
     }
+    var trackPanel = el('#trackPanel'), trackRows = el('#trackRows'), trackHelp = el('#trackHelp');
+    var trackPanelOpen = false, trackFocus = 0, trackOptions = [], trackPageSize = 7;
+    var trackHelpText = '[ ↑ ↓ ] VÝBĚR　 [ OK ] POUŽÍT　 [ CH ± ] STRÁNKA　 [ ZPĚT ] ZAVŘÍT';
+
+    function paintTrackPanel() {
+        var tracks = playbackTracks(), options = [];
+        function add(type, items, current, enabled) {
+            items.forEach(function (track, i) {
+                var label = (type === 'audio' ? 'Zvuk' : 'Titulky') + ' ' + (i + 1);
+                if (track.language) label += ' · ' + track.language;
+                options.push({label: label, active: enabled && current.index === track.index,
+                    command: {kind: type, index: track.index, enabled: true}});
+            });
+        }
+        add('audio', tracks.audiostreams, tracks.currentaudiostream, true);
+        if (tracks.subtitles.length) {
+            options.push({label: 'Titulky · Vypnuto', active: !tracks.subtitleenabled,
+                command: {kind: 'subtitle', enabled: false}});
+            add('subtitle', tracks.subtitles, tracks.currentsubtitle, tracks.subtitleenabled);
+        }
+        if (!options.length) return false;
+        trackOptions = options;
+        trackFocus = Math.max(0, Math.min(trackFocus, options.length - 1));
+        var start = Math.floor(trackFocus / trackPageSize) * trackPageSize;
+        trackRows.innerHTML = '';
+        options.slice(start, start + trackPageSize).forEach(function (item, index) {
+            var b = d.createElement('button'), i = start + index;
+            b.textContent = item.label + (item.active ? '  ✓' : '');
+            b.className = trackFocus === i ? 'active' : '';
+            b.onclick = function () { trackFocus = i; setPlaybackTrack(item.command); };
+            trackRows.appendChild(b);
+        });
+        trackHelp.textContent = trackHelpText;
+        return true;
+    }
+
+    function openTrackPanel() {
+        trackFocus = 0;
+        if (!paintTrackPanel()) {
+            reveal();
+            hint('Video nezpřístupňuje zvukové ani titulkové stopy.');
+            return;
+        }
+        hidePanel();
+        trackPanelOpen = true;
+        trackPanel.style.display = 'block';
+    }
+
+    function closeTrackPanel() {
+        trackPanelOpen = false;
+        trackPanel.style.display = 'none';
+        trackRows.innerHTML = '';
+        trackOptions = [];
+    }
+
+    function trackPanelKey(k, repeat) {
+        if (k === 413) return stop();
+        if (k === 27 || k === 10009 || k === 461 || (k === 405 && !repeat)) {
+            closeTrackPanel();
+            return reveal();
+        }
+        if (k === 13 && !repeat && trackOptions[trackFocus]) return setPlaybackTrack(trackOptions[trackFocus].command);
+        if (k === 38 || k === 40 || k === 427 || k === 428) {
+            trackFocus += k === 38 ? -1 : k === 40 ? 1 : k === 427 ? trackPageSize : -trackPageSize;
+            paintTrackPanel();
+        }
+    }
+
     function setPlaybackTrack(cmd) {
         if (!playing || !ready || !nativePlayer) return;
         var audio = cmd.kind === 'audio';
@@ -643,8 +712,13 @@
                 subtitleEnabled = cmd.enabled;
                 if (!subtitleEnabled) clearSubtitle();
             }
-        } catch (e) { hint('Tuto stopu teď nelze přepnout.'); }
-        trakt.pushState();
+        } catch (e) {
+            if (trackPanelOpen) trackHelp.textContent = 'Tuto stopu teď nelze přepnout.';
+            else hint('Tuto stopu teď nelze přepnout.');
+            return;
+        }
+        if (trackPanelOpen) paintTrackPanel();
+        if (typeof trakt !== 'undefined' && trakt.pushState) trakt.pushState();
     }
 
     function playbackItem(row) {
@@ -887,6 +961,10 @@
         if(!playing&&!modal&&i>=1&&k===13){ev.preventDefault();if(!repeat)tabs[i].click();return;}
         if(!playing&&!modal&&!pending&&!inCat&&i<0&&k===13&&rows.length){ev.preventDefault();if(!repeat)detail();return;}
         if (k===403){ev.preventDefault();if(!repeat&&Date.now()-bootAt>500)returnTV();return}
+        if (trackPanelOpen) {
+            ev.preventDefault();
+            return trackPanelKey(k, repeat);
+        }
         if (!playing && !pending && !choices.children.length && catKey(k, f, i)) {
             ev.preventDefault();
             return;

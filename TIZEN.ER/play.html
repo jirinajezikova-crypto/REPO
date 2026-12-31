@@ -26,6 +26,11 @@ footer{position:absolute;top:667px;font-size:18px;color:#c3d1dd}#choices{padding
 #transport.timelineFocus #groove{box-shadow:0 0 0 3px rgba(255,155,67,.58)}
 #transport.timelineFocus #fill i{-webkit-transform:scale(1.22);transform:scale(1.22)}
 #tip{text-align:center;color:#b9c9d8;font-size:17px;margin-top:16px;height:21px}
+#trackPanel{display:none;position:absolute;top:86px;right:76px;width:570px;padding:24px;background:#122233;border:2px solid #50e6bf;border-radius:12px;z-index:11}
+#trackPanel h2{margin:0 0 13px;font-size:27px}
+#trackRows button{display:block;width:100%;padding:9px 13px;margin:4px 0;border-radius:6px;text-align:left;background:#223347;color:#fff;font-size:20px}
+#trackRows button.active{background:#ff9b43;color:#101721;font-weight:bold}
+#trackHelp{margin-top:14px;color:#b9c9d8;font-size:16px}
 #subtitle{display:none;position:absolute;bottom:84px;left:12%;right:12%;text-align:center;white-space:pre-line;color:white;font-size:33px;font-weight:bold;text-shadow:1px 2px 4px black,-1px -1px 4px black;z-index:9}
 #hud{z-index:12;bottom:275px;border-radius:7px}
 #tvSwitch{display:inline-block;vertical-align:middle;cursor:pointer;font-size:18px;margin-left:20px;color:#50e6bf}footer{font-size:17px}
@@ -71,8 +76,11 @@ footer{white-space:nowrap;font-size:16px;letter-spacing:0}footer .keycap{font-we
 <object type="application/avplayer"></object><video></video><div id="subtitle"></div><div id="transport">
 <div id="remaining"></div><div id="movieName"></div>
 <div id="timeline"><div id="elapsed"></div><div id="duration"></div><div id="rail"><div id="groove"><div id="fill"><i></i></div></div></div></div>
-<div id="actions"><button>− 5 min</button><button>− 60 s</button><button>Ⅱ　Pauza</button><button>+ 60 s</button><button>+ 5 min</button><button>■　Stop</button></div>
+<div id="actions"><button>− 5 min</button><button>− 60 s</button><button>Ⅱ　Pauza</button><button>+ 60 s</button><button>+ 5 min</button><button>■　Stop</button><button>Stopy</button></div>
 <div id="tip"></div></div>
+<div id="trackPanel" role="dialog" aria-label="Zvuk a titulky">
+<h2>Zvuk a titulky</h2><div id="trackRows"></div><div id="trackHelp" role="status"></div>
+</div>
 <div id="hud"></div>
 <div id="authBox" role="dialog" aria-label="Účet Přehraj.to">
 <h2>PLAY<span>.ER</span>　 /　 Účet Přehraj.to</h2>
