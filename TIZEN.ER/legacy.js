@@ -904,6 +904,12 @@
         nowPlaying = playbackItem(rows[pos]);
         lastTime=0;lastLen=0;
         var id = ++serial, startedOnce = false;
+        function armLaunchTimeout() {
+            clearTimeout(launchTimer);
+            launchTimer = setTimeout(function () {
+                if (id === serial && playing && !ready) stop('Video se nespustilo. Zkus jinou verzi.');
+            }, 20000);
+        }
         el('main').style.display = 'none';
         d.body.style.background = 'transparent';
         function started() { if (id !== serial)
@@ -937,6 +943,10 @@
                         } catch (e) {}
                     }
                     id = ++serial; resetPanel();
+                    if (startedOnce) {
+                        hint('Přepínám na záložní přehrávač…');
+                        armLaunchTimeout();
+                    }
                     if (nativePlayer) {
                         nativePlayer = false;
                         try {
@@ -976,7 +986,8 @@
                         if (p && p.catch) p.catch(function () { playbackFailed('TV nedokázala spustit video.'); });
                     } catch (e) { playbackFailed('TV nedokázala spustit video.'); }
                 }
-                hint('Spouštím přehrávání…');clearTimeout(launchTimer);launchTimer=setTimeout(function(){if(id===serial&&playing&&!ready)stop('Video se nespustilo. Zkus jinou verzi.');},20000);
+                hint('Spouštím přehrávání…');
+                armLaunchTimeout();
                 if (!av)
                     return fallback();
         var nativeId = id;

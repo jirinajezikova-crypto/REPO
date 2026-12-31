@@ -6,7 +6,8 @@ const vm = require('node:vm');
 
 function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false, traktMock = {}} = {}) {
     const nodes = new Map(), events = {}, requests = [], opened = [], audioSelections = [], subtitleSilence = [], transport = [];
-    let remote, prepared, failed, nativeListener, nativeTime = 0, currentAudio = tracks[0];
+    const timers = new Map();
+    let timerId = 0, remote, prepared, failed, nativeListener, nativeTime = 0, currentAudio = tracks[0];
     function Xhr() {
         this.open = (_method, url) => { this.url = url; };
         this.send = () => requests.push(this);
@@ -58,7 +59,8 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         XMLHttpRequest: Xhr, signedIn: false,
         localStorage: {getItem: name => name === 'yatsePlayback' ? remoteMode : null, setItem() {}}, location: {hash: ''},
         ptLogin: {start() {}, key: () => false, visible: () => false},
-        setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {},
+        setTimeout(fn, delay) { timers.set(++timerId, {fn, delay}); return timerId; },
+        clearTimeout(id) { timers.delete(id); }, setInterval() {}, clearInterval() {},
     });
     if (remoteEnabled) {
         scope.trakt = Object.assign({isSignedIn: () => false, hasKeys: () => false, parseTitle: () => ({}),
@@ -69,7 +71,10 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         vm.runInContext(fs.readFileSync(require.resolve('../yatse.js'), 'utf8'), scope);
     }
     vm.runInContext(fs.readFileSync(require.resolve('../legacy.js'), 'utf8'), scope);
-    return {nodes, document, requests, opened, remote, audioSelections, subtitleSilence, transport, prepared() { prepared(); }, failPrepare() { failed(); }, nativeEnded() { nativeListener.onstreamcompleted(); }, nativeErrorAt(ms) { nativeTime = ms; nativeListener.onerror(); }, key(code) { events.keydown({keyCode: code, preventDefault() {}}); }};
+    return {nodes, document, requests, opened, remote, audioSelections, subtitleSilence, transport, prepared() { prepared(); }, failPrepare() { failed(); }, nativeEnded() { nativeListener.onstreamcompleted(); }, nativeErrorAt(ms) { nativeTime = ms; nativeListener.onerror(); },
+        fireTimers(delay) {
+            for (const [id, timer] of [...timers]) if (timer.delay === delay && timers.delete(id)) timer.fn();
+        }, key(code) { events.keydown({keyCode: code, preventDefault() {}}); }};
 }
 
 test('PLAY.ER arrow navigation reuses each page and still updates the title details and focus', () => {
@@ -497,4 +502,18 @@ test('PLAY.ER keeps a recent pause when AVPlay fails before reporting its new st
     assert.equal(tv.remote.getState().paused, true);
     tv.key(415);
     assert.equal(tv.remote.getState().paused, false);
+});
+
+test('PLAY.ER bounds the wait for HTML playback after an AVPlay failure mid-video', () => {
+    for (const starts of [false, true]) {
+        const tv = openCatalog({remoteEnabled: true});
+        tv.remote.onCmd({action: 'play_url', title: 'Clip', url: 'https://example.test/clip.mp4'});
+        tv.prepared();
+        tv.nativeErrorAt(47000);
+        const video = tv.nodes.get('video');
+        if (starts) video.onplaying();
+        tv.fireTimers(20000);
+        assert.equal(video.style.display, starts ? 'block' : 'none');
+        if (!starts) assert.match(tv.nodes.get('#status').textContent, /se nespustilo/);
+    }
 });
