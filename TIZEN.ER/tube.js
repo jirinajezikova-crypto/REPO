@@ -317,7 +317,12 @@
         var mode = playbackKind === 'music' ? 'Hudba' : 'Videoklip';
         var status = blockPending ? 'Načítám další část fronty' :
             !ready ? 'Načítám' : (seekTarget !== null || activeSeek !== null) ? 'Posun' : paused ? 'Pozastaveno' : 'Přehrává se';
-        put('hudStatus', mode + ' · ' + status + (shuffleOrder ? ' · Náhodně' : ''));
+        put('hudStatus', mode + ' · ' + status);
+        var repeatLabel = queueRepeat === 'one' ? 'jedna položka' : queueRepeat === 'all' ? 'celá fronta' : 'vypnuto';
+        put('hudQueueModes', castPlaying ? '' : (canShuffle() ?
+            '[ ZELENÉ ] Pořadí: ' + (shuffleOrder ? 'náhodné' : 'podle seznamu') + '　 ' : '') +
+            '[ ŽLUTÉ ] Opakování: ' + repeatLabel);
+        show('hudQueueModes', !castPlaying);
         put('hudPosition', queueSize > 1 ? (blockPending ? blockTarget + 1 : queueStart + position + 1) + ' / ' + queueSize : '');
         put('now', row.title);
         var time = requestedTime();
@@ -518,6 +523,15 @@
 
     function canShuffle() {
         return playing && !castPlaying && queueSize > 1 && queueSize <= 10000 && Math.floor(queueSize) === queueSize;
+    }
+
+    function setRepeat(mode) {
+        if (!playing || castPlaying) return;
+        if (mode === 'cycle') mode = queueRepeat === 'off' ? 'all' : queueRepeat === 'all' ? 'one' : 'off';
+        if (mode !== 'off' && mode !== 'all' && mode !== 'one') return;
+        queueRepeat = mode;
+        trakt.pushState();
+        reveal();
     }
 
     function setShuffle(enable) {
@@ -803,6 +817,8 @@
             if (code === 19 || code === 415 || code === 13 || code === 10252) return setPaused(code === 19 || (code !== 415 && !wantPause));
             if (code === 37 || code === 39 || code === 412 || code === 417) return queueSeek(code === 37 || code === 412 ? -15 : 15, true);
             if (code === 38 || code === 40 || code === 427 || code === 428) return step(code === 38 || code === 428 ? -1 : 1, false);
+            if (code === 404) return setShuffle('toggle');
+            if (code === 405) return setRepeat('cycle');
             if (code === 457) return reveal();
             return;
         }
@@ -830,15 +846,7 @@
         if (cmd.action === 'tube_play') return playCommand(cmd);
         if (cmd.action === 'tube_search') return search(cmd.query);
         if (cmd.action === 'tube_shuffle') return setShuffle(cmd.mode);
-        if (cmd.action === 'tube_repeat' && playing && !castPlaying) {
-            var mode = cmd.mode;
-            if (mode === 'cycle') mode = queueRepeat === 'off' ? 'all' : queueRepeat === 'all' ? 'one' : 'off';
-            if (mode === 'off' || mode === 'all' || mode === 'one') {
-                queueRepeat = mode;
-                trakt.pushState();
-            }
-            return;
-        }
+        if (cmd.action === 'tube_repeat') return setRepeat(cmd.mode);
         if (cmd.action === 'tube_step' && playing) {
             if (typeof cmd.position === 'number') {
                 if (cmd.queueId && cmd.queueId !== queueId) return;
@@ -872,7 +880,7 @@
             if (playing) stop('');
         } else startCastPoll();
     });
-    ['ColorF0Red','ColorF1Green','ColorF3Blue','ChannelUp','ChannelDown','MediaPlay','MediaPause','MediaPlayPause',
+    ['ColorF0Red','ColorF1Green','ColorF2Yellow','ColorF3Blue','ChannelUp','ChannelDown','MediaPlay','MediaPause','MediaPlayPause',
         'MediaStop','MediaRewind','MediaFastForward','Info'].forEach(function (name) {
         try { w.tizen.tvinputdevice.registerKey(name); } catch (e) {}
     });

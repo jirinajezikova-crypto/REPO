@@ -1247,3 +1247,20 @@ test('TubeHaus shuffle traverses blocks while explicit Yatse positions keep thei
     tv.complete();
     assert.equal(tv.requests.at(-1).body.params.position, 2, 'normal order resumes after turning shuffle off');
 });
+
+test('the Samsung remote changes TubeHaus shuffle and repeat and the HUD reflects both modes', () => {
+    const tv = screen();
+    tv.remote.onCmd({action: 'tube_play', position: 0, kind: 'music', items});
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    tv.press(404);
+    tv.press(405);
+    assert.equal(tv.remote.getState().tubeShuffled, true);
+    assert.equal(tv.remote.getState().tubeRepeat, 'all');
+    const hint = () => tv.nodes.get('hudQueueModes').textContent;
+    assert.match(hint(), /Pořadí: náhodné/);
+    assert.match(hint(), /Opakování: celá fronta/);
+    tv.press(405);
+    assert.match(hint(), /Opakování: jedna položka/);
+    tv.remote.onCmd({action: 'tube_shuffle', mode: false});
+    assert.match(hint(), /Pořadí: podle seznamu/);
+});
