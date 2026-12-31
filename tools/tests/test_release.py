@@ -54,8 +54,11 @@ class ReleaseArchiveTest(unittest.TestCase):
                     f"app/{widget_name}",
                     "TIZEN-EPG/docker-compose.yml", "TIZEN-EPG/epg_server.py",
                     "TIZEN-EPG/tubehaus.py", "TIZEN-EPG/YATSE.md", "TIZEN-EPG/TUBEHAUS.md",
+                    "TIZEN-EPG/iptv-art/nova.m3u",
                 } | {"TIZEN-EPG/" + name for name in art_names | {station_manifest}})
                 with ZipFile(BytesIO(archive.read(f"app/{widget_name}"))) as widget:
+                    nova_js = widget.read("nova.js").decode().split("var novaPlaylist = ", 1)[1].strip().removesuffix(";")
+                    self.assertEqual(json.loads(nova_js).encode(), archive.read("TIZEN-EPG/iptv-art/nova.m3u"))
                     raw_index = widget.read("iptv-art/stations.js").decode().strip()
                     self.assertEqual(json.loads(raw_index.removeprefix("var iptvStationArt = ").removesuffix(";")),
                                      station_index)

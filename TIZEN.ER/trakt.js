@@ -930,6 +930,8 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(se
         var x;
         try {
             var st = remOpts.getState();
+            try { st.novaEnabled = JSON.parse(localStorage.getItem('iptv.nova.disabled') || 'false') !== true; }
+            catch (novaError) { st.novaEnabled = false; }
             try {
                 var audio = window.tizen.tvaudiocontrol;
                 st.volume = audio.getVolume();

@@ -153,9 +153,18 @@ function tuneKnown(key,next){
     if(next){deferred=null;apply(next[0],next[1])}
     select(0,key);play()
 }
-function tuneRemote(key){
+function tuneRemote(key,requestedSource){
     if(typeof key!=='string'||!key)return;
     cancelChannelStep();cancelNumberTune();pendingTune='';
+    if(requestedSource==='nova'){
+        if(!novaEnabled)return notice('Seznam NOVA TV je vypnutý.');
+        var stationList=parse(novaPlaylist);
+        if(!hasChannel(stationList,key))return notice('Stanice není v seznamu NOVA TV.');
+        if(menu)closeMenu(true);
+        save('source','builtin:nova');
+        apply(stationList,'builtin:nova');
+        select(0,key);play();return
+    }
     if(deferred&&hasChannel(deferred[0],key)){
         tuneKnown(key,deferred);return
     }
@@ -210,6 +219,7 @@ function sources(){
     if(novaEnabled)node(dialog,'button','NOVA TV'+(source==='builtin:nova'?'   ✓':'')).onclick=function(){closeMenu();fetchList('builtin:nova',true)};
     node(dialog,'button','NOVA TV seznam: '+(novaEnabled?'Zapnuto':'Vypnuto')).onclick=function(){
         novaEnabled=!novaEnabled;save('iptv.nova.disabled',!novaEnabled);
+        if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
         if(!novaEnabled&&source==='builtin:nova'){closeMenu();apply(parse(builtin),urls[0]);fetchList(urls[0],true);return}
         sources()
     };
@@ -943,7 +953,7 @@ var remoteTune=location.hash==='#remote=1'?load('remoteTune',null):null;
 if(refreshOnOpen)fetchList(initial,false);
 if(remoteTune){
     save('remoteTune',null);
-    tuneRemote(remoteTune.key);
+    tuneRemote(remoteTune.key,remoteTune.source);
 }else{
     var resume=location.hash==='#live';if(resume&&savedTV&&current()&&current().key===savedTV.key)play();
 }
@@ -970,7 +980,7 @@ if(typeof trakt!=='undefined'&&trakt.startRemote){
             if(!cmd||!cmd.action)return;
             if(cmd.action==='key'){if(handleKey(cmd.code,false,null)!==true)trakt.pushState();return}
             if(cmd.action==='tune'&&cmd.key){
-                tuneRemote(cmd.key);
+                tuneRemote(cmd.key,cmd.source);
                 return;
             }
             if(cmd.action==='search'||cmd.action==='play_url'){return openRemoteInPlayer(cmd)}

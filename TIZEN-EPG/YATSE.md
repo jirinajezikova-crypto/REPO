@@ -63,7 +63,20 @@ Po aktualizaci z verze 1.0.39 nebo starší jednou obnovte TV program v Yatse. N
 
 Při výpadku zdroje playlistu server dál používá poslední uložený seznam. Po obnově všech zdrojů se seznam aktualizuje. Na nové instalaci lze při prvním spuštění použít i částečný seznam.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:73ea9dccc24d7bb52e3201df25ec81f7175d60f8e855553e50cbf38ab3ce5c34 -->
+
 Při prvním spuštění naváže server na stávající ID stanic. Další změny pořadí playlistu mění jen zobrazená čísla stanic, nikoli jejich ID v Yatse. Soubor `DATA/pvr-channel-ids.json` ponechte při aktualizaci i v zálohách. Odstraněná stanice si ponechá rezervované ID, aby stará položka v Yatse nespustila jinou stanici.
+
+## NOVA TV v Yatse
+
+V IPTV.ER otevřete zeleným tlačítkem nastavení playlistů a zapněte **NOVA TV seznam**. V Yatse pak obnovte zdroje a v **Soubory → IPTV : NOVA TV** vyberte stanici. Přepínač platí i pro Yatse; po jeho vypnutí obnovte zdroje. TV musí alespoň jednou odeslat nastavení serveru.
+
+Playlist NOVA TV je součástí aplikace i odpovídajícího serverového ZIPu. V IPTV.ER je dostupný jako samostatný playlist v nabídce nastavení.
+
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 
 <!-- /coderabbit-ai-generated:v1 -->

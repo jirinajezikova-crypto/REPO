@@ -9,14 +9,14 @@ const playlist = (...ids) => '#EXTM3U\n' + ids.map(entry => {
     return `#EXTINF:-1 tvg-id="${id}"${logo ? ` tvg-logo="${logo}"` : ''}${group ? ` group-title="${group}"` : ''},${id}\nhttps://stream.invalid/${id}.m3u8\n`;
 }).join('');
 
-function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3u", programs = () => []} = {}) {
+function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3u", programs = () => [], saved = {}} = {}) {
     const nodes = new Map();
     const requests = [], opened = [], prepared = [], intervals = [], played = [], listeners = [], htmlPlayed = [];
     let now = Date.now();
     const timers = new Map(), handlers = {};
     let reports = 0;
     let timerId = 0;
-    const stored = key ? {remoteTune: {key}} : {};
+    const stored = Object.assign({}, saved, key ? {remoteTune: {key}} : {});
     if (cachedIds) {
         stored.cache = {url: cacheUrl, s: playlist(...cachedIds)};
         stored.playlistChecked = Date.now() - age;
@@ -48,7 +48,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
             },
             addEventListener(event, handler) { handlers[event] = handler; }, createElement: node, createTextNode: text => ({nodeValue: text}),
         },
-        window: {webapis: {avplay}}, location: {hash: key ? '#remote=1' : ''},
+        window: {webapis: {avplay}}, location: {hash: (key || saved.remoteTune) ? '#remote=1' : ''},
         LAN_EPG_BASE: 'http://epg.invalid', builtin: playlist('First'),
         load: (k, fallback) => stored[k] || fallback, save: (k, value) => { stored[k] = value; },
         epgStatus: '', mapping: {}, epgPrograms: programs, updateGuide() {}, novaPlaylist: playlist('Nova'),
@@ -381,4 +381,25 @@ test('bundled NOVA list is selectable locally and disabling it is saved', () => 
     tv.ctx.novaEnabled = false;
     tv.ctx.fetchList('builtin:nova', true);
     assert.equal(tv.requests.length, 0);
+});
+
+
+test('Yatse can choose NOVA regardless of the current list, but not when disabled', () => {
+    const tv = boot(null, {cachedIds: ['First']});
+    tv.remote.onCmd({action: 'tune', source: 'nova', key: 'Nova'});
+    assert.deepEqual(tv.opened, ['https://stream.invalid/Nova.m3u8']);
+    tv.ctx.novaEnabled = false;
+    tv.remote.onCmd({action: 'tune', source: 'nova', key: 'Nova'});
+    assert.equal(tv.opened.length, 1);
+});
+
+
+test('NOVA selection handed off from another TV page respects the saved switch', () => {
+    const selected = {remoteTune: {key: 'Nova', source: 'nova'}};
+    const enabled = boot(null, {cachedIds: ['First'], saved: selected});
+    assert.equal(enabled.opened.at(-1), 'https://stream.invalid/Nova.m3u8');
+    const disabled = boot(null, {cachedIds: ['First'], saved: {'iptv.nova.disabled': true}});
+    disabled.remote.onCmd({action: 'tune', key: 'Nova', source: 'nova'});
+    assert.deepEqual(disabled.opened, []);
+    assert.match(disabled.nodes.get('#notice').textContent, /vypnutý/);
 });

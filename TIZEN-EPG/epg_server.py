@@ -1565,6 +1565,8 @@ def update_tv_state(state):
             if (not state.get("playing") or playback != expected_session or
                     (state["seekPending"] is False and type(command_seq) is int and command_seq >= expected_seq)):
                 pending_seek = None
+        if type(state.get("novaEnabled")) is not bool:
+            state["novaEnabled"] = False
         state.setdefault("item", None)
         state.setdefault("tracks", {})
         state.setdefault("trackSession", "")
@@ -1788,12 +1790,29 @@ def lan_channel_programmes(channel, guide):
     return ()
 
 
+@lru_cache(maxsize=1)
+def load_nova_channels():
+    path = os.path.join(os.path.dirname(__file__), "iptv-art", "nova.m3u")
+    try:
+        with open(path, encoding="utf-8-sig") as stream:
+            return parse_m3u(stream.read())
+    except OSError:
+        return []
+
+
 def resolve_share_uri(uri, *, capture_tube_queue=False):
     uri = (uri or "").strip()
     if not uri:
         return None
     if uri.startswith(tubehaus.PLAY_ROOT + "/"):
         return tubehaus.catalog.play(uri, capture_queue=capture_tube_queue)
+    if uri.startswith("tizen://nova/"):
+        if tv_state_snapshot().get("novaEnabled") is not True:
+            return None
+        key = urllib.parse.unquote(uri[len("tizen://nova/"):])
+        if any(channel["key"] == key for channel in load_nova_channels()):
+            return {"action": "tune", "key": key, "source": "nova"}
+        return None
     if uri.startswith("tizen://channel/"):
         key = urllib.parse.unquote(uri[len("tizen://channel/"):])
         return {"action": "tune", "key": key}
@@ -3006,6 +3025,8 @@ def _handle_jsonrpc_one(req, open_playlist):
             {"file": "tizen://dir/csfd3", "label": "ČSFD : Populární seriály"},
             {"file": "tizen://dir/iptv", "label": "IPTV : TV Stanice"},
         ]
+        if state.get("novaEnabled") is True:
+            srcs.append({"file": "tizen://dir/iptv-nova", "label": "IPTV : NOVA TV"})
         if params.get("media") == "music":
             srcs = [{"file": tubehaus.ROOT + "/music", "label": "TUBEHAUS : Hudba"}] if tubehaus.catalog.enabled else []
         elif tubehaus.catalog.enabled:
@@ -3017,6 +3038,14 @@ def _handle_jsonrpc_one(req, open_playlist):
         files = []
         if dpath.startswith(tubehaus.ROOT + "/"):
             files = tubehaus.directory(dpath, kodi_image_uri, compact=params.get("tizenCompact") is True)
+        elif dpath == "tizen://dir/iptv-nova":
+            if state.get("novaEnabled") is True:
+                for c in load_nova_channels():
+                    artwork = kodi_image_uri(c["logo"])
+                    files.append({"file": "tizen://nova/" + urllib.parse.quote(c["key"], safe=""),
+                                  "filetype": "file", "label": c["name"], "title": c["name"],
+                                  "thumbnail": artwork, "art": {"thumb": artwork} if artwork else {},
+                                  "type": "channel"})
         elif dpath == "tizen://dir/iptv":
             for c in load_lan_channels():
                 k_logo = kodi_channel_art(c)

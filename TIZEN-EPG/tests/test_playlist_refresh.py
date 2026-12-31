@@ -90,3 +90,25 @@ class PlaylistRefreshTest(unittest.TestCase):
         self.assertEqual(rpc("PVR.GetChannels")["result"]["channels"][0]["label"], "Second")
         self.assertTrue(bridge.status["cz"]["m3u_partial"])
         self.assertFalse(bridge.status["cz"]["m3u_cached"])
+
+
+class NovaYatseTest(unittest.TestCase):
+    def test_nova_is_visible_only_when_tv_enables_it_and_tuning_keeps_source(self):
+        from urllib.parse import quote
+        with (patch.object(bridge, 'tv_state', {}), patch.object(bridge, 'tv_state_seen', None),
+              patch.object(bridge, 'tv_cmds', []),
+              patch.object(bridge, 'load_nova_channels', return_value=bridge.parse_m3u(stations('First').decode()))):
+            directory = 'tizen://dir/iptv-nova'
+            path = 'tizen://nova/' + quote('First.cz@SD')
+            self.assertNotIn(directory, [entry['file'] for entry in rpc('Files.GetSources')['result']['sources']])
+            bridge.update_tv_state({'page': 'tube', 'playing': False, 'novaEnabled': True})
+            self.assertIn(directory, [entry['file'] for entry in rpc('Files.GetSources')['result']['sources']])
+            files = rpc('Files.GetDirectory', directory=directory)['result']['files']
+            self.assertEqual(files[0]['file'], path)
+            self.assertEqual(rpc('Player.Open', item={'file': path})['result'], 'OK')
+            self.assertEqual(bridge.tv_cmds[-1]['key'], 'First.cz@SD')
+            self.assertEqual(bridge.tv_cmds[-1]['source'], 'nova')
+            bridge.update_tv_state({'page': 'play', 'playing': False, 'novaEnabled': False})
+            self.assertEqual(rpc('Files.GetDirectory', directory=directory)['result']['files'], [])
+            self.assertIn('error', rpc('Player.Open', item={'file': path}))
+            self.assertEqual(len(bridge.tv_cmds), 1)

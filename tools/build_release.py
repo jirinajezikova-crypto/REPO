@@ -16,6 +16,7 @@ SERVER_FILES = (
     "tubehaus.py",
     "YATSE.md",
     "TUBEHAUS.md",
+    "iptv-art/nova.m3u",
 ) + build_wgt.IPTV_ART
 
 

@@ -87,7 +87,7 @@ test('the shared bridge applies TV audio even when no media is playing', () => {
     const {stateSession, stateSeq, ...state} = reports()[1].body;
     assert.equal(stateSession, reports()[0].body.stateSession);
     assert.equal(stateSeq, 2);
-    assert.deepEqual(state, {page: 'iptv', playing: false, volume: 33, muted: true, audioSeq: 2});
+    assert.deepEqual(state, {page: 'iptv', playing: false, novaEnabled: true, volume: 33, muted: true, audioSeq: 2});
 });
 
 test('page navigation leaves the next command for the new page', () => {
