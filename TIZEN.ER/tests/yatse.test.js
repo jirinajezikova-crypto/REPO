@@ -490,3 +490,30 @@ test('screen handoff includes the final update started by a pending callback', (
     fx.finish(fx.requests[1], 201);
     assert.equal(navigations, 1);
 });
+
+test('Yatse text follows the receiving screen despite a stale server page report', () => {
+    for (const [page, incoming, action, field] of [
+        ['tube', {action: 'search', title: 'A&B'}, 'tube_search', 'query'],
+        ['play', {action: 'tube_search', query: 'A&B'}, 'search', 'title'],
+        ['iptv', {action: 'tube_search', query: 'A&B'}, 'search', 'title'],
+    ]) {
+        const requests = [], delivered = [];
+        function Xhr() {
+            this.open = (_, url) => { this.url = url; };
+            this.setRequestHeader = () => {};
+            this.send = () => requests.push(this);
+        }
+        const ctx = vm.createContext({sessionStorage: storage(), localStorage: storage(), XMLHttpRequest: Xhr,
+            setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {}});
+        loadScript('trakt.js', ctx);
+        ctx.trakt.startRemote({getState: () => ({page}), onCmd: cmd => delivered.push(cmd)});
+        const poll = requests.find(x => x.url.includes('/tv/poll?'));
+        poll.status = 200;
+        poll.responseText = JSON.stringify({seq: 2, cmds: [{...incoming, inputText: true, seq: 1},
+            {action: 'search', title: 'Movie', seq: 2}]});
+        poll.onload();
+        assert.equal(delivered[0].action, action);
+        assert.equal(delivered[0][field], 'A&B');
+        assert.equal(delivered[1].action, 'search', 'explicit media selection stays a PLAY.ER command');
+    }
+});

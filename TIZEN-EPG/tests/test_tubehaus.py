@@ -294,9 +294,11 @@ class TubeHausTest(unittest.TestCase):
             cmd = bridge.tv_cmds[-1]
             self.assertEqual((cmd["kind"], cmd["items"][0]["title"]), (kind, expected))
         self.assertEqual(len(self.requests), 2)
-        with patch.object(bridge, "tv_state", {"page": "tube"}):
-            self.rpc("Input.SendText", text="A&B")
-            self.assertEqual(bridge.tv_cmds[-1]["action"], "tube_search")
+        for page, action, field in (("tube", "tube_search", "query"), ("play", "search", "title")):
+            with patch.object(bridge, "tv_state", {"page": page}):
+                self.rpc("Input.SendText", text="A&B")
+                cmd = bridge.tv_cmds[-1]
+                self.assertEqual((cmd["action"], cmd[field], cmd["inputText"]), (action, "A&B", True))
 
     def test_concurrent_views_share_an_inflight_request(self):
         with ThreadPoolExecutor(max_workers=4) as pool:

@@ -2692,12 +2692,12 @@ def _handle_jsonrpc_one(req, open_playlist):
         return ok("OK")
 
     if method == "Input.SendText":
-        txt = str(params.get("text") or "").strip()
+        txt = str(params.get("text") or "").strip()[:100]
         if txt:
             if state.get("page") == "tube":
-                push_tv_cmd({"action": "tube_search", "query": txt[:100]})
+                push_tv_cmd({"action": "tube_search", "query": txt, "inputText": True})
             else:
-                push_tv_cmd({"action": "search", "title": txt, "altTitle": "", "year": "", "isSeries": False, "season": 0, "episode": 0})
+                push_tv_cmd({"action": "search", "title": txt, "inputText": True, "altTitle": "", "year": "", "isSeries": False, "season": 0, "episode": 0})
         return ok("OK")
 
     active_id = 0 if audio else 1

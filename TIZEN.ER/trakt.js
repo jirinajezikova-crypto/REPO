@@ -1048,6 +1048,19 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
         }
     }
 
+    function routeRemoteText(cmd) {
+        if (cmd.inputText !== true || (cmd.action !== 'search' && cmd.action !== 'tube_search')) return cmd;
+        var text = cmd.action === 'tube_search' ? cmd.query : cmd.title;
+        if (typeof text !== 'string' || !remOpts.getState) return cmd;
+        var state = remOpts.getState();
+        if (!state) return cmd;
+        if (state.page === 'tube') return extend(cmd, {action: 'tube_search', query: text});
+        if (state.page === 'iptv' || state.page === 'play') {
+            return extend(cmd, {action: 'search', title: text, isSeries: false});
+        }
+        return cmd;
+    }
+
     function startRemote(opts) {
         stopRemote();
         var base = getLanBase();
@@ -1085,7 +1098,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                                 saveRemoteCursor();
                                 try {
                                     if (cmd.action === 'volume' || cmd.action === 'mute') applyRemoteAudio(cmd);
-                                    else remOpts.onCmd(cmd);
+                                    else remOpts.onCmd(routeRemoteText(cmd));
                                 } catch (ce) {}
                                 if (!remRunning) break;
                             }
