@@ -49,6 +49,19 @@ def split_path(path):
     return (base, text(params["q"][0], 100)) if set(params) == {"q"} else ("", "")
 
 
+def search_rows(data):
+    if isinstance(data, list):
+        return data
+    if isinstance(data, dict):
+        for key in ("songs", "items"):
+            rows = data.get(key)
+            if isinstance(rows, list) and rows:
+                return rows
+        if any(isinstance(data.get(key), list) for key in ("songs", "items")):
+            return []
+    return None
+
+
 class Unavailable(Exception):
     pass
 
@@ -127,8 +140,10 @@ class Catalog:
             if len(raw) > 4_000_000:
                 raise ValueError("TubeHaus catalog too large")
             result = json.loads(raw)
-            if not isinstance(result, (dict, list)):
+            if not isinstance(result, (dict, list)) or (isinstance(result, dict) and result.get("error")):
                 raise ValueError("Invalid TubeHaus response")
+            if endpoint.partition("?")[0] in ("/api/p/yt/music/search", "/api/v1/search") and search_rows(result) is None:
+                raise ValueError("Invalid TubeHaus search response")
         except (OSError, ValueError, KeyError, TypeError) as exc:
             if isinstance(exc, urllib.error.HTTPError):
                 exc.close()
@@ -196,7 +211,7 @@ class Catalog:
         elif source == "search" and query:
             data = self.fetch("/api/p/yt/music/search", q=query, hl="cs", region="CZ") if kind == "music" else (
                 self.fetch("/api/v1/search", type="video", q=query))
-            items = (data.get("songs") or data.get("items")) if isinstance(data, dict) else data
+            items = search_rows(data)
         else:
             return []
         out = []

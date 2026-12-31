@@ -20,7 +20,7 @@ class TubeHausTest(unittest.TestCase):
         resume = self.resume = threading.Event()
         outage = self.outage = threading.Event()
         same = "abcdefghi01"
-        entries = {
+        entries = self.payloads = {
             "/api/p/yt/lib": {"playlists": {
                 "my-music": {"title": "Hudba", "music": True, "count": 4, "first": same},
                 "clip-set": {"title": "Klipy", "music": False, "count": 1},
@@ -333,3 +333,27 @@ class TubeHausTest(unittest.TestCase):
             self.assertEqual(self.rpc("Player.Open", item={"file": "tizen://play?title=Test"})["result"], "OK")
             self.assertEqual(self.rpc("JSONRPC.Ping")["result"], "pong")
         self.assertFalse(self.requests)
+
+    def test_search_error_payload_keeps_last_valid_results_and_recovers(self):
+        path = "/api/v1/search?type=video&q=A%26B"
+        directory = "tizen://dir/tube/video/search?q=A%26B"
+        now = [1000]
+        with patch.object(tubehaus, "time", SimpleNamespace(monotonic=lambda: now[0])):
+            first = self.rpc("Files.GetDirectory", directory=directory)["result"]
+            self.assertEqual(first["files"][0]["title"], "Klip A&B")
+            now[0] += 61
+            self.payloads[path] = {"error": "Service unavailable"}
+            self.assertEqual(self.rpc("Files.GetDirectory", directory=directory)["result"], first)
+            self.assertEqual(self.rpc("Files.GetDirectory", directory="tizen://dir/tube/video/feed")["error"]["code"], -32100)
+            self.assertEqual(self.rpc("JSONRPC.Ping")["result"], "pong")
+            self.assertEqual([request[0] for request in self.requests], [path, path])
+
+            self.payloads[path] = {"items": []}
+            now[0] += tubehaus.RETRY_DELAY + 1
+            self.assertEqual(self.rpc("Files.GetDirectory", directory=directory)["result"]["files"], [])
+            self.assertEqual([request[0] for request in self.requests], [path, path, path])
+
+    def test_search_with_unrecognized_shape_is_an_error_without_stored_results(self):
+        self.payloads["/api/p/yt/music/search?q=A%26B&hl=cs&region=CZ"] = {"songs": None, "items": "invalid"}
+        reply = self.rpc("Files.GetDirectory", directory="tizen://dir/tube/music/search?q=A%26B")
+        self.assertEqual(reply["error"]["code"], -32100)
