@@ -29,7 +29,8 @@ function screen({paired = true, launch = null} = {}) {
     const nodes = new Map(), requests = [], played = [], redirects = [], listeners = {}, timers = new Map();
     let timerId = 0;
     function element() {
-        return {style: {}, value: '', textContent: '', appendChild() {}, focus() {}, blur() {}, tagName: 'DIV'};
+        return {style: {}, value: '', textContent: '', children: [], appendChild(child) { this.children.push(child); },
+            focus() {}, blur() {}, tagName: 'DIV'};
     }
     const storage = new Map(paired ? [['tubeBridge', JSON.stringify({address: 'http://bridge.invalid:58081', code: 'fictional-code'})]] : []);
     if (launch) storage.set('tubeLaunch', JSON.stringify(launch));
@@ -153,4 +154,43 @@ test('the TV Back button returns to PLAY.ER while the TubeHaus catalog is stalle
     assert.equal(tv.requests[0].body.method, 'Files.GetDirectory');
     tv.press(10009);
     assert.deepEqual(tv.redirects, ['play.html']);
+});
+
+test('TubeHaus keeps seven row elements while moving through a large list', () => {
+    const tv = screen();
+    const files = Array.from({length: 18}, (_, i) => ({
+        label: 'Skladba ' + (i + 1), artist: ['Interpret'], duration: 125, filetype: 'file',
+    }));
+    tv.respond({result: {files}});
+    const slots = tv.nodes.get('rows').children;
+    const original = slots.slice();
+    assert.equal(slots.length, 7);
+    assert.equal(slots[0].children[2].textContent, 'Interpret');
+    assert.equal(slots[0].children[3].textContent, '2:05');
+    tv.press(40);
+    assert.equal(slots[1].className, 'row active');
+    assert.equal(tv.nodes.get('listPosition').textContent, '2 / 18');
+    tv.press(427);
+    assert.equal(slots[1].children[1].textContent, 'Skladba 9');
+    assert.equal(tv.nodes.get('listPosition').textContent, '9 / 18');
+    assert.equal(slots.length, 7);
+    slots.forEach((slot, index) => assert.equal(slot, original[index]));
+    assert.equal(tv.requests.length, 1);
+});
+
+test('Back restores the selected folder and cancels its unfinished request', () => {
+    const tv = screen();
+    tv.respond({result: {files: [
+        {label: 'První', filetype: 'directory', file: 'tizen://dir/tube/music/likes'},
+        {label: 'Druhý', filetype: 'directory', file: 'tizen://dir/tube/music/recent'},
+    ]}});
+    tv.press(40);
+    tv.press(13);
+    const child = tv.requests.at(-1);
+    assert.equal(child.body.params.directory, 'tizen://dir/tube/music/recent');
+    tv.press(10009);
+    assert.equal(child.x.onload, null);
+    assert.equal(tv.nodes.get('listPosition').textContent, '2 / 2');
+    assert.equal(tv.nodes.get('rows').children[1].children[1].textContent, 'Druhý');
+    assert.equal(tv.requests.length, 2);
 });
