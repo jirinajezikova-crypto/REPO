@@ -24,7 +24,17 @@
 <!-- /coderabbit-ai-generated:v1 -->
 - U ovládání hlasitosti a ztlumení se používá systémový zvuk televizoru, takže funguje z IPTV.ER i PLAY.ER.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b5178081c7f55675c8907447f15b9827a18368728ff68851bc1e1d1802ef95d6 -->
+
+## Stav přehrávání v Yatse
+
+Aplikace posílá stav průběžně ze všech tří obrazovek. Opožděná zpráva ze stejné relace nepřepíše novější obrazovku. Pokud TV 20 sekund nic neohlásí, server přestane zobrazovat poslední přehrávanou položku. Po návratu aplikace se přehrávání znovu zobrazí podle čerstvého stavu.
+
 ## Místní ověření
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Z kořene repozitáře:
 

@@ -1156,6 +1156,8 @@ tv_cmd_seq = 0
 tv_cmds = []
 tv_epoch = str(time.time_ns())
 tv_state_order = {}
+tv_state_seen = None
+TV_STATE_TTL = 20.0
 tv_state = {
     "page": "iptv",
     "playing": False,
@@ -1281,6 +1283,7 @@ def queue_audio(key, value):
 
 
 def update_tv_state(state):
+    global tv_state_seen
     with tv_cond:
         state = dict(state)
         session = state.pop("stateSession", "")
@@ -1311,6 +1314,17 @@ def update_tv_state(state):
                 if time.time() - sent >= 15:
                     pending_audio.pop(key, None)
         tv_state.update(state, updated=int(time.time()))
+        tv_state_seen = time.monotonic()
+
+
+def tv_state_snapshot():
+    with tv_cond:
+        snapshot = tv_state.copy()
+        seen = tv_state_seen
+    if seen is not None and time.monotonic() - seen >= TV_STATE_TTL:
+        snapshot.update(playing=False, paused=False, title="", show="", item=None, tracks={},
+                        channel="", channelKey="", time=0, duration=0, position=0)
+    return snapshot
 
 
 def event_server_loop():
@@ -1949,9 +1963,11 @@ def _handle_jsonrpc_one(req):
     if method == "Settings.SetSettingValue":
         return ok(True)
 
+    state = tv_state_snapshot()
+    audio = state.get("page") == "tube" and state.get("mediaType") == "audio"
     if method == "Application.GetProperties":
         props = params.get("properties") or []
-        res = {"volume": tv_state["volume"], "muted": tv_state["muted"], "name": "TizenER", "version": {"major": 21, "minor": 1, "revision": "20261231", "tag": "stable"}}
+        res = {"volume": state["volume"], "muted": state["muted"], "name": "TizenER", "version": {"major": 21, "minor": 1, "revision": "20261231", "tag": "stable"}}
         return ok({k: res[k] for k in props if k in res} if props else res)
 
     if method in ("Application.SetVolume", "Application.SetMute"):
@@ -1966,13 +1982,13 @@ def _handle_jsonrpc_one(req):
 
     if method == "XBMC.GetInfoBooleans":
         bools = params.get("booleans") or []
-        is_pl = bool(tv_state.get("playing"))
-        is_pa = bool(tv_state.get("paused"))
+        is_pl = bool(state.get("playing"))
+        is_pa = bool(state.get("paused"))
         vals = {
             "System.ScreenSaverActive": False,
-            "Player.HasMedia": is_pl, "Player.HasVideo": is_pl, "Player.HasAudio": False,
+            "Player.HasMedia": is_pl, "Player.HasVideo": is_pl and not audio, "Player.HasAudio": is_pl and audio,
             "Player.Playing": is_pl and not is_pa, "Player.Paused": is_pl and is_pa,
-            "Pvr.IsPlayingTv": is_pl and tv_state.get("page") == "iptv",
+            "Pvr.IsPlayingTv": is_pl and state.get("page") == "iptv",
         }
         if any(str(b).lower().startswith("library.hascontent(") for b in bools):
             csfd = get_csfd_cache()
@@ -1987,15 +2003,15 @@ def _handle_jsonrpc_one(req):
 
     if method == "XBMC.GetInfoLabels":
         labels = params.get("labels") or []
-        t = tv_state.get("title") or tv_state.get("channel") or "Tizen.ER"
-        vals = {"System.FriendlyName": "Tizen.ER TV", "Player.Title": t, "VideoPlayer.Title": t, "VideoPlayer.TVShowTitle": tv_state.get("show") or ""}
+        t = state.get("title") or state.get("channel") or "Tizen.ER"
+        vals = {"System.FriendlyName": "Tizen.ER TV", "Player.Title": t, "VideoPlayer.Title": t, "VideoPlayer.TVShowTitle": state.get("show") or ""}
         return ok({lb: vals.get(lb, "") for lb in labels})
 
     if method == "GUI.GetProperties":
         return ok({
-            "currentwindow": {"id": 10025 if tv_state.get("page") == "play" else 10000, "label": tv_state.get("page") or "Home"},
+            "currentwindow": {"id": 10025 if state.get("page") == "play" else 10000, "label": state.get("page") or "Home"},
             "currentcontrol": {"label": ""},
-            "fullscreen": bool(tv_state.get("playing")),
+            "fullscreen": bool(state.get("playing")),
             "stereoscopicmode": {"label": "Off", "mode": "off"},
         })
 
@@ -2039,35 +2055,34 @@ def _handle_jsonrpc_one(req):
     if method == "Input.SendText":
         txt = str(params.get("text") or "").strip()
         if txt:
-            if tv_state.get("page") == "tube":
+            if state.get("page") == "tube":
                 push_tv_cmd({"action": "tube_search", "query": txt[:100]})
             else:
                 push_tv_cmd({"action": "search", "title": txt, "altTitle": "", "year": "", "isSeries": False, "season": 0, "episode": 0})
         return ok("OK")
 
-    audio = tv_state.get("page") == "tube" and tv_state.get("mediaType") == "audio"
     active_id = 0 if audio else 1
     active_type = "audio" if audio else "video"
     if method == "Player.GetActivePlayers":
-        return ok([{"playerid": active_id, "playertype": "internal", "type": active_type}]) if tv_state.get("playing") else ok([])
+        return ok([{"playerid": active_id, "playertype": "internal", "type": active_type}]) if state.get("playing") else ok([])
 
     if method == "Player.GetPlayers":
         return ok([{"name": "TizenAVPlay", "playerid": 1, "playsaudio": True, "playsvideo": True, "type": "internal"}])
 
     if method == "Player.GetProperties":
-        t, d = float(tv_state.get("time") or 0), float(tv_state.get("duration") or 0)
+        t, d = float(state.get("time") or 0), float(state.get("duration") or 0)
         pct = (t * 100.0 / d) if d > 0 else 0.0
         result = {
             "audiostreams": [], "canrepeat": False,
-            "canseek": d > 0 and tv_state.get("page") in ("play", "tube") and bool(tv_state.get("playing")), "canshuffle": False,
+            "canseek": d > 0 and state.get("page") in ("play", "tube") and bool(state.get("playing")), "canshuffle": False,
             "currentaudiostream": {}, "currentsubtitle": {}, "partymode": False,
-            "percentage": round(pct, 2), "playlistid": active_id, "position": tv_state.get("position", 0), "repeat": "off", "shuffled": False,
-            "speed": 0 if tv_state.get("paused") else (1 if tv_state.get("playing") else 0),
+            "percentage": round(pct, 2), "playlistid": active_id, "position": state.get("position", 0), "repeat": "off", "shuffled": False,
+            "speed": 0 if state.get("paused") else (1 if state.get("playing") else 0),
             "subtitleenabled": False, "subtitles": [],
             "time": kodi_time_obj(t), "totaltime": kodi_time_obj(d), "type": active_type,
         }
-        tracks = tv_state.get("tracks")
-        if tv_state.get("playing") and isinstance(tracks, dict):
+        tracks = state.get("tracks")
+        if state.get("playing") and isinstance(tracks, dict):
             result.update({k: tracks[k] for k in ("audiostreams", "currentaudiostream", "subtitles",
                                                   "currentsubtitle", "subtitleenabled") if k in tracks})
         props = params.get("properties")
@@ -2075,9 +2090,9 @@ def _handle_jsonrpc_one(req):
 
     if method in ("Player.SetAudioStream", "Player.SetSubtitle"):
         is_audio = method == "Player.SetAudioStream"
-        tracks = tv_state.get("tracks") or {}
+        tracks = state.get("tracks") or {}
         streams = tracks.get("audiostreams" if is_audio else "subtitles") or []
-        if not tv_state.get("playing") or not streams:
+        if not state.get("playing") or not streams:
             return err(-32100, "No selectable tracks")
         value = params.get("stream" if is_audio else "subtitle")
         command = {"action": "track", "kind": "audio" if is_audio else "subtitle"}
@@ -2098,10 +2113,10 @@ def _handle_jsonrpc_one(req):
         return ok("OK")
 
     if method == "Player.GetItem":
-        title = tv_state.get("title") or tv_state.get("channel") or "Tizen.ER"
+        title = state.get("title") or state.get("channel") or "Tizen.ER"
         result = {"label": title, "title": title, "file": "", "type": "unknown"}
-        item = tv_state.get("item")
-        if tv_state.get("playing") and isinstance(item, dict):
+        item = state.get("item")
+        if state.get("playing") and isinstance(item, dict):
             result.update({key: item[key] for key in ("id", "type", "season", "episode", "showtitle", "title", "artist", "duration", "album") if key in item})
             result["label"] = result["title"]
             year = str(item.get("year") or "")
@@ -2115,7 +2130,7 @@ def _handle_jsonrpc_one(req):
                 for key in ("poster", "fanart"):
                     if key in result["art"]:
                         result["art"]["tvshow." + key] = result["art"][key]
-        elif tv_state.get("page") == "iptv" and tv_state.get("playing"):
+        elif state.get("page") == "iptv" and state.get("playing"):
             result["type"] = "channel"
         return ok({"item": result})
 
@@ -2125,7 +2140,7 @@ def _handle_jsonrpc_one(req):
             return err(-32602, "Invalid play mode")
         code = 10252 if play == "toggle" else (415 if play else 19)
         push_tv_cmd({"action": "key", "code": code})
-        return ok({"speed": int(bool(tv_state.get("paused")) if play == "toggle" else play)})
+        return ok({"speed": int(bool(state.get("paused")) if play == "toggle" else play)})
 
     if method == "Player.Stop":
         push_tv_cmd({"action": "key", "code": 413})
@@ -2133,9 +2148,9 @@ def _handle_jsonrpc_one(req):
 
     if method == "Player.Seek":
         val = params.get("value")
-        duration = tv_state.get("duration") or 0
-        current = tv_state.get("time") or 0
-        if tv_state.get("page") not in ("play", "tube") or not tv_state.get("playing") or duration <= 0:
+        duration = state.get("duration") or 0
+        current = state.get("time") or 0
+        if state.get("page") not in ("play", "tube") or not state.get("playing") or duration <= 0:
             return err(-32100, "This player is not seekable")
         step = val.get("step") if isinstance(val, dict) else val
         jumps = {"smallforward": 60, "smallbackward": -60, "bigforward": 300, "bigbackward": -300}
@@ -2165,9 +2180,9 @@ def _handle_jsonrpc_one(req):
 
     if method == "Player.GoTo":
         to = params.get("to")
-        if tv_state.get("page") == "tube" and to in ("next", "previous"):
+        if state.get("page") == "tube" and to in ("next", "previous"):
             push_tv_cmd({"action": "tube_step", "delta": 1 if to == "next" else -1})
-        elif tv_state.get("page") == "tube" and type(to) is int and to >= 0:
+        elif state.get("page") == "tube" and type(to) is int and to >= 0:
             push_tv_cmd({"action": "tube_step", "position": to})
         elif to == "next":
             push_tv_cmd({"action": "key", "code": 39})
@@ -2615,9 +2630,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, {"seq": cur_seq, "epoch": tv_epoch, "cmds": pending})
 
         if path == "/tv/state":
-            with tv_cond:
-                snapshot = tv_state.copy()
-            return self.send_json(200, snapshot)
+            return self.send_json(200, tv_state_snapshot())
 
         if path == "/share":
             uri = (qs.get("url") or qs.get("q") or [""])[0]

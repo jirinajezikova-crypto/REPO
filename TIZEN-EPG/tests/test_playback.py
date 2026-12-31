@@ -10,7 +10,7 @@ import epg_server as bridge
 class PlaybackTest(unittest.TestCase):
     def test_post_from_tv_exposes_current_artwork_and_track_selection_over_http(self):
         with patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_cmds", []), \
-                patch.object(bridge, "tv_state_order", {}), \
+                patch.object(bridge, "tv_state_order", {}), patch.object(bridge, "tv_state_seen", None), \
                 bridge.Server(("127.0.0.1", 0), bridge.Handler) as server:
             runner = threading.Thread(target=server.serve_forever, daemon=True)
             runner.start()
@@ -65,3 +65,26 @@ class PlaybackTest(unittest.TestCase):
             post("/tv/state", {"page": "play", "playing": True, "item": item,
                                "stateSession": "reopened-tv", "stateSeq": 1})
             self.assertEqual(rpc("Player.GetItem")["result"]["item"]["type"], "episode")
+
+    def test_tv_heartbeat_expires_playback_and_new_report_restores_it(self):
+        with patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None):
+            fields = {"page": "tube", "mediaType": "audio", "playing": True, "paused": True,
+                      "title": "Test track", "item": {"type": "song", "title": "Test track"},
+                      "time": 30, "duration": 90, "volume": 47, "muted": False}
+            bridge.update_tv_state(fields)
+
+            def rpc(method, **params):
+                return bridge.handle_jsonrpc_one({"method": method, "id": 1, "params": params})["result"]
+
+            labels = ["Player.HasAudio", "Player.HasVideo", "Player.Paused"]
+            self.assertEqual(rpc("XBMC.GetInfoBooleans", booleans=labels),
+                             {"Player.HasAudio": True, "Player.HasVideo": False, "Player.Paused": True})
+            bridge.tv_state_seen = bridge.time.monotonic() - bridge.TV_STATE_TTL - 1
+            self.assertEqual(rpc("Player.GetActivePlayers"), [])
+            self.assertEqual(rpc("Player.GetItem")["item"]["type"], "unknown")
+            self.assertEqual(rpc("Player.GetProperties", properties=["percentage", "canseek", "speed"]),
+                             {"percentage": 0, "canseek": False, "speed": 0})
+            self.assertEqual(rpc("Application.GetProperties", properties=["volume"]), {"volume": 47})
+            bridge.update_tv_state(fields)
+            self.assertEqual(rpc("Player.GetActivePlayers"),
+                             [{"playerid": 0, "playertype": "internal", "type": "audio"}])
