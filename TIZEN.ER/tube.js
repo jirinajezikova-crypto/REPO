@@ -20,7 +20,7 @@
     var listRequest = null, rowsAt = null, slots = [], paintedRows = null, paintedStart = -1, paintedPointer = -1;
     var PAGE_ROWS = 7, RETURN_CACHE_MS = 30000;
     var queue = [], position = -1, playing = false, ready = false, paused = false, wantPause = false;
-    var queueRepeat = 'off';
+    var queueRepeat = 'off', shuffleOrder = null;
     var queueId = '', queueStart = 0, queueSize = 0, blockPending = false, blockTarget = -1;
     var tubeBootAt = Date.now();
     var serial = 0, request = null, timeout = 0, source = null, offset = 0, duration = 0, cachedStream = null;
@@ -317,7 +317,7 @@
         var mode = playbackKind === 'music' ? 'Hudba' : 'Videoklip';
         var status = blockPending ? 'Načítám další část fronty' :
             !ready ? 'Načítám' : (seekTarget !== null || activeSeek !== null) ? 'Posun' : paused ? 'Pozastaveno' : 'Přehrává se';
-        put('hudStatus', mode + ' · ' + status);
+        put('hudStatus', mode + ' · ' + status + (shuffleOrder ? ' · Náhodně' : ''));
         put('hudPosition', queueSize > 1 ? (blockPending ? blockTarget + 1 : queueStart + position + 1) + ' / ' + queueSize : '');
         put('now', row.title);
         var time = requestedTime();
@@ -481,8 +481,8 @@
             request = null;
             var format = status === 200 && info ? tubeMedia.selectFormat(info, playbackKind) : null;
             if (!format && status === 200 && playbackKind === 'music' &&
-                (position + 1 < queue.length || (queueId && queueStart + position + 1 < queueSize)))
-                return step(1, false);
+                adjacentPosition(queueStart + position, 1, false) >= 0)
+                return step(1, false, true);
             if (!format) return fail(status);
             var length = mediaDuration(info.lengthSeconds) || duration;
             cachedStream = {id: row.id, kind: playbackKind, at: Date.now(), format: format, length: length,
@@ -516,11 +516,46 @@
         });
     }
 
-    function step(delta, end) {
+    function canShuffle() {
+        return playing && !castPlaying && queueSize > 1 && queueSize <= 10000 && Math.floor(queueSize) === queueSize;
+    }
+
+    function setShuffle(enable) {
+        if (!canShuffle()) return;
+        if (enable === 'toggle') enable = !shuffleOrder;
+        if (typeof enable !== 'boolean' || enable === !!shuffleOrder) return;
+        if (enable) {
+            var current = blockPending ? blockTarget : queueStart + position;
+            shuffleOrder = [current];
+            for (var i = 0; i < queueSize; i++) if (i !== current) shuffleOrder.push(i);
+            for (var j = shuffleOrder.length - 1; j > 1; j--) {
+                var k = 1 + Math.floor(Math.random() * j), swap = shuffleOrder[j];
+                shuffleOrder[j] = shuffleOrder[k];
+                shuffleOrder[k] = swap;
+            }
+        } else shuffleOrder = null;
+        trakt.pushState();
+        reveal();
+    }
+
+    function adjacentPosition(current, delta, wrap) {
+        var index = shuffleOrder ? shuffleOrder.indexOf(current) : current;
+        if (index < 0 || (delta !== 1 && delta !== -1)) return -1;
+        var target = index + delta;
+        if (wrap && queueSize) {
+            if (target >= queueSize) target = 0;
+            else if (target < 0) target = queueSize - 1;
+        }
+        if (target < 0 || target >= queueSize) return -1;
+        return shuffleOrder ? shuffleOrder[target] : target;
+    }
+
+    function step(delta, end, noWrap) {
+        var wrap = !noWrap && !castPlaying && queueRepeat === 'all';
         if (blockPending) {
             if (end || (delta !== 1 && delta !== -1)) return;
-            var pendingTarget = blockTarget + delta;
-            if (pendingTarget < 0 || pendingTarget >= queueSize) return;
+            var pendingTarget = adjacentPosition(blockTarget, delta, wrap);
+            if (pendingTarget < 0) return;
             var pendingIndex = pendingTarget - queueStart;
             if (queue[pendingIndex]) return begin(pendingIndex, 0, wantPause);
             blockTarget = pendingTarget;
@@ -528,14 +563,10 @@
             return reveal();
         }
         if (end && !castPlaying && queueRepeat === 'one') return begin(position, 0, false);
-        var target = queueStart + position + delta;
-        if (!castPlaying && queueRepeat === 'all' && queueSize) {
-            if (target >= queueSize) target = 0;
-            else if (target < 0) target = queueSize - 1;
-        }
+        var target = adjacentPosition(queueStart + position, delta, wrap);
         var newPosition = target - queueStart;
-        if (newPosition >= 0 && newPosition < queue.length) return begin(newPosition, 0, end ? false : wantPause);
-        if (queueId && target >= 0 && target < queueSize) {
+        if (target >= 0 && queue[newPosition]) return begin(newPosition, 0, end ? false : wantPause);
+        if (queueId && target >= 0) {
             if (end) wantPause = false;
             return loadQueueBlock(target);
         }
@@ -611,7 +642,10 @@
         if (fromCast !== true) endCast(false);
         if (!fromCast && cmd.kind !== kind) switchKind(cmd.kind);
         playbackKind = cmd.kind;
-        if (!cmd.continuation) queueRepeat = 'off';
+        if (!cmd.continuation) {
+            queueRepeat = 'off';
+            shuffleOrder = null;
+        }
         queue = cmd.items;
         queueId = typeof cmd.queueId === 'string' ? cmd.queueId : '';
         queueStart = queueId && typeof cmd.queueStart === 'number' ? cmd.queueStart : 0;
@@ -795,6 +829,7 @@
         if (cmd.action === 'key') return key(cmd.code);
         if (cmd.action === 'tube_play') return playCommand(cmd);
         if (cmd.action === 'tube_search') return search(cmd.query);
+        if (cmd.action === 'tube_shuffle') return setShuffle(cmd.mode);
         if (cmd.action === 'tube_repeat' && playing && !castPlaying) {
             var mode = cmd.mode;
             if (mode === 'cycle') mode = queueRepeat === 'off' ? 'all' : queueRepeat === 'all' ? 'one' : 'off';
@@ -857,6 +892,7 @@
             position: blockPending ? blockTarget : position < 0 ? position : position + queueStart,
             seekPending: seekTarget !== null || activeSeek !== null,
             queueId: playing ? queueId : '', tubeQueueJump: true,
+            tubeCanShuffle: canShuffle(), tubeShuffled: canShuffle() && !!shuffleOrder,
             tubeCanRepeat: playing && !castPlaying, tubeRepeat: playing && !castPlaying ? queueRepeat : 'off', duration: duration,
             title: item && item.title || '', item: item, show: '', channel: '', channelKey: ''};
     }});

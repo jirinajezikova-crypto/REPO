@@ -25,7 +25,7 @@ test('music stays audio even when TubeHaus also returns video representations', 
     assert.equal(ctx.tubeMedia.bridgeBase('http://example.test:58081', '../bad'), '');
 });
 
-function screen({paired = true, launch = null, deferSeek = false, rejectFirstFormat = false} = {}) {
+function screen({paired = true, launch = null, deferSeek = false, rejectFirstFormat = false, random} = {}) {
     const nodes = new Map(), requests = [], played = [], seeks = [], seekCallbacks = [], redirects = [], reports = [], listeners = {}, timers = new Map();
     let timerId = 0, now = Date.now(), failRequest = false;
     function element() {
@@ -63,6 +63,7 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
     };
     let remote;
     const ctx = vm.createContext({
+        Math: random ? Object.assign(Object.create(Math), {random}) : Math,
         Date: class extends Date { static now() { return now; } },
         document: d, window: {webapis: {avplay: av}},
         trakt: {getLanBase: () => 'http://epg.invalid:58082',
@@ -1214,4 +1215,35 @@ test('Android cast does not inherit Yatse repeat mode', () => {
     assert.equal(tv.remote.getState().tubeRepeat, 'off');
     tv.complete();
     assert.equal(tv.remote.getState().playing, false);
+});
+
+test('TubeHaus shuffle traverses blocks while explicit Yatse positions keep their original meaning', () => {
+    const tv = screen({random: () => 0});
+    const block = {action: 'tube_play', kind: 'music', position: 0, queueId: 'shuffle-q',
+        queueStart: 0, queueSize: 3, items: items.slice(0, 1)};
+    tv.remote.onCmd(block);
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    assert.equal(tv.remote.getState().tubeCanShuffle, true);
+    tv.remote.onCmd({action: 'tube_shuffle', mode: 'toggle'});
+    assert.equal(tv.remote.getState().tubeShuffled, true);
+    assert.equal(tv.remote.getState().position, 0);
+    assert.equal(tv.played.length, 1);
+    tv.complete();
+    const randomBlock = tv.requests.at(-1);
+    assert.equal(randomBlock.body.params.position, 2);
+    tv.respond({result: {...block, queueStart: 2, continuation: true, items: items.slice(1)}}, randomBlock);
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    assert.equal(tv.remote.getState().position, 2);
+    assert.equal(tv.remote.getState().tubeShuffled, true);
+
+    tv.remote.onCmd({action: 'tube_step', position: 1, queueId: block.queueId});
+    const selectedBlock = tv.requests.at(-1);
+    assert.equal(selectedBlock.body.params.position, 1);
+    tv.respond({result: {...block, queueStart: 1, continuation: true, items: [items[0]]}}, selectedBlock);
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    assert.equal(tv.remote.getState().position, 1);
+    tv.remote.onCmd({action: 'tube_shuffle', mode: false});
+    assert.equal(tv.remote.getState().tubeShuffled, false);
+    tv.complete();
+    assert.equal(tv.requests.at(-1).body.params.position, 2, 'normal order resumes after turning shuffle off');
 });

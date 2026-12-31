@@ -285,6 +285,22 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(self.rpc("Files.GetSources", media="music")["result"]["sources"], [])
         self.assertEqual(self.requests, [])
 
+    def test_yatse_shuffle_reports_original_position_and_routes_kodi_toggle(self):
+        args = {"page": "tube", "playing": True, "mediaType": "video", "playSession": "tube-test",
+                "tubeCanShuffle": True, "tubeShuffled": True, "position": 12}
+        with patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None):
+            bridge.update_tv_state(args)
+            props = self.rpc("Player.GetProperties", playerid=1,
+                             properties=["shuffled", "canshuffle", "position"])["result"]
+            self.assertEqual(props, {"shuffled": True, "canshuffle": True, "position": 12})
+            self.assertEqual(self.rpc("Player.SetShuffle", playerid=1, shuffle="toggle")["result"], "OK")
+            cmd = bridge.tv_cmds[-1]
+            self.assertEqual((cmd["action"], cmd["mode"], cmd["playSession"]),
+                             ("tube_shuffle", "toggle", "tube-test"))
+            self.assertIn("error", self.rpc("Player.SetShuffle", playerid=1, shuffle=1))
+            bridge.update_tv_state(dict(args, tubeCanShuffle=False))
+            self.assertIn("error", self.rpc("Player.SetShuffle", playerid=1, shuffle=True))
+
     def test_yatse_repeat_is_advertised_only_for_supported_tube_playback(self):
         args = {"page": "tube", "playing": True, "mediaType": "audio", "playSession": "tube-test",
                 "tubeCanRepeat": True, "tubeRepeat": "all"}
