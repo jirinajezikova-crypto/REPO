@@ -52,6 +52,7 @@ class LibraryTest(unittest.TestCase):
         bridge.kodi_catalogs = None
         self.rpc("Playlist.Add", playlistid=1, item=[{"episodeid": ep["episodeid"]}])
         self.rpc("Player.Open", item={"playlistid": 1})
+        bridge.trakt_list_mem[8]["items"] = []
         self.rpc("Player.Open", item={"episodeid": ep["episodeid"]})
         self.assertEqual(len(bridge.tv_cmds), 2)
         for command in bridge.tv_cmds:
@@ -68,9 +69,25 @@ class LibraryTest(unittest.TestCase):
         episodes = self.rpc("Files.GetDirectory", directory=seasons[0]["file"])["files"]
         self.rpc("Player.Open", item={"file": episodes[0]["file"]})
         self.assertEqual((bridge.tv_cmds[-1]["season"], bridge.tv_cmds[-1]["episode"]), (0, 1))
+        self.rpc("Player.Open", item={"file": seasons[-1]["file"]})
+        self.assertEqual((bridge.tv_cmds[-1]["title"], bridge.tv_cmds[-1]["episode"]), ("Knihovna", 0))
 
     def test_missing_catalog_does_not_invent_episodes(self):
         self.api.return_value = (503, None)
         episodes = self.rpc("VideoLibrary.GetEpisodes", tvshowid=10)
         self.assertEqual(episodes["episodes"], [])
         self.assertEqual(self.rpc("VideoLibrary.GetRecentlyAddedEpisodes")["episodes"], [])
+
+    def test_trakt_progress_is_carried_with_the_correct_episode_only(self):
+        bridge.trakt_list_mem[5] = {"at": bridge.time.time(), "items": [
+            dict(self.show, season=2, episode=2, epTitle="Sequel", progress=42),
+        ]}
+        first, second = self.rpc("VideoLibrary.GetEpisodes", tvshowid=10, season=2)["episodes"]
+        self.rpc("Player.Open", item={"episodeid": first["episodeid"]})
+        self.assertEqual(bridge.tv_cmds[-1]["progress"], 0)
+        self.rpc("Player.Open", item={"episodeid": second["episodeid"]})
+        self.assertEqual(bridge.tv_cmds[-1]["progress"], 42)
+        self.rpc("Player.Open", item={"episodeid": second["episodeid"]}, options={"resume": False})
+        self.assertEqual(bridge.tv_cmds[-1]["progress"], 0)
+        self.rpc("Player.Open", item={"episodeid": second["episodeid"]}, options={"resume": 72.5})
+        self.assertEqual(bridge.tv_cmds[-1]["progress"], 72.5)

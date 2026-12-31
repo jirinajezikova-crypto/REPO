@@ -451,6 +451,10 @@
                 return;
             }
             var best = Object.keys(urls).sort(function (a, b) { return +b - +a; })[0];
+            if (remoteSearch && remoteSearch.progress > 0 && yatse.canAutoplay(remoteSearch, v)) {
+                pendingResumePct = remoteSearch.progress;
+                remoteSearch.progress = 0;
+            }
             play(urls[best]);
         });
     }
@@ -666,13 +670,14 @@
         ready=true;clearTimeout(timer);hud.style.display='none';el('#movieName').textContent=rows[pos].title;reveal();
         startScrobbling(id);
         if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
-        if(pendingResumePct>2&&pendingResumePct<95){
-            var pct=pendingResumePct;
-            pendingResumePct=0;
+        var pct=pendingResumePct;
+        pendingResumePct=0;
+        if(pct>2&&pct<95){
+            var attempts=0;
             resumeTimer=w.setTimeout(function tryResume(){
                 if(!playing||id!==serial)return;
                 var a=values();
-                if(!a.len){resumeTimer=w.setTimeout(tryResume,600);return;}
+                if(!a.len){if(++attempts<12)resumeTimer=w.setTimeout(tryResume,600);return;}
                 var tgt=Math.max(0,Math.min(a.len-5,Math.round(a.len*pct/100)));
                 if(tgt>10){
                     hint('Obnovuji z Trakt.tv ('+pct+' %)');
@@ -694,6 +699,7 @@
         ++serial;
         playing = false;
         nowPlaying = null;
+        pendingResumePct = 0;
         subtitleEnabled = false;
         selectedSubtitle = -1;
         clearSubtitle();
@@ -1457,6 +1463,7 @@
                         title: cmd.title, altTitle: cmd.altTitle, year: cmd.year, isSeries: isSer,
                         season: hasEp ? season : 0, episode: hasEp ? episode : 0,
                         id: cmd.id, epTitle: cmd.epTitle,
+                        progress: Number(cmd.progress) || 0,
                         autoplay: !!cmd.allowAutoplay && yatse.mode() === 'auto' && (!isSer || hasEp)
                     };
                     var tag = hasEp ? (' S' + pad(season) + 'E' + pad(episode)) : '';

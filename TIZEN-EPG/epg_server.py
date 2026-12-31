@@ -1362,7 +1362,7 @@ def resolve_share_uri(uri):
             "year": qs.get("year", ""), "isSeries": qs.get("series") == "1",
             "allowAutoplay": True,
         }
-        for key in ("season", "episode", "id"):
+        for key in ("season", "episode", "id", "progress"):
             value = qs.get(key) or "0"
             cmd[key] = int(value) if re.fullmatch(r"[0-9]{1,10}", value) else 0
         cmd["epTitle"] = qs.get("epTitle", "")
@@ -1513,7 +1513,8 @@ def kodi_media(raw, is_series):
         "rating": kodi_rating(raw.get("r")),
         "thumbnail": kp, "fanart": kf,
         "art": {k: v for k, v in {"poster": kp, "thumb": kp, "fanart": kf}.items() if v},
-        "file": kodi_media_file(raw, is_series, poster or "", fanart or "", id=tid),
+        "file": kodi_media_file(raw, is_series, poster or "", fanart or "", id=tid,
+                                progress=raw.get("progress") if not is_series else None),
         "uniqueid": {k: str(v) for k, v in ids.items() if k != "slug"},
         "playcount": 0,
         "dateadded": str(raw.get("listedAt") or "").replace("T", " ")[:19],
@@ -1545,9 +1546,14 @@ def build_kodi_library_items():
     def add(raw, is_series):
         item = kodi_media(raw, is_series)
         if is_series:
-            shows.setdefault(item["tvshowid"], item)
+            entry = shows.setdefault(item["tvshowid"], item)
+            if raw.get("episode"):
+                entry.setdefault("_continue", {})[(raw["season"], raw["episode"])] = raw
         else:
-            movies.setdefault(item["movieid"], item)
+            entry = movies.setdefault(item["movieid"], item)
+            if raw.get("progress"):
+                entry["file"] = kodi_media_file(raw, False, entry["_poster"], entry["_fanart"],
+                                                id=item["movieid"], progress=raw["progress"])
 
     for tab in (6, 7, 5, 8):
         if tab not in trakt_list_mem and (tab == 8 or get_trakt_session()):
@@ -1614,9 +1620,11 @@ def fetch_kodi_catalog(show):
     ids = cached.get("ids") or trakt_show_ids(raw)
     tid = ids.get("trakt") or ids.get("slug")
     seasons = []
+    refreshed = False
     if tid:
         status, data = trakt_api_json(f"/shows/{urllib.parse.quote(str(tid), safe='')}/seasons?extended=full,episodes", timeout=8)
         if status == 200 and isinstance(data, list):
+            refreshed = True
             for row in data:
                 number = row.get("number")
                 if type(number) is not int or number < 0:
@@ -1630,7 +1638,10 @@ def fetch_kodi_catalog(show):
                     seasons.append({"number": number, "title": row.get("title") or "", "episodes": eps})
         else:
             seasons = cached.get("seasons") or []
-    entry = {"at": now, "ttl": CATALOG_TTL if seasons else 600, "ids": ids, "seasons": seasons}
+    identity = {k: raw[k] for k in ("u", "n", "origTitle", "alt", "y", "traktIds", "traktType", "i") if k in raw}
+    identity.update(poster=show["_poster"], fanart=show["_fanart"], series=True)
+    entry = {"at": now, "ttl": CATALOG_TTL if refreshed and seasons else 600,
+             "ids": ids, "seasons": seasons, "identity": identity}
     with kodi_catalog_lock:
         if len(kodi_catalogs) >= 500 and key not in kodi_catalogs:
             del kodi_catalogs[min(kodi_catalogs, key=lambda k: kodi_catalogs[k]["at"])]
@@ -1645,6 +1656,9 @@ def kodi_episode(show, number, row, ids=None):
     eid = kodi_id("episode", sid, number, ep)
     title = row.get("title") or f"S{number:02d}E{ep:02d}"
     raw = dict(show["_raw"], traktIds=ids or show["_raw"].get("traktIds"))
+    watch = show.get("_continue", {}).get((number, ep), {})
+    if raw.get("season") == number and raw.get("episode") == ep:
+        watch = watch or raw
     return {
         "episodeid": eid, "label": title, "title": title,
         "tvshowid": sid, "showtitle": show["title"], "season": number, "episode": ep,
@@ -1652,7 +1666,7 @@ def kodi_episode(show, number, row, ids=None):
         "rating": row.get("rating") or 0, "runtime": (row.get("runtime") or 0) * 60,
         "thumbnail": show["thumbnail"], "art": show["art"], "fanart": show["fanart"],
         "file": kodi_media_file(raw, True, show["_poster"], show["_fanart"],
-                                id=eid, season=number, episode=ep, epTitle=title),
+                                id=eid, season=number, episode=ep, epTitle=title, progress=watch.get("progress")),
         "resume": {"position": 0, "total": 0}, "playcount": 0,
     }
 
@@ -1660,9 +1674,12 @@ def kodi_episode(show, number, row, ids=None):
 def kodi_episodes(show, catalog, season=-1):
     found = {}
     raw = show["_raw"]
-    if raw.get("episode") and raw.get("season") is not None and season in (-1, raw["season"]):
-        found[(raw["season"], raw["episode"])] = kodi_episode(
-            show, raw["season"], {"number": raw["episode"], "title": raw.get("epTitle")})
+    tracked = show.get("_continue", {})
+    if raw.get("episode") and raw.get("season") is not None and not tracked:
+        tracked = {(raw["season"], raw["episode"]): raw}
+    for (number, ep), info in tracked.items():
+        if season in (-1, number):
+            found[(number, ep)] = kodi_episode(show, number, {"number": ep, "title": info.get("epTitle")})
     for s in catalog.get("seasons", []):
         if season not in (-1, s["number"]):
             continue
@@ -1673,10 +1690,21 @@ def kodi_episodes(show, catalog, season=-1):
 
 def find_kodi_episode(eid, shows):
     catalogs = get_kodi_catalogs()
-    for show in shows:
-        for episode in kodi_episodes(show, catalogs.get(str(show["tvshowid"])) or {}):
-            if episode["episodeid"] == eid:
-                return episode
+    by_id = {str(s["tvshowid"]): s for s in shows}
+    for sid, catalog in catalogs.items():
+        for season in catalog["seasons"]:
+            for row in season["episodes"]:
+                if kodi_id("episode", sid, season["number"], row["number"]) != eid:
+                    continue
+                source = by_id.get(sid)
+                if source is None and catalog.get("identity"):
+                    source = kodi_media(catalog["identity"], True)
+                if source:
+                    return kodi_episode(source, season["number"], row, catalog["ids"])
+    for sid, source in by_id.items():
+        for (sn, en), tracked in source.get("_continue", {}).items():
+            if kodi_id("episode", sid, sn, en) == eid:
+                return kodi_episode(source, sn, {"number": en, "title": tracked.get("epTitle")})
     return None
 
 
@@ -1694,8 +1722,10 @@ def kodi_show_directory(show, season=None):
         return [kodi_file_entry(ep, "episode") for ep in kodi_episodes(show, catalog, season)]
     sid = show["tvshowid"]
     numbers = sorted({ep["season"] for ep in kodi_episodes(show, catalog)})
-    return [kodi_file_entry(show, "season", "directory", f"tizen://dir/show/{sid}/{number}") |
-            {"label": f"Řada {number}" if number else "Speciály", "season": number} for number in numbers]
+    entries = [kodi_file_entry(show, "season", "directory", f"tizen://dir/show/{sid}/{number}") |
+               {"label": f"Řada {number}" if number else "Speciály", "season": number} for number in numbers]
+    entries.append(kodi_file_entry(show, "unknown") | {"label": "Vyhledat celý seriál"})
+    return entries
 
 
 def make_broadcast(cid, idx, p, now):
@@ -1996,22 +2026,21 @@ def handle_jsonrpc_one(req):
 
     if method == "Player.Open":
         item = params.get("item") or {}
-        if "file" in item:
+        cmd = None
+        if isinstance(item.get("file"), str):
             cmd = resolve_share_uri(item["file"])
-            if cmd:
-                push_tv_cmd(cmd)
         elif "channelid" in item:
             cid = int(item["channelid"])
             for c in load_lan_channels():
                 if c["num"] == cid:
-                    push_tv_cmd({"action": "tune", "key": c["key"]})
+                    cmd = {"action": "tune", "key": c["key"]}
                     break
         elif "movieid" in item:
             movies, _ = build_kodi_library_items()
             mid = int(item["movieid"])
             for m in movies:
                 if m["movieid"] == mid:
-                    push_tv_cmd(resolve_share_uri(m["file"]))
+                    cmd = resolve_share_uri(m["file"])
                     break
         elif "episodeid" in item or "tvshowid" in item:
             _, shows = build_kodi_library_items()
@@ -2019,14 +2048,20 @@ def handle_jsonrpc_one(req):
                 selected = find_kodi_episode(int(item["episodeid"]), shows)
             else:
                 selected = next((s for s in shows if s["tvshowid"] == int(item["tvshowid"])), None)
-            if not selected:
-                return err(-32602, "Unknown library item")
-            push_tv_cmd(resolve_share_uri(selected["file"]))
+            if selected:
+                cmd = resolve_share_uri(selected["file"])
         elif "playlistid" in item and kodi_playlist:
             pos = max(0, min(len(kodi_playlist) - 1, int(item.get("position") or 0)))
             cmd = resolve_share_uri(kodi_playlist[pos].get("file") or "")
-            if cmd:
-                push_tv_cmd(cmd)
+        if not cmd:
+            return err(-32602, "Unknown library item")
+        if cmd["action"] == "search":
+            resume = (params.get("options") or {}).get("resume")
+            if resume is False:
+                cmd["progress"] = 0
+            elif type(resume) in (float, int) and 0 <= resume <= 100:
+                cmd["progress"] = resume
+        push_tv_cmd(cmd)
         return ok("OK")
 
     if method == "Playlist.GetPlaylists":
