@@ -256,7 +256,7 @@ function sources(){
         sources()
     };
     names.forEach(function(n,i){var b=node(dialog,'button',n+(source===urls[i]?'   ✓':''));b.onclick=function(){closeMenu();fetchList(urls[i],true)}});
-    node(dialog,'button','Obnovit playlist a program').onclick=function(){closeMenu();fetchList(source,true);updateGuide(true)};
+    node(dialog,'button','Obnovit playlist a program').onclick=function(){closeMenu();fetchList(load('source',source),true);updateGuide(true)};
     var trLabel='Trakt.tv scrobbling v IPTV: '+(iptvScrobbleEnabled?'Zapnuto':'Vypnuto');
     node(dialog,'button',trLabel).onclick=function(){iptvScrobbleEnabled=!iptvScrobbleEnabled;save('iptvScrobble',iptvScrobbleEnabled);if(!iptvScrobbleEnabled)finishIptvScrobble();sources()};
     var trUser=(typeof trakt!=='undefined'&&trakt.isSignedIn()&&trakt.getAuth()&&trakt.getAuth().username)?(' (@'+trakt.getAuth().username+')'):' (Nepřihlášeno)';
@@ -996,6 +996,7 @@ document.addEventListener('visibilitychange',function(){if(document.hidden&&play
 if(source==='builtin:nova'&&!novaEnabled){source=urls[0];save('source',source)}
 var initial=source,initialList=cached&&cached.url===source&&typeof cached.s==='string'?parse(cached.s):[];
 if(source==='builtin:nova'&&novaEnabled)initialList=parse(novaPlaylist);
+else if(cached&&cached.url===source&&!initialList.length)cached=null;
 var refreshOnOpen=source!=='builtin:nova'&&(!initialList.length||!playlistIsFresh(source));
 refresh='Uložený seznam';
 if(initialList.length)apply(initialList,source);else apply(parse(builtin),urls[0]);

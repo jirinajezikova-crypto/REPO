@@ -628,3 +628,22 @@ test('IPTV retries the selected playlist after showing a fallback on startup', (
     tv.refreshGuide();
     assert.equal(tv.requests.length, 2);
 });
+
+test('an empty recent IPTV cache does not suppress retry after a failed refresh', () => {
+    const tv = boot(null, {cachedIds: []});
+    tv.requests[0].onerror();
+    tv.flush(300000);
+    tv.refreshGuide();
+    assert.equal(tv.requests.length, 2);
+    assert.equal(tv.requests[1].url, tv.requests[0].url);
+});
+
+test('manual refresh loads the saved IPTV source while a fallback is displayed', () => {
+    const source = 'https://custom.invalid/stations.m3u';
+    const tv = boot(null, {saved: {source}});
+    tv.requests[0].onerror();
+    assert.equal(tv.ctx.current().key, 'First');
+    tv.ctx.sources();
+    tv.nodes.get('#dialog').children.find(el => el.textContent === 'Obnovit playlist a program').onclick();
+    assert.equal(tv.requests.at(-1).url, source);
+});
