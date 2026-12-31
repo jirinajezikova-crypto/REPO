@@ -1523,12 +1523,14 @@ def kodi_rating(value):
         return 0.0
 
 
-def kodi_page(key, items, params):
+def kodi_page(key, items, params, render=None):
     limits = params.get("limits") or {}
     total = len(items)
     start = min(total, max(0, int(limits.get("start") or 0)))
     end = min(total, max(start, int(limits.get("end") or total)))
-    return {key: items[start:end], "limits": {"start": start, "end": end, "total": total}}
+    page = items[start:end]
+    return {key: [render(row) for row in page] if render else page,
+            "limits": {"start": start, "end": end, "total": total}}
 
 
 def kodi_public(item):
@@ -1712,6 +1714,10 @@ def fetch_kodi_catalog(show):
     return entry
 
 
+def kodi_episode_airdate(row):
+    return (row.get("first_aired") or "")[:10]
+
+
 def kodi_episode(show, number, row, ids=None):
     sid = show["tvshowid"]
     ep = row["number"]
@@ -1724,7 +1730,7 @@ def kodi_episode(show, number, row, ids=None):
     return {
         "episodeid": eid, "label": title, "title": title,
         "tvshowid": sid, "showtitle": show["title"], "season": number, "episode": ep,
-        "plot": row.get("overview") or "", "firstaired": (row.get("first_aired") or "")[:10],
+        "plot": row.get("overview") or "", "firstaired": kodi_episode_airdate(row),
         "rating": row.get("rating") or 0, "runtime": (row.get("runtime") or 0) * 60,
         "thumbnail": show["thumbnail"], "art": show["art"], "fanart": show["fanart"],
         "file": kodi_media_file(raw, True, show["_poster"], show["_fanart"],
@@ -1751,7 +1757,7 @@ def kodi_season_counts(show, catalog):
     return {season: len(episodes) for season, episodes in numbers.items()}
 
 
-def kodi_episodes(show, catalog, season=-1):
+def kodi_episode_rows(show, catalog, season=-1):
     found = {}
     for (number, ep), info in kodi_tracked_episodes(show).items():
         if season in (-1, number):
@@ -1761,7 +1767,7 @@ def kodi_episodes(show, catalog, season=-1):
             continue
         for row in s["episodes"]:
             found[(s["number"], row["number"])] = (row, catalog["ids"])
-    return [kodi_episode(show, key[0], *found[key]) for key in sorted(found)]
+    return [(show, key[0], *found[key]) for key in sorted(found)]
 
 
 def find_kodi_episode(eid, shows):
@@ -1792,10 +1798,8 @@ def kodi_file_entry(item, kind, filetype="file", file=None):
     return row
 
 
-def kodi_show_directory(show, season=None):
+def kodi_show_directory(show):
     catalog = fetch_kodi_catalog(show)
-    if season is not None:
-        return [kodi_file_entry(ep, "episode") for ep in kodi_episodes(show, catalog, season)]
     sid = show["tvshowid"]
     numbers = sorted(kodi_season_counts(show, catalog))
     entries = [kodi_file_entry(show, "season", "directory", f"tizen://dir/show/{sid}/{number}") |
@@ -2464,17 +2468,19 @@ def _handle_jsonrpc_one(req, open_playlist):
                         "watchedepisodes": 0, "playcount": 0,
                     })
                 return ok(kodi_page("seasons", result, params))
-            return ok(kodi_page("episodes", kodi_episodes(show, catalog, int(params.get("season", -1))), params))
+            rows = kodi_episode_rows(show, catalog, int(params.get("season", -1)))
+            return ok(kodi_page("episodes", rows, params, lambda row: kodi_episode(*row)))
         if method == "VideoLibrary.GetSeasons":
             return ok(kodi_page("seasons", [], params))
         # Global queries use already known catalogs to avoid one provider request per show.
         catalogs = get_kodi_catalogs()
         season = int(params.get("season", -1))
-        episodes = [ep for show in shows for ep in kodi_episodes(show, catalogs.get(str(show["tvshowid"])) or {}, season)]
+        rows = [row for show in shows
+                for row in kodi_episode_rows(show, catalogs.get(str(show["tvshowid"])) or {}, season)]
         if method == "VideoLibrary.GetRecentlyAddedEpisodes":
-            episodes.sort(key=lambda ep: ep["firstaired"], reverse=True)
-            episodes = episodes[:25]
-        return ok(kodi_page("episodes", episodes, params))
+            rows.sort(key=lambda row: kodi_episode_airdate(row[2]), reverse=True)
+            rows = rows[:25]
+        return ok(kodi_page("episodes", rows, params, lambda row: kodi_episode(*row)))
 
     if method == "PVR.GetProperties":
         return ok({"available": True, "recording": False, "scanning": False})
@@ -2588,7 +2594,9 @@ def _handle_jsonrpc_one(req, open_playlist):
                 if match[2] is None:
                     files = kodi_show_directory(show)
                 else:
-                    files = kodi_show_directory(show, int(match[2]))
+                    rows = kodi_episode_rows(show, fetch_kodi_catalog(show), int(match[2]))
+                    return ok(kodi_page("files", rows, params,
+                                        lambda row: kodi_file_entry(kodi_episode(*row), "episode")))
         return ok(kodi_page("files", files, params))
 
     if method.startswith(("VideoLibrary.", "AudioLibrary.", "PVR.", "Files.", "Favourites.")):

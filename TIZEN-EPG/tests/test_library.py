@@ -112,3 +112,35 @@ class LibraryTest(unittest.TestCase):
             self.assertEqual(files[-1]["label"], "Vyhledat celý seriál")
             self.assertEqual(build.call_count, 0)
         self.api.assert_called_once()
+
+    def test_paged_episodes_only_build_requested_items_in_library_and_files(self):
+        self.api.return_value = (200, [{"number": 2, "episodes": [
+            {"number": number, "title": f"Episode {number}"} for number in range(1, 101)
+        ][::-1]}])
+        limits = {"start": 10, "end": 12}
+        with patch.object(bridge, "kodi_episode", wraps=bridge.kodi_episode) as build:
+            library = self.rpc("VideoLibrary.GetEpisodes", tvshowid=10, season=2, limits=limits)
+            files = self.rpc("Files.GetDirectory", directory="tizen://dir/show/10/2", limits=limits)
+            empty = self.rpc("VideoLibrary.GetEpisodes", tvshowid=10, season=2, limits={"start": 101})
+            self.assertEqual(build.call_count, 4)
+        self.assertEqual(library["limits"], dict(limits, total=100))
+        self.assertEqual(library["limits"], files["limits"])
+        first, second = library["episodes"]
+        self.assertEqual([(ep["season"], ep["episode"]) for ep in (first, second)], [(2, 11), (2, 12)])
+        self.assertEqual([ep["file"] for ep in files["files"]], [first["file"], second["file"]])
+        self.assertEqual(empty, {"episodes": [], "limits": {"start": 100, "end": 100, "total": 100}})
+        self.rpc("Player.Open", item={"episodeid": second["episodeid"]})
+        self.assertEqual((bridge.tv_cmds[-1]["season"], bridge.tv_cmds[-1]["episode"]), (2, 12))
+
+    def test_recent_episode_page_preserves_date_order_and_the_25_item_limit(self):
+        self.api.return_value = (200, [{"number": 1, "episodes": [
+            {"number": number, "first_aired": f"2025-01-{number:02}T00:00:00Z"}
+            for number in range(1, 31)
+        ]}])
+        self.rpc("VideoLibrary.GetSeasons", tvshowid=10)
+        with patch.object(bridge, "kodi_episode", wraps=bridge.kodi_episode) as build:
+            page = self.rpc("VideoLibrary.GetRecentlyAddedEpisodes", limits={"start": 1, "end": 3})
+            self.assertEqual(build.call_count, 2)
+        self.assertEqual(page["limits"], {"start": 1, "end": 3, "total": 25})
+        self.assertEqual([ep["episode"] for ep in page["episodes"]], [29, 28])
+        self.api.assert_called_once()
