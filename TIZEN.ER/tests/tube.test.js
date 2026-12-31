@@ -365,3 +365,21 @@ test('a seek finishing after Stop cannot reopen the playback HUD', () => {
     assert.equal(tv.nodes.get('browser').style.display, 'block');
     assert.equal(tv.remote.getState().playing, false);
 });
+
+test('playback panel keeps the clip title visible while loading and reopens on Info', () => {
+    const tv = screen();
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 1});
+    assert.equal(tv.nodes.get('now').textContent, 'Two');
+    assert.equal(tv.nodes.get('hudStatus').textContent, 'Videoklip · Načítám');
+    assert.equal(tv.nodes.get('hudPosition').textContent, '2 / 2');
+    tv.respond({formatStreams: [progressive], lengthSeconds: '5400'});
+    assert.equal(tv.nodes.get('time').textContent, '0:30 / 1:30:00');
+    tv.flush(5000);
+    assert.equal(tv.nodes.get('hud').style.display, 'none');
+    tv.press(457);
+    assert.equal(tv.nodes.get('hud').style.display, 'block');
+    tv.press(13);
+    tv.flush(5000);
+    assert.equal(tv.nodes.get('hud').style.display, 'block');
+    assert.equal(tv.nodes.get('hudStatus').textContent, 'Videoklip · Pozastaveno');
+});

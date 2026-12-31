@@ -2,7 +2,10 @@
 (function () {
     var d = document, w = window, av = w.webapis && w.webapis.avplay;
     function el(id) { return d.getElementById(id); }
-    function put(id, value) { el(id).textContent = value || ''; }
+    function put(id, value) {
+        var node = el(id), label = value || '';
+        if (node.textContent !== label) node.textContent = label;
+    }
     function show(id, value) { el(id).style.display = value ? 'block' : 'none'; }
     function read(key, fallback) {
         try { return JSON.parse(localStorage.getItem(key) || 'null') || fallback; }
@@ -280,16 +283,24 @@
 
     function clock(sec) {
         sec = Math.floor(sec || 0);
-        return Math.floor(sec / 60) + ':' + ('0' + (sec % 60)).slice(-2);
+        var minutes = Math.floor(sec / 60), seconds = ('0' + (sec % 60)).slice(-2);
+        if (minutes < 60) return minutes + ':' + seconds;
+        return Math.floor(minutes / 60) + ':' + ('0' + (minutes % 60)).slice(-2) + ':' + seconds;
     }
 
     function paintPlayer() {
         var row = queue[position];
         if (!row || !playing) return;
-        put('now', !ready ? 'Načítám…' : (paused ? 'Ⅱ ' : '') + row.title);
+        var mode = playbackKind === 'music' ? 'Hudba' : 'Videoklip';
+        var status = blockPending ? 'Načítám další část fronty' :
+            !ready ? 'Načítám' : seekTarget !== null ? 'Posun' : paused ? 'Pozastaveno' : 'Přehrává se';
+        put('hudStatus', mode + ' · ' + status);
+        put('hudPosition', queueSize > 1 ? (queueStart + position + 1) + ' / ' + queueSize : '');
+        put('now', row.title);
         var time = seekTarget === null ? currentTime() : seekTarget;
         put('time', clock(time) + (duration ? ' / ' + clock(duration) : ''));
-        el('progress').value = duration ? Math.min(100, time * 100 / duration) : 0;
+        var progress = el('progress'), percent = duration ? Math.min(100, Math.floor(time * 100 / duration)) : 0;
+        if (progress.value !== percent) progress.value = percent;
     }
 
     function reveal() {
