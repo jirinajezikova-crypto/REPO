@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function openCatalog({remoteEnabled = false} = {}) {
+function openCatalog({remoteEnabled = false, remoteMode = "auto"} = {}) {
     const nodes = new Map(), events = {}, requests = [], opened = [];
     let remote;
     function Xhr() {
@@ -17,6 +17,7 @@ function openCatalog({remoteEnabled = false} = {}) {
             tagName: tag, children: [], style: {}, textContent: '',
             appendChild(child) { this.children.push(child); this.lastChild = child; },
             focus() { document.activeElement = this; },
+            hasAttribute(name) { return this[name] !== undefined; },
             get innerHTML() { return this.markup || ''; },
             set innerHTML(value) { this.markup = value; this.children = []; this.lastChild = null; },
         };
@@ -39,14 +40,15 @@ function openCatalog({remoteEnabled = false} = {}) {
             open(url) { opened.push(url); }, setDisplayRect() {}, setListener() {}, prepareAsync() {},
         }}},
         XMLHttpRequest: Xhr, signedIn: false,
-        localStorage: {getItem: () => null, setItem() {}}, location: {hash: ''},
+        localStorage: {getItem: name => name === 'yatsePlayback' ? remoteMode : null, setItem() {}}, location: {hash: ''},
         ptLogin: {start() {}, key: () => false, visible: () => false},
         setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {},
     });
     if (remoteEnabled) {
         scope.trakt = {isSignedIn: () => false, hasKeys: () => false, parseTitle: () => ({}),
             startRemote(options) { remote = options; }};
-        scope.yatse = {mode: () => 'auto'};
+        scope.parseSearchResults = html => JSON.parse(html.slice(html.indexOf('\n') + 1));
+        vm.runInContext(fs.readFileSync(require.resolve('../yatse.js'), 'utf8'), scope);
     }
     vm.runInContext(fs.readFileSync(require.resolve('../legacy.js'), 'utf8'), scope);
     return {nodes, document, requests, opened, remote, key(code) { events.keydown({keyCode: code, preventDefault() {}}); }};
@@ -98,4 +100,45 @@ test('Yatse Stop cancels loading a PLAY.ER episode rather than letting it autopl
     assert.equal(tv.requests.length, 1);
     assert.deepEqual(tv.opened, []);
     assert.doesNotMatch(tv.nodes.get('#status').textContent, /nevrátil/);
+});
+
+function searchResult(request, rows, next = false) {
+    request.status = 200;
+    request.responseText = 'snippet-videoListing-videoListingWrapper' + (next ? ' rel="next"' : '') +
+        '\n' + JSON.stringify(rows);
+    request.onload();
+}
+
+function resultRow(episode) {
+    return {title: 'Series S02E' + episode, href: '/episode-' + episode};
+}
+
+test('PLAY.ER looks on the next page for the exact episode before changing the search title', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+    searchResult(tv.requests[0], [resultRow('02')], true);
+    assert.match(tv.requests[1].url, /Series%20S02E01\?videoListing-visualPaginator-page=2$/);
+    searchResult(tv.requests[1], [resultRow('10'), resultRow('01')]);
+    assert.match(tv.requests[2].url, /\/episode-01$/);
+    assert.equal(tv.nodes.get('#list').children.length, 1);
+});
+
+test('manual back paging does not automatically skip forward and search mode does not autoplay', () => {
+    const tv = openCatalog({remoteEnabled: true, remoteMode: 'search'});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+    searchResult(tv.requests[0], [resultRow('02')], true);
+    searchResult(tv.requests[1], [resultRow('01')], true);
+    assert.equal(tv.requests.length, 2);
+    tv.key(428);
+    searchResult(tv.requests[2], [resultRow('02')], true);
+    assert.equal(tv.requests.length, 3);
+    assert.match(tv.nodes.get('#status').textContent, /CH \+/);
+});
+
+test('automatic episode paging is bounded before trying a different search spelling', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+    searchResult(tv.requests[0], [], true);
+    searchResult(tv.requests[1], [], true);
+    assert.match(tv.requests[2].url, /\/hledej\/Series%202x01$/);
 });

@@ -90,7 +90,8 @@
         else
             tabs[1].focus();
     }
-    function search(n, auto) {
+    var episodeSearchPageLimit = 2;
+    function search(n, auto, scanEpisode) {
         var q = input.value.trim();
         if (!q) {
             input.focus();
@@ -104,12 +105,14 @@
             year = '';
             fallbacks = [];
         }
+        var remote = auto ? remoteSearch : null;
+        var tryOtherTitle = auto && (!remote || !remote.episode || scanEpisode);
         el('#empty').style.display = 'none';
         get('/hledej/' + encodeURIComponent(q) + (n > 1 ? '?videoListing-visualPaginator-page=' + n : ''), function (html) {
             if (html.indexOf('snippet-videoListing-videoListingWrapper') < 0 && !/video--link/.test(html)) {
-                if (auto && fallbacks.length) {
+                if (tryOtherTitle && fallbacks.length) {
                     input.value = fallbacks.shift();
-                    search(1, true);
+                    search(1, true, scanEpisode);
                     return;
                 }
                 msg.textContent = 'Web nevrátil seznam videí. Zkus to později.';
@@ -120,15 +123,18 @@
             page = n;
             next = /rel="next"/.test(html);
             rows = parseSearchResults(html);
-            var remote = auto ? remoteSearch : null;
             if (remote && remote.episode) {
                 rows = rows.filter(function (row) {
                     return yatse.episodeMatch(row.title, remote.season, remote.episode);
                 });
             }
-            if (!rows.length && auto && fallbacks.length) {
+            if (!rows.length && remote && remote.episode && scanEpisode && next && n < episodeSearchPageLimit) {
+                search(n + 1, true, scanEpisode);
+                return;
+            }
+            if (!rows.length && tryOtherTitle && fallbacks.length) {
                 input.value = fallbacks.shift();
-                search(1, true);
+                search(1, true, scanEpisode);
                 return;
             }
             if (auto && selected && n === 1) {
@@ -156,6 +162,8 @@
             if (!rows.length && auto)
                 msg.textContent = remote && remote.episode ? 'Přesný díl se nenašel. Uprav název a zkus hledat znovu.' :
                     'Bez výsledků. Uprav název nebo otevři katalog.';
+            if (!rows.length && remote && remote.episode && next)
+                msg.textContent = 'Na této straně není přesný díl. [ CH + ] DALŠÍ STRANA';
         });
     }
     function local(key) { remoteSearch = null; leaveCat(); fromCat = false; pendingResumePct = 0; cancel(); rows = read(key); mode = key === 'fav' ? 'Oblíbené' : 'Historie'; pos = 0; draw(); }
@@ -1534,7 +1542,7 @@
                     input.value = cmd.title + tag;
                     msg.textContent = 'Načítám z telefonu…';
                     tabs[1].focus();
-                    search(1, true);
+                    search(1, true, hasEp);
                 }
             }
 
