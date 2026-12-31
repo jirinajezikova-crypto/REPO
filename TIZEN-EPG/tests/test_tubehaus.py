@@ -149,6 +149,26 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(self.rpc("Playlist.Remove", playlistid=0, position=0)["error"]["code"], -32602)
         self.assertEqual(self.rpc("Playlist.GetItems", playlistid=1)["result"]["limits"]["total"], 1)
 
+    def test_absolute_jump_crosses_queue_blocks_without_using_edited_order(self):
+        clip = tubehaus.path_for("video", "playlist", "clip-set", "abcdefghiv1")
+        feed = tubehaus.path_for("video", "feed", None, "abcdefghiv2")
+        with (patch.object(tubehaus, "MAX_QUEUE", 2),
+              patch.object(bridge, "tube_queue_sessions", {}),
+              patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "tv_state", {"page": "tube", "playing": True})):
+            self.rpc("Playlist.Add", playlistid=1, item=[{"file": clip}, {"file": feed}, {"file": clip}])
+            self.assertEqual(self.rpc("Player.Open", item={"playlistid": 1, "position": 1})["result"], "OK")
+            first = bridge.tv_cmds[-1]
+            bridge.tv_state.update(queueId=first["queueId"], position=1)
+            self.rpc("Playlist.Remove", playlistid=1, position=2)
+            self.assertEqual(self.rpc("Player.GoTo", playerid=1, to=2)["result"], "OK")
+            page = bridge.tv_cmds[-1]
+            self.assertTrue(page["continuation"])
+            self.assertEqual((page["queueId"], page["queueStart"], page["position"]),
+                             (first["queueId"], 2, 0))
+            self.assertEqual([item["title"] for item in page["items"]], ["Klip"])
+            self.assertEqual(self.rpc("Player.GoTo", playerid=1, to=3)["error"]["code"], -32602)
+
     def test_unavailable_track_or_mixed_video_queue_does_not_start_wrong_items(self):
         clip = tubehaus.path_for("video", "playlist", "clip-set", "abcdefghiv1")
         missing = tubehaus.path_for("video", "feed", None, "abcdefghiv0")

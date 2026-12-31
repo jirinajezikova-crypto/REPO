@@ -109,6 +109,24 @@ test('video queue switches section and requests a video stream', () => {
     assert.deepEqual(tv.redirects, ['play.html']);
 });
 
+test('TV reports the full queue position and ignores a stale queue continuation', () => {
+    const tv = screen();
+    const play = {action: 'tube_play', kind: 'music', queueId: 'current', queueStart: 500, items, position: 0};
+    tv.remote.onCmd(play);
+    tv.respond({adaptiveFormats: [audio]});
+    assert.equal(tv.remote.getState().position, 500);
+    tv.remote.onCmd({action: 'tube_step', position: 501, queueId: 'current'});
+    tv.respond({adaptiveFormats: [audio]});
+    assert.equal(tv.remote.getState().item.title, 'Two');
+    assert.equal(tv.remote.getState().position, 501);
+    const requests = tv.requests.length;
+    tv.remote.onCmd({...play, queueId: 'older', queueStart: 1000, continuation: true});
+    assert.equal(tv.requests.length, requests);
+    tv.remote.onCmd({...play, queueStart: 1000, continuation: true});
+    tv.respond({adaptiveFormats: [audio]});
+    assert.equal(tv.remote.getState().position, 1000);
+});
+
 test('an unpaired TV prompts locally and never calls the bridge before saving its pairing', () => {
     const tv = screen({paired: false});
     tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 0});

@@ -381,7 +381,8 @@ def play_queue(files, position, kind="music"):
         if not track:
             return None
         items.append(track_command(track, kind, pid))
-    return {"action": "tube_play", "kind": kind, "items": items, "position": position - start}
+    return {"action": "tube_play", "kind": kind, "items": items, "position": position - start,
+            "queueStart": start}
 
 
 def track_command(row, kind, pid):

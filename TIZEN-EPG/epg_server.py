@@ -1176,6 +1176,7 @@ tv_state = {
 kodi_playlist = []
 kodi_audio_playlist = []
 playlist_lock = threading.Lock()
+tube_queue_sessions = {}
 tube_rpc_slots = threading.BoundedSemaphore(3)
 pending_audio = {}
 VOLUME_ACTIONS = {
@@ -1233,6 +1234,15 @@ def push_tv_cmd(cmd):
             del tv_cmds[:-20]
         tv_cond.notify_all()
         return entry
+
+
+def start_tube_queue(cmd, files):
+    with tv_cond:
+        queue_id = f"{tv_epoch}-{tv_cmd_seq + 1}"
+        tube_queue_sessions[queue_id] = (files, cmd["kind"])
+        if len(tube_queue_sessions) > 8:
+            del tube_queue_sessions[next(iter(tube_queue_sessions))]
+        push_tv_cmd(dict(cmd, queueId=queue_id))
 
 
 def dispatch_kodi_action_or_button(name):
@@ -1303,6 +1313,7 @@ def update_tv_state(state):
         state.setdefault("item", None)
         state.setdefault("tracks", {})
         state.setdefault("position", 0)
+        state.setdefault("queueId", "")
         for key, cls in (("volume", int), ("muted", bool)):
             if key not in state:
                 continue
@@ -2212,7 +2223,27 @@ def _handle_jsonrpc_one(req, open_playlist):
         if state.get("page") == "tube" and to in ("next", "previous"):
             push_tv_cmd({"action": "tube_step", "delta": 1 if to == "next" else -1})
         elif state.get("page") == "tube" and type(to) is int and to >= 0:
-            push_tv_cmd({"action": "tube_step", "position": to})
+            queue_id = state.get("queueId")
+            if queue_id and state.get("playing"):
+                with tv_cond:
+                    saved = tube_queue_sessions.get(queue_id) if isinstance(queue_id, str) else None
+                if not saved or not 0 <= to < len(saved[0]):
+                    return err(-32602, "Invalid or expired queue position")
+                current = state.get("position", 0)
+                if type(current) is not int or to // tubehaus.MAX_QUEUE != current // tubehaus.MAX_QUEUE:
+                    if not tube_rpc_slots.acquire(blocking=False):
+                        return err(-32100, "TubeHaus catalog busy")
+                    try:
+                        cmd = tubehaus.play_queue(saved[0], to, kind=saved[1])
+                    finally:
+                        tube_rpc_slots.release()
+                    if cmd is None:
+                        return err(-32602, "Queue item unavailable")
+                    push_tv_cmd(dict(cmd, queueId=queue_id, continuation=True))
+                else:
+                    push_tv_cmd({"action": "tube_step", "position": to, "queueId": queue_id})
+            else:
+                push_tv_cmd({"action": "tube_step", "position": to})
         elif to == "next":
             push_tv_cmd({"action": "key", "code": 39})
         elif to == "previous":
@@ -2223,7 +2254,7 @@ def _handle_jsonrpc_one(req, open_playlist):
         item = params.get("item") or {}
         if not isinstance(item, dict):
             return err(-32602, "Invalid player item")
-        cmd = None
+        cmd, queue_files = None, None
         if isinstance(item.get("file"), str):
             file = item["file"]
             cmd = tubehaus.play_folder(file) if file.startswith(tubehaus.ROOT + "/") else resolve_share_uri(file)
@@ -2262,9 +2293,11 @@ def _handle_jsonrpc_one(req, open_playlist):
                 return err(-32602, "Invalid playlist position")
             playlist = open_playlist
             if item.get("playlistid") == 0:
-                cmd = tubehaus.play_queue([row["file"] for row in playlist], pos)
+                queue_files = tuple(row["file"] for row in playlist)
+                cmd = tubehaus.play_queue(queue_files, pos)
             elif playlist[pos].get("file", "").startswith(tubehaus.PLAY_ROOT + "/video/"):
-                cmd = tubehaus.play_queue([row["file"] for row in playlist], pos, kind="video")
+                queue_files = tuple(row["file"] for row in playlist)
+                cmd = tubehaus.play_queue(queue_files, pos, kind="video")
             else:
                 cmd = resolve_share_uri(playlist[pos].get("file") or "")
         if not cmd:
@@ -2275,7 +2308,10 @@ def _handle_jsonrpc_one(req, open_playlist):
                 cmd["progress"] = 0
             elif type(resume) in (float, int) and 0 <= resume <= 100:
                 cmd["progress"] = resume
-        push_tv_cmd(cmd)
+        if queue_files:
+            start_tube_queue(cmd, queue_files)
+        else:
+            push_tv_cmd(cmd)
         return ok("OK")
 
     if method == "Playlist.GetPlaylists":
