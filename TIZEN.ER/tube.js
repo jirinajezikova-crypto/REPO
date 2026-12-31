@@ -20,7 +20,7 @@
     var listRequest = null, rowsAt = null, slots = [], paintedRows = null, paintedStart = -1, paintedPointer = -1;
     var PAGE_ROWS = 7, RETURN_CACHE_MS = 30000;
     var queue = [], position = -1, playing = false, ready = false, paused = false, wantPause = false;
-    var queueRepeat = 'off', shuffleOrder = null;
+    var queueRepeat = 'off', shuffleOrder = null, queueGeneration = 0;
     var queueId = '', queueStart = 0, queueSize = 0, blockPending = false, blockTarget = -1;
     var tubeBootAt = Date.now();
     var serial = 0, request = null, timeout = 0, source = null, offset = 0, duration = 0, cachedStream = null;
@@ -657,6 +657,7 @@
         if (!fromCast && cmd.kind !== kind) switchKind(cmd.kind);
         playbackKind = cmd.kind;
         if (!cmd.continuation) {
+            queueGeneration++;
             queueRepeat = 'off';
             shuffleOrder = null;
         }
@@ -839,9 +840,11 @@
     }
 
     function playSession() { return playing && ready ? 'tube-' + tubeBootAt + '-' + serial : ''; }
+    function queueSession() { return playing && !castPlaying ? 'queue-' + tubeBootAt + '-' + queueGeneration : ''; }
 
     function onCommand(cmd) {
-        if (!cmd || (cmd.playSession && cmd.playSession !== playSession())) return;
+        if (!cmd || (cmd.playSession && cmd.playSession !== playSession()) ||
+            (cmd.queueSession && cmd.queueSession !== queueSession())) return;
         if (cmd.action === 'key') return key(cmd.code);
         if (cmd.action === 'tube_play') return playCommand(cmd);
         if (cmd.action === 'tube_search') return search(cmd.query);
@@ -899,7 +902,7 @@
             paused: paused, playSession: playSession(), time: Math.round(currentTime()),
             position: blockPending ? blockTarget : position < 0 ? position : position + queueStart,
             seekPending: seekTarget !== null || activeSeek !== null,
-            queueId: playing ? queueId : '', tubeQueueJump: true,
+            queueId: playing ? queueId : '', tubeQueueJump: true, tubeQueueSession: queueSession(),
             tubeCanShuffle: canShuffle(), tubeShuffled: canShuffle() && !!shuffleOrder,
             tubeCanRepeat: playing && !castPlaying, tubeRepeat: playing && !castPlaying ? queueRepeat : 'off', duration: duration,
             title: item && item.title || '', item: item, show: '', channel: '', channelKey: ''};

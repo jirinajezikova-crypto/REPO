@@ -1183,6 +1183,7 @@ test('TubeHaus repeat-one loops a track and repeat-all wraps across queue blocks
         queueStart: 2, queueSize: 3, items: [items[1]]};
     tv.remote.onCmd(block);
     tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    const {tubeQueueSession} = tv.remote.getState();
     assert.equal(tv.remote.getState().tubeCanRepeat, true);
     tv.remote.onCmd({action: 'tube_repeat', mode: 'cycle'});
     assert.equal(tv.remote.getState().tubeRepeat, 'all');
@@ -1200,6 +1201,33 @@ test('TubeHaus repeat-one loops a track and repeat-all wraps across queue blocks
     tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
     assert.equal(tv.remote.getState().position, 0);
     assert.equal(tv.remote.getState().tubeRepeat, 'all');
+    assert.equal(tv.remote.getState().tubeQueueSession, tubeQueueSession);
+});
+
+test('queue-scoped modes survive Next while the next track buffers and stop at a new queue', () => {
+    const tv = screen();
+    const start = {action: 'tube_play', position: 0, kind: 'music', items};
+    tv.remote.onCmd(start);
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    const {tubeQueueSession: queueSession, playSession} = tv.remote.getState();
+    assert.match(queueSession, /^queue-\d+-\d+$/);
+    tv.remote.onCmd({action: 'tube_step', delta: 1});
+    assert.equal(tv.remote.getState().playing, false);
+    assert.equal(tv.remote.getState().tubeQueueSession, queueSession);
+    tv.remote.onCmd({action: 'tube_repeat', mode: 'one', queueSession});
+    tv.remote.onCmd({action: 'tube_shuffle', mode: true, queueSession});
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    assert.notEqual(tv.remote.getState().playSession, playSession);
+    assert.equal(tv.remote.getState().position, 1);
+    assert.equal(tv.remote.getState().tubeRepeat, 'one');
+    assert.equal(tv.remote.getState().tubeShuffled, true);
+
+    tv.remote.onCmd(start);
+    assert.notEqual(tv.remote.getState().tubeQueueSession, queueSession);
+    tv.remote.onCmd({action: 'tube_repeat', mode: 'all', queueSession});
+    tv.remote.onCmd({action: 'tube_shuffle', mode: true, queueSession});
+    assert.equal(tv.remote.getState().tubeRepeat, 'off');
+    assert.equal(tv.remote.getState().tubeShuffled, false);
 });
 
 test('Android cast does not inherit Yatse repeat mode', () => {

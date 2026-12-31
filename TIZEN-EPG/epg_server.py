@@ -1660,6 +1660,11 @@ def update_tv_state(state):
         if not isinstance(playback, str) or not re.fullmatch(r"[a-z0-9-]{1,48}", playback):
             playback = ""
         state["playSession"] = playback
+        queue_session = state.get("tubeQueueSession")
+        state["tubeQueueSession"] = (
+            queue_session if state.get("page") == "tube" and isinstance(queue_session, str)
+            and re.fullmatch(r"queue-\d{1,16}-\d{1,16}", queue_session) else ""
+        )
         if pending_pause:
             expected_session, expected_seq, _, _ = pending_pause
             if (not state.get("playing") or playback != expected_session or
@@ -1703,7 +1708,8 @@ def tv_state_snapshot():
     now = time.monotonic()
     if seen is not None and now - seen >= TV_STATE_TTL:
         snapshot.update(playing=False, paused=False, title="", show="", item=None, tracks={},
-                        channel="", channelKey="", time=0, duration=0, position=0, playSession="", queueId="")
+                        channel="", channelKey="", time=0, duration=0, position=0, playSession="", queueId="",
+                        tubeQueueSession="")
     if (waiting and snapshot.get("playing") and snapshot.get("playSession") == waiting[0] and
             now - waiting[3] < PAUSE_COMMAND_TTL):
         snapshot["paused"] = waiting[2]
@@ -2781,12 +2787,16 @@ def _handle_jsonrpc_one(req, open_playlist):
     if method == "Player.GetPlayers":
         return ok([{"name": "TizenAVPlay", "playerid": 1, "playsaudio": True, "playsvideo": True, "type": "internal"}])
 
-    can_repeat = state.get("page") == "tube" and state.get("playing") and state.get("tubeCanRepeat") is True
+    queue_session = state.get("tubeQueueSession")
+    tube_modes_available = state.get("page") == "tube" and (queue_session or state.get("playing"))
+    can_repeat = tube_modes_available and state.get("tubeCanRepeat") is True
     repeat = state.get("tubeRepeat")
     if not can_repeat or repeat not in ("off", "all", "one"):
         repeat = "off"
 
-    can_shuffle = state.get("page") == "tube" and state.get("playing") and state.get("tubeCanShuffle") is True
+    can_shuffle = tube_modes_available and state.get("tubeCanShuffle") is True
+    mode_scope = ({"queueSession": queue_session} if queue_session else
+                  {"playSession": state["playSession"]} if state.get("playSession") else {})
 
     if method == "Player.SetShuffle":
         mode, player_id = params.get("shuffle"), params.get("playerid")
@@ -2794,10 +2804,7 @@ def _handle_jsonrpc_one(req, open_playlist):
             return err(-32602, "Invalid player or shuffle mode")
         if not can_shuffle:
             return err(-32100, "This player does not support shuffle")
-        cmd = {"action": "tube_shuffle", "mode": mode}
-        if state.get("playSession"):
-            cmd["playSession"] = state["playSession"]
-        push_tv_cmd(cmd)
+        push_tv_cmd({"action": "tube_shuffle", "mode": mode, **mode_scope})
         return ok("OK")
 
     if method == "Player.SetRepeat":
@@ -2806,10 +2813,7 @@ def _handle_jsonrpc_one(req, open_playlist):
             return err(-32602, "Invalid player or repeat mode")
         if not can_repeat:
             return err(-32100, "This player does not support repeat")
-        cmd = {"action": "tube_repeat", "mode": mode}
-        if state.get("playSession"):
-            cmd["playSession"] = state["playSession"]
-        push_tv_cmd(cmd)
+        push_tv_cmd({"action": "tube_repeat", "mode": mode, **mode_scope})
         return ok("OK")
 
     if method == "Player.GetProperties":

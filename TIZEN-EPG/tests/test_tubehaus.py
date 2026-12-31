@@ -319,6 +319,24 @@ class TubeHausTest(unittest.TestCase):
             self.assertEqual(self.rpc("Player.GetProperties", playerid=1, properties=["canrepeat"])["result"],
                              {"canrepeat": False})
 
+    def test_yatse_queue_modes_remain_available_between_tracks(self):
+        state = {"page": "tube", "playing": True, "mediaType": "audio",
+                 "playSession": "tube-test", "tubeQueueSession": "queue-100-1",
+                 "tubeCanRepeat": True, "tubeCanShuffle": True}
+        with patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None):
+            bridge.update_tv_state(state)
+            self.assertEqual(self.rpc("Player.SetRepeat", playerid=0, repeat="one")["result"], "OK")
+            bridge.update_tv_state(dict(state, playing=False, playSession=""))
+            self.assertEqual(self.rpc("Player.SetShuffle", playerid=0, shuffle=True)["result"], "OK")
+            for cmd, action in zip(list(bridge.tv_cmds)[-2:], ("tube_repeat", "tube_shuffle")):
+                self.assertEqual(cmd["action"], action)
+                self.assertEqual(cmd["queueSession"], "queue-100-1")
+                self.assertNotIn("playSession", cmd)
+            with patch.object(bridge, "tv_state_seen", 0), patch.object(bridge.time, "monotonic", return_value=30):
+                self.assertIn("error", self.rpc("Player.SetRepeat", playerid=0, repeat="one"))
+            bridge.update_tv_state(dict(state, playing=False, tubeQueueSession="bad-token"))
+            self.assertIn("error", self.rpc("Player.SetShuffle", playerid=0, shuffle=True))
+
     def test_search_is_separate_for_music_and_video_and_results_are_playable(self):
         for kind, expected in (("music", "Píseň A&B"), ("video", "Klip A&B")):
             result = self.rpc("Files.GetDirectory", directory=f"tizen://dir/tube/{kind}/search?q=A%26B")
