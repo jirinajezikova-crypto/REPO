@@ -7,10 +7,14 @@ const vm = require('node:vm');
 const playlist = (...ids) => '#EXTM3U\n' + ids.map(id =>
     `#EXTINF:-1 tvg-id="${id}",${id}\nhttps://stream.invalid/${id}.m3u8\n`).join('');
 
-function boot(key) {
+function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3u"} = {}) {
     const nodes = new Map();
     const requests = [], opened = [];
     const stored = key ? {remoteTune: {key}} : {};
+    if (cachedIds) {
+        stored.cache = {url: cacheUrl, s: playlist(...cachedIds)};
+        stored.playlistChecked = Date.now() - age;
+    }
     let remote;
     const node = () => ({style: {}, appendChild() {}, pause() {}, load() {}, removeAttribute() {}});
     function XHR() {
@@ -71,4 +75,22 @@ test('the latest tune wins while the playlist loads, and Stop cancels a pending 
     tv.remote.onCmd({action: 'key', code: 413});
     tv.respond('First', 'Cancelled');
     assert.equal(tv.opened.length, 2);
+});
+
+test('opening IPTV.ER reuses a fresh channel list and still fetches for an unknown remote station', () => {
+    const tv = boot('First', {cachedIds: ['First', 'Known']});
+    assert.deepEqual(tv.opened, ['https://stream.invalid/First.m3u8']);
+    tv.remote.onCmd({action: 'tune', key: 'Known'});
+    assert.deepEqual(tv.opened, ['https://stream.invalid/First.m3u8', 'https://stream.invalid/Known.m3u8']);
+    assert.equal(tv.requests.length, 0);
+    tv.remote.onCmd({action: 'tune', key: 'New'});
+    assert.equal(tv.requests.length, 1);
+    tv.respond('First', 'Known', 'New');
+    assert.equal(tv.opened.at(-1), 'https://stream.invalid/New.m3u8');
+});
+
+test('opening IPTV.ER refreshes an expired, empty or unrelated cached playlist', () => {
+    assert.equal(boot(null, {cachedIds: ['Known'], age: 7 * 3600000}).requests.length, 1);
+    assert.equal(boot(null, {cachedIds: []}).requests.length, 1);
+    assert.equal(boot(null, {cachedIds: ['Known'], cacheUrl: 'https://old.invalid/playlist'}).requests.length, 1);
 });
