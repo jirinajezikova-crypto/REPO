@@ -23,7 +23,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         };
     }
     nodes.set('video', Object.assign(element('video'), {
-        play() {}, pause() {}, load() {}, removeAttribute(name) { delete this[name]; },
+        play() { this.paused = false; }, pause() { this.paused = true; }, load() {}, removeAttribute(name) { delete this[name]; },
     }));
     nodes.set('#actions', element('div'));
     for (let i = 0; i < 6; i++) nodes.get('#actions').appendChild(element('button'));
@@ -481,4 +481,20 @@ test('PLAY.ER resumes the same video at the Samsung position after switching eng
     video.currentTime = 50;
     video.onplaying();
     assert.equal(video.currentTime, 50, 'later playing notifications do not seek backwards');
+});
+
+test('PLAY.ER keeps a recent pause when AVPlay fails before reporting its new state', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'play_url', title: 'Clip', url: 'https://example.test/clip.mp4'});
+    tv.prepared();
+    tv.key(19);
+    assert.equal(tv.transport.at(-1), 'pause');
+    tv.nativeErrorAt(47000);
+    const video = tv.nodes.get('video');
+    video.duration = 120;
+    video.onplaying();
+    assert.equal(video.currentTime, 47);
+    assert.equal(tv.remote.getState().paused, true);
+    tv.key(415);
+    assert.equal(tv.remote.getState().paused, false);
 });

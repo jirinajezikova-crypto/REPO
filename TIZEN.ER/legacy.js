@@ -923,9 +923,14 @@
                 function fallback() {
                     if (id !== serial)
                         return;
-                    var resumeAt = 0;
+                    var resumeAt = 0, resumePaused = false;
                     if (nativePlayer && startedOnce) {
                         resumeAt = lastTime;
+                        if (lastPauseRequest && Date.now() - lastPauseRequest.at < 1500) {
+                            resumePaused = lastPauseRequest.paused;
+                        } else {
+                            try { resumePaused = av.getState() === 'PAUSED'; } catch (e) {}
+                        }
                         try {
                             var ms = av.getCurrentTime();
                             if (ms > 0 && isFinite(ms)) resumeAt = ms / 1000;
@@ -955,6 +960,10 @@
                                     ? Math.min(resumeAt, Math.max(0, length - 1)) : resumeAt;
                             } catch (e) {}
                             resumeAt = 0;
+                        }
+                        if (resumePaused) {
+                            resumePaused = false;
+                            try { vid.pause(); } catch (e) {}
                         }
                         started();
                     };
