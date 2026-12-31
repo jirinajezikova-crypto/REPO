@@ -3563,7 +3563,8 @@ class Handler(BaseHTTPRequestHandler):
                     if req_data.get("token") and req_data.get("token") == cur.get("access_token"):
                         if save_trakt_session(None):
                             invalidate_trakt_lists()
-            elif not is_auth and st in (200, 201, 204) and sub_path.startswith(("/sync/favorites", "/sync/watchlist", "/scrobble/")):
+            elif (not is_auth and method == "POST" and st in (200, 201, 204) and
+                  sub_path.startswith(("/sync/favorites", "/sync/watchlist", "/scrobble/"))):
                 invalidate_trakt_lists()
         except Exception:
             pass

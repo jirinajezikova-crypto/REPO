@@ -250,5 +250,19 @@ class TraktSessionTest(unittest.TestCase):
             self.assertEqual(bridge.build_trakt_list(5)[1][0]["progress"], 51)
 
 
+    def test_proxy_list_reads_leave_cache_intact_but_successful_writes_clear_it(self):
+        cached = {"at": time.time(), "items": [{"n": "Existing list"}]}
+        with (patch.object(bridge, 'trakt_list_mem', {6: cached, 7: cached}),
+              patch.object(bridge, 'trakt_http', return_value=(200, b'[]')) as upstream):
+            for tab, name in ((6, 'favorites'), (7, 'watchlist')):
+                path = f'/trakt/api/sync/{name}'
+                with urllib.request.urlopen(self.base + path + '/movies?limit=40', timeout=3) as response:
+                    self.assertEqual(json.load(response), [])
+                self.assertEqual(bridge.build_trakt_list(tab), (200, cached["items"]))
+            self.assertEqual(upstream.call_count, 2)
+            self.post('/trakt/api/sync/favorites/remove', {"movies": [{"ids": {"trakt": 42}}]})
+            self.assertEqual(bridge.trakt_list_mem, {})
+
+
 if __name__ == '__main__':
     unittest.main()
