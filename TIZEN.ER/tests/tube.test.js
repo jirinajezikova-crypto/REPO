@@ -1149,3 +1149,13 @@ test('TubeHaus clips a stale Android resume position to the actual media duratio
     tv.respond({adaptiveFormats: [audio, separateVideo], lengthSeconds: 45}, media);
     assert.match(tv.played.at(-1), /\/join\/.*\?start=44$/);
 });
+
+test('TubeHaus accepts width-by-height metadata and keeps the old TV video limits', () => {
+    const ctx = vm.createContext({});
+    load(ctx, 'tube-media.js');
+    const direct = {...progressive, resolution: '1280×720', qualityLabel: '720p'};
+    const tooFast = {...progressive, url: separateVideo.url, resolution: '1920x1080', qualityLabel: '1080p60'};
+    const tooTall = {...progressive, resolution: '2560x1440', qualityLabel: '1080p'};
+    assert.equal(ctx.tubeMedia.selectFormat({formatStreams: [tooFast, tooTall, direct]}, 'video').path, direct.url);
+    assert.equal(ctx.tubeMedia.selectFormat({formatStreams: [tooFast, tooTall]}, 'video'), null);
+});
