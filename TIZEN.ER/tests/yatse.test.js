@@ -550,3 +550,33 @@ test('Yatse polling recovers after the TV rejects opening a request', () => {
     ctx.trakt.stopRemote();
     assert.equal(timers.size, 0);
 });
+
+test('a delayed LAN list from a signed-out account cannot repopulate recommendations', () => {
+    const fx = scrobbleFixture();
+    let previous, current;
+    fx.trakt.loadRecommended(false, (err, items) => { previous = {err, items}; });
+    const old = fx.requests.find(r => r.url.includes('/trakt/list?tab=8'));
+    fx.trakt.signOut();
+    fx.finish(old, 200, [{n: 'Old account'}]);
+    assert.equal(previous.err.status, 401);
+    assert.equal(previous.items.length, 0);
+    fx.trakt.loadRecommended(false, (err, items) => { current = {err, items}; });
+    const fresh = fx.requests.findLast(r => r.url.includes('/trakt/list?tab=8'));
+    assert.notEqual(fresh, old);
+    fx.finish(fresh, 200, [{n: 'Public recommendation'}]);
+    assert.equal(current.items[0].n, 'Public recommendation');
+});
+
+test('a partially completed direct Trakt list is discarded after sign out', () => {
+    const fx = scrobbleFixture();
+    let result;
+    fx.trakt.loadInProgress(false, (err, items) => { result = {err, items}; });
+    fx.finish(fx.requests.find(r => r.url.includes('/trakt/list?tab=5')), 404);
+    const movies = fx.requests.find(r => r.url.includes('/sync/playback/movies'));
+    const episodes = fx.requests.find(r => r.url.includes('/sync/playback/episodes'));
+    fx.finish(movies, 200, [{movie: {title: 'Old movie', ids: {trakt: 42}}, progress: 50}]);
+    fx.trakt.signOut();
+    fx.finish(episodes, 200, []);
+    assert.equal(result.err.status, 401);
+    assert.equal(result.items.length, 0);
+});

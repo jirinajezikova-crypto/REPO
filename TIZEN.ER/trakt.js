@@ -109,7 +109,10 @@ var trakt = (function () {
     function setAuth(a, sameSession) {
         if (!sameSession) authGeneration++;
         writeJson('traktAuth', a);
-        if (!sameSession) cancelScrobbles();
+        if (!sameSession) {
+            clearTraktListCache();
+            cancelScrobbles();
+        }
         syncSessionToServer(a);
     }
     function isSignedIn() {
@@ -394,7 +397,6 @@ var trakt = (function () {
                                name: ''
                             };
                             setAuth(authObj);
-                            clearTraktListCache();
                             var loginGeneration = authGeneration;
                             api('GET', '/users/settings', null, { auth: true }, function (_uErr, uData) {
                                 if (loginGeneration !== authGeneration) return;
@@ -436,7 +438,6 @@ var trakt = (function () {
             rawRequest({ kind: 'auth', method: 'POST', path: '/oauth/revoke', body: revBody }, function () {});
         }
         setAuth(null);
-        clearTraktListCache();
         if (cb) cb();
     }
 
@@ -542,32 +543,41 @@ var trakt = (function () {
         });
     }
 
+    function changedListSession() {
+        return {status: 401, error: 'Přihlášení k Trakt.tv se změnilo'};
+    }
+
     function loadViaLanServer(tab, force, cb) {
+        var generation = authGeneration;
+        function done(handled, err, items) {
+            if (generation !== authGeneration) return cb(true, changedListSession(), []);
+            cb(handled, err, items);
+        }
         var base = getLanBase();
-        if (!base || lanDisabled) return cb(false, null, null);
+        if (!base || lanDisabled) return done(false, null, null);
         syncSessionToServer();
         try {
             var x = new XMLHttpRequest();
             x.open('GET', base + '/trakt/list?tab=' + tab + '&force=' + (force ? '1' : '0'), true);
             try { x.timeout = 20000; } catch (e) {}
             x.onerror = x.ontimeout = function () {
-                cb(false, { status: 0, error: 'Server nedostupný' }, null);
+                done(false, { status: 0, error: 'Server nedostupný' }, null);
             };
             x.onload = function () {
-                if (x.status === 404) return cb(false, null, null);
+                if (x.status === 404) return done(false, null, null);
                 var data = null;
                 try { data = JSON.parse(x.responseText); } catch (e) {}
                 if (x.status === 200 && data && typeof data.length === 'number') {
-                    return cb(true, null, data);
+                    return done(true, null, data);
                 }
                 if (x.status === 401) {
-                    return cb(true, { status: 401, error: (data && data.error) || 'Přihlas se k Trakt.tv' }, []);
+                    return done(true, { status: 401, error: (data && data.error) || 'Přihlas se k Trakt.tv' }, []);
                 }
-                cb(false, { status: x.status, error: 'Trakt HTTP ' + x.status }, null);
+                done(false, { status: x.status, error: 'Trakt HTTP ' + x.status }, null);
             };
             x.send();
         } catch (e) {
-            cb(false, null, null);
+            done(false, null, null);
         }
     }
 
@@ -584,6 +594,7 @@ var trakt = (function () {
             var m = memValid(5, 90);
             if (m) return cb(null, m);
         }
+        var generation = authGeneration;
         loadViaLanServer(5, force, function (handled, err, items) {
             if (handled) {
                 if (!err) memLists[5] = { at: Date.now(), items: items };
@@ -592,6 +603,7 @@ var trakt = (function () {
             var doneCount = 0, pbMovies = [], pbEps = [], firstErr = null;
             function finish() {
                 if (++doneCount < 2) return;
+                if (generation !== authGeneration) return cb(changedListSession(), []);
                 if (firstErr && !pbMovies.length && !pbEps.length) return cb(firstErr, []);
                 var out = [];
                 for (var i = 0; i < pbMovies.length; i++) {
@@ -633,6 +645,7 @@ var trakt = (function () {
             var m = memValid(tab, 180);
             if (m) return cb(null, m);
         }
+        var generation = authGeneration;
         loadViaLanServer(tab, force, function (handled, err, items) {
             if (handled) {
                 if (!err) memLists[tab] = { at: Date.now(), items: items };
@@ -641,6 +654,7 @@ var trakt = (function () {
             var done = 0, movies = [], shows = [], firstErr = null;
             function finish() {
                 if (++done < 2) return;
+                if (generation !== authGeneration) return cb(changedListSession(), []);
                 if (firstErr && !movies.length && !shows.length) return cb(firstErr, []);
                 var out = [];
                 for (var i = 0; i < movies.length; i++) if (movies[i].movie) out.push(normalizeItem('movie', movies[i].movie, { listedAt: movies[i].listed_at || '' }));
@@ -676,6 +690,7 @@ var trakt = (function () {
             var m = memValid(8, 300);
             if (m) return cb(null, m);
         }
+        var generation = authGeneration;
         loadViaLanServer(8, force, function (handled, err, items) {
             if (handled) {
                 if (!err) memLists[8] = { at: Date.now(), items: items };
@@ -691,6 +706,7 @@ var trakt = (function () {
             }
             function finish() {
                 if (++done < need) return;
+                if (generation !== authGeneration) return cb(changedListSession(), []);
                 if (!buckets.length && firstErr) return cb(firstErr, []);
                 var seen = {}, out = [];
                 shuffle(buckets);

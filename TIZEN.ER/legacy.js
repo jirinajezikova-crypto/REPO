@@ -256,9 +256,9 @@
             addBtn('API klíče', renderKeys);
             addBtn('Odhlásit se', function () {
                 trakt.signOut(function () {
-                    traktLoaded = {};
+                    resetTraktTabs();
                     paintTraktHeader();
-                    if (inCat && ci >= 5) { db[5] = []; db[6] = []; db[7] = []; showCat(); }
+                    if (inCat && ci >= 5) showCat();
                     renderMain();
                 });
             });
@@ -306,6 +306,7 @@
                 if (!opened) return;
                 if (ok) {
                     paintTraktHeader();
+                    resetTraktTabs();
                     hint('Trakt.tv připojen' + (res && res.username ? ' (@' + res.username + ')' : ''));
                     if (inCat && ci >= 5) loadTraktTab(ci, true);
                     renderSignedIn();
@@ -1221,6 +1222,13 @@
             }, 650);
         }
 
+        function resetTraktTabs() {
+            traktLoading = {};
+            traktLoaded = {};
+            traktErr = {};
+            for(var tab=5;tab<=8;tab++)db[tab]=[];
+        }
+
         function loadTraktTab(tabIdx, force) {
             if (typeof trakt === 'undefined') return;
             if (traktLoading[tabIdx]) return;
@@ -1239,7 +1247,9 @@
             traktErr[tabIdx] = '';
             if (inCat && ci === tabIdx) showCat();
             var fn = tabIdx === 5 ? trakt.loadInProgress : (tabIdx === 6 ? trakt.loadFavorites : (tabIdx === 7 ? trakt.loadWatchlist : trakt.loadRecommended));
+            var loading = traktLoading;
             fn(!!force, function (err, items) {
+                if (loading !== traktLoading) return;
                 traktLoading[tabIdx] = false;
                 traktLoaded[tabIdx] = true;
                 if (err && (!items || !items.length)) {
