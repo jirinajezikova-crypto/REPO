@@ -142,3 +142,43 @@ test('automatic episode paging is bounded before trying a different search spell
     searchResult(tv.requests[1], [], true);
     assert.match(tv.requests[2].url, /\/hledej\/Series%202x01$/);
 });
+
+function videoDetail(request, html) {
+    request.status = 200;
+    request.responseText = html;
+    request.onload();
+}
+
+test('automatic playback skips an unplayable version and tries only the next exact match', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+    const first = resultRow('01');
+    searchResult(tv.requests[0], [
+        first, {...first}, {title: 'Different Series S02E01', href: '/wrong'},
+        {...first, href: '/playable'},
+    ]);
+    assert.match(tv.requests[1].url, /\/episode-01$/);
+    videoDetail(tv.requests[1], '<p>No compatible sources.</p>');
+    assert.match(tv.requests[2].url, /\/playable$/);
+    videoDetail(tv.requests[2], 'videos.push({src:"https://video.prehrajto.cz/right.mp4",label:"720p"});');
+    assert.deepEqual(tv.opened, ['https://video.prehrajto.cz/right.mp4']);
+});
+
+test('automatic source attempts stop after three exact versions or an explicit Stop', () => {
+    const auto = () => {
+        const t = openCatalog({remoteEnabled: true});
+        t.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+        searchResult(t.requests[0], Array.from({length: 5}, (_, i) => ({...resultRow('01'), href: '/version-' + i})));
+        return t;
+    };
+    const tv = auto();
+    for (let i = 1; i <= 3; i++) videoDetail(tv.requests[i], '<p>Unavailable.</p>');
+    assert.equal(tv.requests.length, 4);
+    assert.match(tv.nodes.get('#status').textContent, /Zkus jinou verzi/);
+
+    const stopped = auto();
+    stopped.remote.onCmd({action: 'key', code: 413});
+    videoDetail(stopped.requests[1], '<p>Unavailable, too late.</p>');
+    assert.equal(stopped.requests.length, 2);
+    assert.deepEqual(stopped.opened, []);
+});

@@ -23,9 +23,10 @@
         netId++;clearTimeout(netTimer);var x=pending;pending=null;
         if(x)try{x.abort();}catch(e){}
     }
+    function isLocalPath(path){return typeof path==='string'&&/^\/(?!\/)/.test(path)&&!/\\/.test(path)}
     function get(path,done){
         cancel();
-        if(!/^\/(?!\/)/.test(path)||/\\/.test(path)){msg.textContent='Neplatný odkaz.';return;}
+        if(!isLocalPath(path)){msg.textContent='Neplatný odkaz.';return;}
         var id=netId;
         function error(text){
             if(netId!==id)return;
@@ -147,18 +148,8 @@
                 rows.sort(function (a, b) { return rank(b) - rank(a); });
             }
             pos = 0;
+            if (remote && remote.autoplay && tryAutoplay(remote)) return;
             draw();
-            if (remote && remote.autoplay) {
-                remote.autoplay = false;
-                for (var i = 0; i < rows.length; i++) {
-                    if (yatse.canAutoplay(remote, rows[i])) {
-                        pos = i;
-                        draw();
-                        detail();
-                        return;
-                    }
-                }
-            }
             if (!rows.length && auto)
                 msg.textContent = remote && remote.episode ? 'Přesný díl se nenašel. Uprav název a zkus hledat znovu.' :
                     'Bez výsledků. Uprav název nebo otevři katalog.';
@@ -443,7 +434,28 @@
         }
         hint(exists?'Odebráno z oblíbených':'★  Přidáno do oblíbených');
     }
-    function detail() {
+    function tryAutoplay(remote) {
+        remote.autoplay = false;
+        var candidates = [], paths = [];
+        for (var i = 0; i < rows.length && candidates.length < 3; i++) {
+            var path = rows[i].href;
+            if (isLocalPath(path) && paths.indexOf(path) < 0 && yatse.canAutoplay(remote, rows[i])) {
+                candidates.push(i);
+                paths.push(path);
+            }
+        }
+        if (!candidates.length) return false;
+
+        function attempt(index) {
+            pos = candidates[index];
+            draw();
+            // Only a confirmed detail page without a compatible stream advances the list.
+            detail(index + 1 < candidates.length ? function () { attempt(index + 1); } : null);
+        }
+        attempt(0);
+        return true;
+    }
+    function detail(onUnavailable) {
         var v = rows[pos];
         if (!v)
             return;
@@ -455,6 +467,7 @@
                     urls[m[2]] = url;
             }
             if (!Object.keys(urls).length) {
+                if (onUnavailable) return onUnavailable();
                 msg.textContent = 'Chybí podporované MP4 do ' + maxP + 'p. Zkus jinou verzi nebo změň limit.';
                 return;
             }
