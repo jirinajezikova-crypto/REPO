@@ -1567,6 +1567,7 @@ def update_tv_state(state):
                 pending_seek = None
         if type(state.get("novaEnabled")) is not bool:
             state["novaEnabled"] = False
+        state["tubeQueueJump"] = state.get("page") == "tube" and state.get("tubeQueueJump") is True
         state.setdefault("channelSource", "")
         state.setdefault("item", None)
         state.setdefault("tracks", {})
@@ -2774,7 +2775,9 @@ def _handle_jsonrpc_one(req, open_playlist):
                 if not saved or not 0 <= to < len(saved[0]):
                     return err(-32602, "Invalid or expired queue position")
                 current = state.get("position", 0)
-                if type(current) is not int or to // tubehaus.MAX_QUEUE != current // tubehaus.MAX_QUEUE:
+                if state.get("tubeQueueJump") is True:
+                    push_tv_cmd({"action": "tube_step", "position": to, "queueId": queue_id})
+                elif type(current) is not int or to // tubehaus.MAX_QUEUE != current // tubehaus.MAX_QUEUE:
                     if not tube_rpc_slots.acquire(blocking=False):
                         return err(-32100, "TubeHaus catalog busy")
                     try:

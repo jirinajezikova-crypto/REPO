@@ -164,6 +164,7 @@ test('a newer Android selection replaces the pending loading state in order', ()
 
 test('TV handles Yatse music queue, reports audio player state and advances', () => {
     const tv = screen();
+    assert.equal(tv.remote.getState().tubeQueueJump, true);
     assert.equal(tv.requests[0].body.params.directory, 'tizen://dir/tube/music');
     assert.equal(tv.requests[0].body.params.tizenCompact, true);
     tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 0});
@@ -298,6 +299,22 @@ test('a later scoped jump cancels a pending block and ignores its delayed respon
     tv.remote.onCmd({action: 'tube_step', queueId: 'old', position: 0});
     tv.remote.onCmd({action: 'tube_step', queueId: 'current', position: 1001});
     assert.equal(tv.requests.length, requests);
+});
+
+test('a queue jump reports an unavailable block and allows returning to IPTV', () => {
+    const tv = screen();
+    const cmd = {action: 'tube_play', kind: 'video', queueId: 'current', queueStart: 0,
+        queueSize: 501, position: 0, items: [items[0]]};
+    tv.remote.onCmd(cmd);
+    tv.respond({formatStreams: [progressive]});
+    tv.remote.onCmd({action: 'tube_step', queueId: 'current', position: 500});
+    const block = tv.requests.at(-1);
+    assert.equal(block.body.method, 'TubeHaus.GetQueueBlock');
+    tv.respond({error: {code: -32602, message: 'Unavailable'}}, block);
+    assert.equal(tv.remote.getState().playing, false);
+    assert.equal(tv.nodes.get('status').textContent, 'Další část fronty nelze načíst.');
+    tv.remote.onCmd({action: 'nav', target: 'iptv'});
+    assert.deepEqual(tv.redirects, ['index.html']);
 });
 
 test('an unpaired TV prompts locally and never calls the bridge before saving its pairing', () => {

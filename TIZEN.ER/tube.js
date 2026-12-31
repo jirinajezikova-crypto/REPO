@@ -792,7 +792,7 @@
         return {page: 'tube', mediaType: (playing ? playbackKind : kind) === 'music' ? 'audio' : 'video', playing: ready && playing,
             paused: paused, playSession: playSession(), time: Math.round(currentTime()), position: position < 0 ? position : position + queueStart,
             seekPending: seekTarget !== null || activeSeek !== null,
-            queueId: playing ? queueId : '', duration: duration,
+            queueId: playing ? queueId : '', tubeQueueJump: true, duration: duration,
             title: item && item.title || '', item: item, show: '', channel: '', channelKey: ''};
     }});
     browse(directory, 0);

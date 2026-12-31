@@ -227,6 +227,37 @@ class TubeHausTest(unittest.TestCase):
             self.assertEqual((command["queueId"], command["queueStart"], command["position"]), (queue_id, 2, 0))
             self.assertEqual(self.rpc("Player.GoTo", playerid=1, to=3)["error"]["code"], -32602)
 
+    def test_capable_tv_receives_ordered_jumps_without_waiting_for_catalog(self):
+        clip = tubehaus.path_for("video", "playlist", "clip-set", "abcdefghiv1")
+        feed = tubehaus.path_for("video", "feed", None, "abcdefghiv2")
+        with (patch.object(tubehaus, "MAX_QUEUE", 2),
+              patch.object(bridge, "tube_queue_sessions", {}),
+              patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "tv_state", {"page": "tube", "playing": False})):
+            self.rpc("Playlist.Add", playlistid=1, item=[{"file": clip}, {"file": feed}, {"file": clip}])
+            self.assertEqual(self.rpc("Player.Open", item={"playlistid": 1, "position": 0})["result"], "OK")
+            queue_id = bridge.tv_cmds[-1]["queueId"]
+            bridge.update_tv_state({"page": "tube", "playing": False, "queueId": queue_id,
+                                    "position": 0, "tubeQueueJump": True})
+            with patch.object(bridge, "resolve_tube_queue_block", side_effect=AssertionError("catalog was consulted")):
+                self.assertEqual(self.rpc("Player.GoTo", playerid=1, to=2)["result"], "OK")
+                self.assertEqual(self.rpc("Player.GoTo", playerid=1, to=1)["result"], "OK")
+            commands = bridge.tv_cmds[-2:]
+            self.assertEqual([(cmd["action"], cmd["queueId"], cmd["position"]) for cmd in commands],
+                             [("tube_step", queue_id, 2), ("tube_step", queue_id, 1)])
+            self.assertEqual(self.rpc("Player.GoTo", playerid=1, to=3)["error"]["code"], -32602)
+            block = self.rpc("TubeHaus.GetQueueBlock", queueId=queue_id, position=2)["result"]
+            self.assertEqual((block["queueId"], block["queueStart"], block["position"]), (queue_id, 2, 0))
+
+    def test_queue_jump_capability_is_not_retained_for_an_older_tv(self):
+        with patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None):
+            bridge.update_tv_state({"page": "tube", "tubeQueueJump": True})
+            self.assertIs(bridge.tv_state_snapshot()["tubeQueueJump"], True)
+            bridge.update_tv_state({"page": "tube"})
+            self.assertIs(bridge.tv_state_snapshot()["tubeQueueJump"], False)
+            bridge.update_tv_state({"page": "play", "tubeQueueJump": True})
+            self.assertIs(bridge.tv_state_snapshot()["tubeQueueJump"], False)
+
     def test_unavailable_track_or_mixed_video_queue_does_not_start_wrong_items(self):
         clip = tubehaus.path_for("video", "playlist", "clip-set", "abcdefghiv1")
         missing = tubehaus.path_for("video", "feed", None, "abcdefghiv0")
