@@ -1212,6 +1212,7 @@ def channel_badge_png(number):
 
 image_fetch_lock = threading.Lock()
 image_fetch_inflight = {}
+image_download_slots = threading.BoundedSemaphore(4)
 
 
 def fetch_cached_image(url, *, timeout=10):
@@ -1225,7 +1226,10 @@ def fetch_cached_image(url, *, timeout=10):
         if leader:
             pending = image_fetch_inflight[key] = Future()
     if not leader:
-        return pending.result()
+        try:
+            return pending.result(timeout=timeout)
+        except TimeoutError:
+            return None, ""
     try:
         result = read_or_download_image(url, cache_dir, timeout)
     except Exception as exc:
@@ -1259,9 +1263,14 @@ def read_or_download_image(url, cache_dir, timeout):
         hdrs["Referer"] = "https://www.csfd.cz/"
     try:
         req = urllib.request.Request(url, headers=hdrs)
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            data = resp.read()
-            ctype = resp.headers.get("Content-Type") or ""
+        if not image_download_slots.acquire(blocking=False):
+            return None, ""
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = resp.read()
+                ctype = resp.headers.get("Content-Type") or ""
+        finally:
+            image_download_slots.release()
         if not data or "svg" in ctype.lower():
             return None, ""
         if not ctype or "octet-stream" in ctype:

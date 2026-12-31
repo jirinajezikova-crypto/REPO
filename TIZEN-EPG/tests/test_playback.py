@@ -300,3 +300,27 @@ class PlaybackTest(unittest.TestCase):
             self.assertEqual(same.result(timeout=2), (b"image-one", "image/png"))
             self.assertEqual(bridge.fetch_cached_image(logo), (b"image-one", "image/png"))
             self.assertEqual([call.args[0].full_url for call in upstream.call_args_list], [logo, other])
+
+    def test_saturated_image_downloads_leave_cached_art_and_core_controls_available(self):
+        logo = "https://art.test/slow.png"
+        cached_logo = "https://art.test/cached.png"
+        channels = [{"num": 1, "name": "News", "key": "news", "logo": logo, "group": "News"}]
+        slots = threading.BoundedSemaphore(1)
+        with (tempfile.TemporaryDirectory() as folder, patch.object(bridge, "DATA_DIR", folder),
+              patch.object(bridge, "load_lan_channels", return_value=channels),
+              patch.object(bridge, "image_download_slots", slots),
+              patch.object(bridge.urllib.request, "urlopen") as upstream):
+            cached_png = bridge.channel_badge_png("9")
+            response = io.BytesIO(cached_png)
+            response.headers = {"Content-Type": "image/png"}
+            upstream.return_value = response
+            self.assertEqual(bridge.fetch_cached_image(cached_logo), (cached_png, "image/png"))
+            upstream.reset_mock()
+            with slots:
+                route = bridge.CHANNEL_ART.fullmatch(bridge.decode_kodi_image_path(bridge.kodi_channel_art(channels[0])))
+                art, mime, max_age = bridge.fetch_channel_art(route)
+                self.assertEqual((mime, max_age), ("image/png", 300))
+                self.assertEqual(art, bridge.load_iptv_category_art("news"))
+                self.assertEqual(bridge.fetch_cached_image(cached_logo), (cached_png, "image/png"))
+                self.assertEqual(bridge.handle_jsonrpc_one({"id": 1, "method": "JSONRPC.Ping"})["result"], "pong")
+                upstream.assert_not_called()
