@@ -60,6 +60,34 @@ class PVRGuideTest(unittest.TestCase):
         self.assertIn("error", rpc("Player.Open", item={"broadcastid": released_id}))
         self.assertEqual(len(bridge.tv_cmds), 1)
 
+    def test_live_playback_uses_the_same_variant_programme_as_the_channel_list(self):
+        self.guide["Local.cz@HD"] = [[980, 1040, "HD Now"], [1040, 1100, "HD Next"]]
+        with patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None):
+            state = {"page": "iptv", "playing": True, "channel": "Local HD", "channelKey": "Local.cz@HD",
+                     "title": "TV copy", "time": 7, "duration": 50}
+            bridge.update_tv_state(state)
+            for now, expected in ((1000, "HD Now"), (1040, "HD Next")):
+                with self.subTest(now=now), patch.object(bridge.time, "time", return_value=now):
+                    channel = rpc("PVR.GetChannels")["result"]["channels"][1]
+                    programme = channel["broadcastnow"]
+                    item = rpc("Player.GetItem", playerid=1)["result"]["item"]
+                    labels = rpc("XBMC.GetInfoLabels", labels=["Player.Title", "VideoPlayer.Title"])["result"]
+                    props = rpc("Player.GetProperties", playerid=1,
+                                properties=["time", "totaltime", "percentage", "canseek"])["result"]
+                    self.assertEqual((item["id"], item["thumbnail"]), (channel["channelid"], channel["icon"]))
+                    self.assertEqual([programme["title"], item["title"], labels["Player.Title"], labels["VideoPlayer.Title"]],
+                                     [expected] * 4)
+                    self.assertEqual(props, {"time": bridge.kodi_time_obj(programme["progress"]),
+                                             "totaltime": bridge.kodi_time_obj(60), "canseek": False,
+                                             "percentage": programme["progresspercentage"]})
+            bridge.update_tv_state(dict(state, channelSource="external"))
+            self.assertEqual(rpc("Player.GetItem")["result"]["item"]["title"], "TV copy")
+            props = rpc("Player.GetProperties", properties=["time"])["result"]
+            self.assertEqual(props, {"time": bridge.kodi_time_obj(7)})
+            bridge.update_tv_state(state)
+            self.guide.clear()
+            self.assertEqual(rpc("Player.GetItem")["result"]["item"]["title"], "TV copy")
+
     def test_exact_variant_program_is_preferred_and_broadcasts_can_be_paged(self):
         self.guide["Local.cz@HD"] = [[i * 100, (i + 1) * 100, f"HD {i}"] for i in range(9, 40)]
         sd, hd = rpc("PVR.GetChannels")["result"]["channels"]

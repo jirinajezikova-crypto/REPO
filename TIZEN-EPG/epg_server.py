@@ -1972,6 +1972,21 @@ def lan_channel_programmes(channel, guide):
     return ()
 
 
+def lan_programme_pair(channel, guide, now):
+    current = None
+    for programme in lan_channel_programmes(channel, guide):
+        if programme[0] > now:
+            return current, programme
+        if current is None and now < programme[1]:
+            current = programme
+    return current, None
+
+
+def lan_programme_now(channel):
+    now = time.time()
+    return lan_programme_pair(channel, load_lan_epg(), now)[0], now
+
+
 @lru_cache(maxsize=1)
 def load_nova_channels():
     path = os.path.join(os.path.dirname(__file__), "iptv-art", "nova.m3u")
@@ -2725,6 +2740,7 @@ def _handle_jsonrpc_one(req, open_playlist):
 
     if method == "XBMC.GetInfoLabels":
         labels = params.get("labels") or []
+        requested = {str(label).lower() for label in labels}
         t = state.get("title") or state.get("channel") or "Tizen.ER"
         item = state.get("item") if state.get("playing") and isinstance(state.get("item"), dict) else {}
         artist = item.get("artist") or []
@@ -2735,8 +2751,12 @@ def _handle_jsonrpc_one(req, open_playlist):
         poster = kodi_image_uri(item.get("poster"))
         thumb = kodi_image_uri(item.get("thumb")) or poster
         video_cover = (poster or thumb) if not audio else ""
-        if any(str(label).lower() == "videoplayer.cover" for label in labels):
-            channel = active_iptv_channel(state)
+        channel = active_iptv_channel(state) if requested & {"videoplayer.cover", "player.title", "videoplayer.title"} else None
+        if channel and requested & {"player.title", "videoplayer.title"}:
+            programme, _ = lan_programme_now(channel)
+            if programme:
+                t = programme[2]
+        if "videoplayer.cover" in requested:
             if channel:
                 video_cover = kodi_channel_art(channel)
             elif state.get("page") == "iptv" and state.get("playing"):
@@ -2854,6 +2874,13 @@ def _handle_jsonrpc_one(req, open_playlist):
     if method == "Player.GetProperties":
         # Between blocks the TV can still have the previous item's timing.
         t, d = (0, 0) if queue_session and not ready else (float(state.get("time") or 0), float(state.get("duration") or 0))
+        props = params.get("properties")
+        if not props or any(prop in props for prop in ("time", "totaltime", "percentage")):
+            channel = active_iptv_channel(state)
+            if channel:
+                programme, now = lan_programme_now(channel)
+                if programme:
+                    t, d = now - programme[0], programme[1] - programme[0]
         pct = (t * 100.0 / d) if d > 0 else 0.0
         result = {
             "audiostreams": [], "canrepeat": bool(can_repeat),
@@ -2868,7 +2895,6 @@ def _handle_jsonrpc_one(req, open_playlist):
         if state.get("playing") and isinstance(tracks, dict):
             result.update({k: tracks[k] for k in ("audiostreams", "currentaudiostream", "subtitles",
                                                   "currentsubtitle", "subtitleenabled") if k in tracks})
-        props = params.get("properties")
         return ok({k: result[k] for k in props if k in result} if props else result)
 
     if method in ("Player.SetAudioStream", "Player.SetSubtitle"):
@@ -2926,6 +2952,9 @@ def _handle_jsonrpc_one(req, open_playlist):
             channel = active_iptv_channel(state)
             if channel:
                 result["id"] = pvr_channel_id(channel)
+                programme, _ = lan_programme_now(channel)
+                if programme:
+                    result.update(title=programme[2], label=programme[2])
             logo = kodi_channel_art(channel) if channel else kodi_iptv_fallback_art(state)
             if logo:
                 result.update(thumbnail=logo, art={"thumb": logo, "icon": logo})
@@ -3217,13 +3246,7 @@ def _handle_jsonrpc_one(req, open_playlist):
         chs, epg, now = load_pvr_channels(), load_lan_epg(), time.time()
 
         def channel_row(c):
-            cur_p, nxt_p = None, None
-            for p in lan_channel_programmes(c, epg):
-                if p[0] > now:
-                    nxt_p = p
-                    break
-                if cur_p is None and now < p[1]:
-                    cur_p = p
+            cur_p, nxt_p = lan_programme_pair(c, epg, now)
             k_logo = kodi_channel_art(c)
             return {
                 "channelid": pvr_channel_id(c), "uniqueid": pvr_channel_id(c),
