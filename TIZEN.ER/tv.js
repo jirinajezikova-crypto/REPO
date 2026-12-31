@@ -693,6 +693,19 @@ function finishIptvScrobble(){
     }
 }
 
+function startIptvScrobble(snap){
+    snap.resolving = true;
+    var pct = Math.max(0, Math.min(100, (Date.now()/1000 - snap.progStart) / Math.max(1, snap.progStop - snap.progStart) * 100));
+    trakt.scrobble('start', snap.media, pct, function(ok){
+        snap.resolving = false;
+        if(!playing || iptvScrobble !== snap) return;
+        if(ok){
+            snap.scrobbled = true;
+            if($('#osd').style.display === 'block') osd('', osdPinned);
+        } else snap.retryAt = Date.now() + 30000;
+    });
+}
+
 function tickIptvScrobble(){
     if(!playing || !iptvScrobbleEnabled || typeof trakt === 'undefined' || !trakt.isSignedIn()) return;
     var v = current();
@@ -711,9 +724,13 @@ function tickIptvScrobble(){
         return;
     }
     var watchedSec = (Date.now() - iptvScrobble.startedAt) / 1000;
-    if(watchedSec < 120 || iptvScrobble.scrobbled || iptvScrobble.resolving || iptvScrobble.resolved) return;
+    if(watchedSec < 120 || iptvScrobble.scrobbled || iptvScrobble.resolving) return;
 
     var snap = iptvScrobble;
+    if(snap.resolved){
+        if(snap.media && Date.now() >= (snap.retryAt || 0)) startIptvScrobble(snap);
+        return;
+    }
     snap.resolving = true;
     var rawQ = snap.title + (snap.ep ? ' ' + snap.ep : '');
     var parsed = trakt.parseTitle(rawQ);
@@ -730,13 +747,7 @@ function tickIptvScrobble(){
         if(!playing || iptvScrobble !== snap || !media) return;
         if(media.traktType === 'show' && !trakt.hasEpisode(media)) return;
         snap.media = media;
-        var pct = Math.max(0, Math.min(100, (Date.now()/1000 - snap.progStart) / Math.max(1, snap.progStop - snap.progStart) * 100));
-        trakt.scrobble('start', media, pct, function(ok){
-            if(ok && iptvScrobble === snap){
-                snap.scrobbled = true;
-                if($('#osd').style.display === 'block') osd('', osdPinned);
-            }
-        });
+        startIptvScrobble(snap);
     });
 }
 

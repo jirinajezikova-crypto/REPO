@@ -842,8 +842,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
         doSearch(qTitle, true);
     }
 
-    var lastScrobbleKey = '';
-    var lastScrobbleAt = 0;
+    var lastScrobble = null;
 
     function scrobble(action, media, progress, cb) {
         if (!isSignedIn() || !media || !media.traktIds) {
@@ -851,24 +850,32 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
             return;
         }
         var pct = Math.max(0, Math.min(100, Math.round((Number(progress) || 0) * 10) / 10));
+        var ids = cleanIds(media.traktIds);
         var payload = { progress: pct };
         if (media.traktType === 'show') {
             if (!hasEpisode(media)) { if (cb) cb(false); return; }
-            payload.show = { ids: cleanIds(media.traktIds) };
+            payload.show = { ids: ids };
             payload.episode = { season: Number(media.season), number: Number(media.episode) };
         } else {
-            payload.movie = { ids: cleanIds(media.traktIds) };
+            payload.movie = { ids: ids };
         }
-        var sig = action + '|' + media.traktType + '|' + (media.traktIds.trakt || media.traktIds.imdb) + '|' + (media.season || 0) + '|' + (media.episode || 0) + '|' + Math.round(pct);
-        if (sig === lastScrobbleKey && Date.now() - lastScrobbleAt < 10000) {
-            if (cb) cb(true);
+        var sig = JSON.stringify([action, media.traktType, ids, payload.episode || null, Math.round(pct)]);
+        if (lastScrobble && sig === lastScrobble.sig &&
+            (lastScrobble.pending || Date.now() - lastScrobble.at < 10000)) {
+            if (cb && lastScrobble.pending) lastScrobble.callbacks.push(cb);
+            else if (cb) cb(true);
             return;
         }
-        lastScrobbleKey = sig;
-        lastScrobbleAt = Date.now();
+        var sent = {sig: sig, pending: true, at: 0, callbacks: cb ? [cb] : []};
+        lastScrobble = sent;
         api('POST', '/scrobble/' + action, payload, { auth: true }, function (err) {
+            sent.pending = false;
+            sent.at = Date.now();
+            if (err && lastScrobble === sent) lastScrobble = null;
             if (!err && (action === 'pause' || action === 'stop')) delete memLists[5];
-            if (cb) cb(!err);
+            var callbacks = sent.callbacks;
+            sent.callbacks = [];
+            callbacks.forEach(function (done) { try { done(!err); } catch (e) {} });
         });
     }
 

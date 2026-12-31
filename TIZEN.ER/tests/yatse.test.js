@@ -133,6 +133,74 @@ test('Trakt show lookup and cache retain explicit special numbers without invent
     assert.equal(requests.length, 1);
 });
 
+function scrobbleFixture() {
+    const localStorage = storage(), requests = [];
+    localStorage.setItem('traktAuth', JSON.stringify({access_token: 'fixture', created_at: Math.floor(Date.now() / 1000), expires_in: 86400}));
+    function Xhr() {
+        this.open = (method, url) => { this.method = method; this.url = url; };
+        this.setRequestHeader = () => {};
+        this.send = body => { this.body = body && JSON.parse(body); requests.push(this); };
+    }
+    const ctx = vm.createContext({localStorage, XMLHttpRequest: Xhr});
+    loadScript('trakt.js', ctx);
+    return {trakt: ctx.trakt, requests, finish(request, status) {
+        request.status = status;
+        request.responseText = '{}';
+        request.onload();
+    }};
+}
+
+test('failed scrobbles can be retried without a false success', () => {
+    const fx = scrobbleFixture(), media = {traktType: 'movie', traktIds: {trakt: 42}};
+    let first, second;
+    fx.trakt.scrobble('start', media, 20, ok => { first = ok; });
+    fx.finish(fx.requests[0], 503);
+    assert.equal(first, false);
+    fx.trakt.scrobble('start', media, 20, ok => { second = ok; });
+    assert.equal(fx.requests.length, 2);
+    assert.equal(second, undefined);
+    fx.finish(fx.requests[1], 201);
+    assert.equal(second, true);
+    let duplicate;
+    fx.trakt.scrobble('start', media, 20, ok => { duplicate = ok; });
+    assert.equal(duplicate, true);
+    assert.equal(fx.requests.length, 2);
+});
+
+test('identical in-flight scrobbles share the actual response', () => {
+    const fx = scrobbleFixture(), media = {traktType: 'movie', traktIds: {trakt: 42}}, results = [];
+    fx.trakt.scrobble('start', media, 20, ok => results.push(ok));
+    fx.trakt.scrobble('start', media, 20, ok => results.push(ok));
+    assert.equal(fx.requests.length, 1);
+    assert.deepEqual(results, []);
+    fx.finish(fx.requests[0], 503);
+    assert.deepEqual(results, [false, false]);
+});
+
+test('different TMDB-only titles are not treated as duplicate scrobbles', () => {
+    const fx = scrobbleFixture();
+    fx.trakt.scrobble('start', {traktType: 'movie', traktIds: {tmdb: 123}}, 20);
+    fx.finish(fx.requests[0], 200);
+    fx.trakt.scrobble('start', {traktType: 'movie', traktIds: {tmdb: 456}}, 20);
+    assert.equal(fx.requests.length, 2);
+    assert.equal(fx.requests[1].body.movie.ids.tmdb, 456);
+});
+
+test('a late failure cannot erase a newer scrobble after pause and resume', () => {
+    const fx = scrobbleFixture(), media = {traktType: 'movie', traktIds: {trakt: 42}}, results = [];
+    fx.trakt.scrobble('start', media, 20, ok => results.push(['first', ok]));
+    fx.trakt.scrobble('pause', media, 20, ok => results.push(['pause', ok]));
+    fx.trakt.scrobble('start', media, 20, ok => results.push(['last', ok]));
+    assert.equal(fx.requests.length, 3);
+    fx.finish(fx.requests[2], 200);
+    fx.finish(fx.requests[0], 503);
+    let duplicate;
+    fx.trakt.scrobble('start', media, 20, ok => { duplicate = ok; });
+    assert.equal(duplicate, true);
+    assert.equal(fx.requests.length, 3);
+    assert.deepEqual(results, [['last', true], ['first', false]]);
+});
+
 test('the shared bridge applies TV audio even when no media is playing', () => {
     let volume = 32, muted = false;
     const requests = [];
