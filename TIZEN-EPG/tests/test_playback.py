@@ -247,3 +247,14 @@ class PlaybackTest(unittest.TestCase):
             playing(channels[1]["key"], active=False)
             self.assertEqual(rpc("Player.GetItem")["item"]["type"], "unknown")
             self.assertEqual(cover(), "")
+
+    def test_missing_iptv_logos_use_bundled_category_or_generic_art(self):
+        channels = [{"num": 1, "group": "News", "logo": ""}, {"num": 2, "group": "Local Category", "logo": ""}]
+        with (patch.object(bridge, "load_lan_channels", return_value=channels),
+              patch.object(bridge, "fetch_cached_image") as fetch):
+            for channel, asset in zip(channels, ("news.png", "undefined.png")):
+                route = bridge.CHANNEL_ART.fullmatch(bridge.decode_kodi_image_path(bridge.kodi_channel_art(channel)))
+                data, ctype, _ = bridge.fetch_channel_art(route)
+                self.assertEqual(data, Path(bridge.__file__).with_name("iptv-art").joinpath(asset).read_bytes())
+                self.assertEqual(ctype, "image/png")
+            fetch.assert_not_called()

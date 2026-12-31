@@ -1524,16 +1524,33 @@ def active_iptv_channel(state):
     return next((channel for channel in load_lan_channels() if channel["key"] == key), None)
 
 
+IPTV_ART_GROUPS = {"documentary", "entertainment", "general", "kids", "movies",
+                   "music", "news", "public", "religious", "sports"}
+
+
+@lru_cache(maxsize=11)
+def load_iptv_category_art(group):
+    name = group if group in IPTV_ART_GROUPS else "undefined"
+    path = os.path.join(os.path.dirname(__file__), "iptv-art", name + ".png")
+    try:
+        with open(path, "rb") as stream:
+            return stream.read()
+    except OSError:
+        return b""
+
+
 def fetch_channel_art(route):
     number, revision = route.groups()
-    if revision:
-        channel = next((item for item in load_lan_channels() if item["num"] == int(number)), None)
-        logo = channel_logo_url(channel) if channel else ""
-        if logo and channel_logo_revision(logo) == revision:
-            data, ctype = fetch_cached_image(logo, timeout=3)
-            if data and ctype.startswith("image/"):
-                return data, ctype, 86400
-    return channel_badge_png(number), "image/png", 300 if revision else 86400
+    channel = next((item for item in load_lan_channels() if item["num"] == int(number)), None)
+    logo = channel_logo_url(channel) if channel and revision else ""
+    if logo and channel_logo_revision(logo) == revision:
+        data, ctype = fetch_cached_image(logo, timeout=3)
+        if data and ctype.startswith("image/"):
+            return data, ctype, 86400
+    group = str(channel.get("group") or "").strip().lower() if channel else ""
+    name = group if group in IPTV_ART_GROUPS else "undefined"
+    category = load_iptv_category_art(name) if group else b""
+    return category or channel_badge_png(number), "image/png", 300 if revision else 86400
 
 
 def load_lan_epg():

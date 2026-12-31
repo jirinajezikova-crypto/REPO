@@ -5,8 +5,8 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const playlist = (...ids) => '#EXTM3U\n' + ids.map(entry => {
-    const {id, logo} = typeof entry === 'string' ? {id: entry} : entry;
-    return `#EXTINF:-1 tvg-id="${id}"${logo ? ` tvg-logo="${logo}"` : ''},${id}\nhttps://stream.invalid/${id}.m3u8\n`;
+    const {id, logo, group} = typeof entry === 'string' ? {id: entry} : entry;
+    return `#EXTINF:-1 tvg-id="${id}"${logo ? ` tvg-logo="${logo}"` : ''}${group ? ` group-title="${group}"` : ''},${id}\nhttps://stream.invalid/${id}.m3u8\n`;
 }).join('');
 
 function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3u"} = {}) {
@@ -126,7 +126,7 @@ test('IPTV uses playlist artwork and keeps the station badge if the logo fails',
     const tv = boot(null, {cachedIds: [
         {id: 'News', logo: 'https://images.invalid/news.png'}, 'NoLogo',
         ...Array.from({length: 5}, (_, i) => 'X' + i),
-        {id: 'Sport', logo: 'https://images.invalid/sport.png'},
+        {id: 'Sport', logo: 'https://images.invalid/sport.png', group: 'Sports'},
     ]});
     const logo = tv.nodes.get('#list').children[0].children.find(el => el.className === 'logo');
     const [badge, first] = logo.children;
@@ -141,6 +141,9 @@ test('IPTV uses playlist artwork and keeps the station badge if the logo fails',
     assert.equal(badge.textContent, 'Sport');
     assert.equal(badge.style.display, '');
     second.onerror();
+    const category = logo.children[1];
+    assert.equal(category.src, 'iptv-art/sports.png');
+    category.onerror();
     assert.equal(logo.children.length, 1);
     assert.equal(badge.style.display, '');
 });

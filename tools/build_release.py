@@ -16,7 +16,7 @@ SERVER_FILES = (
     "tubehaus.py",
     "YATSE.md",
     "TUBEHAUS.md",
-)
+) + build_wgt.IPTV_ART
 
 
 def build(output_dir):

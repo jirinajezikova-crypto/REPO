@@ -1,4 +1,5 @@
 import hashlib
+from io import BytesIO
 import os
 from pathlib import Path
 import subprocess
@@ -38,12 +39,21 @@ class ReleaseArchiveTest(unittest.TestCase):
             with ZipFile(first) as archive:
                 self.assertIsNone(archive.testzip())
                 names = archive.namelist()
+                art_names = {f"iptv-art/{kind}.png" for kind in (
+                    "documentary", "entertainment", "general", "kids", "movies", "music",
+                    "news", "public", "religious", "sports", "undefined",
+                )}
                 self.assertEqual(set(names), {
                     "README.md", "SHA256SUMS.txt", "app/BUILD.md",
                     f"app/{widget_name}",
                     "TIZEN-EPG/docker-compose.yml", "TIZEN-EPG/epg_server.py",
                     "TIZEN-EPG/tubehaus.py", "TIZEN-EPG/YATSE.md", "TIZEN-EPG/TUBEHAUS.md",
-                })
+                } | {"TIZEN-EPG/" + name for name in art_names})
+                with ZipFile(BytesIO(archive.read(f"app/{widget_name}"))) as widget:
+                    for name in art_names:
+                        art = widget.read(name)
+                        self.assertTrue(art.startswith(b"\x89PNG\r\n\x1a\n"))
+                        self.assertEqual(art, archive.read("TIZEN-EPG/" + name))
                 for line in archive.read("SHA256SUMS.txt").decode().splitlines():
                     digest, name = line.split("  ", 1)
                     self.assertEqual(hashlib.sha256(archive.read(name)).hexdigest(), digest)

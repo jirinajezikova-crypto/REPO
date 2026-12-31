@@ -17,7 +17,7 @@ function parse(s){
             var attrs={},re=/([\w-]+)="([^"]*)"/g,m;while((m=re.exec(l)))attrs[m[1]]=m[2];
             var id=attrs['tvg-id']||'',g=(attrs['group-title']||'Undefined').split(';')[0];
             var name=l.replace(/"[^"]*"/g,'').split(',').slice(1).join(',').replace(/ \(Czech Republic\)| \(\d+[pi]\)/g,'').replace(/^CT(\d)/,'ČT$1').replace(/^CT Sport/,'ČT sport').replace(/^CT Decko/,'ČT :D').replace(/^Ocko/,'Óčko');
-            v={id:id,name:name||attrs['tvg-name']||id,logo:attrs['tvg-logo'],g:labels[g]||g,ua:attrs['http-user-agent']};continue}
+            v={id:id,name:name||attrs['tvg-name']||id,logo:attrs['tvg-logo'],artGroup:g,g:labels[g]||g,ua:attrs['http-user-agent']};continue}
             if(/^https?:\/\//i.test(l)){
                 if(!v)v={name:'Stanice '+(a.length+1),id:'',g:'Ostatní'};
                 if(!v.name)v.name='Stanice '+(a.length+1);v.url=l;v.key=v.id||l;v.epg=mapping[v.id.split('@')[0]]||v.id||v.name;v.num=a.length+1;a.push(v);v=null
@@ -47,32 +47,42 @@ function badge(v){
     if(!a||a.length>6||!/^[a-zA-Z0-9À-ž +:.]+$/.test(a))a='TV';
     return a
 }
+var iptvArtGroups={documentary:1,entertainment:1,general:1,kids:1,movies:1,music:1,
+    news:1,public:1,religious:1,sports:1};
 function paintChannelLogo(slot,v){
     var label=v?badge(v):'',url=v?String(v.logo||'').trim():'';
     if(url.indexOf('//')===0)url='https:'+url;
     if(!/^https?:\/\//i.test(url))url='';
+    var genre=v?String(v.artGroup||'').toLowerCase():'';
+    var fallback=v?'iptv-art/'+(Object.prototype.hasOwnProperty.call(iptvArtGroups,genre)?genre:'undefined')+'.png':'';
     if(slot.label.textContent!==label)slot.label.textContent=label;
     slot.label.style.fontSize=label.length>4?'14px':'';
-    if(slot.logoUrl===url)return;
+    if(slot.logoUrl===url&&slot.logoFallback===fallback)return;
     if(slot.image)slot.logo.removeChild(slot.image);
-    slot.image=null;slot.logoUrl=url;
+    slot.image=null;slot.logoUrl=url;slot.logoFallback=fallback;
     slot.label.style.display='';
-    if(!url)return;
-    var image=node(slot.logo,'img','','channelLogo');
-    image.alt='';image.style.display='none';
-    slot.image=image;
-    image.onload=function(){
-        if(slot.image!==image)return;
-        slot.label.style.display='none';
-        image.style.display=''
-    };
-    image.onerror=function(){
-        if(slot.image!==image)return;
-        slot.logo.removeChild(image);slot.image=null;
-        slot.label.style.display=''
-    };
-    image.src=url
+
+    function loadLogo(src,spare){
+        var image=node(slot.logo,'img','','channelLogo');
+        image.alt='';image.style.display='none';
+        slot.image=image;
+        image.onload=function(){
+            if(slot.image!==image)return;
+            slot.label.style.display='none';
+            image.style.display=''
+        };
+        image.onerror=function(){
+            if(slot.image!==image)return;
+            slot.logo.removeChild(image);slot.image=null;
+            if(spare)loadLogo(spare,'')
+        };
+        image.src=src
+    }
+
+    if(url)loadLogo(url,fallback);
+    else if(fallback)loadLogo(fallback,'')
 }
+
 function placeChannelLogo(slot,parent,cls,v){
     if(slot)parent.appendChild(slot.logo);
     else {

@@ -53,6 +53,12 @@ services:
         bind:
           create_host_path: false
 
+      - type: bind
+        source: ./iptv-art
+        target: /app/iptv-art
+        read_only: true
+        bind:
+          create_host_path: false
       - ./DATA:/app/data
       - type: bind
         source: ./tubehaus.py

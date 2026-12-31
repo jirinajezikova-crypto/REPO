@@ -3,3 +3,4 @@ Playlist (2026-12-21): https://iptv-org.github.io/iptv/languages/ces.m3u
 https://github.com/iptv-org/iptv
 Programme data: https://epgshare01.online/epgshare01/epg_ripper_CZ1.xml.gz
 pako 2.1.0: https://github.com/nodeca/pako (see LICENSE-pako.txt)
+IPTV category artwork: selected files from media.zip uploaded in commit ae4a58d; scaled to 224 x 126.
