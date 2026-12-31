@@ -584,3 +584,28 @@ test('IPTV saves the exit position after a pending Start succeeds', () => {
         assert.equal(tv.ctx.iptvScrobble, null);
     }
 });
+
+test('selecting the bundled NOVA list keeps the current station until Stop', () => {
+    const tv = boot('First', {cachedIds: ['First']});
+    tv.prepared[0].ready();
+    tv.ctx.fetchList('builtin:nova', true);
+    assert.notEqual(tv.remote.getState().channelSource, 'nova');
+    assert.equal(tv.ctx.current().key, 'First');
+    tv.ctx.stop();
+    assert.equal(tv.ctx.current().key, 'Nova');
+    assert.deepEqual(tv.opened, ['https://stream.invalid/First.m3u8']);
+});
+
+test('disabling NOVA during playback preserves station identity until Stop even if refresh fails', () => {
+    const tv = boot(null, {cachedIds: ['First']});
+    tv.remote.onCmd({action: 'tune', source: 'nova', key: 'Nova'});
+    tv.prepared[0].ready();
+    tv.ctx.sources();
+    tv.nodes.get('#dialog').children.find(el => el.textContent.startsWith('NOVA TV seznam:')).onclick();
+    tv.requests.at(-1).onerror();
+    assert.equal(tv.remote.getState().channelSource, 'nova');
+    assert.equal(tv.ctx.current().key, 'Nova');
+    tv.ctx.stop();
+    assert.equal(tv.ctx.current().key, 'First');
+    assert.equal(tv.stored['iptv.nova.disabled'], true);
+});

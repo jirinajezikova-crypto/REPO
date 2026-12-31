@@ -200,8 +200,10 @@ function cancelListRequest(){
 function fetchList(url,manual){
     if(url==='builtin:nova'){
         if(!novaEnabled)return;
-        cancelListRequest();deferred=null;pendingTune='';source=url;save('source',url);
-        refresh='Místní seznam';apply(parse(novaPlaylist),url);
+        cancelListRequest();deferred=null;pendingTune='';save('source',url);
+        refresh='Místní seznam';
+        var local=parse(novaPlaylist);
+        if(playing||menu)deferred=[local,url];else apply(local,url);
         if(manual)notice('Playlist NOVA TV načten');
         return
     }
@@ -239,7 +241,17 @@ function sources(){
     node(dialog,'button','NOVA TV seznam: '+(novaEnabled?'Zapnuto':'Vypnuto')).onclick=function(){
         novaEnabled=!novaEnabled;save('iptv.nova.disabled',!novaEnabled);
         if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
-        if(!novaEnabled&&source==='builtin:nova'){closeMenu();apply(parse(builtin),urls[0]);fetchList(urls[0],true);return}
+        if(!novaEnabled&&deferred&&deferred[1]==='builtin:nova'){
+            deferred=null;
+            save('source',source==='builtin:nova'?urls[0]:source)
+        }
+        if(!novaEnabled&&source==='builtin:nova'){
+            closeMenu(true);
+            var fallback=parse(builtin);
+            save('source',urls[0]);
+            if(playing)deferred=[fallback,urls[0]];else apply(fallback,urls[0]);
+            fetchList(urls[0],true);return
+        }
         sources()
     };
     names.forEach(function(n,i){var b=node(dialog,'button',n+(source===urls[i]?'   ✓':''));b.onclick=function(){closeMenu();fetchList(urls[i],true)}});
