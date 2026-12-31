@@ -390,3 +390,19 @@ test('scoped Yatse Pause and Play survive lagging AVPlay state without closing t
     assert.deepEqual(tv.transport, ['play', 'pause', 'play']);
     assert.equal(tv.nodes.get('#trackPanel').style.display, 'block');
 });
+
+test('cancelling a new Yatse search cannot revive the old results through paging', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'search', title: 'Previous title'});
+    searchResult(tv.requests[0], [{title: 'Previous title', href: '/previous'}], true);
+    tv.remote.onCmd({action: 'search', title: 'Next title'});
+    const incoming = tv.requests.at(-1);
+    assert.match(incoming.url, /\/hledej\/Next%20title$/);
+    tv.key(413);
+    assert.equal(incoming.aborted, true);
+    tv.key(427);
+    assert.equal(tv.requests.length, 2);
+    tv.remote.onCmd({action: 'search', title: 'Next title'});
+    searchResult(tv.requests.at(-1), [{title: 'Next title', href: '/next'}]);
+    assert.match(tv.nodes.get('#status').textContent, /Next title/);
+});

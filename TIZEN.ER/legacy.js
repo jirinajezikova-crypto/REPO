@@ -1723,7 +1723,11 @@
                     }
                     if (!hasEp && cmd.title.indexOf(':') > 0) fallbacks.push(cmd.title.split(':')[0]);
                     rows = [];
-                    list.innerHTML = '';
+                    pos = 0;
+                    query = '';
+                    page = 1;
+                    next = false;
+                    list.innerHTML = choices.innerHTML = '';
                     input.value = cmd.title + tag;
                     msg.textContent = 'Načítám z telefonu…';
                     tabs[1].focus();
