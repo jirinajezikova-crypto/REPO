@@ -1,0 +1,196 @@
+from concurrent.futures import ThreadPoolExecutor
+import json
+import tempfile
+import threading
+import time
+import unittest
+import urllib.request
+from unittest.mock import patch
+
+import epg_server as bridge
+
+
+class TraktSessionTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        for name, value in (("DATA_DIR", temp.name), ("trakt_session_revision", 0),
+                            ("trakt_session_epoch", 0), ("trakt_session_order", {})):
+            p = patch.object(bridge, name, value, create=True)
+            p.start()
+            self.addCleanup(p.stop)
+        server = bridge.Server(("127.0.0.1", 0), bridge.Handler)
+        runner = threading.Thread(target=server.serve_forever, daemon=True)
+        runner.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(runner.join, 2)
+        self.addCleanup(server.shutdown)
+        self.base = f"http://127.0.0.1:{server.server_port}"
+        self.old = {"access_token": "old-fixture", "refresh_token": "old-refresh", "client_id": "fixture",
+                    "created_at": 1, "expires_in": 1}
+        self.new = {"access_token": "new-fixture", "refresh_token": "new-refresh", "client_id": "fixture",
+                    "created_at": 2, "expires_in": 1}
+
+    def post(self, path, body, headers=None):
+        data = b"" if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(self.base + path, data=data,
+                                     headers={"Content-Type": "application/json", **(headers or {})})
+        with urllib.request.urlopen(req, timeout=3) as response:
+            return json.load(response)
+
+    def test_late_proxy_refresh_cannot_restore_an_old_session(self):
+        for replacement in (None, self.new):
+            with self.subTest(replacement=bool(replacement)):
+                started, release = threading.Event(), threading.Event()
+                self.post('/trakt/session', self.old)
+                def fake_http(kind, path, **_kwargs):
+                    self.assertEqual((kind, path), ('auth', '/oauth/token'))
+                    started.set()
+                    self.assertTrue(release.wait(2))
+                    return 200, b'{"access_token":"refreshed-old","refresh_token":"old-refresh"}'
+                with patch.object(bridge, 'trakt_http', side_effect=fake_http), ThreadPoolExecutor(max_workers=2) as pool:
+                    pending = pool.submit(self.post, '/trakt/auth/oauth/token',
+                                          {'refresh_token': 'old-refresh', 'client_id': 'fixture'})
+                    try:
+                        self.assertTrue(started.wait(1))
+                        self.post('/trakt/session', replacement)
+                    finally:
+                        release.set()
+                    self.assertEqual(pending.result(timeout=2)['access_token'], 'refreshed-old')
+                self.assertEqual(bridge.get_trakt_session(), replacement)
+
+    def test_late_revoke_does_not_remove_a_new_session(self):
+        started, release = threading.Event(), threading.Event()
+        self.post('/trakt/session', self.old)
+        def fake_http(kind, path, **_kwargs):
+            self.assertEqual((kind, path), ('auth', '/oauth/revoke'))
+            started.set()
+            self.assertTrue(release.wait(2))
+            return 200, b'{}'
+        with patch.object(bridge, 'trakt_http', side_effect=fake_http), ThreadPoolExecutor(max_workers=2) as pool:
+            pending = pool.submit(self.post, '/trakt/auth/oauth/revoke', {'token': 'old-fixture'})
+            try:
+                self.assertTrue(started.wait(1))
+                self.post('/trakt/session', self.new)
+            finally:
+                release.set()
+            pending.result(timeout=2)
+        self.assertEqual(bridge.get_trakt_session(), self.new)
+
+    def test_late_device_token_cannot_undo_sign_out(self):
+        started, release = threading.Event(), threading.Event()
+        def fake_http(kind, path, **_kwargs):
+            self.assertEqual((kind, path), ('auth', '/oauth/device/token'))
+            started.set()
+            self.assertTrue(release.wait(2))
+            return 200, b'{"access_token":"late-fixture"}'
+        with patch.object(bridge, 'trakt_http', side_effect=fake_http), ThreadPoolExecutor(max_workers=2) as pool:
+            pending = pool.submit(self.post, '/trakt/auth/oauth/device/token', {'code': 'fixture'})
+            try:
+                self.assertTrue(started.wait(1))
+                self.post('/trakt/session', None)
+            finally:
+                release.set()
+            pending.result(timeout=2)
+        self.assertIsNone(bridge.get_trakt_session())
+
+    def test_internal_refresh_does_not_block_or_overwrite_a_new_account(self):
+        started, release = threading.Event(), threading.Event()
+        self.post('/trakt/session', self.old)
+        def fake_http(kind, path, *args, **_kwargs):
+            self.assertEqual((kind, path), ('auth', '/oauth/token'))
+            started.set()
+            self.assertTrue(release.wait(2))
+            return 200, b'{"access_token":"refreshed-old"}'
+        with patch.object(bridge, 'trakt_http', side_effect=fake_http), ThreadPoolExecutor(max_workers=2) as pool:
+            pending = pool.submit(bridge.refresh_trakt_session_if_needed)
+            try:
+                self.assertTrue(started.wait(1))
+                self.post('/trakt/session', self.new)
+            finally:
+                release.set()
+            self.assertIsNone(pending.result(timeout=2))
+        self.assertEqual(bridge.get_trakt_session(), self.new)
+
+    def test_same_client_out_of_order_session_updates_are_ignored(self):
+        def path(number):
+            return f'/trakt/session?sync=tv-fixture&seq={number}'
+        self.post(path(1), self.old)
+        self.post(path(3), None)
+        self.post(path(2), self.old)
+        self.assertIsNone(bridge.get_trakt_session())
+        self.post(path(4), self.new)
+        self.assertEqual(bridge.get_trakt_session(), self.new)
+
+    def test_matching_proxy_refresh_and_revoke_still_update_session(self):
+        self.post('/trakt/session', self.old)
+        def fake_http(kind, path, **_kwargs):
+            if path == '/oauth/token':
+                return 200, b'{"access_token":"refreshed","refresh_token":"rotated"}'
+            self.assertEqual(path, '/oauth/revoke')
+            return 200, b'{}'
+        with patch.object(bridge, 'trakt_http', side_effect=fake_http):
+            self.post('/trakt/auth/oauth/token', {'refresh_token': 'old-refresh', 'client_id': 'fixture'})
+            self.assertEqual(bridge.get_trakt_session()['access_token'], 'refreshed')
+            self.post('/trakt/auth/oauth/revoke', {'token': 'refreshed'})
+        self.assertIsNone(bridge.get_trakt_session())
+
+    def test_concurrent_refreshes_share_the_refreshed_session(self):
+        started, release, calls = threading.Event(), threading.Event(), []
+        self.post('/trakt/session', self.old)
+        def fake_http(kind, path, *args, **_kwargs):
+            calls.append((kind, path))
+            started.set()
+            self.assertTrue(release.wait(2))
+            return 200, json.dumps({'access_token': 'refreshed', 'refresh_token': 'rotated',
+                                    'created_at': int(time.time()), 'expires_in': 86400}).encode()
+        with patch.object(bridge, 'trakt_http', side_effect=fake_http), ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(bridge.refresh_trakt_session_if_needed)
+            try:
+                self.assertTrue(started.wait(1))
+                second = pool.submit(bridge.refresh_trakt_session_if_needed)
+            finally:
+                release.set()
+            self.assertEqual(first.result(timeout=2)['access_token'], 'refreshed')
+            self.assertEqual(second.result(timeout=2)['access_token'], 'refreshed')
+        self.assertEqual(calls, [('auth', '/oauth/token')])
+
+    def test_same_session_sync_does_not_discard_a_valid_refresh(self):
+        started, release = threading.Event(), threading.Event()
+        self.post('/trakt/session', self.old)
+        def fake_http(kind, path, *args, **_kwargs):
+            started.set()
+            self.assertTrue(release.wait(2))
+            return 200, b'{"access_token":"refreshed","refresh_token":"rotated"}'
+        with patch.object(bridge, 'trakt_http', side_effect=fake_http), ThreadPoolExecutor(max_workers=2) as pool:
+            pending = pool.submit(bridge.refresh_trakt_session_if_needed)
+            try:
+                self.assertTrue(started.wait(1))
+                self.post('/trakt/session', self.old)
+            finally:
+                release.set()
+            self.assertEqual(pending.result(timeout=2)['access_token'], 'refreshed')
+        self.assertEqual(bridge.get_trakt_session()['refresh_token'], 'rotated')
+
+    def test_old_authenticated_request_is_not_retried_under_new_account(self):
+        started, release, tokens = threading.Event(), threading.Event(), []
+        self.post('/trakt/session', {**self.old, 'created_at': int(time.time()), 'expires_in': 86400})
+        def fake_http(kind, path, *args, **kwargs):
+            self.assertEqual(kind, 'api')
+            tokens.append(kwargs.get('token'))
+            started.set()
+            self.assertTrue(release.wait(2))
+            return 401, b'{}'
+        with patch.object(bridge, 'trakt_http', side_effect=fake_http), ThreadPoolExecutor(max_workers=2) as pool:
+            pending = pool.submit(bridge.trakt_api_json, '/sync/watchlist/movies', auth=True)
+            try:
+                self.assertTrue(started.wait(1))
+                self.post('/trakt/session', {**self.new, 'created_at': int(time.time()), 'expires_in': 86400})
+            finally:
+                release.set()
+            self.assertEqual(pending.result(timeout=2)[0], 401)
+        self.assertEqual(tokens, ['old-fixture'])
+
+
+if __name__ == '__main__':
+    unittest.main()

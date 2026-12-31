@@ -302,6 +302,34 @@ test('a new account can refresh while the old account refresh is still pending',
     assert.deepEqual(results, [['old', false], ['new', true]]);
 });
 
+test('Trakt session sync preserves a monotonic identity across TV pages', () => {
+    const sessionStorage = storage(), localStorage = storage(), requests = [];
+    function Xhr() {
+        this.headers = {};
+        this.open = (method, url) => { this.method = method; this.url = new URL(url); };
+        this.setRequestHeader = (key, value) => { this.headers[key] = value; };
+        this.abort = () => {};
+        this.send = body => { this.body = body; requests.push(this); };
+    }
+    const globals = {window: {}, sessionStorage, localStorage, XMLHttpRequest: Xhr,
+        setTimeout: () => 1, setInterval: () => 1, clearTimeout() {}, clearInterval() {}};
+    localStorage.setItem('traktAuth', JSON.stringify({access_token: 'fixture', created_at: Math.floor(Date.now() / 1000), expires_in: 86400}));
+    let ctx = vm.createContext({...globals});
+    loadScript('trakt.js', ctx);
+    ctx.trakt.startRemote({getState: () => ({page: 'iptv'}), onCmd() {}});
+    ctx.trakt.signOut();
+    localStorage.setItem('traktAuth', JSON.stringify({access_token: 'new-fixture', created_at: Math.floor(Date.now() / 1000), expires_in: 86400}));
+    ctx = vm.createContext({...globals});
+    loadScript('trakt.js', ctx);
+    ctx.trakt.startRemote({getState: () => ({page: 'play'}), onCmd() {}});
+    const syncs = requests.filter(r => r.url.pathname === '/trakt/session');
+    assert.equal(syncs.length, 3);
+    const identity = syncs[0].url.searchParams.get('sync');
+    assert.ok(identity);
+    assert.deepEqual(syncs.map(r => r.url.searchParams.get('sync')), [identity, identity, identity]);
+    assert.deepEqual(syncs.map(r => Number(r.url.searchParams.get('seq'))), [1, 2, 3]);
+});
+
 test('the shared bridge applies TV audio even when no media is playing', () => {
     let volume = 32, muted = false;
     const requests = [];

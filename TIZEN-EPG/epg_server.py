@@ -667,6 +667,11 @@ def bg_loop():
 
 
 trakt_lock = threading.Lock()
+trakt_session_lock = threading.RLock()
+trakt_refresh_lock = threading.Lock()
+trakt_session_revision = 0
+trakt_session_epoch = 0
+trakt_session_order = {}
 trakt_trans_mem = None
 trakt_img_mem = None
 trakt_list_mem = {}
@@ -681,19 +686,47 @@ GENRE_CS = {
 
 
 def get_trakt_session():
-    return read_json_file("trakt_session.json", None)
+    with trakt_session_lock:
+        return read_json_file("trakt_session.json", None)
 
 
-def save_trakt_session(sess):
-    if sess is None:
-        p = os.path.join(DATA_DIR, "trakt_session.json")
-        if os.path.exists(p):
-            try:
-                os.remove(p)
-            except Exception:
-                pass
-        return
-    write_json_file("trakt_session.json", sess)
+def save_trakt_session(sess, preserve_epoch=False):
+    global trakt_session_revision, trakt_session_epoch
+    with trakt_session_lock:
+        previous = get_trakt_session()
+        if sess is None:
+            p = os.path.join(DATA_DIR, "trakt_session.json")
+            if os.path.exists(p):
+                try:
+                    os.remove(p)
+                except Exception:
+                    return False
+        elif not write_json_file("trakt_session.json", sess):
+            return False
+        if not preserve_epoch and (not isinstance(previous, dict) or not isinstance(sess, dict) or
+                                   (previous.get("access_token"), previous.get("refresh_token")) !=
+                                   (sess.get("access_token"), sess.get("refresh_token"))):
+            trakt_session_epoch += 1
+        trakt_session_revision += 1
+        return True
+
+
+def sync_trakt_session(sess, sync_id, sequence):
+    with trakt_session_lock:
+        if sync_id or sequence:
+            if not re.fullmatch(r"[a-z0-9-]{1,48}", sync_id or "") or not re.fullmatch(r"[1-9]\d{0,15}", sequence or ""):
+                raise ValueError("Invalid session sequence")
+            seq = int(sequence)
+            if seq <= trakt_session_order.get(sync_id, 0):
+                return False
+        if not save_trakt_session(sess):
+            raise OSError("Cannot save Trakt session")
+        if sync_id:
+            trakt_session_order.pop(sync_id, None)
+            trakt_session_order[sync_id] = seq
+            if len(trakt_session_order) > 32:
+                del trakt_session_order[next(iter(trakt_session_order))]
+        return True
 
 
 def get_trakt_trans_cache():
@@ -733,24 +766,29 @@ def trakt_http(kind, path, method="GET", body=None, token="", client_id="", time
 
 
 def refresh_trakt_session_if_needed():
-    sess = get_trakt_session()
+    with trakt_session_lock:
+        sess = get_trakt_session()
+        epoch = trakt_session_epoch
     if not sess or not sess.get("access_token"):
         return None
     now = int(time.time())
     exp = int(sess.get("created_at") or 0) + int(sess.get("expires_in") or 86400)
     if now < exp - 600:
         return sess
-    rt = sess.get("refresh_token")
-    cid = sess.get("client_id") or TRAKT_CLIENT_ID
-    csec = sess.get("client_secret") or TRAKT_CLIENT_SECRET
-    if not rt or not cid:
-        return sess
-    with trakt_lock:
-        sess2 = get_trakt_session()
-        if not sess2:
-            return None
+    with trakt_refresh_lock:
+        with trakt_session_lock:
+            sess2 = get_trakt_session()
+            revision = trakt_session_revision
+            if not sess2 or epoch != trakt_session_epoch:
+                return None
         exp2 = int(sess2.get("created_at") or 0) + int(sess2.get("expires_in") or 86400)
         if now < exp2 - 600:
+            return sess2
+        rt = sess2.get("refresh_token")
+        prior_access = sess2.get("access_token")
+        cid = sess2.get("client_id") or TRAKT_CLIENT_ID
+        csec = sess2.get("client_secret") or TRAKT_CLIENT_SECRET
+        if not rt or not cid:
             return sess2
         for redir in [sess2.get("redirect_uri") or "http://localhost", "urn:ietf:wg:oauth:2.0:oob", "http://localhost"]:
             payload = {
@@ -770,29 +808,49 @@ def refresh_trakt_session_if_needed():
                     sess2["expires_in"] = d.get("expires_in") or 86400
                     sess2["created_at"] = d.get("created_at") or now
                     sess2["redirect_uri"] = redir
-                    save_trakt_session(sess2)
-                    return sess2
+                    with trakt_session_lock:
+                        if epoch != trakt_session_epoch:
+                            return None
+                        if revision != trakt_session_revision:
+                            current = get_trakt_session()
+                            if not current or (current.get("access_token"), current.get("refresh_token")) != (prior_access, rt):
+                                return current
+                        return sess2 if save_trakt_session(sess2, preserve_epoch=True) else None
                 except Exception:
                     pass
             elif st in (401, 403):
                 break
-    return sess
+        with trakt_session_lock:
+            return get_trakt_session() if epoch == trakt_session_epoch else None
 
 
 def trakt_api_json(path, method="GET", body=None, auth=False, client_id="", timeout=12):
     tok = ""
     if auth:
+        with trakt_session_lock:
+            epoch = trakt_session_epoch
         sess = refresh_trakt_session_if_needed()
-        if not sess or not sess.get("access_token"):
+        with trakt_session_lock:
+            changed = epoch != trakt_session_epoch
+        if changed or not sess or not sess.get("access_token"):
             return 401, {"error": "Trakt.tv není přihlášen"}
         tok = sess["access_token"]
         client_id = client_id or sess.get("client_id") or TRAKT_CLIENT_ID
     try:
         st, raw = trakt_http("api", path, method, body, token=tok, client_id=client_id, timeout=timeout)
+        if auth:
+            with trakt_session_lock:
+                if epoch != trakt_session_epoch:
+                    return 401, {"error": "Přihlášení Trakt.tv se změnilo"}
         if st == 401 and auth:
             sess = refresh_trakt_session_if_needed()
-            if sess and sess.get("access_token"):
+            with trakt_session_lock:
+                changed = epoch != trakt_session_epoch
+            if not changed and sess and sess.get("access_token"):
                 st, raw = trakt_http("api", path, method, body, token=sess["access_token"], client_id=client_id, timeout=timeout)
+                with trakt_session_lock:
+                    if epoch != trakt_session_epoch:
+                        return 401, {"error": "Přihlášení Trakt.tv se změnilo"}
         data = json.loads(raw.decode("utf-8")) if raw else None
         return st, data
     except Exception:
@@ -3355,11 +3413,15 @@ class Handler(BaseHTTPRequestHandler):
             raw = self.read_body()
             try:
                 sess = json.loads(raw.decode("utf-8")) if raw else None
-                save_trakt_session(sess)
-                trakt_list_mem.clear()
+                qs = urllib.parse.parse_qs(parsed.query)
+                saved = sync_trakt_session(sess, (qs.get("sync") or [""])[0], (qs.get("seq") or [""])[0])
+                if saved:
+                    trakt_list_mem.clear()
                 return self.send_json(200, {"ok": True})
-            except Exception:
+            except (ValueError, TypeError):
                 return self.send_json(400, {"error": "invalid json"})
+            except OSError:
+                return self.send_json(500, {"error": "cannot save session"})
 
         if path == "/csfd/sync":
             raw = self.read_body()
@@ -3428,27 +3490,37 @@ class Handler(BaseHTTPRequestHandler):
         auth_hdr = self.headers.get("Authorization") or ""
         tok = auth_hdr[7:].strip() if auth_hdr.lower().startswith("bearer ") else ""
         cid = self.headers.get("trakt-api-key") or TRAKT_CLIENT_ID
+        with trakt_session_lock:
+            revision = trakt_session_revision
         st, raw = trakt_http(kind, sub_path, method=method, body=body, token=tok, client_id=cid)
 
         try:
             if is_auth and st == 200 and sub_path in ("/oauth/device/token", "/oauth/token"):
                 tok_data = json.loads(raw.decode("utf-8"))
                 req_data = json.loads(body.decode("utf-8")) if body else {}
-                cur = get_trakt_session() or {}
-                cur.update({
-                    "access_token": tok_data.get("access_token", ""),
-                    "refresh_token": tok_data.get("refresh_token") or cur.get("refresh_token", ""),
-                    "expires_in": tok_data.get("expires_in") or 86400,
-                    "created_at": tok_data.get("created_at") or int(time.time()),
-                    "client_id": req_data.get("client_id") or cid,
-                    "client_secret": req_data.get("client_secret") or "",
-                    "redirect_uri": req_data.get("redirect_uri") or "http://localhost",
-                })
-                save_trakt_session(cur)
-                trakt_list_mem.clear()
+                with trakt_session_lock:
+                    cur = get_trakt_session() or {}
+                    valid_refresh = sub_path != "/oauth/token" or (cur.get("refresh_token") and
+                                    req_data.get("refresh_token") == cur.get("refresh_token"))
+                    if revision == trakt_session_revision and valid_refresh:
+                        cur.update({
+                            "access_token": tok_data.get("access_token", ""),
+                            "refresh_token": tok_data.get("refresh_token") or cur.get("refresh_token", ""),
+                            "expires_in": tok_data.get("expires_in") or 86400,
+                            "created_at": tok_data.get("created_at") or int(time.time()),
+                            "client_id": req_data.get("client_id") or cid,
+                            "client_secret": req_data.get("client_secret") or "",
+                            "redirect_uri": req_data.get("redirect_uri") or "http://localhost",
+                        })
+                        if save_trakt_session(cur, preserve_epoch=sub_path == "/oauth/token"):
+                            trakt_list_mem.clear()
             elif is_auth and sub_path == "/oauth/revoke":
-                save_trakt_session(None)
-                trakt_list_mem.clear()
+                req_data = json.loads(body.decode("utf-8")) if body else {}
+                with trakt_session_lock:
+                    cur = get_trakt_session() or {}
+                    if req_data.get("token") and req_data.get("token") == cur.get("access_token"):
+                        if save_trakt_session(None):
+                            trakt_list_mem.clear()
             elif not is_auth and st in (200, 201, 204) and sub_path.startswith(("/sync/favorites", "/sync/watchlist", "/scrobble/")):
                 trakt_list_mem.clear()
         except Exception:

@@ -11,6 +11,16 @@ var trakt = (function () {
     var ALT_REDIRECT = 'urn:ietf:wg:oauth:2.0:oob';
     var DEFAULT_LAN = 'http://192.168.200.100:58082';
     var authGeneration = 0;
+    var authSyncSession = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2), authSyncSeq = 0;
+    try {
+        var authSyncOrder = JSON.parse(sessionStorage.getItem('traktSyncOrder') || '{}');
+        if (authSyncOrder && typeof authSyncOrder.session === 'string' && /^[a-z0-9-]{1,48}$/.test(authSyncOrder.session) &&
+            typeof authSyncOrder.seq === 'number' && authSyncOrder.seq >= 0 &&
+            authSyncOrder.seq < 9007199254740990 && Math.floor(authSyncOrder.seq) === authSyncOrder.seq) {
+            authSyncSession = authSyncOrder.session;
+            authSyncSeq = authSyncOrder.seq;
+        }
+    } catch (e) {}
 
     function getLanBase() {
         var b = (typeof LAN_EPG_BASE === 'string' && LAN_EPG_BASE) ? LAN_EPG_BASE : DEFAULT_LAN;
@@ -118,14 +128,17 @@ var trakt = (function () {
         var a = authObj !== undefined ? authObj : getAuth();
         if (authObj === undefined && syncedOnce) return;
         syncedOnce = true;
+        if ((!a || !a.access_token) && authObj !== null) return;
         var cfg = getAppCfg();
         try {
             var x = new XMLHttpRequest();
-            x.open('POST', base + '/trakt/session', true);
+            authSyncSeq++;
+            try { sessionStorage.setItem('traktSyncOrder', JSON.stringify({session: authSyncSession, seq: authSyncSeq})); } catch (orderError) {}
+            x.open('POST', base + '/trakt/session?sync=' + encodeURIComponent(authSyncSession) + '&seq=' + authSyncSeq, true);
             x.setRequestHeader('Content-Type', 'application/json');
             try { x.timeout = 4000; } catch (e) {}
             if (!a || !a.access_token) {
-                if (authObj === null) x.send('');
+                x.send('');
                 return;
             }
             x.send(JSON.stringify({
