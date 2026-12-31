@@ -122,6 +122,20 @@ class TubeHausTest(unittest.TestCase):
         self.rpc("Playlist.Clear", playlistid=0)
         self.assertEqual(self.rpc("Playlist.GetItems", playlistid=1)["result"]["limits"]["total"], 1)
 
+    def test_compact_directory_keeps_playback_data_and_yatse_still_gets_art(self):
+        params = {"directory": "tizen://dir/tube/music/playlist/my-music"}
+        compact = self.rpc("Files.GetDirectory", tizenCompact=True, **params)["result"]
+        original = self.rpc("Files.GetDirectory", **params)["result"]
+        self.assertEqual(compact["limits"], original["limits"])
+        self.assertEqual(len(compact["files"]), 3)
+        keys = {"file", "filetype", "label", "artist", "duration"}
+        for small, full in zip(compact["files"], original["files"]):
+            self.assertEqual(small, {key: full[key] for key in keys})
+            self.assertTrue(full["art"]["thumb"].startswith("image://"))
+        self.assertLess(len(json.dumps(compact)), len(json.dumps(original)) * 0.65)
+        self.assertEqual(self.rpc("Player.Open", item={"file": compact["files"][1]["file"]})["result"], "OK")
+        self.assertEqual(bridge.tv_cmds[-1]["items"][1]["title"], "Druhá")
+
     def test_video_queue_uses_yatse_order_across_sources_and_keeps_duplicates(self):
         clip = tubehaus.path_for("video", "playlist", "clip-set", "abcdefghiv1")
         feed = tubehaus.path_for("video", "feed", None, "abcdefghiv2")

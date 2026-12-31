@@ -2518,7 +2518,7 @@ def _handle_jsonrpc_one(req, open_playlist):
         dpath = str(params.get("directory") or "")
         files = []
         if dpath.startswith(tubehaus.ROOT + "/"):
-            files = tubehaus.directory(dpath, kodi_image_uri)
+            files = tubehaus.directory(dpath, kodi_image_uri, compact=params.get("tizenCompact") is True)
         elif dpath == "tizen://dir/iptv":
             for c in load_lan_channels():
                 k_logo = kodi_image_uri(c.get("logo") or "")

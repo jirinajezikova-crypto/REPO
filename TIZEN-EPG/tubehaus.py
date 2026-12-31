@@ -311,7 +311,7 @@ def play_folder(path):
             "items": [track_command(row, kind, pid) for row in items[:MAX_QUEUE]]}
 
 
-def directory(path, image):
+def directory(path, image, *, compact=False):
     base, query = split_path(path)
     match = directory_parts(base)
     if not catalog.enabled or not match:
@@ -322,18 +322,20 @@ def directory(path, image):
         folders = [{"file": path_for(kind, source), "filetype": "directory", "label": title,
                     "type": "unknown"} for source, title in extras]
         for album in catalog.playlists(kind):
-            folder = album_object(album, image)
+            folder = {"label": album["title"]} if compact else album_object(album, image)
             folders.append(dict(folder, file=path_for(kind, "playlist", album["id"]), filetype="directory"))
         return folders
     if (source == "playlist") != bool(pid) or (source == "search") != bool(query):
         return []
     rows = []
     for i, row in enumerate(catalog.entries(kind, source, pid, query), 1):
-        cover = image(row["thumb"])
         tag = {"file": path_for(kind, source, pid, row["id"], row["occurrence"], query), "filetype": "file",
-               "type": "song" if kind == "music" else "musicvideo", "label": row["title"], "title": row["title"],
-               "artist": [row["artist"]] if row["artist"] else [], "duration": row["duration"], "track": i,
-               "thumbnail": cover, "art": {"thumb": cover} if cover else {}}
+               "label": row["title"], "artist": [row["artist"]] if row["artist"] else [],
+               "duration": row["duration"]}
+        if not compact:
+            cover = image(row["thumb"])
+            tag.update(type="song" if kind == "music" else "musicvideo", title=row["title"], track=i,
+                       thumbnail=cover, art={"thumb": cover} if cover else {})
         rows.append(tag)
     return rows
 

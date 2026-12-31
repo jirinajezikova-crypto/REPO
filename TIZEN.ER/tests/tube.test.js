@@ -80,6 +80,7 @@ const items = [
 test('TV handles Yatse music queue, reports audio player state and advances', () => {
     const tv = screen();
     assert.equal(tv.requests[0].body.params.directory, 'tizen://dir/tube/music');
+    assert.equal(tv.requests[0].body.params.tizenCompact, true);
     tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 0});
     tv.respond({adaptiveFormats: [audio, separateVideo], lengthSeconds: 100});
     assert.match(tv.played[0], /\/audio\.ts\?start=0$/);

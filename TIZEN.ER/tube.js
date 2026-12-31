@@ -119,7 +119,9 @@
         pointer = 0;
         put('status', 'Načítám TubeHaus…');
         draw();
-        listRequest = rpc('Files.GetDirectory', {media: kind === 'music' ? 'music' : 'video', directory: path}, function (res) {
+        listRequest = rpc('Files.GetDirectory', {
+            media: kind === 'music' ? 'music' : 'video', directory: path, tizenCompact: true
+        }, function (res) {
             if (token !== generation) return;
             listRequest = null;
             showRows(res && Array.isArray(res.files) ? res.files : [], selected, res ? Date.now() : null);
