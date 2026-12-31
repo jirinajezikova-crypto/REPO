@@ -112,3 +112,39 @@ class NovaYatseTest(unittest.TestCase):
             self.assertEqual(rpc('Files.GetDirectory', directory=directory)['result']['files'], [])
             self.assertIn('error', rpc('Player.Open', item={'file': path}))
             self.assertEqual(len(bridge.tv_cmds), 1)
+
+    def test_nova_channels_in_pvr_have_distinct_ids_and_respect_switch(self):
+        with (tempfile.TemporaryDirectory() as folder, patch.object(bridge, 'DATA_DIR', folder),
+              patch.object(bridge, 'tv_state', {}), patch.object(bridge, 'tv_state_seen', None),
+              patch.object(bridge, 'tv_cmds', []), patch.object(bridge.time, 'time', return_value=1000)):
+            Path(folder, 'ces.m3u').write_bytes(stations('First', 'Second'))
+            normal = bridge.parse_m3u(stations('First').decode())
+            guide = {'First.cz': [[900, 1100, 'Now'], [1100, 1200, 'Next']]}
+            with (patch.object(bridge, 'load_nova_channels', return_value=normal),
+                  patch.object(bridge, 'load_lan_epg', return_value=guide)):
+                bridge.update_tv_state({'page': 'iptv', 'playing': False, 'novaEnabled': True})
+                rows = rpc('PVR.GetChannels')['result']['channels']
+                self.assertEqual([r['channelnumber'] for r in rows], [1, 2, 3])
+                self.assertEqual(rows[0]['label'], rows[2]['label'])
+                self.assertNotEqual(rows[0]['channelid'], rows[2]['channelid'])
+                nova_id = rows[2]['channelid']
+                bid = rows[2]['broadcastnow']['broadcastid']
+                self.assertNotEqual(bid, rows[0]['broadcastnow']['broadcastid'])
+                self.assertEqual(rpc('Player.Open', item={'channelid': nova_id})['result'], 'OK')
+                self.assertEqual(bridge.tv_cmds[-1]['source'], 'nova')
+                self.assertEqual(bridge.tv_cmds[-1]['key'], 'First.cz@SD')
+                self.assertEqual(rpc('Player.Open', item={'broadcastid': bid})['result'], 'OK')
+                self.assertEqual(bridge.tv_cmds[-1]['source'], 'nova')
+                bridge.update_tv_state({'page': 'iptv', 'playing': True, 'novaEnabled': True,
+                                        'channelKey': 'First.cz@SD', 'channelSource': 'nova'})
+                self.assertEqual(rpc('Player.GetItem')['result']['item']['id'], nova_id)
+                self.assertEqual(rpc('PVR.GetBroadcasts', channelid=nova_id)['result']['broadcasts'][0]['title'], 'Now')
+                image = bridge.CHANNEL_ART.fullmatch(bridge.decode_kodi_image_path(rows[2]['icon']))
+                self.assertTrue(bridge.fetch_channel_art(image)[0])
+                Path(folder, 'ces.m3u').write_bytes(stations('Second', 'First'))
+                rows = rpc('PVR.GetChannels')['result']['channels']
+                self.assertEqual(rows[2]['channelid'], nova_id)
+                bridge.update_tv_state({'page': 'iptv', 'playing': False, 'novaEnabled': False})
+                self.assertEqual(len(rpc('PVR.GetChannels')['result']['channels']), 2)
+                self.assertIn('error', rpc('Player.Open', item={'channelid': nova_id}))
+                self.assertIn('error', rpc('Player.Open', item={'broadcastid': bid}))

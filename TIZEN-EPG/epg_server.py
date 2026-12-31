@@ -1567,6 +1567,7 @@ def update_tv_state(state):
                 pending_seek = None
         if type(state.get("novaEnabled")) is not bool:
             state["novaEnabled"] = False
+        state.setdefault("channelSource", "")
         state.setdefault("item", None)
         state.setdefault("tracks", {})
         state.setdefault("trackSession", "")
@@ -1702,7 +1703,10 @@ def active_iptv_channel(state):
     key = state.get("channelKey")
     if not key:
         return None
-    return next((channel for channel in load_lan_channels() if channel["key"] == key), None)
+    source = state.get("channelSource")
+    channels = load_pvr_channels() if source == "nova" else load_lan_channels()
+    wanted = "nova:" + key if source == "nova" else key
+    return next((channel for channel in channels if channel["key"] == wanted), None)
 
 
 IPTV_ART_GROUPS = {"documentary", "entertainment", "general", "kids", "movies",
@@ -1751,7 +1755,7 @@ def channel_station_art(channel):
 
 def fetch_channel_art(route):
     number, revision = route.groups()
-    channel = next((item for item in load_lan_channels() if pvr_channel_id(item) == int(number)), None)
+    channel = next((item for item in load_pvr_channels() if pvr_channel_id(item) == int(number)), None)
     station, station_revision = channel_station_art(channel) if channel else (b"", 0)
     logo = channel_logo_url(channel, station) if channel else ""
     if logo and channel_logo_revision(logo, station_revision) == revision:
@@ -1798,6 +1802,28 @@ def load_nova_channels():
             return parse_m3u(stream.read())
     except OSError:
         return []
+
+
+def load_pvr_channels():
+    channels = load_lan_channels()
+    if tv_state_snapshot().get("novaEnabled") is not True:
+        return channels
+    offset = len(channels)
+    extras = [dict(channel, key="nova:" + channel["key"], tuneKey=channel["key"],
+                   tuneSource="nova", num=offset + index)
+              for index, channel in enumerate(load_nova_channels(), 1)]
+    try:
+        return channels + pvr_channels(extras)
+    except (OSError, ValueError) as exc:
+        print(f"[pvr] NOVA station IDs unavailable: {exc}")
+        return channels
+
+
+def channel_tune_command(channel):
+    cmd = {"action": "tune", "key": channel.get("tuneKey", channel["key"])}
+    if channel.get("tuneSource") == "nova":
+        cmd["source"] = "nova"
+    return cmd
 
 
 def resolve_share_uri(uri, *, capture_tube_queue=False):
@@ -2249,7 +2275,7 @@ def find_lan_broadcast(bid):
         return None
     guide = load_lan_epg()
     match = None
-    for channel in load_lan_channels():
+    for channel in load_pvr_channels():
         for programme in lan_channel_programmes(channel, guide):
             if broadcast_id(channel, programme) != bid:
                 continue
@@ -2767,12 +2793,12 @@ def _handle_jsonrpc_one(req, open_playlist):
             channel, programme = selected
             if not programme[0] <= time.time() < programme[1]:
                 return err(-32602, "Only live broadcasts are playable")
-            cmd = {"action": "tune", "key": channel["key"]}
+            cmd = channel_tune_command(channel)
         elif "channelid" in item:
             cid = int(item["channelid"])
-            for c in load_lan_channels():
+            for c in load_pvr_channels():
                 if pvr_channel_id(c) == cid:
-                    cmd = {"action": "tune", "key": c["key"]}
+                    cmd = channel_tune_command(c)
                     break
         elif "albumid" in item or "songid" in item:
             songs = tube_audio_selection(item)
@@ -2961,7 +2987,7 @@ def _handle_jsonrpc_one(req, open_playlist):
         return ok({"channelgroups": [{"channelgroupid": 1, "label": "Všechny stanice"}], "limits": {"start": 0, "end": 1, "total": 1}})
 
     if method == "PVR.GetChannels":
-        chs, epg, now = load_lan_channels(), load_lan_epg(), time.time()
+        chs, epg, now = load_pvr_channels(), load_lan_epg(), time.time()
 
         def channel_row(c):
             cur_p, nxt_p = None, None
@@ -2990,7 +3016,7 @@ def _handle_jsonrpc_one(req, open_playlist):
             cid = int(cid)
         if type(cid) is not int or cid < 0:
             return err(-32602, "Invalid channel ID")
-        ch = next((c for c in load_lan_channels() if pvr_channel_id(c) == cid), None)
+        ch = next((c for c in load_pvr_channels() if pvr_channel_id(c) == cid), None)
         if not ch:
             return ok(kodi_page("broadcasts", [], params))
         now = time.time()

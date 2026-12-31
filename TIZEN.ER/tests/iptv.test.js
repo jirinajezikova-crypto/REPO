@@ -388,6 +388,7 @@ test('Yatse can choose NOVA regardless of the current list, but not when disable
     const tv = boot(null, {cachedIds: ['First']});
     tv.remote.onCmd({action: 'tune', source: 'nova', key: 'Nova'});
     assert.deepEqual(tv.opened, ['https://stream.invalid/Nova.m3u8']);
+    assert.equal(tv.remote.getState().channelSource, 'nova');
     tv.ctx.novaEnabled = false;
     tv.remote.onCmd({action: 'tune', source: 'nova', key: 'Nova'});
     assert.equal(tv.opened.length, 1);

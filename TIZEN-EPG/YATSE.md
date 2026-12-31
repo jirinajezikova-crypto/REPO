@@ -71,7 +71,13 @@ Při prvním spuštění naváže server na stávající ID stanic. Další změ
 
 ## NOVA TV v Yatse
 
-V IPTV.ER otevřete zeleným tlačítkem nastavení playlistů a zapněte **NOVA TV seznam**. V Yatse pak obnovte zdroje a v **Soubory → IPTV : NOVA TV** vyberte stanici. Přepínač platí i pro Yatse; po jeho vypnutí obnovte zdroje. TV musí alespoň jednou odeslat nastavení serveru.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a1f985279414d7d3c5ec83e3a53303890169c39cd109e09ab5e939175030f25f -->
+
+V IPTV.ER otevřete zeleným tlačítkem nastavení playlistů a zapněte **NOVA TV seznam**. V Yatse pak obnovte TV stanice a zdroje. Stanice najdete v TV seznamu a také v **Soubory → IPTV : NOVA TV**. Přepínač platí pro obě nabídky; po jeho vypnutí znovu obnovte TV stanice a zdroje. TV musí alespoň jednou odeslat nastavení serveru.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Playlist NOVA TV je součástí aplikace i odpovídajícího serverového ZIPu. V IPTV.ER je dostupný jako samostatný playlist v nabídce nastavení.
 

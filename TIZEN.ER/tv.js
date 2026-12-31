@@ -973,7 +973,8 @@ if(typeof trakt!=='undefined'&&trakt.startRemote){
                       time:Math.round(cur),
                       duration:Math.round(dur),
                       channel:(v&&v.name)||'',
-                      channelKey:(v&&v.key)||''
+                      channelKey:(v&&v.key)||'',
+                      channelSource:source==='builtin:nova'?'nova':''
             };
         },
         onCmd:function(cmd){
