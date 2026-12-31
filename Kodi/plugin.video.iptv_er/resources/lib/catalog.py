@@ -1,6 +1,7 @@
 """SQLite catalogue with bulk widget queries, caching & HLS-aware stream probing."""
 import concurrent.futures
 import gzip
+import hashlib
 import json
 import re
 import sqlite3
@@ -29,6 +30,8 @@ CREATE TABLE IF NOT EXISTS labels(kind TEXT,value TEXT,name TEXT,PRIMARY KEY(kin
 CREATE TABLE IF NOT EXISTS streams(channel TEXT,url TEXT,feed TEXT,title TEXT,quality TEXT,
  height INTEGER,headers TEXT,labels TEXT,PRIMARY KEY(channel,url,feed));
 CREATE INDEX IF NOT EXISTS stream_channel ON streams(channel,height);
+CREATE TABLE IF NOT EXISTS nova_channels(channel TEXT PRIMARY KEY,owned INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS nova_streams(channel TEXT,url TEXT,PRIMARY KEY(channel,url));
 CREATE TABLE IF NOT EXISTS favourites(channel TEXT PRIMARY KEY,added INTEGER);
 CREATE TABLE IF NOT EXISTS history(channel TEXT PRIMARY KEY,played INTEGER, count INTEGER);
 CREATE TABLE IF NOT EXISTS health(url TEXT,headers TEXT,checked INTEGER,ok INTEGER,PRIMARY KEY(url,headers));
@@ -91,6 +94,30 @@ def fetch_dataset(name):
 def fetch_all():
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         return dict(zip(DATASETS, pool.map(fetch_dataset, DATASETS)))
+
+
+def parse_nova_playlist(text):
+    rows = []
+    attrs = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith('#EXTINF:'):
+            attrs = dict(re.findall(r'([\w-]+)="([^"]*)"', line))
+            attrs['name'] = line.rsplit(',', 1)[-1].strip()
+        elif line and not line.startswith('#') and attrs is not None:
+            cid = attrs.get('tvg-id', '').strip()
+            if (re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,100}', cid) and
+                    web_url(line) and (attrs.get('name') or attrs.get('tvg-name'))):
+                category = attrs.get('group-title', 'undefined').split(';')[0].lower()
+                if category not in ('general', 'movies', 'entertainment', 'news', 'sports',
+                                    'kids', 'documentary', 'music', 'public'):
+                    category = 'undefined'
+                rows.append((cid, attrs.get('name') or attrs.get('tvg-name'), line,
+                             attrs.get('tvg-logo', ''), category))
+            attrs = None
+    if not text.lstrip().startswith('#EXTM3U') or not rows:
+        raise ValueError('Invalid or empty NOVA TV playlist')
+    return rows
 
 
 def height(quality):
@@ -366,8 +393,10 @@ class Catalogue:
             raise ValueError('Refusing to overwrite catalogue with empty data')
 
         with self.connect() as db:
-            for table in ('channels', 'streams', 'facets', 'labels', 'channel_aliases', 'widget_cache'):
+            for table in ('channels', 'streams', 'facets', 'labels', 'channel_aliases',
+                          'widget_cache', 'nova_channels', 'nova_streams'):
                 db.execute('DELETE FROM ' + table)
+            db.execute("DELETE FROM meta WHERE key='nova_status'")
             db.executemany('INSERT INTO channels VALUES (?,?,?,?,?,?,?,?,?)', channel_rows)
             db.executemany('INSERT OR IGNORE INTO streams VALUES (?,?,?,?,?,?,?,?)', stream_rows)
             db.executemany('INSERT INTO facets VALUES (?,?,?)', facet_rows)
@@ -378,6 +407,42 @@ class Catalogue:
         with _MEM_LOCK:
             _MEM_CACHE.clear()
         return len(channel_rows), len(stream_rows)
+
+    def set_nova(self, enabled, playlist):
+        rows = parse_nova_playlist(playlist) if enabled else []
+        marker = 'on:' + hashlib.sha256(playlist.encode('utf-8')).hexdigest() if enabled else 'off'
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            state = db.execute("SELECT value FROM meta WHERE key='nova_status'").fetchone()
+            if state and state[0] == marker:
+                return False
+            db.execute("""DELETE FROM streams WHERE feed='__iptver_nova__' AND EXISTS
+                       (SELECT 1 FROM nova_streams n WHERE n.channel=streams.channel AND n.url=streams.url)""")
+            db.execute("""DELETE FROM facets WHERE channel IN
+                       (SELECT channel FROM nova_channels WHERE owned=1)
+                       AND NOT EXISTS (SELECT 1 FROM streams s WHERE s.channel=facets.channel)""")
+            db.execute("""DELETE FROM channels WHERE id IN
+                       (SELECT channel FROM nova_channels WHERE owned=1)
+                       AND NOT EXISTS (SELECT 1 FROM streams s WHERE s.channel=channels.id)""")
+            db.execute('DELETE FROM nova_channels')
+            db.execute('DELETE FROM nova_streams')
+            for cid, name, url, logo, category in rows:
+                owned = not bool(db.execute('SELECT 1 FROM channels WHERE id=?', (cid,)).fetchone())
+                if owned:
+                    db.execute('INSERT INTO channels VALUES (?,?,?,?,?,?,?,?,?)',
+                               (cid, name, norm(name + ' ' + cid), 'CZ', '', logo if web_url(logo) else '', '', 0, '[]'))
+                    db.executemany('INSERT OR IGNORE INTO facets VALUES (?,?,?)',
+                                   [(cid, 'country', 'CZ'), (cid, 'language', 'ces'), (cid, 'category', category)])
+                db.execute('INSERT OR IGNORE INTO nova_channels VALUES (?,?)', (cid, int(owned)))
+                inserted = db.execute('INSERT OR IGNORE INTO streams VALUES (?,?,?,?,?,?,?,?)',
+                                      (cid, url, '__iptver_nova__', 'NOVA TV', '', 0, '{}', ''))
+                if inserted.rowcount:
+                    db.execute('INSERT OR IGNORE INTO nova_streams VALUES (?,?)', (cid, url))
+            db.execute('DELETE FROM widget_cache')
+            db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', ('nova_status', marker))
+        with _MEM_LOCK:
+            _MEM_CACHE.clear()
+        return True
 
     def sync(self):
         return self.replace(fetch_all())

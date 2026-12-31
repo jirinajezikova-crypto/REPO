@@ -2,7 +2,7 @@
 
 <addon
     id="plugin.video.iptv_er"
-    version="10.10.02"
+    version="10.10.03"
     name="[B][COLOR orange]| IPTV.ER |[/COLOR][/B]"
     provider-name="[COLOR orange][  Mau!X ER  ][/COLOR]">
 
@@ -47,7 +47,8 @@
         </description>
 
         <news>
-            [B][COLOR orange][  UPDATE 10.10.02  ][/COLOR][/B]
+            [B][COLOR orange][  UPDATE 10.10.03  ][/COLOR][/B]
+            • Optional NOVA TV playlist for the catalogue and IPTV Simple
             • 10 bundled CZ/SK station logos for widgets and IPTV Simple
             • Additional logo sources from IPTV-ORG after catalog refresh
         </news>

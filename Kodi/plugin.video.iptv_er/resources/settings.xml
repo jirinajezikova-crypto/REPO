@@ -32,6 +32,11 @@
           </constraints>
           <control type="slider" format="integer"/>
         </setting>
+        <setting id="nova_enabled" type="boolean" label="30007" help="30207">
+          <level>0</level>
+          <default>true</default>
+          <control type="toggle"/>
+        </setting>
         <setting id="action_sync" type="action" label="30006" help="30206">
           <level>0</level>
           <control type="button" format="action">

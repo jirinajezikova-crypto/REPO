@@ -146,6 +146,16 @@ def notify(msg):
     xbmcgui.Dialog().notification(NAME, str(msg), FALLBACK_ICON, 3500)
 
 
+
+def sync_nova():
+    active = enabled('nova_enabled', True)
+    playlist = ''
+    if active:
+        with open(os.path.join(ROOT, 'resources', 'nova.m3u'), encoding='utf-8-sig') as stream:
+            playlist = stream.read()
+    return DB.set_nova(active, playlist)
+
+
 def pvr_is_configured():
     return is_pvr_configured()
 
@@ -190,6 +200,10 @@ def sync():
         return None
     try:
         result = DB.sync()
+        try:
+            sync_nova()
+        except (OSError, ValueError) as exc:
+            log(f'NOVA TV: {exc}', xbmc.LOGWARNING)
         log('Catalogue updated: %s channels, %s stream records' % result)
         if enabled('pvr_auto_refresh', True) and is_pvr_configured():
             refresh_pvr_files(silent=True, reload_client=True)
@@ -232,3 +246,10 @@ def refresh_epg():
     if enabled('pvr_auto_refresh', True) and is_pvr_configured():
         refresh_pvr_files(silent=True, reload_client=True)
     return total
+
+
+# Apply the saved setting when Kodi opens a list, even if the service has not run yet.
+try:
+    sync_nova()
+except (OSError, ValueError) as exc:
+    log(f'NOVA TV: {exc}', xbmc.LOGWARNING)

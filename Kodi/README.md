@@ -10,6 +10,18 @@ Samostatný doplněk založený na `plugin.video.iptv_er.zip` z hlavní větve (
 - Po obnově katalogu si doplněk uchová až tři další adresy loga pro stejnou stanici. Pokud služba nemůže načíst první obrázek, zkusí další. Pro stanice bez použitelného loga se stále použije karta s názvem.
 - V Kodi nainstaluj nový ZIP přes **Doplňky → Instalovat ze souboru ZIP**. Pro okamžitou obnovu automatického exportu vyber v IPTV.ER **PVR · LIVE TV → OBNOVIT PVR PLAYLIST A EPG**. Widgety načtou nové logo po další obnově seznamu.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5b73bf7369297e4a0f49113cf86be40020aea2d4c03c296917180414a5ef356a -->
+
+## Verze 10.10.03
+
+Přibalený playlist NOVA TV lze zapnout nebo vypnout v **Nastavení → Katalog → Playlist NOVA TV**. Je zapnutý při instalaci. Stanice se přidají do českého katalogu; existující stanice získají další stream a uchovají své oblíbené i historii.
+
+Pokud je zapnutá automatická aktualizace PVR, doplněk po změně nastavení aktualizuje také playlist IPTV Simple. Při vypnuté automatické aktualizaci použij **PVR · LIVE TV → OBNOVIT PVR PLAYLIST A EPG**. Po obnovení znovu načti TV stanice v Kodi či Yatse.
+
 ## Sestavení a ověření
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Z kořene repozitáře spusť `python3 tools/build_kodi_addon.py --out-dir packages` a `python3 -B -m unittest discover -s Kodi/tests`. Testy používají lokální SQLite a simulované Kodi API.

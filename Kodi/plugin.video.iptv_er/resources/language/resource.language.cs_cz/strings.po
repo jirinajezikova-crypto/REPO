@@ -268,3 +268,11 @@ msgstr "Ve widgetech AF3 řadí přednostně stanice s aktivním EPG programem."
 msgctxt "#30244"
 msgid "Clears cached widget and list data immediately."
 msgstr "Okamžitě vymaže mezipaměť widgetů a seznamů."
+
+msgctxt "#30007"
+msgid "NOVA TV playlist"
+msgstr "Playlist NOVA TV"
+
+msgctxt "#30207"
+msgid "Adds NOVA TV playlist stations and streams; disabling removes only this playlist."
+msgstr "Přidá stanice a streamy z playlistu NOVA TV; vypnutí odstraní pouze tento playlist."

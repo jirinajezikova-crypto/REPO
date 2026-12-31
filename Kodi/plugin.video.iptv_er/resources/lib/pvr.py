@@ -115,6 +115,8 @@ def export_pvr(cat, art_mgr, m3u_path, epg_path, scope=0, use_resolver=True, sta
         where = _scope_where(int(scope))
         with cat.connect() as db:
             db.execute('BEGIN')  # Use one catalogue snapshot for channels, groups and streams.
+            nova_row = db.execute("SELECT value FROM meta WHERE key='nova_status'").fetchone()
+            nova_status = nova_row[0] if nova_row else ''
             channels = db.execute(
                 f"""SELECT c.id,c.name,c.country,c.logo,c.logo_variants,z.url AS cz_logo,
                     EXISTS(SELECT 1 FROM favourites f WHERE f.channel=c.id) AS favourite
@@ -292,6 +294,7 @@ def export_pvr(cat, art_mgr, m3u_path, epg_path, scope=0, use_resolver=True, sta
                 (
                     ('pvr_updated', str(now)),
                     ('pvr_logo_format', PVR_LOGO_FORMAT),
+                    ('pvr_nova_status', nova_status),
                     ('pvr_artwork_revision', artwork_revision),
                     ('pvr_artwork_pending', str(int(bool(queue)))),
                 ),

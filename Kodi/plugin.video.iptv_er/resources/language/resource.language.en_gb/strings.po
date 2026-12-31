@@ -268,3 +268,11 @@ msgstr ""
 msgctxt "#30244"
 msgid "Clears cached widget and list data immediately."
 msgstr ""
+
+msgctxt "#30007"
+msgid "NOVA TV playlist"
+msgstr ""
+
+msgctxt "#30207"
+msgid "Adds NOVA TV playlist stations and streams; disabling removes only this playlist."
+msgstr ""

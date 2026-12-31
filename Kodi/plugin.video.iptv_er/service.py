@@ -1,14 +1,20 @@
 import json
 from pathlib import Path
 import time
+import threading
 import xbmc
 from resources.lib import runtime as rt
 from resources.lib.pvr import PVR_LOGO_FORMAT
 
 
 class _Monitor(xbmc.Monitor):
+    def __init__(self):
+        super().__init__()
+        self.settings_changed = threading.Event()
+
     def onSettingsChanged(self):
         rt.DB.clear_widget_cache()
+        self.settings_changed.set()
 
 
 class _PlayerWatcher(xbmc.Player):
@@ -151,6 +157,22 @@ def _refresh_pvr_artwork(playing):
         rt.refresh_pvr_files(silent=True, reload_client=False)
 
 
+
+def sync_nova_setting(monitor):
+    if monitor.settings_changed.is_set():
+        monitor.settings_changed.clear()
+        try:
+            rt.sync_nova()
+        except Exception:
+            monitor.settings_changed.set()
+            raise
+    # Refresh the existing export even if a plugin invocation applied the change first.
+    if (rt.enabled('pvr_auto_refresh', True) and
+            (Path(rt.DATA_DIR) / 'pvr.m3u8').is_file() and
+            rt.DB.meta('pvr_nova_status', '') != rt.DB.meta('nova_status', '')):
+        rt.refresh_pvr_files(silent=True, reload_client=False)
+
+
 def main():
     monitor = _Monitor()
     player = _PlayerWatcher()
@@ -170,6 +192,7 @@ def main():
         now = time.time()
         try:
             player.check_stall()
+            sync_nova_setting(monitor)
             rt.trigger_artwork_bg()
 
             if now - last_bg >= 60:
