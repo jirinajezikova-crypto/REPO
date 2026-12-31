@@ -1166,6 +1166,18 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(se
             } catch (e) {}
         }
 
+        function syncLocalCsfd() {
+            if (typeof libraryData === 'undefined') return;
+            var charts = libraryData.slice(0, 4).map(function (seed, index) {
+                var saved = readJson('chart' + index, []);
+                return Array.isArray(saved) && saved.length >= 50 ? saved : seed;
+            });
+            var favs = readJson('csfdFav', []);
+            syncCsfd({ charts: charts, favs: Array.isArray(favs) ? favs.filter(function (v) {
+                return v && typeof v.n === 'string' && /^\/film\//.test(v.u);
+            }) : [] });
+        }
+
         return {
             getAppCfg: getAppCfg,
             saveAppCfg: saveAppCfg,
@@ -1193,6 +1205,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(se
             pushState: pushState,
             encodeQr: encodeQr,
             drawQr: drawQr,
-            syncCsfd: syncCsfd
+            syncCsfd: syncCsfd,
+            syncLocalCsfd: syncLocalCsfd
         };
 }());

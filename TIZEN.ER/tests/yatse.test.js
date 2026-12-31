@@ -1,0 +1,83 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const test = require('node:test');
+const vm = require('node:vm');
+
+function storage() {
+    const data = new Map();
+    return {
+        getItem: key => data.get(key) || null,
+        setItem: (key, value) => data.set(key, value),
+        removeItem: key => data.delete(key),
+    };
+}
+
+function loadScript(script, context) {
+    vm.runInContext(fs.readFileSync(require.resolve('../' + script), 'utf8'), context);
+}
+
+test('first match is opt-in and saved across page loads', () => {
+    const localStorage = storage();
+    let context = vm.createContext({localStorage});
+    loadScript('yatse.js', context);
+    assert.equal(context.yatse.mode(), 'search');
+    context.yatse.toggleMode();
+    context = vm.createContext({localStorage});
+    loadScript('yatse.js', context);
+    assert.equal(context.yatse.mode(), 'auto');
+});
+
+test('auto play requires the title plus the exact episode, including specials', () => {
+    const ctx = vm.createContext({});
+    loadScript('yatse.js', ctx);
+    const show = {title: 'Příběh', altTitle: 'A Story', isSeries: true, season: 2, episode: 1};
+    for (const title of ['Pribeh S02E01 - 1080p', 'A.Story.2x01.720p']) {
+        assert.equal(ctx.yatse.canAutoplay(show, {title}), true, title);
+    }
+    for (const title of ['A Story S01E01', 'A Story S02E10', 'A Story S02E01E02',
+        'A Story S02E01-E03', 'Other story S02E01', 'A Story S02E01 Trailer', 'A Story S02']) {
+        assert.equal(ctx.yatse.canAutoplay(show, {title}), false, title);
+    }
+    assert.equal(ctx.yatse.canAutoplay({...show, season: 0}, {title: 'Příběh S00E01'}), true);
+});
+
+test('a remake, sequel and trailer are not selected for the original movie', () => {
+    const ctx = vm.createContext({});
+    loadScript('yatse.js', ctx);
+    const movie = {title: 'Příběh', altTitle: 'A Story', year: '2008'};
+    assert.equal(ctx.yatse.canAutoplay(movie, {title: 'A.Story.2008.1080p.CZ'}), true);
+    for (const title of ['A Story 2009', 'A Story 2 2008', 'A Story trailer']) {
+        assert.equal(ctx.yatse.canAutoplay(movie, {title}), false);
+    }
+});
+
+test('the shared bridge applies TV audio even when no media is playing', () => {
+    let volume = 32, muted = false;
+    const requests = [];
+    function Xhr() {
+        this.open = (method, url) => { this.url = new URL(url); };
+        this.setRequestHeader = () => {};
+        this.abort = () => {};
+        this.send = body => { requests.push({request: this, body: body ? JSON.parse(body) : null}); };
+    }
+    const ctx = vm.createContext({
+        window: {tizen: {tvaudiocontrol: {
+            getVolume: () => volume, isMute: () => muted,
+            setVolume: value => { volume = value; }, setMute: value => { muted = value; },
+        }}},
+        localStorage: storage(), XMLHttpRequest: Xhr,
+        setTimeout: () => 1, setInterval: () => 1, clearTimeout: () => {}, clearInterval: () => {},
+    });
+    loadScript('trakt.js', ctx);
+    const otherCommands = [];
+    ctx.trakt.startRemote({getState: () => ({page: 'iptv', playing: false}), onCmd: cmd => otherCommands.push(cmd)});
+    const poll = requests.find(x => x.request.url.pathname === '/tv/poll').request;
+    poll.status = 200;
+    poll.responseText = JSON.stringify({seq: 2, cmds: [
+        {action: 'volume', volume: 33, seq: 1}, {action: 'mute', muted: true, seq: 2},
+    ]});
+    poll.onload();
+    assert.deepEqual(otherCommands, []);
+    assert.deepEqual(requests.at(-1).body, {page: 'iptv', playing: false, volume: 33, muted: true, audioSeq: 2});
+});

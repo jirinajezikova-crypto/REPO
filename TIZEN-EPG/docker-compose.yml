@@ -38,6 +38,7 @@ services:
     environment:
       TZ: "${TIME}"
       PORT: "58082"
+      ES_ADVERTISED_PORT: "9977"
       INTERVAL_SEC: "14400"
       HOURS_AHEAD: "48"
 

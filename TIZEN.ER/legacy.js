@@ -18,7 +18,7 @@
     } }
     function without(key, v) { return read(key).filter(function (a) { return a.href !== v.href; }); }
     function favorite(v) { return read('fav').some(function (a) { return a.href === v.href; }); }
-    var netTimer=0,netId=0,launchTimer=0;
+    var netTimer=0,netId=0,launchTimer=0,remoteSearch=null,nowPlaying=null;
     function cancel(){
         netId++;clearTimeout(netTimer);var x=pending;pending=null;
         if(x)try{x.abort();}catch(e){}
@@ -98,7 +98,7 @@
             return;
         }
         if (!auto) {
-            tvTitle='';leaveCat();
+            remoteSearch=null;tvTitle='';leaveCat();
             fromCat = false;
             pendingResumePct = 0;
             year = '';
@@ -120,6 +120,12 @@
             page = n;
             next = /rel="next"/.test(html);
             rows = parseSearchResults(html);
+            var remote = auto ? remoteSearch : null;
+            if (remote && remote.episode) {
+                rows = rows.filter(function (row) {
+                    return yatse.episodeMatch(row.title, remote.season, remote.episode);
+                });
+            }
             if (!rows.length && auto && fallbacks.length) {
                 input.value = fallbacks.shift();
                 search(1, true);
@@ -136,11 +142,23 @@
             }
             pos = 0;
             draw();
+            if (remote && remote.autoplay) {
+                remote.autoplay = false;
+                for (var i = 0; i < rows.length; i++) {
+                    if (yatse.canAutoplay(remote, rows[i])) {
+                        pos = i;
+                        draw();
+                        detail();
+                        return;
+                    }
+                }
+            }
             if (!rows.length && auto)
-                msg.textContent = 'Bez výsledků. Uprav název nebo otevři katalog.';
+                msg.textContent = remote && remote.episode ? 'Přesný díl se nenašel. Uprav název a zkus hledat znovu.' :
+                    'Bez výsledků. Uprav název nebo otevři katalog.';
         });
     }
-    function local(key) { leaveCat(); fromCat = false; pendingResumePct = 0; cancel(); rows = read(key); mode = key === 'fav' ? 'Oblíbené' : 'Historie'; pos = 0; draw(); }
+    function local(key) { remoteSearch = null; leaveCat(); fromCat = false; pendingResumePct = 0; cancel(); rows = read(key); mode = key === 'fav' ? 'Oblíbené' : 'Historie'; pos = 0; draw(); }
     function openAccount(){
         if(playing||modal||traktUI.visible())return;
         if(pending){cancel();msg.textContent='Načítání zrušeno. Stiskni Hledat pro nový pokus.';}
@@ -539,6 +557,77 @@
     rail.onclick=function(e){var r=rail.getBoundingClientRect();if(ready&&r.width)seek(0,(e.clientX-r.left)/r.width)};
     Array.prototype.forEach.call(buttons,function(b,i){b.onclick=function(){focusIndex=i;transportKey(13)}});
 
+    var subtitleBox = el('#subtitle'), subtitleTimer = 0, subtitleEnabled = false, selectedSubtitle = -1;
+    function clearSubtitle() {
+        clearTimeout(subtitleTimer);
+        subtitleBox.textContent = '';
+        subtitleBox.style.display = 'none';
+    }
+    function playbackTracks() {
+        var state = {audiostreams: [], subtitles: [], currentaudiostream: {}, currentsubtitle: {}, subtitleenabled: false};
+        if (!playing || !ready || !nativePlayer) return state;
+        try {
+            var current = av.getCurrentStreamInfo(), all = av.getTotalTrackInfo();
+            all.forEach(function (track) {
+                var isAudio = track.type === 'AUDIO';
+                if (!isAudio && track.type !== 'TEXT') return;
+                var extraInfo;
+                try { extraInfo = JSON.parse(track.extra_info) || {}; }
+                catch (e) { extraInfo = {}; }
+                var language = extraInfo.language || extraInfo.track_lang || '';
+                var info = { index: track.index, name: language, language: language, codec: extraInfo.fourCC || '' };
+                if (isAudio) {
+                    info.channels = Number(extraInfo.channels) || 0;
+                    info.samplerate = Number(extraInfo.sample_rate) || 0;
+                    state.audiostreams.push(info);
+                } else state.subtitles.push(info);
+                var active = current.some(function (item) { return item.index === track.index && item.type === track.type; });
+                if (isAudio && active) state.currentaudiostream = info;
+                if (!isAudio && (selectedSubtitle < 0 ? active : track.index === selectedSubtitle)) state.currentsubtitle = info;
+            });
+            state.subtitleenabled = subtitleEnabled && state.subtitles.length > 0;
+        } catch (e) {}
+        return state;
+    }
+    function setPlaybackTrack(cmd) {
+        if (!playing || !ready || !nativePlayer) return;
+        var audio = cmd.kind === 'audio';
+        try {
+            if (cmd.index >= 0) {
+                av.setSelectTrack(audio ? 'AUDIO' : 'TEXT', cmd.index);
+                if (!audio) {
+                    selectedSubtitle = cmd.index;
+                    clearSubtitle();
+                }
+            }
+            if (!audio && typeof cmd.enabled === 'boolean') {
+                av.setSilentSubtitle(!cmd.enabled);
+                subtitleEnabled = cmd.enabled;
+                if (!subtitleEnabled) clearSubtitle();
+            }
+        } catch (e) { hint('Tuto stopu teď nelze přepnout.'); }
+        trakt.pushState();
+    }
+
+    function playbackItem(row) {
+        var source = fromCat && selected;
+        var poster = source && (source.poster || source.i || findLocalPoster(source));
+        if (poster && poster.charAt(0) === '/' && poster.charAt(1) !== '/') poster = 'https://image.pmgstatic.com' + poster;
+        var parsed = typeof trakt !== 'undefined' && trakt.parseTitle(row.title);
+        var isSeries = source ? series(source) : !!(parsed && parsed.isSeries);
+        var sn = remoteSearch ? remoteSearch.season : ((parsed && parsed.season) || 0);
+        var en = remoteSearch ? remoteSearch.episode : ((parsed && parsed.episode) || 0);
+        if (remoteSearch && isSeries && !en && parsed && parsed.episode) { sn = parsed.season; en = parsed.episode; }
+        return {
+            id: (remoteSearch && remoteSearch.episode === en && remoteSearch.id) || 0,
+            type: isSeries && en ? 'episode' : (isSeries ? 'unknown' : 'movie'),
+            title: (remoteSearch && remoteSearch.epTitle) || (source && !isSeries && source.n) || row.title,
+            showtitle: isSeries && ((source && source.n) || (parsed && parsed.title)) || '',
+            season: sn, episode: en, year: source ? source.y : (parsed && parsed.year),
+            poster: poster || '', fanart: (source && source.fanart) || poster || '', thumb: row.thumb || ''
+        };
+    }
+
     function startScrobbling(id){
         scrobbleMedia=null;
         clearInterval(scrobbleBeat);
@@ -550,8 +639,8 @@
                 altTitle:selected.alt||selected.origTitle||'',
                 year:selected.y||'',
                 isSeries:series(selected),
-            season:series(selected)?season:0,
-            episode:series(selected)?episode:0,
+            season:series(selected)?nowPlaying.season:0,
+            episode:series(selected)?nowPlaying.episode:0,
             traktIds:selected.traktIds||null
             };
         }else{
@@ -559,7 +648,7 @@
             var pt=trakt.parseTitle(raw);
             if(pt.title)info=pt;
         }
-        if(!info)return;
+        if(!info || (info.isSeries && !info.episode))return;
         trakt.resolveMedia(info,function(resolved){
             if(id!==serial||!playing||!resolved)return;
             if(resolved.traktType==='show'&&(!resolved.season||!resolved.episode))return;
@@ -604,6 +693,10 @@
         clearTimeout(launchTimer);resetPanel();
         ++serial;
         playing = false;
+        nowPlaying = null;
+        subtitleEnabled = false;
+        selectedSubtitle = -1;
+        clearSubtitle();
         vid.onplaying = vid.onerror = vid.onended = null;
         try {
             if (nativePlayer)
@@ -629,6 +722,7 @@
     }
     function play(url) {
         playing = true;
+        nowPlaying = playbackItem(rows[pos]);
         lastTime=0;lastLen=0;
         var id = ++serial;
         el('main').style.display = 'none';
@@ -648,6 +742,9 @@
                         }
                         catch (e) { }
                     }
+                    subtitleEnabled = false;
+                    selectedSubtitle = -1;
+                    clearSubtitle();
                     obj.style.display = 'none';
                     vid.style.display = 'block';
                     vid.onended = ended;
@@ -668,8 +765,18 @@
             obj.style.display = 'block';
             av.open(url);
             av.setDisplayRect(0, 0, 1920, 1080);
-            av.setListener({ onstreamcompleted: ended, onerror: function () { if (id === serial && nativePlayer)
-                fallback(); } });
+            av.setListener({
+                onstreamcompleted: ended,
+                onerror: function () { if (id === serial && nativePlayer) fallback(); },
+                onsubtitlechange: function (duration, text, type) {
+                    if (id !== serial || !subtitleEnabled || String(type) === '1') return;
+                    clearSubtitle();
+                    if (!text) return;
+                    subtitleBox.textContent = text;
+                    subtitleBox.style.display = 'block';
+                    subtitleTimer = setTimeout(clearSubtitle, Number(duration) || 3000);
+                }
+            });
             av.prepareAsync(function () { if (id !== serial || !nativePlayer)
                 return; try {
                     av.play();
@@ -814,7 +921,7 @@
             maxP = stored;
     }
     catch (e) { }
-    function setLimit() { limit.textContent = 'Max. ' + maxP + 'p'; try {
+    function setLimit() { try {
         localStorage.setItem('limit', String(maxP));
     }
     catch (e) { } }
@@ -1052,6 +1159,13 @@
                 [360, 480, 540, 720, 1080].forEach(function (n) { var b = add(pop, 'button', n + 'p'); b.onclick = function () { maxP = n; setLimit(); closePop(); }; if (n === maxP)
                 b.focus(); });
                 add(pop, 'p', 'Přehrávání začne v nejvyšší dostupné kvalitě do zvoleného limitu.');
+                var modeButton = add(pop, 'button', '');
+                function paintMode() {
+                    modeButton.textContent = 'Yatse: ' + (yatse.mode() === 'auto' ? 'Spustit první shodu' : 'Zobrazit výsledky hledání');
+                }
+                modeButton.onclick = function () { yatse.toggleMode(); paintMode(); };
+                paintMode();
+                add(pop, 'p', 'Díl seriálu se spustí automaticky jen při shodě názvu, řady a dílu.');
             }
             function episodeMenu() {
                 modal = 'episode';
@@ -1110,6 +1224,7 @@
                     lookup(false);
             }
             function lookup(ep) {
+                remoteSearch = null;
                 var v = selected, tag = ep ? ' S' + pad(season) + 'E' + pad(episode) : '';
                 var primaryTitle = v.csTitle || v.n;
                 year = series(v) ? '' : v.y;
@@ -1164,7 +1279,7 @@
                     }
                     else if (k === 37 || k === 39) {
                         var a = pop.querySelectorAll('button'), j = Array.prototype.indexOf.call(a, f);
-                        a[Math.max(0, Math.min(4, j + (k === 37 ? -1 : 1)))].focus();
+                        a[Math.max(0, Math.min(a.length - 1, j + (k === 37 ? -1 : 1)))].focus();
                     }
                     return true;
                 }
@@ -1284,6 +1399,7 @@
                     if (typeof trakt !== 'undefined' && trakt.pushState) trakt.pushState();
                     return;
                 }
+                if (cmd.action === 'track') return setPlaybackTrack(cmd);
                 if (cmd.action === 'notice' && cmd.text) {
                     hint(cmd.text);
                     return;
@@ -1315,6 +1431,7 @@
                     if (modal) closePop();
                     leaveCat();
                     fromCat = false;
+                    remoteSearch = null;
                     rows = [{ title: cmd.title || 'Stream', href: cmd.url, thumb: '' }];
                     pos = 0;
                     play(cmd.url);
@@ -1329,9 +1446,15 @@
                     fromCat = true;
                     pendingResumePct = 0;
                     var isSer = !!cmd.isSeries;
-                    season = cmd.season || 1;
-                    episode = cmd.episode || 1;
-                    var hasEp = isSer && cmd.season && cmd.episode;
+                    var hasEp = isSer && Number(cmd.episode) > 0;
+                    season = hasEp ? Number(cmd.season) || 0 : 1;
+                    episode = hasEp ? Number(cmd.episode) : 1;
+                    remoteSearch = {
+                        title: cmd.title, altTitle: cmd.altTitle, year: cmd.year, isSeries: isSer,
+                        season: hasEp ? season : 0, episode: hasEp ? episode : 0,
+                        id: cmd.id, epTitle: cmd.epTitle,
+                        autoplay: !!cmd.allowAutoplay && yatse.mode() === 'auto' && (!isSer || hasEp)
+                    };
                     var tag = hasEp ? (' S' + pad(season) + 'E' + pad(episode)) : '';
                     selected = {
                         u: '/remote/' + Date.now(),
@@ -1340,6 +1463,8 @@
                                       alt: cmd.altTitle || '',
                                       y: cmd.year || '',
                                       series: isSer,
+                                      poster: cmd.poster || '',
+                                      fanart: cmd.fanart || '',
                                       traktIds: cmd.traktIds || null
                     };
                     year = isSer ? '' : (cmd.year || '');
@@ -1365,11 +1490,7 @@
                     db[z] = saved;
             }
             db[4]=read('csfdFav').filter(function(v){return v&&typeof v.n==='string'&&/^\/film\//.test(v.u);});
-            if (typeof trakt !== 'undefined' && trakt.syncCsfd) {
-                setTimeout(function () {
-                    trakt.syncCsfd({ charts: db.slice(0, 4), favs: db[4] });
-                }, 1200);
-            }
+            if (typeof trakt !== 'undefined' && trakt.syncLocalCsfd) setTimeout(trakt.syncLocalCsfd, 1200);
             tabs[6].onclick = function(){if(ci===4){ci=0;cp=0;}showCat();};
             limit.onclick = limitMenu;
             paintTraktHeader();
@@ -1393,7 +1514,9 @@
                             page: 'play',
                             playing: playing,
                             paused: a.paused,
-                            title: (rows[pos] && rows[pos].title) || query || '',
+                            title: (nowPlaying && nowPlaying.title) || '',
+                            item: nowPlaying,
+                            tracks: playbackTracks(),
                                   show: (selected && selected.n) || '',
                                   time: Math.round(a.t),
                                   duration: Math.round(a.len),

@@ -28,6 +28,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(os.environ.get("PORT", "58082"))
 ES_PORT = int(os.environ.get("ES_PORT", "9777"))
+ES_ADVERTISED_PORT = int(os.environ.get("ES_ADVERTISED_PORT", str(ES_PORT)))
 
 INTERVAL_SEC = int(os.environ.get("INTERVAL_SEC", "14400"))
 HOURS_AHEAD = int(os.environ.get("HOURS_AHEAD", "48"))
@@ -1086,16 +1087,16 @@ def decode_kodi_image_path(path):
         if raw.startswith(prefix):
             raw = raw[len(prefix):]
             break
-    for _ in range(3):
-        dec = urllib.parse.unquote(raw)
-        if dec == raw:
+    for _ in range(4):
+        if raw.startswith("image://"):
+            raw = raw[len("image://"):].removesuffix("/")
+        elif raw.startswith(("http://", "https://")):
             break
-        raw = dec
-    if raw.startswith("image://"):
-        raw = raw[len("image://"):]
-        if raw.endswith("/"):
-            raw = raw[:-1]
-        raw = urllib.parse.unquote(raw)
+        else:
+            decoded = urllib.parse.unquote(raw)
+            if decoded == raw:
+                break
+            raw = decoded
     return normalize_image_url(raw)
 
 
@@ -1163,6 +1164,7 @@ tv_state = {
     "channelKey": "",
     "volume": 100,
     "muted": False,
+    "item": None,
     "updated": 0,
 }
 kodi_playlist = []
@@ -1268,6 +1270,8 @@ def update_tv_state(state):
     with tv_cond:
         state = dict(state)
         seq = state.pop("audioSeq", 0)
+        state.setdefault("item", None)
+        state.setdefault("tracks", {})
         for key, cls in (("volume", int), ("muted", bool)):
             if key not in state:
                 continue
@@ -1351,6 +1355,7 @@ def resolve_share_uri(uri):
         cmd = {
             "action": "search", "title": qs["title"], "altTitle": qs.get("alt", ""),
             "year": qs.get("year", ""), "isSeries": qs.get("series") == "1",
+            "allowAutoplay": True,
         }
         for key in ("season", "episode", "id"):
             value = qs.get(key) or "0"
@@ -1726,6 +1731,9 @@ def handle_jsonrpc_one(req):
     def err(code, msg):
         return {"jsonrpc": "2.0", "id": rid, "error": {"code": code, "message": msg}}
 
+    if not isinstance(method, str) or not isinstance(params, dict):
+        return err(-32602, "Invalid params")
+
     if method == "JSONRPC.Ping":
         return ok("pong")
     if method == "JSONRPC.Version":
@@ -1745,6 +1753,7 @@ def handle_jsonrpc_one(req):
             "Input.ExecuteAction", "Input.ButtonEvent", "Input.SendText",
             "Player.GetActivePlayers", "Player.GetPlayers", "Player.GetProperties",
             "Player.GetItem", "Player.Open", "Player.PlayPause", "Player.Stop", "Player.Seek", "Player.GoTo",
+            "Player.SetAudioStream", "Player.SetSubtitle",
             "Playlist.GetPlaylists", "Playlist.GetItems", "Playlist.Clear", "Playlist.Add", "Playlist.Insert",
             "VideoLibrary.GetMovies", "VideoLibrary.GetMovieDetails", "VideoLibrary.GetTVShows",
             "VideoLibrary.GetTVShowDetails", "VideoLibrary.GetSeasons", "VideoLibrary.GetEpisodes", "VideoLibrary.GetEpisodeDetails",
@@ -1760,7 +1769,7 @@ def handle_jsonrpc_one(req):
         if "esenabled" in s or "esallinterfaces" in s:
             return ok({"value": True})
         if "esport" in s:
-            return ok({"value": ES_PORT})
+            return ok({"value": ES_ADVERTISED_PORT})
         if "webserver" in s:
             return ok({"value": True})
         return ok({"value": ""})
@@ -1792,7 +1801,15 @@ def handle_jsonrpc_one(req):
             "Player.Playing": is_pl and not is_pa, "Player.Paused": is_pl and is_pa,
             "Pvr.IsPlayingTv": is_pl and tv_state.get("page") == "iptv",
         }
-        return ok({b: vals.get(b, False) for b in bools})
+        if any(str(b).lower().startswith("library.hascontent(") for b in bools):
+            csfd = get_csfd_cache()
+            charts = csfd.get("charts") or []
+            known = [it for tab in trakt_list_mem.copy().values() for it in tab.get("items", [])]
+            known.extend(csfd.get("favs") or [])
+            vals["Library.HasContent(TVShows)"] = any(it.get("series") for it in known) or any(charts[1::2])
+            vals["Library.HasContent(Movies)"] = any(not it.get("series") for it in known) or any(charts[::2])
+        indexed = {k.lower(): v for k, v in vals.items()}
+        return ok({b: indexed.get(str(b).lower(), False) for b in bools})
 
     if method == "XBMC.GetInfoLabels":
         labels = params.get("labels") or []
@@ -1858,18 +1875,66 @@ def handle_jsonrpc_one(req):
     if method == "Player.GetProperties":
         t, d = float(tv_state.get("time") or 0), float(tv_state.get("duration") or 0)
         pct = (t * 100.0 / d) if d > 0 else 0.0
-        return ok({
+        result = {
             "audiostreams": [], "canrepeat": False, "canseek": d > 0, "canshuffle": False,
             "currentaudiostream": {}, "currentsubtitle": {}, "partymode": False,
             "percentage": round(pct, 2), "playlistid": 1, "position": 0, "repeat": "off", "shuffled": False,
             "speed": 0 if tv_state.get("paused") else (1 if tv_state.get("playing") else 0),
             "subtitleenabled": False, "subtitles": [],
             "time": kodi_time_obj(t), "totaltime": kodi_time_obj(d), "type": "video",
-        })
+        }
+        tracks = tv_state.get("tracks")
+        if tv_state.get("playing") and isinstance(tracks, dict):
+            result.update({k: tracks[k] for k in ("audiostreams", "currentaudiostream", "subtitles",
+                                                  "currentsubtitle", "subtitleenabled") if k in tracks})
+        props = params.get("properties")
+        return ok({k: result[k] for k in props if k in result} if props else result)
+
+    if method in ("Player.SetAudioStream", "Player.SetSubtitle"):
+        is_audio = method == "Player.SetAudioStream"
+        tracks = tv_state.get("tracks") or {}
+        streams = tracks.get("audiostreams" if is_audio else "subtitles") or []
+        if not tv_state.get("playing") or not streams:
+            return err(-32100, "No selectable tracks")
+        value = params.get("stream" if is_audio else "subtitle")
+        command = {"action": "track", "kind": "audio" if is_audio else "subtitle"}
+        indices = [s["index"] for s in streams]
+        if not is_audio and value in ("on", "off"):
+            command["enabled"] = value == "on"
+        else:
+            if value in ("previous", "next"):
+                current = tracks.get("currentaudiostream" if is_audio else "currentsubtitle") or {}
+                idx = indices.index(current["index"]) if current.get("index") in indices else -1
+                value = indices[(idx + (1 if value == "next" else -1)) % len(indices)] if idx >= 0 else indices[0]
+            if type(value) is not int or value not in indices:
+                return err(-32602, "Invalid track index")
+            command["index"] = value
+            if not is_audio and params.get("enable") is True:
+                command["enabled"] = True
+        push_tv_cmd(command)
+        return ok("OK")
 
     if method == "Player.GetItem":
         title = tv_state.get("title") or tv_state.get("channel") or "Tizen.ER"
-        return ok({"item": {"id": 1, "label": title, "title": title, "showtitle": tv_state.get("show") or "", "type": "channel" if tv_state.get("page") == "iptv" else "movie", "file": ""}})
+        result = {"label": title, "title": title, "file": "", "type": "unknown"}
+        item = tv_state.get("item")
+        if tv_state.get("playing") and isinstance(item, dict):
+            result.update({key: item[key] for key in ("id", "type", "season", "episode", "showtitle", "title") if key in item})
+            result["label"] = result["title"]
+            year = str(item.get("year") or "")
+            result["year"] = int(year) if year.isdigit() else 0
+            poster = kodi_image_uri(item.get("poster") or csfd_poster_for_title(item.get("showtitle") or title, year=year))
+            thumb = kodi_image_uri(item.get("thumb"))
+            fanart = kodi_image_uri(item.get("fanart")) or poster or thumb
+            result.update(thumbnail=poster or thumb, fanart=fanart,
+                          art={k: v for k, v in {"poster": poster, "thumb": thumb or poster, "fanart": fanart}.items() if v})
+            if result["type"] == "episode":
+                for key in ("poster", "fanart"):
+                    if key in result["art"]:
+                        result["art"]["tvshow." + key] = result["art"][key]
+        elif tv_state.get("page") == "iptv" and tv_state.get("playing"):
+            result["type"] = "channel"
+        return ok({"item": result})
 
     if method == "Player.PlayPause":
         push_tv_cmd({"action": "key", "code": 10252})

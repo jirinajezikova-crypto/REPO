@@ -684,6 +684,7 @@ if(remoteTune){
 }
 fetchList(initial,false);setTimeout(function(){updateGuide(false)},6000);
 if(typeof trakt!=='undefined'&&trakt.startRemote){
+    setTimeout(trakt.syncLocalCsfd,1200);
     trakt.startRemote({
         getState:function(){
             var v=current(),a=playing?liveData():{current:null,now:Date.now()/1000},c=a.current;

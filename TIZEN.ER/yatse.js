@@ -1,0 +1,58 @@
+'use strict';
+var yatse = (function () {
+    var folded = {
+        a: /[áàäâãå]/g, c: /[čç]/g, d: /[ď]/g, e: /[éěèëê]/g, i: /[íìïî]/g,
+        l: /[ľĺ]/g, n: /[ňñ]/g, o: /[óôöòõ]/g, r: /[řŕ]/g, s: /[š]/g,
+        t: /[ť]/g, u: /[úůüùû]/g, y: /[ý]/g, z: /[ž]/g
+    };
+    var extras = /\b(?:trailer|teaser|ukazka|upoutavka|recenze|review|sample|featurette|behind the scenes)\b/;
+
+    function normalize(title) {
+        var text = String(title || '').toLowerCase(), key;
+        for (key in folded) text = text.replace(folded[key], key);
+        return text.replace(/[^a-z0-9]+/g, ' ').trim();
+    }
+
+    function episodeMatch(title, season, episode) {
+        var match = /(?:^|[^a-z0-9])(?:s(\d{1,2})[. _-]*e(\d{1,3})|(\d{1,2})x(\d{1,3}))(?=$|[^a-z0-9]|e\d)/i.exec(title);
+        if (!match || Number(match[1] || match[3]) !== season || Number(match[2] || match[4]) !== episode)
+            return false;
+        var tail = title.slice(match.index + match[0].length);
+        return !/^(?:[. _-]*e\d|[. _]*[-+]\s*(?:s\d+e|e)?\d{1,3}(?=$|[^a-z0-9]))/i.test(tail) &&
+            !/(?:^|[^a-z0-9])(?:s\d{1,2}[. _-]*e\d{1,3}|\d{1,2}x\d{1,3})(?=$|[^a-z0-9])/i.test(tail);
+    }
+
+    function canAutoplay(media, row) {
+        var title = normalize(row.title), titles = [normalize(media.title), normalize(media.altTitle)];
+        if (extras.test(title)) return false;
+        if (media.isSeries) {
+            return !!media.episode && episodeMatch(row.title, media.season, media.episode) &&
+                titles.some(function (name) {
+                    return name && title.indexOf(name + ' ') === 0 &&
+                        /^(?:(?:19|20)\d{2} )?(?:s\d{1,2} ?e\d{1,3}|\d{1,2}x\d{1,3})(?: |$)/.test(title.slice(name.length + 1));
+                });
+        }
+        return titles.some(function (name) {
+            if (!name || title.indexOf(name) !== 0) return false;
+            var rest = title.slice(name.length);
+            if (rest && rest.charAt(0) !== ' ') return false;
+            var tags = rest.trim().split(' '), listedYear = /^(?:19|20)\d{2}$/.test(tags[0]) ? tags.shift() : '';
+            if (media.year && listedYear && String(media.year) !== listedYear) return false;
+            return tags.every(function (tag) {
+                return !tag || /^(?:cz|sk|en|eng|cze|ces|dabing|dab|titulky|tit|uhd|hd|fhd|[1-9]\d{2,3}p|[48]k|hevc|x26[45]|h26[45]|web|dl|webrip|bluray|rip|bdrip|hdr|aac|mp4|mkv)$/.test(tag);
+            });
+        });
+    }
+
+    function mode() {
+        try { return localStorage.getItem('yatsePlayback') === 'auto' ? 'auto' : 'search'; }
+        catch (e) { return 'search'; }
+    }
+
+    function toggleMode() {
+        try { localStorage.setItem('yatsePlayback', mode() === 'search' ? 'auto' : 'search'); }
+        catch (e) {}
+    }
+
+    return { episodeMatch: episodeMatch, canAutoplay: canAutoplay, mode: mode, toggleMode: toggleMode };
+}());
