@@ -402,6 +402,25 @@ class TubeHausTest(unittest.TestCase):
                 self.assertEqual(self.catalog.entries("video", "search", query=name)[0]["title"], name)
         self.assertEqual([path.rsplit("=", 1)[-1] for path, _ in self.requests], ["one", "two", "three", "two"])
 
+    def test_song_details_use_refreshed_playlist_even_if_the_song_was_outside_the_new_page(self):
+        path = "/api/p/yt/pl?id=my-music"
+        now = [1000]
+        with patch.object(tubehaus.time, "monotonic", side_effect=lambda: now[0]):
+            first, middle, repeated = self.rpc("AudioLibrary.GetSongs")["result"]["songs"]
+            self.payloads[path]["items"] = [
+                {"id": "abcdefghi04", "title": "Předřazená"},
+                {"id": "abcdefghi01", "title": "Přejmenovaná", "len": 320},
+            ]
+            now[0] += 61
+            page = self.rpc("AudioLibrary.GetSongs", limits={"end": 1})["result"]
+            self.assertEqual([song["title"] for song in page["songs"]], ["Předřazená"])
+            detail = self.rpc("AudioLibrary.GetSongDetails", songid=first["songid"])["result"]["songdetails"]
+            self.assertEqual((detail["title"], detail["track"], detail["duration"]), ("Přejmenovaná", 2, 320))
+            for removed in (middle, repeated):
+                self.assertIn("error", self.rpc("AudioLibrary.GetSongDetails", songid=removed["songid"]))
+            self.assertEqual(self.rpc("Player.Open", item={"songid": first["songid"]})["result"], "OK")
+            self.assertEqual(bridge.tv_cmds[-1]["position"], 1)
+
     def test_known_song_plays_from_saved_playlist_when_album_catalog_is_unavailable(self):
         album, = self.rpc("AudioLibrary.GetAlbums")["result"]["albums"]
         songs = self.rpc("AudioLibrary.GetSongs", filter={"albumid": album["albumid"]})["result"]["songs"]

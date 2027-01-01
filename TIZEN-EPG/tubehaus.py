@@ -299,7 +299,20 @@ class Catalog:
     def lookup_song(self, sid):
         with self.lock:
             hit = self.songs.get(sid)
-        return hit[1] if hit and time.monotonic() - hit[0] < 600 else None
+            if not hit or time.monotonic() - hit[0] >= 600:
+                return None
+            seen, song = hit
+            # A successfully refreshed source supersedes previously returned details.
+            # Missing source data alone still allows the existing outage fallback.
+            parts = song["file"][len(PLAY_ROOT) + 1:].split("/")
+            if parts[1] == "playlist":
+                endpoint = "/api/p/yt/pl?id=" + parts[2]
+            else:
+                endpoint = "/api/p/yt/mstate"  # Likes and recent tracks share this source.
+            current = self.cache.get(endpoint)
+            if current and current[0] > seen:
+                return None
+            return song
 
     def playlists(self, kind, *, cached_only=False):
         data = self.fetch("/api/p/yt/lib", cached_only=cached_only)
