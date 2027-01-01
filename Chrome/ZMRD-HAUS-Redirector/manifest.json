@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ZMRD|HAUS :: REDIRECTOR",
-  "version": "1.5.7",
+  "version": "1.5.8",
   "description": "SOUTH-FORK NETWORK \u2013 YouTube redirector",
   "minimum_chrome_version": "120",
   "permissions": [

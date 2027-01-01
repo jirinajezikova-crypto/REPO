@@ -5,18 +5,33 @@
     const cardSelector = '.MjjYud, .g, .Gx5Zad, .Ww4FFb';
     const headings = 'h3, [role="heading"][aria-level="3"]';
 
-    function isTikTokLink(anchor) {
-        if (!anchor) return false;
+    function resultUrl(anchor) {
+        if (!anchor) return null;
         try {
             let url = new URL(anchor.href);
-            if (url.origin === location.origin && url.pathname === '/url') {
+            if (url.origin === location.origin) {
+                if (url.pathname !== '/url') return null;
                 url = new URL(url.searchParams.get('url') || url.searchParams.get('q'));
             }
-            return /^https?:$/.test(url.protocol) &&
-                (url.hostname === 'tiktok.com' || url.hostname.endsWith('.tiktok.com'));
+            return /^https?:$/.test(url.protocol) ? url : null;
         } catch {
-            return false;
+            return null;
         }
+    }
+
+    function isTikTok(url) {
+        return url && (url.hostname === 'tiktok.com' || url.hostname.endsWith('.tiktok.com'));
+    }
+
+    function isTikTokResult(card, heading) {
+        const anchor = heading.closest('a[href]') || heading.querySelector('a[href]');
+        const target = resultUrl(anchor);
+        if (target) return isTikTok(target);
+        // Some cards keep the title and its link next to one another.
+        const links = card.querySelectorAll('a[href]');
+        if (links.length > 20) return false;
+        const targets = Array.from(links, resultUrl).filter(Boolean);
+        return targets.length > 0 && targets.every(isTikTok);
     }
 
     let hidden = new Set();
@@ -24,14 +39,13 @@
         const params = new URLSearchParams(location.search);
         const next = new Set();
         if (location.pathname === '/search' &&
-            (params.get('tbm') === 'vid' || params.get('udm') === '7')) {
-            const search = document.querySelector('#search');
+            (params.get('tbm') === 'vid' || ['7', 'vids'].includes(params.get('udm')))) {
+            const search = document.querySelector('#search, #rso');
             for (const heading of search?.querySelectorAll(headings) || []) {
-                const anchor = heading.closest('a[href]') || heading.querySelector('a[href]');
-                if (!isTikTokLink(anchor)) continue;
                 const card = heading.closest(cardSelector);
                 // Keep grouped results intact if we cannot isolate one result.
-                if (card && search.contains(card) && card.querySelectorAll(headings).length === 1) {
+                if (card && search.contains(card) && card.querySelectorAll(headings).length === 1 &&
+                    isTikTokResult(card, heading)) {
                     next.add(card);
                 }
             }

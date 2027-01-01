@@ -196,17 +196,21 @@ test('video filtering recognizes TikTok links without hiding mixed cards or non-
     const hidden = new Set();
     const frameCallbacks = [];
     let observer;
-    function addResult(href, headingCount = 1) {
+    function addResult(href, headingCount = 1, siblingLinks = null) {
         const card = {
             classList: {add: () => hidden.add(card), remove: () => hidden.delete(card)},
-            querySelectorAll: () => Array(headingCount)
+            querySelectorAll: selector => selector.startsWith('a')
+                ? (siblingLinks || []).map(href => ({href})) : Array(headingCount)
         };
-        const heading = {closest: selector => selector.startsWith('a') ? {href} : card};
+        const heading = {closest: selector => selector.startsWith('a') ? (siblingLinks ? null : {href}) : card,
+            querySelector: () => null};
         cards.push(heading);
         return card;
     }
     const direct = addResult('https://www.tiktok.com/@test/video/123');
     const wrapped = addResult(origin + '/url?q=https%3A%2F%2Fvm.tiktok.com%2Ftest');
+    const sibling = addResult('',1,[origin+'/search?q=fixture','https://www.tiktok.com/@test/video/456']);
+    addResult('',1,['https://www.tiktok.com/@test/video/789','https://youtu.be/abcdefghijk']);
     addResult('https://www.tiktok.com.example.invalid/');
     addResult('https://www.tiktok.com/', 2);
     addResult('https://youtu.be/abcdefghijk');
@@ -222,17 +226,17 @@ test('video filtering recognizes TikTok links without hiding mixed cards or non-
     vm.runInNewContext(source('video-filter.js'), context);
     frameCallbacks.shift()();
     assert.equal(hidden.size, 0);
-    location.search = '?q=test&udm=7';
+    location.search = '?q=test&udm=vids';
     observer();
     frameCallbacks.shift()();
-    assert.deepEqual(hidden, new Set([direct, wrapped]));
+    assert.deepEqual(hidden, new Set([direct, wrapped, sibling]));
     const dynamic = addResult('https://m.tiktok.com/');
     location.search = '?q=test&tbm=vid';
     observer();
     observer();
     assert.equal(frameCallbacks.length, 1);
     frameCallbacks.shift()();
-    assert.deepEqual(hidden, new Set([direct, wrapped, dynamic]));
+    assert.deepEqual(hidden, new Set([direct, wrapped, sibling, dynamic]));
     location.search = '?q=test&udm=2';
     observer();
     frameCallbacks.shift()();

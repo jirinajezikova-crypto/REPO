@@ -1,4 +1,4 @@
-ZMRD|HAUS :: REDIRECTOR 1.5.7
+ZMRD|HAUS :: REDIRECTOR 1.5.8
 SOUTH-FORK NETWORK | https://yt.south-fork.uk
 
 INSTALACE:
@@ -121,3 +121,9 @@ obnov stránku výsledků. Zůstane stejná stránka i pozice ve výsledcích.
 Při neznámém vzhledu karty může místní náhled Google zůstat otevřený.
 V části Ovládání Kodi je hlasitost, ztlumení a časová osa.
 Rozšíření čte stav Kodi pouze po rozbalení této části nabídky.
+
+1.5.8: Filtr TikToku rozpozná i kartu Google Videa s parametrem
+udm=vids. Samostatný výsledek TikToku skryje i tehdy, když jeho odkaz
+není přímo v nadpisu. Výsledky kombinující více webů zůstanou vidět.
+Po aktualizaci zkontroluj volbu „Skrýt TikTok v Google Videích“
+a otevřené výsledky obnov klávesou F5.
