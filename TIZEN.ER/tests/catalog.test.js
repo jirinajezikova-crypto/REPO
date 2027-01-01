@@ -149,6 +149,60 @@ test('PLAY.ER keeps Yatse timeline stable when AVPlay temporarily loses duration
     assert.equal(tv.remote.getState().duration, 0, 'a new stream must not inherit the previous length');
 });
 
+test('a new PLAY.ER title cannot publish the previous timeline while it prepares', () => {
+    const reports = [];
+    const tv = openCatalog({remoteEnabled: true, traktMock: {
+        pushState() { reports.push(tv.remote.getState()); },
+    }});
+    tv.remote.onCmd({action: 'play_url', title: 'First', url: 'https://example.test/first.mp4'});
+    tv.setTime(45000);
+    tv.setDuration(180000);
+    tv.prepared();
+    const old = tv.remote.getState();
+    assert.deepEqual([old.time, old.duration], [45, 180]);
+
+    // Both engines may still expose old metadata until preparation finishes.
+    const video = tv.nodes.get('video');
+    video.currentTime = 20;
+    video.duration = 200;
+    reports.length = 0;
+    tv.remote.onCmd({action: 'play_url', title: 'Second', url: 'https://example.test/second.mp4'});
+    const pending = tv.remote.getState();
+    assert.equal(pending.title, 'Second');
+    assert.notEqual(pending.playSession, old.playSession);
+    assert.deepEqual([pending.time, pending.duration], [0, 0]);
+    assert.deepEqual(reports.filter(report => report.playSession === pending.playSession)
+        .map(report => [report.time, report.duration]), [[0, 0]]);
+
+    tv.setTime(0);
+    tv.setDuration(100000);
+    tv.prepared();
+    const prepared = tv.remote.getState();
+    assert.equal(prepared.playSession, pending.playSession);
+    assert.deepEqual([prepared.time, prepared.duration], [0, 100]);
+});
+
+test('the PLAY.ER timeline remains on the same title while the backup player prepares', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'play_url', title: 'Film', url: 'https://example.test/film.mp4'});
+    tv.setTime(30000);
+    tv.prepared();
+    const original = tv.remote.getState();
+    assert.deepEqual([original.time, original.duration], [30, 120]);
+
+    const video = tv.nodes.get('video');
+    video.currentTime = 0;
+    video.duration = 250;
+    tv.nativeErrorAt(35000);
+    const pending = tv.remote.getState();
+    assert.equal(pending.playSession, original.playSession);
+    assert.deepEqual([pending.time, pending.duration], [35, 120]);
+    video.duration = 125;
+    video.onplaying();
+    const fallback = tv.remote.getState();
+    assert.deepEqual([fallback.time, fallback.duration], [35, 125]);
+});
+
 test('PLAY.ER reports the last confirmed pause through missing Samsung state samples', () => {
     const tv = openCatalog({remoteEnabled: true});
     tv.remote.onCmd({action: 'play_url', title: 'Film', url: 'https://example.test/first.mp4'});
@@ -1554,8 +1608,11 @@ test('Yatse seeks during preparation apply the latest target instead of Trakt re
     const session = tv.remote.getState().playSession;
     tv.remote.onCmd({action: 'seek_sec', sec: 30, playSession: session});
     tv.remote.onCmd({action: 'seek_sec', sec: 70, playSession: session});
-    assert.equal(tv.remote.getState().seekPending, true);
-    assert.equal(tv.remote.getState().time, 70);
+    const pending = tv.remote.getState();
+    assert.equal(pending.seekPending, true);
+    assert.equal(pending.time, 70);
+    assert.equal(pending.duration, 0);
+    assert.deepEqual(tv.nativeSeeks, [], 'the reported seek is still pending until preparation');
     tv.prepared();
     tv.fireTimers(240);
     tv.fireTimers(1000);

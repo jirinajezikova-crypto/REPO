@@ -628,6 +628,8 @@
         return lastPaused
     }
     function values(){
+        // An engine can still expose the previous source's clock until the new one is ready.
+        if(!ready)return {t:lastTime,len:lastLen,paused:startupPaused};
         var t=lastTime,len=0;
         try{t=nativePlayer?av.getCurrentTime()/1000:vid.currentTime}catch(e){}
         try{len=nativePlayer?av.getDuration()/1000:vid.duration}catch(e){}
@@ -704,7 +706,9 @@
         if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
     }
     function deferredSeekTarget(a){
-        var target=a.t, limit=Math.max(0,a.len-1);
+        // An explicit target can be reported before preparation; bounds and percentages need a real duration.
+        if(!a.len&&(!deferredSeeks.length||deferredSeeks[0].kind!=='sec'))return a.t;
+        var target=a.t, limit=a.len?Math.max(0,a.len-1):Infinity;
         deferredSeeks.forEach(function(step){
             if(step.kind==='pct')target=step.value*a.len;
             else if(step.kind==='sec')target=step.value;
@@ -1207,6 +1211,7 @@
                             var ms = av.getCurrentTime();
                             if (ms > 0 && isFinite(ms)) resumeAt = ms / 1000;
                         } catch (e) {}
+                        lastTime = resumeAt;
                     }
                     if (startedOnce) {
                         startupPaused = resumePaused;
@@ -2196,7 +2201,7 @@
                             playLoadingPaused: loading ? !!remoteSearch.paused : null,
                             seekPending: goal >= 0 || busySeek || deferredSeeks.length > 0,
                                   show: nowPlaying ? nowPlaying.showtitle || '' : ((selected && selected.n) || ''),
-                                  time: Math.round(deferredSeeks.length && reportedLength ?
+                                  time: Math.round(deferredSeeks.length ?
                                       deferredSeekTarget({t:reportedTime,len:reportedLength}) : reportedTime),
                                   duration: Math.round(reportedLength),
                                   channel: '',
