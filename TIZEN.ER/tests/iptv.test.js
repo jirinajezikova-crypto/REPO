@@ -10,11 +10,12 @@ const playlist = (...ids) => '#EXTM3U\n' + ids.map(entry => {
 }).join('');
 
 function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3u", programs = () => [], saved = {},
-                    hasBuffer = true, bufferThrows = false, deferNative = false, storageFail = [], nova = playlist('Nova')} = {}) {
+                    hasBuffer = true, bufferThrows = false, deferNative = false, monotonicPlayer = false, storageFail = [], nova = playlist('Nova')} = {}) {
     const nodes = new Map();
     const requests = [], opened = [], prepared = [], intervals = [], played = [], listeners = [], htmlPlayed = [], redirects = [];
     const buffers = [], playerCalls = [];
-    let now = Date.now();
+    let now = Date.now(), wallOffset = 0;
+    const initial = now;
     const timers = new Map(), handlers = {};
     let reports = 0, guideSaveSchedules = 0;
     let timerId = 0;
@@ -67,7 +68,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
     };
     if (!hasBuffer) delete avplay.setBufferingParam;
     const ctx = vm.createContext({
-        Date: class extends Date { static now() { return now; } },
+        Date: class extends Date { static now() { return now + wallOffset; } },
         document: {
             querySelector: id => {
                 if (id === '#list .selected') return nodes.get('#list')?.children.find(el => el.className === 'row selected');
@@ -76,7 +77,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
             },
             addEventListener(event, handler) { handlers[event] = handler; }, createElement: node, createTextNode: text => ({nodeValue: text}),
         },
-        window: {webapis: {avplay}}, location: {hash: (key || saved.remoteTune) ? '#remote=1' : '', replace: url => redirects.push(url)},
+        window: {webapis: {avplay}, performance: monotonicPlayer ? {now: () => now - initial} : undefined}, location: {hash: (key || saved.remoteTune) ? '#remote=1' : '', replace: url => redirects.push(url)},
         LAN_EPG_BASE: 'http://epg.invalid', builtin: playlist('First'),
         load: guide.load, save: guide.save,
         epgStatus: '', mapping: {}, epgPrograms: programs, updateGuide() {}, scheduleGuideSave() { guideSaveSchedules++; }, novaPlaylist: nova,
@@ -88,7 +89,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
     });
     vm.runInContext(fs.readFileSync(require.resolve('../tv.js'), 'utf8'), ctx);
     return {ctx, opened, prepared, played, htmlPlayed, listeners, requests, nodes, stored, remote, buffers, playerCalls, redirects,
-        reports: () => reports, guideSaveSchedules: () => guideSaveSchedules,
+        reports: () => reports, guideSaveSchedules: () => guideSaveSchedules, shiftWallClock(ms) { wallOffset += ms; },
         press: keyCode => handlers.keydown({keyCode, preventDefault() {}}), flush(delay) {
         now += delay;
         for (const [id, timer] of [...timers].sort(([, a], [, b]) => a.at - b.at)) {
@@ -1194,6 +1195,22 @@ test('HTML IPTV fallback also clears its waiting indication on recovery and Stop
     delayed();
     tv.flush(1500);
     assert.equal(tv.nodes.get('#bufferStatus').style.display, 'none');
+});
+
+test('IPTV stall recovery uses elapsed time across forward and backward TV clock adjustments', () => {
+    const tv = boot('First', {cachedIds: ['First'], monotonicPlayer: true});
+    tv.prepared[0].ready();
+    tv.listeners[0].oncurrentplaytime(1000);
+    tv.flush(10000);
+    tv.listeners[0].oncurrentplaytime(11000);
+    tv.shiftWallClock(3600000);
+    tv.flush(8000);
+    assert.equal(tv.remote.getState().playing, true);
+    tv.shiftWallClock(-7200000);
+    tv.flush(10000);
+    assert.equal(tv.remote.getState().playing, false);
+    tv.flush(1000);
+    assert.equal(tv.opened.length, 2);
 });
 
 test('an AVPlay stall after real playback reconnects once, then falls back to the TV web player', () => {

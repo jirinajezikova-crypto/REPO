@@ -925,12 +925,16 @@ function cleanup(keepScrobble){
 }
 function reportIptvState(){if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState()}
 function stop(error){cancelNumberTune();cleanup();playing=false;refreshFavoriteSelection();if(typeof scheduleGuideSave==='function')scheduleGuideSave();schedulePlaylistSave();$('main').style.display='block';flush();draw();reportIptvState();if(error)notice(error)}
+function liveElapsedClock(){
+    var perf=window.performance;
+    return perf&&typeof perf.now==='function'?perf.now():Date.now()
+}
 function play(html,retries){
     if(!current())return;
     var continuing=typeof retries==='number';
     if(!continuing){pendingTune='';pendingNovaGroup=false;retries=0}
     cleanup(continuing);
-    var v=current(),token=seq,lastPosition=-1,firstAdvance=0,lastAdvance=0,announced=false,buffering=false;
+    var v=current(),token=seq,lastPosition=-1,firstAdvance=null,lastAdvance=null,announced=false,buffering=false;
     playing=true;$('main').style.display='none';
     osd(retries?'Obnovuji připojení…':'Připojuji…');
     if(!continuing)reportIptvState();
@@ -938,7 +942,7 @@ function play(html,retries){
     function failed(){
         if(token!==seq)return;
         if(channelStep>=0)return commitChannelStep();
-        if((lastAdvance||(announced&&buffering))&&!retries){
+        if((lastAdvance!==null||(announced&&buffering))&&!retries){
             cleanup(true);
             var retryToken=seq;
             osd('Obnovuji připojení…');
@@ -955,7 +959,7 @@ function play(html,retries){
     }
     function checkProgress(){
         if(token!==seq)return;
-        var remaining=LIVE_STALL_MS-(Date.now()-lastAdvance);
+        var remaining=LIVE_STALL_MS-(liveElapsedClock()-lastAdvance);
         if(remaining>0)watch=setTimeout(checkProgress,remaining);
         else failed()
     }
@@ -963,7 +967,7 @@ function play(html,retries){
         if(token!==seq)return;
         buffering=true;
         if(!announced)return;
-        if(!lastAdvance&&!watch)watch=setTimeout(failed,LIVE_STALL_MS);
+        if(lastAdvance===null&&!watch)watch=setTimeout(failed,LIVE_STALL_MS);
         if(bufferTimer||$('#bufferStatus').style.display==='block')return;
         bufferTimer=setTimeout(function(){
             bufferTimer=0;
@@ -972,14 +976,14 @@ function play(html,retries){
     }
     function bufferEnd(){
         if(token!==seq)return;
-        if(announced&&!lastAdvance){clearTimeout(watch);watch=0}
+        if(announced&&lastAdvance===null){clearTimeout(watch);watch=0}
         buffering=false;clearTimeout(bufferTimer);bufferTimer=0;$('#bufferStatus').style.display='none'
     }
     function progress(position){
         if(token!==seq||!(position>0)||!isFinite(position)||position===lastPosition)return;
         if(buffering)bufferEnd();
-        lastPosition=position;lastAdvance=Date.now();
-        if(!firstAdvance){
+        lastPosition=position;lastAdvance=liveElapsedClock();
+        if(firstAdvance===null){
             firstAdvance=lastAdvance;
             clearTimeout(watch);watch=setTimeout(checkProgress,LIVE_STALL_MS)
         }
@@ -990,7 +994,7 @@ function play(html,retries){
         announced=true;
         iptvReady=true;
         // Older TVs may not report a changing clock. In that case, require explicit buffering.
-        if(!lastAdvance){clearTimeout(watch);watch=0}
+        if(lastAdvance===null){clearTimeout(watch);watch=0}
         if(buffering)bufferStart();
         save('last',v.key);tickIptvScrobble();
         if(!menu)osd();
