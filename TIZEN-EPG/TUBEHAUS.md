@@ -267,7 +267,13 @@ Pokud jsou všechna spojení obsazená, další požadavek čeká na volný slot
 
 Na TV v TIZEN.ER jednou otevřete **TUBE|HAUS MUSIC** nebo **TUBE|HAUS VIDEO** a nastavte stejný most jako pro ZMRD.TV. V telefonu vyberte přijímač **[ ZMRD.TV ] :: SAMSUNG**. Jeho název a párování určuje stávající most. Po výběru hudby nebo videa z telefonu se TubeHaus otevře i z IPTV.ER nebo PLAY.ER; dosavadní přehrávání na TV se ukončí. Pro příjem používejte jednu aplikaci na TV.
 
-Od verze 1.0.303 aplikace po probuzení obnoví příjem i v případě, že TV neoznámí návrat sítě. Pokud TIZEN.ER po probuzení znovu běží, můžete poslat skladbu nebo klip z telefonu i při otevřené obrazovce IPTV.ER nebo PLAY.ER.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:f94a182e88ad689ac0ff6fd41d1c40112905686c86308b2ca5b5447ff3864c2b -->
+
+Od verze 1.0.303 aplikace po probuzení obnoví příjem i v případě, že TV neoznámí návrat sítě. Pokud TIZEN.ER po probuzení znovu běží, můžete poslat skladbu nebo klip z telefonu i při otevřené obrazovce IPTV.ER nebo PLAY.ER. Pokud se nová obrazovka TubeHaus otevře skrytá, předaný výběr z telefonu nebo Yatse počká na její zobrazení. Po 30 sekundách se čekající výběr již nespustí; nový výběr z telefonu bude fungovat dál.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

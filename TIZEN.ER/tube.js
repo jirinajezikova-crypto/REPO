@@ -25,6 +25,7 @@
         Date.now() - launch.cast.at < 30000 && typeof launch.cast.seq === 'number' &&
         launch.cast.seq >= 0 && launch.cast.seq <= 9007199254740991 && Math.floor(launch.cast.seq) === launch.cast.seq &&
         Array.isArray(launch.cast.events) && launch.cast.events.length <= 128 ? launch.cast : null;
+    var launchPending = !!(launch.cmd || launchCast);
     var kind = launch.cmd && launch.cmd.kind === 'video' ? 'video' : 'music';
     var deferCatalog = !!(launchCast || (launch.cmd && launch.cmd.action === 'tube_play'));
     var playbackKind = kind;
@@ -2286,7 +2287,8 @@
         w.addEventListener('pageshow', function () {
             var wasHidden = castPageHidden;
             castPageHidden = false;
-            if (wasHidden && !leaving && !d.hidden) {
+            if ((wasHidden || launchPending) && !leaving && !d.hidden) {
+                applyInitialLaunch();
                 resumeCatalog();
                 startCastPoll();
                 if (!playing && !settings && !searching) updateBrowsePreview(rowAt(pointer));
@@ -2431,11 +2433,17 @@
     }
     d.addEventListener('visibilitychange', function () {
         if (d.hidden) suspendTube();
-        else { resumeCatalog(); startCastPoll(); if (!playing && !settings && !searching) updateBrowsePreview(rowAt(pointer)); }
+        else { applyInitialLaunch(); resumeCatalog(); startCastPoll(); if (!playing && !settings && !searching) updateBrowsePreview(rowAt(pointer)); }
     });
     el('music').onclick = function () { switchKind('music'); };
     el('video').onclick = function () { switchKind('video'); };
     setInterval(function () {
+        // Some TVs update visibility without dispatching the corresponding event.
+        if (launchPending && !d.hidden && !castPageHidden) {
+            applyInitialLaunch();
+            resumeCatalog();
+            startCastPoll();
+        }
         paintPlayer();
         if (castPlaying && Date.now() - castReportedAt >= 4000) reportCast(false);
     }, 1000);
@@ -2499,11 +2507,19 @@
         });
     }, 40);
     try { remote.startRemote(remoteOptions); } catch (e) {}
-    if (launch.cmd) onCommand(launch.cmd);
-    if (launchCast && tubeMedia.bridgeBase(cfg.address, cfg.code)) {
-        castCursor = launchCast.seq;
-        applyCastBatch(launchCast.events);
+    function applyInitialLaunch() {
+        if (!launchPending || leaving || d.hidden || castPageHidden) return;
+        launchPending = false;
+        var now = Date.now();
+        if (launch.cmd && now >= tubeBootAt && now - tubeBootAt < 30000) onCommand(launch.cmd);
+        if (!leaving && launchCast && tubeMedia.bridgeBase(cfg.address, cfg.code)) {
+            castCursor = launchCast.seq;
+            if (now >= launchCast.at && now - launchCast.at < 30000) applyCastBatch(launchCast.events);
+        }
+        launch.cmd = null;
+        launchCast = null;
     }
+    applyInitialLaunch();
     resumeCatalog();
     startCastPoll();
 }());

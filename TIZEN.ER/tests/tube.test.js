@@ -3557,6 +3557,79 @@ test('TubeHaus stops active playback on pagehide even without a visibility event
     assert.equal(tv.remote.getState().playing, false);
 });
 
+test('TubeHaus launch waits for a visible page before starting an Android or Yatse selection', () => {
+    for (const origin of ['android', 'yatse']) {
+        const launch = origin === 'android' ? {cast: {seq: 7, at: Date.now(),
+            events: [{cmd: {type: 'play', id: items[0].id}}]}} :
+            {cmd: {action: 'tube_play', kind: 'video', items: [items[0]], position: 0}};
+        const tv = screen({hidden: true, launch});
+        const streams = () => tv.requests.filter(r => r.x.url.includes('/api/v1/videos/'));
+        assert.equal(streams().length, 0);
+        tv.pageHide();
+        tv.foreground();
+        assert.equal(streams().length, 0, 'pageshow must also have occurred');
+        tv.pageShow();
+        assert.equal(streams().length, 1);
+        tv.foreground();
+        tv.pageShow();
+        assert.equal(streams().length, 1, 'the deferred selection is applied only once');
+        tv.respond({formatStreams: [progressive]}, streams()[0]);
+        assert.equal(tv.remote.getState().playing, true);
+    }
+});
+
+test('TubeHaus discards an expired hidden launch without replaying the Android selection', () => {
+    for (const origin of ['android', 'yatse']) {
+        const launch = origin === 'android' ? {cast: {seq: 7, at: Date.now(),
+            events: [{cmd: {type: 'play', id: items[0].id}}]}} :
+            {cmd: {action: 'tube_play', kind: 'video', items: [items[0]], position: 0}};
+        const tv = screen({hidden: true, launch});
+        tv.advance(31000);
+        tv.foreground();
+        assert.equal(tv.requests.some(r => r.x.url.includes('/api/v1/videos/')), false);
+        assert.ok(tv.requests.find(r => r.body && r.body.method === 'Files.GetDirectory'));
+        if (origin === 'android') {
+            tv.flush(80);
+            const poll = tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+            assert.match(poll.x.url, /since=7&/);
+            tv.respond({seq: 8, cmds: [{cmd: {type: 'play', id: items[1].id}}]}, poll);
+            assert.match(tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/')).x.url, /abcdefghi02/);
+        }
+    }
+});
+
+test('TubeHaus uses the original Android selection time when deciding whether a hidden launch expired', () => {
+    const tv = screen({hidden: true, launch: {cast: {seq: 7, at: Date.now() - 29000,
+        events: [{cmd: {type: 'play', id: items[0].id}}]}}});
+    tv.advance(2000);
+    tv.foreground();
+    assert.equal(tv.requests.some(r => r.x.url.includes('/api/v1/videos/')), false);
+    tv.flush(80);
+    assert.match(tv.requests.findLast(r => r.x.url.includes('/cast/wait?')).x.url, /since=7&/);
+});
+
+test('TubeHaus starts a deferred launch on pageshow even without a preceding pagehide', () => {
+    const tv = screen({hidden: true, launch: {cmd: {action: 'tube_play', kind: 'video', items: [items[0]], position: 0}}});
+    tv.setHidden(false);
+    tv.pageShow();
+    const streams = tv.requests.filter(r => r.x.url.includes('/api/v1/videos/'));
+    assert.equal(streams.length, 1);
+    tv.respond({formatStreams: [progressive]}, streams[0]);
+    assert.equal(tv.remote.getState().playing, true);
+});
+
+test('TubeHaus starts a deferred launch when the TV becomes visible without an event', () => {
+    const tv = screen({hidden: true, launch: {cmd: {action: 'tube_play', kind: 'video', items: [items[0]], position: 0}}});
+    tv.setHidden(false);
+    tv.tick();
+    const streams = tv.requests.filter(r => r.x.url.includes('/api/v1/videos/'));
+    assert.equal(streams.length, 1);
+    tv.tick();
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 1);
+    tv.respond({formatStreams: [progressive]}, streams[0]);
+    assert.equal(tv.remote.getState().playing, true);
+});
+
 test('hiding TubeHaus cancels pending EPG opens and ignores their delayed commands', () => {
     for (const kind of ['music', 'video']) for (const event of ['hide', 'pageHide']) for (const acknowledged of [false, true]) {
         const tv = screen();

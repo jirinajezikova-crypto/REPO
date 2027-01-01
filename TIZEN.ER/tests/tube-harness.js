@@ -8,9 +8,9 @@ function load(context, file) {
 
 function screen({paired = true, launch = null, deferSeek = false, rejectFirstFormat = false, random,
     avAvailable = true, deferPrepare = false, lan = 'http://epg.invalid:58082', failRemote = false, missingRemote = false,
-    loadPage = false, registerKey, getKey} = {}) {
+    loadPage = false, registerKey, getKey, hidden = false} = {}) {
     const nodes = new Map(), requests = [], played = [], seeks = [], seekCallbacks = [], redirects = [], reports = [], listeners = {}, timers = new Map();
-    const nativeScripts = [], prepareCallbacks = [], playCalls = [], seekFailures = [];
+    const nativeScripts = [], prepareCallbacks = [], playCalls = [], seekFailures = [], intervals = [];
     const html = loadPage ? fs.readFileSync(require.resolve('../tube.html'), 'utf8') : '';
     const pageIds = new Set(Array.from(html.matchAll(/\bid="([^"]+)"/g), match => match[1]));
     let preparing = false;
@@ -22,7 +22,7 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
     }
     const storage = new Map(paired ? [['tubeBridge', JSON.stringify({address: 'http://bridge.invalid:58081', code: 'fictional-code'})]] : []);
     if (launch) storage.set('tubeLaunch', JSON.stringify(launch));
-    const d = {body: {className: ''}, head: {
+    const d = {hidden, body: {className: ''}, head: {
         appendChild(script) { nativeScripts.push(script); script.parentNode = this; },
         removeChild(script) { nativeScripts.splice(nativeScripts.indexOf(script), 1); }
     }, getElementById(id) {
@@ -88,7 +88,7 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
             removeItem: key => storage.delete(key)},
         location: {replace: url => redirects.push(url)}, XMLHttpRequest: Xhr,
         setTimeout: (fn, delay) => { timers.set(++timerId, {fn, delay}); return timerId; },
-        clearTimeout: id => timers.delete(id), setInterval: () => 1, clearInterval() {},
+        clearTimeout: id => timers.delete(id), setInterval: fn => (intervals.push(fn), intervals.length), clearInterval() {},
     });
     if (missingRemote) { delete ctx.trakt; ctx.LAN_EPG_BASE = lan; }
     if (loadPage) {
@@ -101,6 +101,8 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
         avAccesses: () => avAccesses, enableAv() { avAvailable = true; },
         hide() { d.hidden = true; dispatch('visibilitychange'); },
         foreground() { d.hidden = false; dispatch('visibilitychange'); },
+        setHidden(value) { d.hidden = value; },
+        tick() { for (const fn of intervals) fn(); },
         reconnect() { dispatch('online'); },
         disconnect() { dispatch('offline'); },
         pageHide() { dispatch('pagehide'); },
