@@ -1,3 +1,7 @@
+ZMRD|HAUS – Music Connect 0.4.78
+
+V seznamu CONNECT má ručně přidané zařízení zkrácené označení „Kodi“.
+
 ZMRD|HAUS – Music Connect 0.4.77
 
 Při změně účtu panel počká na aktuální stav účtu před načtením zařízení.

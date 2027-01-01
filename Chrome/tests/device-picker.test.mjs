@@ -14,7 +14,7 @@ test('one picker distinguishes local Chrome, manually added Kodi, TubeHaus and S
     {id:'same',name:'SERVER',kind:'receiver'}, {id:android.samsungCastId,name:'TV',kind:'tv'},
   ]);
   assert.deepEqual(entries.map(x => x.value), ['', 'kodi:same', 'cast:same', 'tv:zmrdSamsungJ6200']);
-  assert.match(entries[1].label, /Kodi/);
+  assert.equal(entries[1].label, 'SERVER · Kodi');
   assert.match(entries[2].label, /TubeHaus/);
   assert.deepEqual(picker.parseDevice(entries[1].value), {kind:'kodi',id:'same'});
   assert.deepEqual(picker.parseDevice(entries[2].value), {kind:'receiver',id:'same'});

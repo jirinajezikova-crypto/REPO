@@ -602,7 +602,13 @@ Instalace a přehrávání na skutečné TV s Tizen 2.3, Yatse a Androidem nebyl
 
 <!-- coderabbit-ai-generated-section:v1:f4f6c2af40f7f672196c0bf13682cf87dbbea3c07190461c7b9aa54b5860210d -->
 
-Stáhněte [Music Connect 0.4.77](packages/ZMRD-HAUS-Music-Connect-0.4.77.zip). Při aktualizaci rozbalte obsah složky `ZMRD-HAUS-Connect` do původní složky rozšíření a v `chrome://extensions` zvolte Znovu načíst; zachováte tím jeho ID a uložená nastavení. Při nové instalaci zapněte režim pro vývojáře a vyberte tuto rozbalenou složku.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:97014d8f3cf79bd33a6ce8f72c092711014196a2d0bd39140c4fc8fb077cffab -->
+
+Stáhněte [Music Connect 0.4.78](packages/ZMRD-HAUS-Music-Connect-0.4.78.zip). Při aktualizaci rozbalte obsah složky `ZMRD-HAUS-Connect` do původní složky rozšíření a v `chrome://extensions` zvolte Znovu načíst; zachováte tím jeho ID a uložená nastavení. Při nové instalaci zapněte režim pro vývojáře a vyberte tuto rozbalenou složku.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

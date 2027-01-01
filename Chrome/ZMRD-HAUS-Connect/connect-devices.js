@@ -1,6 +1,6 @@
 export function deviceEntries(localName, kodiDevices, receivers) {
   return [{value:'', label:localName || '[ CHROME ]'}].concat(
-    (kodiDevices || []).map(d => ({value:'kodi:' + d.id, label:d.name + ' · Kodi (ručně)'})),
+    (kodiDevices || []).map(d => ({value:'kodi:' + d.id, label:d.name + ' · Kodi'})),
     (receivers || []).map(d => ({value:(d.kind === 'tv' ? 'tv:' : 'cast:') + d.id,
       label:d.name + (d.kind === 'tv' ? ' · Samsung TV' : ' · TubeHaus')}))
   );
