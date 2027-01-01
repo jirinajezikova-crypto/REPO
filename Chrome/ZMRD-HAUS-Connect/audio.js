@@ -7,6 +7,7 @@ let fx = settings(),
   graph = null,
   error = '',
   seq = 0,
+  playAttempt = 0,
   lastSave = 0,
   loadAt = null,
   epoch = '';
@@ -148,8 +149,23 @@ function restoreOriginalOrder(order) {
   original = order.map(i => queue[i]);
 }
 async function play() {
-  if (graph) await graph.ctx.resume();
-  await audio.play();
+  const attempt = ++playAttempt, track = seq;
+  try {
+    if (graph) await graph.ctx.resume();
+    if (attempt !== playAttempt || track !== seq) return;
+    await audio.play();
+    if (attempt !== playAttempt || track !== seq) return;
+    error = '';
+    checkpoint();
+  } catch (e) {
+    if (attempt !== playAttempt || track !== seq) return;
+    error = e?.message || 'Přehrávání nelze spustit.';
+    checkpoint();
+  }
+}
+function pauseAudio() {
+  playAttempt++;
+  audio.pause();
 }
 function start(i, at = 0, paused = false) {
   if (!queue[i]) return;
@@ -157,19 +173,13 @@ function start(i, at = 0, paused = false) {
   const my = ++seq;
   error = '';
   db = 0;
-  audio.pause();
+  pauseAudio();
   loadAt = clamp(at, 0, Number.MAX_SAFE_INTEGER);
   audio.preload = paused ? 'auto' : 'metadata';
   audio.src = BASE + '/latest_version?id=' + encodeURIComponent(queue[i].id) + '&itag=140&local=true';
   configure();
   audio.load();
-  if (!paused)
-    play().catch((e) => {
-      if (my === seq) {
-        error = e.message;
-        checkpoint();
-      }
-    });
+  if (!paused) play();
   if (fx.norm)
     chrome.runtime
       .sendMessage({ target: 'worker', action: 'trackInfo', epoch, id: queue[i].id })
@@ -193,7 +203,7 @@ function next(auto = false) {
 }
 function stop() {
   seq++;
-  audio.pause();
+  pauseAudio();
   audio.removeAttribute('src');
   audio.load();
   queue = [];
@@ -248,8 +258,8 @@ audio.addEventListener('error', () => {
 });
 if ('mediaSession' in navigator) {
   for (const [k, f] of Object.entries({
-    play: () => play().catch(() => {}),
-    pause: () => audio.pause(),
+    play: () => play(),
+    pause: () => pauseAudio(),
     nexttrack: () => next(),
     previoustrack: prev,
     seekto: (d) => {
@@ -279,12 +289,8 @@ chrome.runtime.onMessage.addListener((m, s, reply) => {
         start(index, m.position || 0, !!m.paused);
         break;
       case 'toggle':
-        if (audio.paused)
-          play().catch((e) => {
-            error = e.message;
-            checkpoint();
-          });
-        else audio.pause();
+        if (audio.paused) play();
+        else pauseAudio();
         break;
       case 'fx': {
         const old = fx;

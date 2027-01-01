@@ -128,3 +128,62 @@ test('older or invalid checkpoints keep the saved queue playable', () => {
     assert.equal(state.originalOrder, null);
   }
 });
+
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test('a rejected old play request cannot poison the next track', async () => {
+  const p = player();
+  p.command('playList', {queue, index: 0, paused: true});
+  let reject;
+  p.audio.play = () => new Promise((_, fail) => { reject = fail; });
+  p.command('toggle');
+  p.command('playList', {queue, index: 1, paused: true});
+  reject(Error('old track failed'));
+  await settle();
+  assert.equal(p.command('state').index, 1);
+  assert.equal(p.command('state').error, '');
+});
+
+test('a successful retry clears the previous playback error', async () => {
+  const p = player();
+  p.command('playList', {queue, index: 0, paused: true});
+  p.audio.play = () => Promise.reject(Error('temporary failure'));
+  p.command('toggle');
+  await settle();
+  assert.equal(p.command('state').error, 'temporary failure');
+  p.audio.play = () => { p.audio.paused = false; return Promise.resolve(); };
+  p.command('toggle');
+  await settle();
+  assert.equal(p.command('state').error, '');
+  assert.equal(p.checkpoints.at(-1).state.error, '');
+});
+
+test('a late failure after pause and a newer play does not overwrite the new state', async () => {
+  const p = player();
+  p.command('playList', {queue, index: 0, paused: true});
+  let reject;
+  p.audio.play = () => { p.audio.paused = false; return new Promise((_, fail) => { reject = fail; }); };
+  p.command('toggle');
+  p.command('toggle');
+  p.audio.play = () => { p.audio.paused = false; return Promise.resolve(); };
+  p.command('toggle');
+  await settle();
+  reject(Error('obsolete failure'));
+  await settle();
+  assert.equal(p.command('state').error, '');
+  assert.equal(p.command('state').playing, true);
+});
+
+test('a play promise resolving after Stop cannot publish an obsolete checkpoint', async () => {
+  const p = player();
+  p.command('playList', {queue, index: 0, paused: true});
+  let resolve;
+  p.audio.play = () => new Promise(done => { resolve = done; });
+  p.command('toggle');
+  p.command('stop');
+  const count = p.checkpoints.length;
+  resolve();
+  await settle();
+  assert.equal(p.checkpoints.length, count);
+  assert.equal(p.command('state').queue.length, 0);
+});
