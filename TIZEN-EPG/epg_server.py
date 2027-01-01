@@ -4240,9 +4240,14 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
         return ok("OK")
 
     if method == "Player.GetProperties":
-        # While connecting or loading a queue block, timing may still belong to the previous item.
-        t, d = (0, 0) if iptv_connecting or (queue_session and not ready) else (
-            float(state.get("time") or 0), float(state.get("duration") or 0))
+        if queue_session and not ready:
+            # Use metadata for the pending item only; the reported playback clock may be stale.
+            duration = (kodi_current_item(state) or {}).get("duration")
+            t, d = 0, duration if type(duration) in (int, float) and 0 < duration <= 604800 else 0
+        elif iptv_connecting:
+            t, d = 0, 0
+        else:
+            t, d = float(state.get("time") or 0), float(state.get("duration") or 0)
         props = params.get("properties")
         if ready and (not props or any(prop in props for prop in ("time", "totaltime", "percentage"))):
             channel = active_iptv_channel(state)

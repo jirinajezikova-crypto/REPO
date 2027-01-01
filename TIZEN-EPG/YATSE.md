@@ -208,7 +208,15 @@ U položek ze Souborů server použije informace obsažené v jejich adrese; chy
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:504bf3727d9e8c743e32a2cc4ba92ed262192e243306a859bc38021d7e50e563 -->
+
 U jednotlivě spuštěného videa v PLAY.ER se při prázdné video frontě zobrazí právě přehrávaný titul. Popis, žánr, hodnocení a obrázky se zobrazí, pokud je TV pro titul zná.
+
+Od verze 1.0.348 může Yatse získat délku právě načítané skladby či klipu z TubeHaus, pokud ji TV zná. Čas zůstává při načítání na nule a posun je dostupný až po zahájení přehrávání. Pokud TV délku ještě nezná, server nepřebírá délku předchozí skladby či klipu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

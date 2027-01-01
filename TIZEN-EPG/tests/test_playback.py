@@ -982,7 +982,8 @@ class PlaybackTest(unittest.TestCase):
                 ("video", 1, "musicvideo", "Klip z telefonu"),
             ):
                 base = {"page": "tube", "mediaType": kind, "playing": False,
-                        "title": "", "item": None, "tubeQueueSession": "queue-42-1"}
+                        "title": "", "item": None, "tubeQueueSession": "queue-42-1",
+                        "time": 17, "duration": 180}
                 loading = {"type": item_type, "title": label, "artist": ["Interpret"],
                            "thumb": thumb, "duration": 55}
                 bridge.update_tv_state(dict(base, tubeLoadingItem=loading))
@@ -993,15 +994,28 @@ class PlaybackTest(unittest.TestCase):
                 cover = "MusicPlayer.Cover" if pid == 0 else "VideoPlayer.Cover"
                 self.assertEqual(rpc("XBMC.GetInfoLabels", labels=[title, cover]),
                                  {title: label, cover: bridge.kodi_image_uri(thumb)})
-                self.assertEqual(rpc("Player.GetProperties", playerid=pid, properties=["speed", "canseek"]),
-                                 {"speed": 0, "canseek": False})
+                def timeline():
+                    return rpc("Player.GetProperties", playerid=pid,
+                               properties=["speed", "canseek", "time", "totaltime", "percentage"])
+
+                self.assertEqual(timeline(), {"speed": 0, "canseek": False, "percentage": 0,
+                                              "time": bridge.kodi_time_obj(0), "totaltime": bridge.kodi_time_obj(55)})
+                bridge.update_tv_state(dict(base, playing=True, item=loading, time=8, duration=60))
+                self.assertEqual(timeline(), {"speed": 1, "canseek": True, "percentage": 13.33,
+                                              "time": bridge.kodi_time_obj(8), "totaltime": bridge.kodi_time_obj(60)})
                 bridge.update_tv_state(base)
+                self.assertEqual(timeline()["totaltime"], bridge.kodi_time_obj(0))
                 self.assertNotIn("thumbnail", rpc("Player.GetItem", playerid=pid)["item"])
                 self.assertEqual(rpc("XBMC.GetInfoLabels", labels=[cover]), {cover: ""})
+
+                for invalid in (True, "55", -1, float("inf")):
+                    bridge.update_tv_state(dict(base, tubeLoadingItem=dict(loading, duration=invalid)))
+                    self.assertEqual(timeline()["totaltime"], bridge.kodi_time_obj(0))
 
                 bridge.update_tv_state(dict(base, tubeLoadingItem=loading))
                 bridge.tv_state_seen = bridge.time.monotonic() - bridge.TV_STATE_TTL - 1
                 self.assertEqual(rpc("XBMC.GetInfoLabels", labels=[cover]), {cover: ""})
+                self.assertEqual(timeline()["totaltime"], bridge.kodi_time_obj(0))
             unrelated.assert_not_called()
 
     def test_kodi_now_playing_uses_the_same_artwork_for_item_and_cover(self):
