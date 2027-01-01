@@ -622,7 +622,9 @@
         try{len=nativePlayer?av.getDuration()/1000:vid.duration}catch(e){}
         try{paused=nativePlayer?av.getState()==='PAUSED':vid.paused}catch(e){}
         t=isFinite(t)?Math.max(0,t):lastTime;len=isFinite(len)?Math.max(0,len):0;
-        if(len>0){lastTime=t;lastLen=len;}
+        // With no duration, a zero clock can be a transient AVPlay sample.
+        if(t>0||len>0)lastTime=t;
+        if(len>0)lastLen=len;
         return {t:t,len:len,paused:paused}
     }
     function currentPct(){

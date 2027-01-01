@@ -118,7 +118,7 @@ test('PLAY.ER reads pause and duration independently when AVPlay getters fail', 
     state = tv.remote.getState();
     assert.equal(state.paused, true, 'an unavailable clock must not hide the player pause');
     assert.equal(state.duration, 180, 'an unavailable clock must not hide the player duration');
-    assert.equal(state.time, 30, 'retain the last valid clock reading');
+    assert.equal(state.time, 32, 'retain the latest valid clock even when duration was unavailable');
     tv.failTime(false);
     tv.setTime(0);
     assert.equal(tv.remote.getState().time, 0, 'a valid zero is a real seek');
