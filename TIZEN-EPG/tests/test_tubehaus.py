@@ -150,6 +150,35 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(bridge.tv_cmds[-1]["position"], 2)
         self.assertEqual(len(self.requests), 2)
 
+    def test_search_cache_pressure_preserves_album_and_tracks_for_tv_and_yatse(self):
+        album, = self.rpc("AudioLibrary.GetAlbums")["result"]["albums"]
+        songs = self.rpc("AudioLibrary.GetSongs", filter={"albumid": album["albumid"]})["result"]["songs"]
+        for query in ("first", "second", "third"):
+            self.payloads[f"/api/v1/search?type=video&q={query}"] = [{"id": "abcdefghiv1", "title": query}]
+        with patch.object(tubehaus, "CATALOG_CACHE_LIMIT", 3):
+            for query in ("first", "second", "third", "third"):
+                self.assertEqual(self.catalog.entries("video", "search", query=query)[0]["title"], query)
+            self.assertEqual(len(self.requests), 5, "a repeat of the latest search uses its cached result")
+            self.outage.set()
+            self.assertEqual(self.rpc("AudioLibrary.GetAlbums")["result"]["albums"][0]["albumid"], album["albumid"])
+            playlist = self.rpc("Files.GetDirectory", directory="tizen://dir/tube/music/playlist/my-music")
+            self.assertEqual([row["title"] for row in playlist["result"]["files"]], [row["title"] for row in songs])
+            self.assertEqual(len(self.requests), 5, "searches must not evict the album or its playlist")
+
+    def test_cache_keeps_recently_used_entries_in_both_pools(self):
+        for name in ("one", "two", "three"):
+            self.payloads[f"/api/p/yt/pl?id={name}"] = {"items": [{"id": "abcdefghi01", "title": name}]}
+            self.payloads[f"/api/v1/search?type=video&q={name}"] = [{"id": "abcdefghiv1", "title": name}]
+        with patch.object(tubehaus, "CATALOG_CACHE_LIMIT", 2):
+            for name in ("one", "two", "one", "three", "one", "two"):
+                self.assertEqual(self.catalog.entries("music", "playlist", name)[0]["title"], name)
+        self.assertEqual([path.rsplit("=", 1)[-1] for path, _ in self.requests], ["one", "two", "three", "two"])
+        self.requests.clear()
+        with patch.object(tubehaus, "SEARCH_CACHE_LIMIT", 2):
+            for name in ("one", "two", "one", "three", "one", "two"):
+                self.assertEqual(self.catalog.entries("video", "search", query=name)[0]["title"], name)
+        self.assertEqual([path.rsplit("=", 1)[-1] for path, _ in self.requests], ["one", "two", "three", "two"])
+
     def test_known_song_plays_from_saved_playlist_when_album_catalog_is_unavailable(self):
         album, = self.rpc("AudioLibrary.GetAlbums")["result"]["albums"]
         songs = self.rpc("AudioLibrary.GetSongs", filter={"albumid": album["albumid"]})["result"]["songs"]
@@ -916,8 +945,8 @@ class TubeHausTest(unittest.TestCase):
         songs = self.rpc("AudioLibrary.GetSongs", filter={"albumid": album["albumid"]})["result"]["songs"]
         clip_file = self.rpc("Files.GetDirectory", directory="tizen://dir/tube/video/playlist/clip-set")["result"]["files"][0]["file"]
         with self.catalog.lock:
-            self.catalog.cache = {key: (tubehaus.time.monotonic() - 61, data)
-                                  for key, (_, data) in self.catalog.cache.items()}
+            for key, (_, data) in self.catalog.cache.items():
+                self.catalog.cache[key] = (tubehaus.time.monotonic() - 61, data)
         count = len(self.requests)
         limit = threading.BoundedSemaphore(1)
         with limit, patch.object(bridge, "tube_rpc_slots", limit), \

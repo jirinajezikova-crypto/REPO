@@ -70,7 +70,13 @@ Služba EPG nemá v Compose závislost na TubeHaus. Start, kanály IPTV, knihovn
 
 <!-- coderabbit-ai-generated-section:v1:d73c160cb6173733e9dd58c136960f85237b4124d946c0bd9b6e70eb0f68321c -->
 
-Pokud jsou všechna spojení obsazená, další požadavek čeká na volný slot nejvýše 5 s. Při vytížení lze z úplné uložené knihovny procházet také skladby a interprety. Pokud některý potřebný seznam chybí, server místo neúplné knihovny vrátí chybu katalogu.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:d5c7a2ac6b4222141c10afd00b06afbe3787e0b473bb3262d804076fdaa4ed3a -->
+
+Pokud jsou všechna spojení obsazená, další požadavek čeká na volný slot nejvýše 5 s. Při vytížení lze z úplné uložené knihovny procházet také skladby a interprety. Pokud některý potřebný seznam chybí, server místo neúplné knihovny vrátí chybu katalogu. Výsledky hledání mají vlastní limit uvnitř celkové kapacity mezipaměti. Vyhledávání nevytlačuje uložená alba ani seznamy.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 --> Čtení těla odpovědi má lhůtu 10 s, kontrolovanou mezi jednotlivými čteními; při překročení se použije platná mezipaměť nebo vrátí chyba katalogu.
 

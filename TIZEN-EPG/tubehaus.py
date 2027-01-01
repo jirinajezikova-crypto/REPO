@@ -9,6 +9,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zlib
+from collections import OrderedDict
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 
 PLAYLIST_ID = re.compile(r"[\w-]{1,128}", re.ASCII)
@@ -21,6 +22,9 @@ RETRY_DELAY = 15
 CATALOG_SLOT_TIMEOUT = 5
 CATALOG_BODY_TIMEOUT = 10
 CATALOG_MAX_BYTES = 4_000_000
+CATALOG_CACHE_LIMIT = 256
+SEARCH_CACHE_LIMIT = 32
+SEARCH_PATHS = ("/api/p/yt/music/search", "/api/v1/search")
 
 
 def media_id(*parts):
@@ -78,7 +82,8 @@ class Catalog:
     def __init__(self, base="", auth_file=""):
         self.base = base.rstrip("/")
         self.auth_file = auth_file
-        self.cache = {}
+        self.cache = OrderedDict()
+        self.search_cache = OrderedDict()
         self.songs = {}
         self.inflight = {}
         self.lock = threading.Lock()
@@ -112,14 +117,16 @@ class Catalog:
     def fetch(self, path, *, cached_only=False, **params):
         now = time.monotonic()
         endpoint = path + ("?" + urllib.parse.urlencode(params) if params else "")
+        cache = self.search_cache if path in SEARCH_PATHS else self.cache
         with self.lock:
-            pair = self.cache.get(endpoint)
-            if cached_only:
-                return self._stale(pair, now)
+            pair = cache.get(endpoint)
+            if cached_only or now < self.retry_after:
+                result = self._stale(pair, now)
+                cache.move_to_end(endpoint)
+                return result
             if pair and now - pair[0] < 60:
+                cache.move_to_end(endpoint)
                 return pair[1]
-            if now < self.retry_after:
-                return self._stale(pair, now)
             pending = self.inflight.get(endpoint)
             leader = pending is None
             if leader:
@@ -169,7 +176,7 @@ class Catalog:
             result = json.loads(raw)
             if not isinstance(result, (dict, list)) or (isinstance(result, dict) and result.get("error")):
                 raise ValueError("Invalid TubeHaus response")
-            if endpoint.partition("?")[0] in ("/api/p/yt/music/search", "/api/v1/search") and search_rows(result) is None:
+            if endpoint.partition("?")[0] in SEARCH_PATHS and search_rows(result) is None:
                 raise ValueError("Invalid TubeHaus search response")
         except (OSError, ValueError, KeyError, TypeError) as exc:
             if isinstance(exc, urllib.error.HTTPError):
@@ -177,11 +184,25 @@ class Catalog:
             elif isinstance(exc, (FileNotFoundError, PermissionError, ValueError, KeyError, TypeError)):
                 self._delay_retry()
             return self._stale(pair, time.monotonic())
-        with self.lock:
-            if len(self.cache) >= 256 and endpoint not in self.cache:
-                self.cache.pop(next(iter(self.cache)))
-            self.cache[endpoint] = (time.monotonic(), result)
+        self._remember(endpoint, result)
         return result
+
+    def _remember(self, endpoint, result):
+        search = endpoint.partition("?")[0] in SEARCH_PATHS
+        cache = self.search_cache if search else self.cache
+        with self.lock:
+            if endpoint not in cache:
+                if search and len(cache) >= SEARCH_CACHE_LIMIT:
+                    cache.popitem(last=False)
+                elif len(self.cache) + len(self.search_cache) >= CATALOG_CACHE_LIMIT:
+                    if self.search_cache:
+                        self.search_cache.popitem(last=False)
+                    elif search:
+                        return
+                    else:
+                        self.cache.popitem(last=False)
+            cache[endpoint] = (time.monotonic(), result)
+            cache.move_to_end(endpoint)
 
     def _delay_retry(self):
         with self.lock:
