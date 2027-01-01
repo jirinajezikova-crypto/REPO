@@ -364,9 +364,9 @@
         var row = rowAt(pointer), artist = row && row.artist, meta = [];
         if (!row) return closeDetail();
         var media = row.filetype !== 'directory' &&
-            /^tizen:\/\/tube\/(?:music|video)\/(?:playlist\/[\w-]{1,128}|likes|recent|feed|trending|search)\/play\/([A-Za-z0-9_-]{11})(?:\/[0-9]{1,6})?(?:\?[^#]*)?$/.exec(row.file);
+            /^tizen:\/\/tube\/(?:music|video)\/(?:(?:playlist|mix)\/[\w-]{1,128}|likes|recent|feed|trending|search)\/play\/([A-Za-z0-9_-]{11})(?:\/[0-9]{1,6})?(?:\?[^#]*)?$/.exec(row.file);
         put('detailArtLabel', row.filetype === 'directory' ? 'SLOŽKA' : kind === 'video' ? 'VIDEO' : 'HUDBA');
-        paintArtwork('detailArtImage', media && media[1]);
+        paintArtwork('detailArtImage', row.filetype === 'directory' ? row.coverId : media && media[1]);
         if (Array.isArray(artist)) artist = artist.filter(Boolean).join(' / ');
         if (typeof artist === 'string' && artist) meta.push(artist);
         if (row.filetype !== 'directory' && row.duration > 0) meta.push(clock(row.duration));

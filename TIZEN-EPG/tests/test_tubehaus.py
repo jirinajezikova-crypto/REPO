@@ -396,7 +396,7 @@ class TubeHausTest(unittest.TestCase):
     def test_music_discovery_lists_generated_mixes_lazily_and_plays_them_as_audio(self):
         topic = "/api/p/yt/topic?key=music&hl=cs&region=CZ"
         self.payloads[topic] = {"shelves": [
-            {"items": [{"playlistId": "VLRDsample", "title": "Mix z TubeHaus"},
+            {"items": [{"playlistId": "VLRDsample", "title": "Mix z TubeHaus", "videoId": "abcdefghi01"},
                        {"playlistId": "RDsample", "title": "Druhý výskyt"},
                        {"videoId": "abcdefghi01"}, {"playlistId": "../other"}]},
         ]}
@@ -414,6 +414,10 @@ class TubeHausTest(unittest.TestCase):
         discover = root + "music/discover"
         mix, = self.rpc("Files.GetDirectory", directory=discover, tizenCompact=True)["result"]["files"]
         self.assertEqual((mix["label"], mix["file"]), ("Mix z TubeHaus", root + "music/mix/RDsample"))
+        self.assertEqual(mix["coverId"], "abcdefghi01")
+        full, = self.rpc("Files.GetDirectory", directory=discover)["result"]["files"]
+        self.assertEqual(full["art"]["thumb"], bridge.kodi_image_uri(tubehaus.uri("abcdefghi01")))
+        self.assertNotIn("coverId", full)
         self.assertEqual(self.requests[-1], (topic, True))
         rows = self.rpc("Files.GetDirectory", directory=mix["file"])["result"]["files"]
         self.assertEqual([row["label"] for row in rows], ["Jedna", "Druhá"])
@@ -444,11 +448,15 @@ class TubeHausTest(unittest.TestCase):
         albums = self.rpc("AudioLibrary.GetAlbums")["result"]["albums"]
         root = self.rpc("Files.GetDirectory", directory=music)["result"]["files"]
         self.assertIn(music + "/recommended", [row["file"] for row in root])
+        compact = self.rpc("Files.GetDirectory", directory=music, tizenCompact=True)["result"]["files"]
+        saved = next(row for row in compact if row["file"].endswith("/my-music"))
+        self.assertEqual(saved["coverId"], recent)
         self.assertEqual(self.requests, [("/api/p/yt/lib", True)])
         for seed, title in ((recent, "Naposledy"), (liked, "Líbí")):
             folder, = self.rpc("Files.GetDirectory", directory=music + "/recommended")["result"]["files"]
             self.assertEqual(folder["label"], "Mix podle: " + title)
             self.assertEqual(folder["file"], music + "/mix/RDAMVM" + seed)
+            self.assertEqual(folder["thumbnail"], bridge.kodi_image_uri(tubehaus.uri(seed)))
             track, = self.rpc("Files.GetDirectory", directory=folder["file"])["result"]["files"]
             self.assertEqual(track["title"], "Tip")
             self.assertEqual(self.requests[-1][0], f"/api/p/yt/music/mix?list=RDAMVM{seed}&v={seed}&hl=cs&region=CZ")

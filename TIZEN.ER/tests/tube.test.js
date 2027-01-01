@@ -1056,6 +1056,24 @@ test('TubeHaus loads only the requested detail artwork and keeps a local fallbac
     assert.equal(tv.nodes.get('detailArtLabel').textContent, 'VIDEO');
 });
 
+test('TubeHaus loads folder and generated mix artwork on detail without trusting image URLs', () => {
+    const tv = screen();
+    tv.respond({result: {files: [
+        {label: 'Mix', filetype: 'directory', file: 'tizen://dir/tube/music/mix/RDexample', coverId: 'abcdefghi01'},
+        {label: 'Skladba', filetype: 'file', file: 'tizen://tube/music/mix/RDexample/play/abcdefghi02'},
+        {label: 'Neznámý obal', filetype: 'directory', file: 'tizen://dir/tube/music/playlist/other',
+            coverId: 'https://images.invalid/picture.png'},
+    ]}});
+    assert.equal(tv.nodes.has('detailArtImage'), false);
+    tv.press(457);
+    const slot = tv.nodes.get('detailArtImage');
+    assert.equal(slot.children[0].src, 'https://i.ytimg.com/vi/abcdefghi01/mqdefault.jpg');
+    tv.press(40);
+    assert.equal(slot.children[0].src, 'https://i.ytimg.com/vi/abcdefghi02/mqdefault.jpg');
+    tv.press(40);
+    assert.equal(slot.children.length, 0);
+});
+
 test('Stop cancels a pending TubeHaus item even when its detail is open', () => {
     for (const origin of ['yatse', 'remote']) {
         const tv = screen();

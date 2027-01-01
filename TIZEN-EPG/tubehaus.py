@@ -557,9 +557,10 @@ class Catalog:
                     continue
                 pid = text(entry.get("playlistId"), 130).removeprefix("VL")
                 if PLAYLIST_ID.fullmatch(pid):
-                    mixes.setdefault(pid, text(entry.get("title")) or "Hudební mix")
-        return [{"file": path_for("music", "mix", pid), "filetype": "directory", "label": title, "type": "unknown"}
-                for pid, title in mixes.items()]
+                    cover = text(entry.get("videoId"))
+                    title = text(entry.get("title")) or "Hudební mix"
+                    mixes.setdefault(pid, (title, cover if MEDIA_ID.fullmatch(cover) else ""))
+        return [mix_folder(pid, title, cover) for pid, (title, cover) in mixes.items()]
 
     def recommended_music(self, *, cached_only=False):
         data = self.fetch("/api/p/yt/mstate", cached_only=cached_only)
@@ -570,8 +571,7 @@ class Catalog:
             if rows:
                 seed = rows[0]
                 title = "Mix podle: " + seed["title"] if seed["title"] != seed["id"] else "Mix podle posledního poslechu"
-                return [{"file": path_for("music", "mix", "RDAMVM" + seed["id"]), "filetype": "directory",
-                         "label": title, "type": "unknown"}]
+                return [mix_folder("RDAMVM" + seed["id"], title, seed["id"])]
         return []
 
     def hides_repeats(self, kind, source):
@@ -719,6 +719,23 @@ def path_for(kind, source, pid=None, mid=None, occurrence=0, query=""):
     return PLAY_ROOT + path + "/play/" + mid + (f"/{occurrence}" if occurrence else "") + suffix
 
 
+def mix_folder(pid, title, cover):
+    row = {"file": path_for("music", "mix", pid), "filetype": "directory", "label": title, "type": "unknown"}
+    return dict(row, coverId=cover) if cover else row
+
+
+def folder_art(folders, image, compact):
+    if compact:
+        return folders
+    for row in folders:
+        cover_id = row.pop("coverId", "")
+        if cover_id:
+            cover = image(uri(cover_id))
+            if cover:
+                row.update(thumbnail=cover, art={"thumb": cover})
+    return folders
+
+
 def source_queue(kind, source, pid, query, rows, index, capture_queue):
     start = (index // MAX_QUEUE) * MAX_QUEUE
     cmd = {"action": "tube_play", "kind": kind, "position": index - start,
@@ -821,9 +838,9 @@ def play_folder(path, *, cached_only=False):
 def directory(path, image, *, compact=False, cached_only=False):
     base, query = split_path(path)
     if catalog.enabled and base.rstrip("/") == ROOT + "/music/discover" and not query:
-        return catalog.discover_music(cached_only=cached_only)
+        return folder_art(catalog.discover_music(cached_only=cached_only), image, compact)
     if catalog.enabled and base.rstrip("/") == ROOT + "/music/recommended" and not query:
-        return catalog.recommended_music(cached_only=cached_only)
+        return folder_art(catalog.recommended_music(cached_only=cached_only), image, compact)
     match = directory_parts(base)
     if not catalog.enabled or not match:
         return []
@@ -836,6 +853,8 @@ def directory(path, image, *, compact=False, cached_only=False):
                     "type": "unknown"} for source, title in extras]
         for album in catalog.playlists(kind, cached_only=cached_only):
             folder = {"label": album["title"]} if compact else album_object(album, image)
+            if compact and MEDIA_ID.fullmatch(album["first"]):
+                folder["coverId"] = album["first"]
             folders.append(dict(folder, file=path_for(kind, "playlist", album["id"]), filetype="directory"))
         return folders
     if not valid_collection(kind, source, pid, query):
