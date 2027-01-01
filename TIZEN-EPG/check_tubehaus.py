@@ -2,12 +2,66 @@
 """Check TubeHaus catalog access through TIZEN-EPG without requesting playback."""
 import argparse
 import json
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import Counter
 
 
-def check(base):
+CATALOG_PAGE_SIZE = 500
+CATALOG_AUDIT_LIMIT = 100000
+MEDIA_FILE = re.compile(r"/play/([A-Za-z0-9_-]{11})(?:/\d+)?$")
+
+
+def catalog_scan(rpc):
+    """Read each page once. Never loop if a server ignores the requested limits."""
+    result = {}
+    for kind, method, id_field in (("albums", "AudioLibrary.GetAlbums", "albumid"),
+                                   ("songs", "AudioLibrary.GetSongs", "songid")):
+        ids, titles = Counter(), Counter()
+        recordings = {}
+        start, actual_total, title_ids, total_changed = 0, None, 0, False
+        while True:
+            page, error = rpc(method, limits={"start": start, "end": start + CATALOG_PAGE_SIZE})
+            if error is not None:
+                raise ValueError("music list error")
+            limits, rows = page["limits"], page[kind]
+            total, end = limits["total"], limits["end"]
+            if (not isinstance(rows, list) or type(total) is not int or type(end) is not int or
+                    total > CATALOG_AUDIT_LIMIT or not 0 <= start <= end <= total or
+                    limits["start"] != start or end - start != len(rows) or (start == end < total)):
+                raise ValueError("invalid music limits")
+            total_changed |= actual_total is not None and total != actual_total
+            actual_total = total
+            for row in rows:
+                item_id = row[id_field]
+                if type(item_id) is not int or item_id <= 0:
+                    raise ValueError("invalid music id")
+                ids[item_id] += 1
+                if kind == "albums":
+                    titles[row["title"].strip().casefold()] += 1
+                    continue
+                match = MEDIA_FILE.search(urllib.parse.urlsplit(row["file"]).path)
+                if match:
+                    recording = match[1]
+                    recordings.setdefault(recording, set()).add(row["albumid"])
+                    title_ids += row["title"] == recording
+            if end == total:
+                break
+            start = end
+        report = {"rows": sum(ids.values()), "uniqueIds": len(ids),
+                  "duplicateIds": sum(count - 1 for count in ids.values()), "pageTotalsChanged": total_changed}
+        if kind == "albums":
+            report["repeatedAlbumNames"] = sum(count - 1 for count in titles.values())
+        else:
+            report["titlesStillIds"] = title_ids
+            report["recordingsInMultipleAlbums"] = sum(len(albums) > 1 for albums in recordings.values())
+        result[kind] = (ids, report)
+    return result
+
+
+def check(base, *, audit=False):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def request(path, payload=None):
@@ -51,18 +105,34 @@ def check(base):
             return dict(report, state="unavailable", failed=kind, errorCode=code), 1
         report[kind] = (page or {}).get("limits", {}).get("total", 0)
     ok = report["musicSource"] and report["songs"] > 0
-    return dict(report, state="ready" if ok else "incomplete"), 0 if ok else 1
+    state = "ready" if ok else "incomplete"
+    if audit and ok:
+        before, after = catalog_scan(rpc), catalog_scan(rpc)
+        report["identityAudit"] = {}
+        for kind in ("albums", "songs"):
+            first_ids, first = before[kind]
+            last_ids, last = after[kind]
+            report["identityAudit"][kind] = dict(last, sameIds=first_ids == last_ids,
+                                                 duplicateIdsFirstPass=first["duplicateIds"])
+            if first["duplicateIds"] or last["duplicateIds"]:
+                state = "duplicate_ids"
+            elif state != "duplicate_ids" and (first_ids != last_ids or
+                                               first["pageTotalsChanged"] or last["pageTotalsChanged"]):
+                state = "catalog_changed"
+    return dict(report, state=state), 0 if state == "ready" else 1
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("url", nargs="?", default="http://127.0.0.1:58082", help="TIZEN-EPG base URL")
-    base = parser.parse_args().url.rstrip("/")
+    parser.add_argument("--audit", action="store_true", help="compare IDs across two full music catalog scans")
+    args = parser.parse_args()
+    base = args.url.rstrip("/")
     try:
         url = urllib.parse.urlsplit(base)
         if url.scheme not in ("http", "https") or not url.hostname or url.username is not None or url.path or url.query or url.fragment:
             parser.error("use the EPG base URL without credentials, paths or query parameters")
-        report, code = check(base)
+        report, code = check(base, audit=args.audit)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         report, code = {"state": "epg_unreachable_or_invalid_response"}, 2
     print(json.dumps(report, ensure_ascii=False))

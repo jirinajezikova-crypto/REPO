@@ -99,7 +99,22 @@ python3 check_tubehaus.py http://192.168.200.100:58082
 
 <!-- coderabbit-ai-generated-section:v1:961659801f4b81891787ad7df9db54fe85d6e632e1bcb42a2915c829f4141fe6 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:797612585e12c7eb68a4febfa1a9bc7957b5b7c499eeecff6b3e0ccb31a5ee70 -->
+
 Zadejte adresu EPG. Kontrola vrací dostupnost zdrojů hudby a videa v Souborech a počet alb, skladeb a interpretů v celé hudební knihovně nebo důvod chyby. Nepřehrává obsah ani nevypisuje názvy skladeb a přihlašovací údaje. Sama volá hudební JSON-RPC metody, a proto se objeví v diagnostice posledních požadavků.
+
+Pokud po obnovení v Yatse přibývají kopie, spusťte kontrolu s volbou `--audit`:
+
+```sh
+python3 check_tubehaus.py http://192.168.200.100:58082 --audit
+```
+
+`identityAudit` porovná dva úplné průchody. `duplicateIds` počítá opakované identifikátory v odpovědích EPG. `sameIds` znamená, že v obou průchodech přišla stejná sada ID se stejným počtem výskytů. `repeatedAlbumNames` a `recordingsInMultipleAlbums` mohou být běžné: dva různé playlisty mohou mít stejný název a stejná skladba může patřit do obou. `titlesStillIds` ukáže počet skladeb, jejichž název se stále shoduje s ID videa. Výpis uvádí pouze souhrny.
+
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

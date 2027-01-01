@@ -380,6 +380,30 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(self.catalog.music_health(), {"state": "empty", "albums": 0})
         self.assertEqual(self.requests, [("/api/p/yt/lib", True), ("/api/p/yt/mstate", True)])
 
+    def test_operator_audit_separates_identical_ids_from_a_song_in_two_albums(self):
+        self.payloads["/api/p/yt/lib"]["playlists"]["other"] = {"title": "Hudba", "music": True}
+        self.payloads["/api/p/yt/pl?id=other"] = {"items": ["abcdefghi01", "abcdefghi04"]}
+        script = Path(bridge.__file__).with_name("check_tubehaus.py")
+        with bridge.Server(("127.0.0.1", 0), bridge.Handler) as server:
+            runner = threading.Thread(target=server.serve_forever, daemon=True)
+            runner.start()
+            cmd = [sys.executable, str(script), f"http://127.0.0.1:{server.server_port}", "--audit"]
+            try:
+                run = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                report = json.loads(run.stdout)["identityAudit"]
+                self.assertEqual(report["albums"]["repeatedAlbumNames"], 1)
+                self.assertEqual(report["songs"]["recordingsInMultipleAlbums"], 1)
+                self.assertEqual(report["songs"]["titlesStillIds"], 1)
+                self.assertEqual(report["songs"]["rows"], 5)
+                self.assertEqual(report["songs"]["duplicateIds"], 0)
+                self.assertTrue(report["songs"]["sameIds"])
+                self.assertTrue(report["albums"]["sameIds"])
+                self.assertNotIn("abcdefghi04", run.stdout)
+            finally:
+                server.shutdown()
+                runner.join(2)
+
     def test_operator_check_reports_music_even_if_the_first_album_is_empty(self):
         self.payloads["/api/p/yt/lib"]["playlists"]["empty"] = {"title": "First", "music": True, "updated": 1}
         self.payloads["/api/p/yt/pl?id=empty"] = {"items": []}
