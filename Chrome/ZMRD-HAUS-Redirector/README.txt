@@ -69,3 +69,8 @@ TIZEN-EPG. Pokud odpovídá pouze server, spusť TIZEN.ER v televizi.
 otevřené video nebo skladbu jednorázově, bez změny automatického cíle.
 Pokud je z prohlížeče dostupná aktuální pozice videa, převezme ji
 odeslaný odkaz nebo příkaz.
+
+1.4.5: Pravým tlačítkem na odkaz YouTube nebo TubeHaus lze zvolit
+„Poslat odkaz do Kodi“ nebo „Poslat odkaz na Samsung“. Fungují i běžné
+odkazy přesměrovávané přes vyhledávání Google. Po úspěchu zůstane
+stránka s výsledky otevřená; při chybě se zobrazí zpráva v novém panelu.

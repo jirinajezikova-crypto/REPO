@@ -24,7 +24,7 @@ function workerFixture() {
     const alarms = new Map();
     class Clock extends Date { static now() { return now; } }
     const context = vm.createContext({
-        URL, AbortSignal, TextEncoder, btoa, crypto, console, Date: Clock,
+        URL, URLSearchParams, AbortSignal, TextEncoder, btoa, crypto, console, Date: Clock,
         fetch: async (url, options) => {
             if (url.endsWith('/health') && healthResult !== undefined) {
                 return {ok: healthResult !== null, json: async () => healthResult};
@@ -56,11 +56,15 @@ function workerFixture() {
                 clear: async name => alarms.delete(name),
                 onAlarm: {addListener(fn) { captured.alarmListener = fn; }}
             },
-            contextMenus: {onClicked: {addListener() {}}},
+            contextMenus: {
+                removeAll: fn => fn(), create: menu => (captured.menus ||= []).push(menu),
+                onClicked: {addListener(fn) { captured.menuClicked = fn; }}
+            },
             runtime: {getURL: file => extension+file, ...Object.fromEntries(['onInstalled', 'onStartup', 'onMessage'].map(k => [k, {addListener(fn) { captured[k] = fn; }}]))},
             tabs: {
                 onRemoved: {addListener() {}},
                 get: async () => ({url: tabUrl, active: true}),
+                create: async data => { captured.newTab = data.url; },
                 update: async (tabId, data) => { tabUrl = data.url; Object.assign(captured, {tabId, ...data}); }
             },
             webNavigation: {
@@ -390,4 +394,36 @@ test('manual send uses the current playback position without switching automatic
     assert.match((await tv.message(stale,popup)).error,/nahrazeno/);
     assert.match((await tv.message({...stale,url},{url:'https://www.youtube.com/'})).error,/jen z nabídky/);
     assert.equal(tv.deliveries.length,2,'stale tab or non-popup requests never play media');
+});
+
+
+test('context menu sends Google video links without opening them and rejects non-media destinations', async () => {
+    const tv = workerFixture();
+    tv.captured.onInstalled();
+    await flushWorker();
+    assert.ok(tv.captured.menus.some(item => item.id === 'send-link-kodi'));
+    assert.ok(tv.captured.menus.some(item => item.id === 'send-link-tv'));
+    const popup = {url:tv.extension+'popup.html'};
+    for (const [mode, endpoint] of [['kodi','http://kodi.invalid:8080'],['tv','http://epg.invalid:58082']]) {
+        await tv.message({type:'deviceSettings',mode,endpoint},popup);
+    }
+    await tv.message({type:'deviceSettings',mode:'browser'},popup);
+    tv.captured.menuClicked({menuItemId:'send-link-kodi',linkUrl:
+        'https://www.google.cz/url?q=https%3A%2F%2Fyoutu.be%2Fabcdefghijk%3Ft%3D15s'});
+    await flushWorker();
+    assert.equal(tv.deliveries[0].payload.params.item.file,'https://yt.south-fork.uk/watch?t=15s&v=abcdefghijk');
+    assert.equal(tv.captured.newTab,undefined,'successful link send keeps the results page open');
+
+    tv.captured.menuClicked({menuItemId:'send-link-tv',linkUrl:'https://music.youtube.com/watch?v=abcdefghijk'});
+    await flushWorker();
+    assert.equal(tv.deliveries[1].payload.params.item.file,'tizen://share/tube/music/abcdefghijk');
+
+    tv.captured.menuClicked({menuItemId:'send-link-tv',
+        linkUrl:'https://www.google.cz/url?q=https%3A%2F%2Fexample.invalid%2Fabcdefghijk'});
+    await flushWorker();
+    assert.equal(tv.deliveries.length,2);
+    const feedback = new URL(tv.captured.newTab);
+    assert.equal(feedback.pathname,'/device-send.html');
+    assert.match(feedback.searchParams.get('notice'),/nevede na podporované/);
+    assert.equal((await tv.message({type:'state'})).device.mode,'browser');
 });

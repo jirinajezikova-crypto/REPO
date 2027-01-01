@@ -9,6 +9,14 @@ function deviceEndpoint(value) {
     return {endpoint: u.origin + '/jsonrpc', permission: u.protocol + '//' + u.hostname + '/*'};
 }
 
+function searchResultLink(raw) {
+    const url = new URL(raw);
+    if (url.protocol === 'https:' && /^www\.google\.(com|cz|sk)$/.test(url.hostname) && url.pathname === '/url') {
+        return url.searchParams.get('url') || url.searchParams.get('q') || '';
+    }
+    return raw;
+}
+
 function deviceMedia(raw, mode, options = {}) {
     try {
         const source = new URL(raw);

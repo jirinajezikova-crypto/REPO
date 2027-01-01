@@ -71,7 +71,23 @@ function boot(){
   return sync(true);
  });
 }
-chrome.runtime.onInstalled.addListener(()=>{chrome.contextMenus.removeAll(()=>{chrome.contextMenus.create({id:'original',title:'ZMRD|HAUS – otevřít originál na YouTube',contexts:['link','page']});});boot().catch(console.error);});chrome.runtime.onStartup.addListener(()=>boot().catch(console.error));chrome.alarms.onAlarm.addListener(alarm=>{
+const sendMenuModes={'send-link-kodi':'kodi','send-link-tv':'tv'};
+const linkPatterns=[
+ '*://*.youtube.com/*','*://youtu.be/*','*://www.youtube-nocookie.com/*',
+ ...destinations.map(base=>{const url=new URL(base);return url.protocol+'//'+url.hostname+'/*';}),
+ ...['com','cz','sk'].map(domain=>'https://www.google.'+domain+'/url*')
+];
+chrome.runtime.onInstalled.addListener(()=>{
+ chrome.contextMenus.removeAll(()=>{
+  chrome.contextMenus.create({id:'original',title:'ZMRD|HAUS – otevřít originál na YouTube',contexts:['link','page']});
+  for(const [id,mode] of Object.entries(sendMenuModes)){
+   chrome.contextMenus.create({id,title:mode==='kodi'?'Poslat odkaz do Kodi':'Poslat odkaz na Samsung',
+    contexts:['link'],targetUrlPatterns:linkPatterns});
+  }
+ });
+ boot().catch(console.error);
+});
+chrome.runtime.onStartup.addListener(()=>boot().catch(console.error));chrome.alarms.onAlarm.addListener(alarm=>{
  if(alarm.name==='health')refresh(true).catch(console.error);
  if(alarm.name===resumeAlarm)serial(async()=>{
   const state=await readState();
@@ -79,7 +95,18 @@ chrome.runtime.onInstalled.addListener(()=>{chrome.contextMenus.removeAll(()=>{c
   if(state.until>0&&state.until<=Date.now())await sync(false);
  }).catch(console.error);
 });
-chrome.contextMenus.onClicked.addListener((i)=>{if(i.menuItemId==='original'){const u=convert(i.linkUrl||i.pageUrl,true);if(u)chrome.tabs.create({url:u});}});
+chrome.contextMenus.onClicked.addListener(info=>{
+ if(info.menuItemId==='original'){
+  const url=convert(info.linkUrl||info.pageUrl,true);
+  if(url)chrome.tabs.create({url}).catch(console.error);
+  return;
+ }
+ if(!Object.hasOwn(sendMenuModes,info.menuItemId)||!info.linkUrl)return;
+ sendContextLink(sendMenuModes[info.menuItemId],info.linkUrl).catch(error=>{
+  const query=new URLSearchParams({notice:'Odeslání se nepodařilo: '+error.message});
+  chrome.tabs.create({url:devicePage()+'?'+query}).catch(console.error);
+ });
+});
 chrome.runtime.onMessage.addListener((m,s,reply)=>{(async()=>{if(m.type==='state')return readState();if(m.type==='deviceSettings')return saveDevice(m,s);if(m.type==='deviceProbe')return probeDevice(m,s);if(m.type==='deviceDispatch')return dispatchDevice(m,s);if(m.type==='deviceSendNow')return sendDeviceNow(m,s);if(m.type==='probe')return refresh(true);if(m.type==='mode')return setMode(m.until);if(m.type==='fallback')return serial(async()=>{await chrome.storage.local.set({fallback:!!m.value});return sync(true);});if(m.type==='tab'){const tabId=m.tabId??s.tab?.id;if(!Number.isInteger(tabId)||tabId<0)throw Error('Chybí panel');const id=100000+tabId;const old=await D.getSessionRules();const active=old.some(r=>r.id===id);if(!m.read)await D.updateSessionRules({removeRuleIds:[id],addRules:active?[]:[{id,priority:20,action:{type:'allow'},condition:{tabIds:[tabId],resourceTypes:['main_frame'],requestDomains:hosts}}]});return {bypass:m.read?active:!active};}if(m.type==='spa'){const tabId=s.tab?.id;if(!Number.isInteger(tabId))return;const state=await readState();const bypass=(await D.getSessionRules()).some(r=>r.id===100000+tabId);const current=await chrome.tabs.get(tabId);if(state.enabled&&state.device.mode==='browser'&&!bypass&&current.url===m.url&&!new URL(m.url).searchParams.has('yt')){const u=convert(m.url,false,0,state.destination);if(u&&u!==m.url)await chrome.tabs.update(tabId,{url:u});}return {};}})().then(reply,e=>reply({error:String(e)}));return true;});
 chrome.tabs.onRemoved.addListener(id=>D.updateSessionRules({removeRuleIds:[100000+id]}).catch(console.error));
 function saveDevice(message,sender){
@@ -164,6 +191,15 @@ async function dispatchDevice(message,sender){
    state.device.mode===pending.mode&&state.device.endpoint===pending.endpoint);
   return {message:result,fallbackLink};
  }catch(error){return {message:'Odeslání se nepodařilo: '+error.message,fallbackLink};}
+}
+
+async function sendContextLink(mode,raw){
+ const state=await readState();
+ const endpoint=state.deviceProfiles[mode];
+ if(!endpoint)throw Error('Nejdřív ulož adresu zařízení v nabídce doplňku.');
+ const file=deviceMedia(searchResultLink(raw),mode,{manual:true});
+ if(!file)throw Error('Odkaz nevede na podporované video, skladbu nebo playlist.');
+ await queueDeviceSend({mode,endpoint},file,current=>current.deviceProfiles[mode]===endpoint);
 }
 
 async function sendDeviceNow(message,sender){
