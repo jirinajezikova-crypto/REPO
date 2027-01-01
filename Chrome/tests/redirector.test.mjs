@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
 
-const source = name => readFileSync(new URL('../ZMRD-HAUS-Redirector/' + name, import.meta.url), 'utf8');
+const bundle = process.env.REDIRECTOR_BUNDLE_DIR;
+const source = name => readFileSync(bundle ? resolve(bundle, name)
+    : new URL('../ZMRD-HAUS-Redirector/' + name, import.meta.url), 'utf8');
 
 function workerFixture({regexSupported = () => true} = {}) {
     const domain = 'https://yt.south-fork.uk';
