@@ -1812,6 +1812,27 @@ test('a burst of Android track steps resolves only the final item without wrappi
     assert.equal(tv.remote.getState().paused, true);
 });
 
+test('Android next and seek start an already cached track once at the requested position', () => {
+    const tv = screen();
+    const send = (seq, cmds) => {
+        tv.flush(80);
+        tv.respond({seq, cmds: cmds.map(cmd => ({cmd}))}, tv.requests.findLast(r => r.x.url.includes('/cast/wait?')));
+    };
+    send(1, [{type: 'music', queue: items.map(row => row.id), index: 1}]);
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 180});
+    send(2, [{type: 'previous'}]);
+    tv.respond({adaptiveFormats: [alternateAudio], lengthSeconds: 100});
+    const openedBefore = tv.played.length;
+    send(3, [{type: 'next'}, {type: 'seek', to: 30}, {type: 'pause'}]);
+    tv.flush(250);
+    assert.equal(tv.played.length, openedBefore + 1);
+    assert.ok(tv.played.at(-1).endsWith(audio.url + '/audio.ts?start=30'));
+    assert.equal(tv.remote.getState().paused, true);
+    send(4, [{type: 'previous'}, {type: 'stop'}]);
+    assert.equal(tv.played.length, openedBefore + 1, 'Stop prevents opening the preceding cached track');
+    assert.equal(tv.remote.getState().playing, false);
+});
+
 test('Yatse and the Samsung remote keep pause through track changes and a queue block', () => {
     const tv = screen();
     const cmd = {action: 'tube_play', kind: 'video', queueId: 'q1', queueStart: 0, queueSize: 3,

@@ -1094,9 +1094,16 @@
 
     function castType(event) { return event && event.cmd && event.cmd.type; }
 
+    function castStartAfterSeek(start, cmd) {
+        var relative = cmd.to == null, value = Number(relative ? cmd.d : cmd.to);
+        return isFinite(value) ? Math.max(0, (relative ? start : 0) + value) : start;
+    }
+
+    function castStartSeconds(start) { return Math.min(604799, Math.floor(start)); }
+
     function applyCastBatch(events) {
         if (settings) return;
-        var i, selection, type, next, cmd;
+        var i, selection, type, next;
         // A new selection replaces the player, so only controls after the final selection apply to it.
         for (i = events.length - 1; i >= 0; i--) {
             selection = castSelection(events[i] && events[i].cmd);
@@ -1112,28 +1119,34 @@
                     } else if (type === 'pause' || type === 'resume' || type === 'toggle') {
                         selection.paused = type === 'pause' || (type === 'toggle' && !selection.paused);
                     } else if (type === 'seek') {
-                        cmd = events[i].cmd;
-                        var relative = cmd.to == null, value = Number(relative ? cmd.d : cmd.to);
-                        if (isFinite(value)) selection.start = Math.max(0, (relative ? selection.start : 0) + value);
+                        selection.start = castStartAfterSeek(selection.start, events[i].cmd);
                     }
                 }
-                selection.start = Math.min(604799, Math.floor(selection.start));
+                selection.start = castStartSeconds(selection.start);
                 return playCommand(selection, true);
             }
         }
+        if (castPlaying && events.some(function (event) { return castType(event) === 'stop'; })) return stop('');
         for (i++; i < events.length; i++) {
             if (!castPlaying) return;
             type = castType(events[i]);
             if (isCastStep(type)) {
-                var target = position, moved = false;
-                do {
-                    next = castStep(target, queue.length, type);
-                    moved = moved || next !== target;
-                    target = next;
-                    type = castType(events[++i]);
-                } while (isCastStep(type));
-                i--;
-                if (moved) begin(target, 0, wantPause);
+                var target = castStep(position, queue.length, type), start = 0, pause = wantPause, j;
+                if (target === position) continue;
+                for (j = i + 1; j < events.length; j++) {
+                    type = castType(events[j]);
+                    if (isCastStep(type)) {
+                        next = castStep(target, queue.length, type);
+                        if (next !== target) start = 0;
+                        target = next;
+                    } else if (type === 'seek') {
+                        start = castStartAfterSeek(start, events[j].cmd);
+                    } else if (type === 'pause' || type === 'resume' || type === 'toggle') {
+                        pause = type === 'pause' || (type === 'toggle' && !pause);
+                    } else break;
+                }
+                begin(target, castStartSeconds(start), pause);
+                i = j - 1;
             } else if (type) castControl(events[i].cmd);
         }
     }
