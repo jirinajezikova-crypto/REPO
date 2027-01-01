@@ -14,6 +14,7 @@ function storage() {
 }
 
 function loadScript(script, context) {
+    if (script === 'trakt.js' && context.LAN_YATSE_PREVIEW === undefined) context.LAN_YATSE_PREVIEW = true;
     vm.runInContext(fs.readFileSync(require.resolve('../' + script), 'utf8'), context);
 }
 
@@ -1020,15 +1021,22 @@ test('Yatse retries failed state reports with a delay and reports the latest sta
     assert.equal(timers.size, 0);
 });
 
-function recoveryFixture() {
-    const requests = [], timers = new Map(), listeners = new Set(), delivered = [];
-    const windowEvents = {online: listeners}, documentEvents = {};
-    const document = {hidden:false, addEventListener(name, fn) { documentEvents[name] = fn; },
+function recoveryFixture({hidden = false, browser = false, allowPreview = false, playback = {}} = {}) {
+    const requests = [], timers = new Map(), intervals = new Map(), listeners = new Set(), delivered = [];
+    const windowEvents = {online: listeners}, documentEvents = {}, pageHideCapture = new Set();
+    const document = {hidden, addEventListener(name, fn) { documentEvents[name] = fn; },
         removeEventListener(name) { delete documentEvents[name]; }};
     let timerId = 0, title = 'First';
     const window = {
-        addEventListener(name, fn) { (windowEvents[name] ||= new Set()).add(fn); },
-        removeEventListener(name, fn) { windowEvents[name]?.delete(fn); },
+        tizen: browser ? undefined : {application: {getCurrentApplication() {}}},
+        addEventListener(name, fn, capture) {
+            if (name === 'pagehide' && capture) pageHideCapture.add(fn);
+            else (windowEvents[name] ||= new Set()).add(fn);
+        },
+        removeEventListener(name, fn, capture) {
+            if (name === 'pagehide' && capture) pageHideCapture.delete(fn);
+            else windowEvents[name]?.delete(fn);
+        },
     };
     function Xhr() {
         this.open = (_method, url) => { this.url = new URL(url); };
@@ -1036,11 +1044,16 @@ function recoveryFixture() {
         this.abort = () => { this.aborted = true; };
         this.send = body => { this.body = body && JSON.parse(body); requests.push(this); };
     }
-    const ctx = vm.createContext({window, document, localStorage: storage(), sessionStorage: storage(), XMLHttpRequest: Xhr,
+    const ctx = vm.createContext({window, document, LAN_YATSE_PREVIEW: allowPreview, localStorage: storage(),
+        sessionStorage: storage(), XMLHttpRequest: Xhr,
         setTimeout(fn, ms) { timers.set(++timerId, {fn, ms}); return timerId; },
-        clearTimeout(id) { timers.delete(id); }, setInterval: () => 1, clearInterval() {}});
+        clearTimeout(id) { timers.delete(id); },
+        setInterval(fn, ms) { intervals.set(++timerId, {fn, ms}); return timerId; },
+        clearInterval(id) { intervals.delete(id); }});
     loadScript('trakt.js', ctx);
-    ctx.trakt.startRemote({syncTrakt: false, getState: () => ({page: 'tube', mediaType: 'audio', title}),
+    // The screen installs its playback teardown before the bridge starts.
+    window.addEventListener('pagehide', () => ctx.trakt.pushState());
+    ctx.trakt.startRemote({syncTrakt: false, getState: () => ({page: 'tube', mediaType: 'audio', title, ...playback}),
         onCmd(cmd) { delivered.push(cmd.seq); }});
     return {
         trakt: ctx.trakt, timers, delivered, listeners,
@@ -1048,8 +1061,9 @@ function recoveryFixture() {
         polls: () => requests.filter(x => x.url.pathname === '/tv/poll'),
         setTitle(value) { title = value; },
         online() { for (const fn of [...listeners]) fn(); },
-        pageHide() { for (const fn of windowEvents.pagehide || []) fn(); },
-        pageHideHandler() { return [...windowEvents.pagehide][0]; },
+        heartbeat() { for (const timer of intervals.values()) if (timer.ms === 3000) timer.fn(); },
+        pageHide() { for (const fn of [...pageHideCapture, ...windowEvents.pagehide]) fn(); },
+        pageHideHandler() { return [...pageHideCapture][0]; },
         pageShow() { for (const fn of windowEvents.pageshow || []) fn(); },
         hide() { document.hidden = true; documentEvents.visibilitychange?.(); },
         show() { document.hidden = false; documentEvents.visibilitychange?.(); },
@@ -1065,6 +1079,72 @@ function recoveryFixture() {
         },
     };
 }
+
+test('Chrome preview cannot replace the PLAY.ER playback state on a Samsung TV', () => {
+    const tv = recoveryFixture({playback: {page: 'play', playing: true, duration: 120}});
+    const preview = recoveryFixture({browser: true, playback: {page: 'play', playing: false, duration: 0}});
+    tv.reply(tv.states()[0], {});
+    preview.online();
+    preview.trakt.pushState();
+    preview.heartbeat();
+    tv.heartbeat();
+    assert.equal(preview.states().length, 0);
+    assert.equal(preview.polls().length, 0);
+    assert.deepEqual(tv.states().map(s => [s.body.playing, s.body.duration]), [[true, 120], [true, 120]]);
+    assert.equal(tv.states()[0].body.stateSession, tv.states()[1].body.stateSession);
+    const optedIn = recoveryFixture({browser: true, allowPreview: true});
+    assert.equal(optedIn.states().length, 1);
+    assert.equal(optedIn.polls().length, 1);
+    for (const fx of [tv, preview, optedIn]) fx.trakt.stopRemote();
+});
+
+test('hidden TV pages cancel an in-flight report and its pending update or retry', () => {
+    const fx = recoveryFixture(), first = fx.states()[0], late = first.onload;
+    fx.trakt.pushState();
+    fx.hide();
+    assert.equal(first.aborted, true);
+    fx.reply(first, {}, late);
+    fx.online();
+    fx.heartbeat();
+    fx.trakt.pushState();
+    assert.equal(fx.states().length, 1);
+    fx.show();
+    const failed = fx.states().at(-1);
+    assert.equal(fx.states().length, 2);
+    failed.onerror();
+    const retry = [...fx.timers.values()].find(t => t.ms === 500);
+    assert.ok(retry);
+    fx.pageHide(); // document.hidden is still false on this path.
+    assert.ok(![...fx.timers.values()].includes(retry));
+    fx.trakt.pushState();
+    fx.heartbeat();
+    assert.equal(fx.states().length, 2);
+    fx.pageShow();
+    assert.equal(fx.states().length, 3);
+    assert.equal(fx.states()[2].body.stateSession, first.body.stateSession);
+    assert.ok(fx.states()[2].body.stateSeq > failed.body.stateSeq);
+    fx.trakt.stopRemote();
+});
+
+test('a TV page opened in the background sends its first state only upon becoming visible', () => {
+    const fx = recoveryFixture({hidden: true});
+    fx.online();
+    fx.heartbeat();
+    assert.equal(fx.states().length, 0);
+    assert.equal(fx.polls().length, 0);
+    fx.show();
+    assert.equal(fx.states().length, 1);
+    assert.equal(fx.polls().length, 1);
+    fx.trakt.stopRemote();
+});
+
+test('pagehide stops state publication before the playback teardown even while document.hidden is false', () => {
+    const fx = recoveryFixture();
+    fx.reply(fx.states()[0], {});
+    fx.pageHide();
+    assert.equal(fx.states().length, 1, 'the departing page published no idle state');
+    fx.trakt.stopRemote();
+});
 
 test('Yatse suspends hidden-page polling and resumes at the last delivered command', () => {
     const fx = recoveryFixture();

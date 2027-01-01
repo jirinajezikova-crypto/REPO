@@ -1071,14 +1071,23 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
         resetRemoteStateTransport();
     }
 
+    function remoteHidden() {
+        return remPageHidden || (typeof document !== 'undefined' && !!document.hidden);
+    }
+
+    function suspendRemoteTransport() {
+        clearInterval(remStateTimer);
+        remStateTimer = 0;
+        resetRemoteTransport();
+    }
+
     function stopRemote() {
         remRunning = false;
-        clearInterval(remStateTimer);
         if (remOnline && typeof window !== 'undefined' && typeof window.removeEventListener === 'function')
             window.removeEventListener('online', remOnline);
         if (remLifecycle) {
             if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
-                window.removeEventListener('pagehide', remLifecycle.hide);
+                window.removeEventListener('pagehide', remLifecycle.hide, true);
                 window.removeEventListener('pageshow', remLifecycle.show);
             }
             if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function')
@@ -1086,11 +1095,11 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
         }
         remLifecycle = null;
         remOnline = null;
-        resetRemoteTransport();
+        suspendRemoteTransport();
     }
 
     function retryRemoteState() {
-        if (!remRunning || remStateRetry) return;
+        if (!remRunning || remoteHidden() || remStateRetry) return;
         remStatePending = false;
         remStateFailures = Math.min(remStateFailures + 1, 3);
         var delay = remStateFailures === 1 ? 500 : remStateFailures === 2 ? 1500 : 3000;
@@ -1101,8 +1110,9 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
     }
 
     function pushState() {
+        if (!remRunning || remoteHidden() || !remOpts || !remOpts.getState || remStateRetry) return;
         var base = getLanBase();
-        if (!base || !remRunning || !remOpts || !remOpts.getState || remStateRetry) return;
+        if (!base) return;
         if (remStateXhr) {
             remStatePending = true;
             return;
@@ -1180,13 +1190,15 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
         stopRemote();
         var base = getLanBase();
         if (!base) return;
+        if (opts.syncTrakt !== false) syncSessionToServer();
+        // A browser viewing the same UI is not a second receiver for the living-room TV.
+        if (!(typeof LAN_YATSE_PREVIEW !== 'undefined' && LAN_YATSE_PREVIEW === true) &&
+            !(typeof window !== 'undefined' && window.tizen && window.tizen.application &&
+                typeof window.tizen.application.getCurrentApplication === 'function')) return;
         remOpts = opts;
         remRunning = true;
         remPageHidden = false;
         var pollWasDown = false;
-        if (opts.syncTrakt !== false) syncSessionToServer();
-        pushState();
-        remStateTimer = setInterval(pushState, 3000);
 
         function poll() {
             remNextTimer = 0;
@@ -1308,40 +1320,35 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
             restartTransport();
         }
         function restartTransport() {
-            resetRemoteTransport();
+            if (!remRunning || remoteHidden()) return;
+            suspendRemoteTransport();
             pollWasDown = false;
             // Keep the acknowledged command cursor and the monotonic state revision.
             pushState();
+            remStateTimer = setInterval(pushState, 3000);
             poll();
         }
-        function remoteHidden() {
-            return remPageHidden || (typeof document !== 'undefined' && !!document.hidden);
-        }
-        function pausePolling() {
-            clearTimeout(remNextTimer);
-            remNextTimer = 0;
-            if (remPollXhr) releaseRemotePoll(remPollXhr, true);
-        }
-        function resumePolling() {
+        function resumeTransport() {
             if (remRunning && !remoteHidden() && !remPollXhr && !remNextTimer) restartTransport();
         }
         var lifecycle = remLifecycle = {
-            hide: function () { if (remRunning && remLifecycle === lifecycle) { remPageHidden = true; pausePolling(); } },
-            show: function () { if (remRunning && remLifecycle === lifecycle) { remPageHidden = false; resumePolling(); } },
+            hide: function () { if (remRunning && remLifecycle === lifecycle) { remPageHidden = true; suspendRemoteTransport(); } },
+            show: function () { if (remRunning && remLifecycle === lifecycle) { remPageHidden = false; resumeTransport(); } },
             visibility: function () {
                 if (!remRunning || remLifecycle !== lifecycle) return;
-                if (remoteHidden()) pausePolling(); else resumePolling();
+                if (remoteHidden()) suspendRemoteTransport(); else resumeTransport();
             }
         };
         if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
             remOnline = reconnect;
             window.addEventListener('online', remOnline);
-            window.addEventListener('pagehide', remLifecycle.hide);
+            // Mark the page inactive before its playback teardown can report idle.
+            window.addEventListener('pagehide', remLifecycle.hide, true);
             window.addEventListener('pageshow', remLifecycle.show);
         }
         if (typeof document !== 'undefined' && typeof document.addEventListener === 'function')
             document.addEventListener('visibilitychange', remLifecycle.visibility);
-        poll();
+        restartTransport();
     }
 
     // ---- Pure ES5 QR Code Encoder (Versions 1..6, Byte mode, ECC-L) ----
