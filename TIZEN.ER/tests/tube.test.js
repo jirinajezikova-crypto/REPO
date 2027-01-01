@@ -27,7 +27,7 @@ test('music stays audio even when TubeHaus also returns video representations', 
 
 function screen({paired = true, launch = null, deferSeek = false, rejectFirstFormat = false, random} = {}) {
     const nodes = new Map(), requests = [], played = [], seeks = [], seekCallbacks = [], redirects = [], reports = [], listeners = {}, timers = new Map();
-    let timerId = 0, now = Date.now(), failRequest = false, playerTime = 30000;
+    let timerId = 0, now = Date.now(), failRequest = false, failPreparation = false, playerTime = 30000;
     function element() {
         return {style: {}, value: '', textContent: '', children: [], appendChild(child) { this.children.push(child); },
             focus() { d.activeElement = this; }, blur() {}, tagName: 'DIV'};
@@ -52,7 +52,8 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
     const av = {
         open(url) { played.push(url); }, setListener(listener) { playerListener = listener; }, setDisplayRect() {},
         prepareAsync(done, fail) {
-            if (rejectFirstFormat && played.length === 1) fail();
+            if (failPreparation) { failPreparation = false; fail(); }
+            else if (rejectFirstFormat && played.length === 1) fail();
             else done();
         }, play() {}, pause() {}, stop() {}, close() {}, getCurrentTime() { return playerTime; },
         seekTo(ms, done) {
@@ -81,6 +82,7 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
         advance(ms) { now += ms; },
         setPlayerTime(ms) { playerTime = ms; },
         failNextRequest() { failRequest = true; },
+        failNextPreparation() { failPreparation = true; },
         complete() { playerListener.onstreamcompleted(); this.flush(0); },
         progress(ms) { playerListener.oncurrentplaytime(ms); },
         failPlayback() { playerListener.onerror('PLAYER_ERROR'); this.flush(0); },
@@ -221,7 +223,7 @@ test('TV reports the full queue position and ignores a stale queue continuation'
     tv.remote.onCmd({...play, queueId: 'older', queueStart: 1000, continuation: true});
     assert.equal(tv.requests.length, requests);
     tv.remote.onCmd({...play, queueStart: 1000, continuation: true});
-    tv.respond({adaptiveFormats: [audio]});
+    assert.equal(tv.requests.length, requests);
     assert.equal(tv.remote.getState().position, 1000);
 });
 
@@ -472,7 +474,7 @@ test('a scoped Yatse jump reloads its block when TV has already moved to another
     assert.equal(block.body.method, 'TubeHaus.GetQueueBlock');
     assert.deepEqual(block.body.params, {queueId: 'current', position: 0});
     tv.respond({result: {...cmd, continuation: true}}, block);
-    tv.respond({adaptiveFormats: [audio]});
+    assert.equal(tv.requests.at(-1), block);
     assert.equal(tv.remote.getState().position, 0);
     assert.equal(tv.remote.getState().item.title, 'One');
     assert.equal(tv.remote.getState().paused, true);
@@ -916,6 +918,108 @@ test('playback panel keeps the clip title visible while loading and reopens on I
     assert.equal(tv.nodes.get('hudStatus').textContent, 'Videoklip · Pozastaveno');
 });
 
+test('recent music streams survive a track change and expire after 90 seconds', () => {
+    const tv = screen();
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 0});
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    tv.remote.onCmd({action: 'tube_step', delta: 1});
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 180});
+    tv.remote.onCmd({action: 'tube_step', delta: -1});
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 2);
+    assert.equal(tv.remote.getState().item.title, 'One');
+    tv.advance(90000);
+    tv.remote.onCmd({action: 'tube_step', delta: 1});
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 3);
+});
+
+test('recent streams keep music and video formats separate and isolate failed tracks', () => {
+    const tv = screen();
+    const play = (kind, position) => tv.remote.onCmd({action: 'tube_play', kind, items, position});
+    play('music', 0);
+    tv.respond({adaptiveFormats: [audio]});
+    play('video', 0);
+    tv.respond({formatStreams: [progressive]});
+    play('music', 1);
+    const failed = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+    failed.x.status = 500;
+    failed.x.responseText = '{}';
+    failed.x.onload();
+    play('music', 0);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 3);
+    assert.match(tv.played.at(-1), /\/audio\.ts\?start=0$/);
+    play('video', 0);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 3);
+    assert.match(tv.played.at(-1), /\/media\/c+$/);
+});
+
+test('recent stream cache is bounded and evicts the least recently used entry', () => {
+    const tv = screen();
+    const queue = Array.from({length: 9}, (_, i) => ({id: 'abcdefgh' + String(i).padStart(3, '0'), title: String(i)}));
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', items: queue, position: 0});
+    tv.respond({adaptiveFormats: [audio]});
+    for (let i = 1; i < 8; i++) {
+        tv.remote.onCmd({action: 'tube_step', delta: 1});
+        tv.respond({adaptiveFormats: [audio]});
+    }
+    tv.remote.onCmd({action: 'tube_step', position: 0});
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 8);
+    tv.remote.onCmd({action: 'tube_step', position: 8});
+    tv.respond({adaptiveFormats: [audio]});
+    tv.remote.onCmd({action: 'tube_step', position: 0});
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 9);
+    tv.remote.onCmd({action: 'tube_step', position: 1});
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 10);
+});
+
+test('a cached stream that fails to open is refreshed before playback', () => {
+    const tv = screen();
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 0});
+    tv.respond({adaptiveFormats: [audio]});
+    tv.remote.onCmd({action: 'tube_step', delta: 1});
+    tv.respond({adaptiveFormats: [audio]});
+    tv.failNextPreparation();
+    tv.remote.onCmd({action: 'tube_step', delta: -1});
+    const refreshed = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+    assert.match(refreshed.x.url, /videos\/abcdefghi01\?/);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 3);
+    tv.respond({adaptiveFormats: [audio]}, refreshed);
+    assert.equal(tv.remote.getState().playing, true);
+    assert.equal(tv.remote.getState().item.title, 'One');
+});
+
+test('changing bridge clears all recent stream entries', () => {
+    const tv = screen();
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 0});
+    tv.respond({adaptiveFormats: [audio]});
+    tv.remote.onCmd({action: 'tube_step', delta: 1});
+    tv.respond({adaptiveFormats: [audio]});
+    tv.press(413);
+    tv.press(404);
+    tv.nodes.get('bridgeAddress').value = 'http://different.invalid:58081';
+    tv.nodes.get('apply').onclick();
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 0});
+    const media = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+    assert.match(media.x.url, /different\.invalid/);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 3);
+});
+
+test('Android cast restores earlier clip metadata after another selection', () => {
+    const tv = screen();
+    const sendClip = (seq, id) => {
+        tv.flush(80);
+        tv.respond({seq, cmds: [{cmd: {type: 'play', id}}]},
+            tv.requests.findLast(r => r.x.url.includes('/cast/wait?')));
+    };
+    sendClip(1, items[0].id);
+    tv.respond({title: 'First clip', author: 'First channel', formatStreams: [progressive]});
+    sendClip(2, items[1].id);
+    tv.respond({title: 'Second clip', author: 'Second channel', formatStreams: [progressive]});
+    sendClip(3, items[0].id);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 2);
+    assert.equal(tv.remote.getState().item.title, 'First clip');
+    assert.deepEqual(Array.from(tv.remote.getState().item.artist), ['First channel']);
+});
+
 test('Android cast metadata and artwork survive replay from the stream cache', () => {
     const tv = screen();
     const sendClip = seq => {
@@ -1028,7 +1132,7 @@ test('Yatse and the Samsung remote keep pause through track changes and a queue 
     tv.remote.onCmd({action: 'key', code: 19, queueSession});
     assert.equal(tv.reports.at(-1).tubeQueuePaused, true);
     tv.respond({result: {...cmd, queueStart: 2, continuation: true, items: [items[0]]}}, block);
-    tv.respond({formatStreams: [progressive]});
+    assert.equal(tv.requests.at(-1), block);
     assert.equal(tv.remote.getState().position, 2);
     assert.equal(tv.remote.getState().paused, true);
     tv.press(415);
@@ -1518,7 +1622,7 @@ test('TubeHaus shuffle traverses blocks while explicit Yatse positions keep thei
     const selectedBlock = tv.requests.at(-1);
     assert.equal(selectedBlock.body.params.position, 1);
     tv.respond({result: {...block, queueStart: 1, continuation: true, items: [items[0]]}}, selectedBlock);
-    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    assert.equal(tv.requests.at(-1), selectedBlock);
     assert.equal(tv.remote.getState().position, 1);
     tv.remote.onCmd({action: 'tube_shuffle', mode: false});
     assert.equal(tv.remote.getState().tubeShuffled, false);

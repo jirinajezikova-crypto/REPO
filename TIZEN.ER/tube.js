@@ -25,7 +25,8 @@
     var queueRepeat = 'off', shuffleOrder = null, queueGeneration = 0;
     var queueId = '', queueStart = 0, queueSize = 0, blockPending = false, blockTarget = -1;
     var tubeBootAt = Date.now();
-    var serial = 0, request = null, timeout = 0, source = null, offset = 0, duration = 0, cachedStream = null;
+    var serial = 0, request = null, timeout = 0, source = null, offset = 0, duration = 0, streamCache = [];
+    var STREAM_CACHE_LIMIT = 8, STREAM_CACHE_MS = 90000;
     var seekTimer = 0, seekTarget = null, activeSeek = null, seekLimit = 0;
     var settings = false, searching = false, pending = null, leaving = false, hudTimer = 0, browserStatus = '';
     var detailOpen = false;
@@ -291,7 +292,7 @@
         if (cfg.address !== next.address || cfg.code !== next.code) {
             stopCastPoll();
             endCast(false);
-            cachedStream = null;
+            streamCache = [];
         }
         cfg = next;
         el('bridgeCode').value = '';
@@ -411,13 +412,35 @@
         return isFinite(seconds) && seconds > 0 ? seconds : 0;
     }
 
+    function forgetStream(id, streamKind) {
+        streamCache = streamCache.filter(function (item) { return item.id !== id || item.kind !== streamKind; });
+    }
+
+    function findStream(id, streamKind) {
+        var now = Date.now(), found = null;
+        streamCache = streamCache.filter(function (item) { return now >= item.at && now - item.at < STREAM_CACHE_MS; });
+        for (var i = 0; i < streamCache.length; i++) {
+            if (streamCache[i].id === id && streamCache[i].kind === streamKind) {
+                found = streamCache.splice(i, 1)[0];
+                streamCache.unshift(found);
+                break;
+            }
+        }
+        return found;
+    }
+
+    function rememberStream(item) {
+        forgetStream(item.id, item.kind);
+        streamCache.unshift(item);
+        if (streamCache.length > STREAM_CACHE_LIMIT) streamCache.pop();
+    }
+
     function begin(index, start, pause, refreshStream, retryCount) {
         clearPlayer();
         var row = queue[index], base = tubeMedia.bridgeBase(cfg.address, cfg.code);
         if (!row || !idPattern.test(row.id) || !base || !av) return stop('Přehrávání vyžaduje Samsung AVPlay a spárovaný most.');
         var token = serial, retry = retryCount || 0, lastPosition = null, healthySince = 0;
-        var cached = !refreshStream && cachedStream && cachedStream.id === row.id && cachedStream.kind === playbackKind &&
-            Date.now() - cachedStream.at < 90000;
+        var streamKind = playbackKind, entry = refreshStream ? null : findStream(row.id, streamKind), cached = !!entry;
         position = index;
         duration = mediaDuration(row.duration);
         offset = start;
@@ -427,7 +450,7 @@
         trakt.pushState();
         show('browser', false);
         show('stage', true);
-        if (cached) applyCastMetadata(cachedStream);
+        if (cached) applyCastMetadata(entry);
         else {
             put('title', row.title);
             put('artist', row.artist);
@@ -446,7 +469,7 @@
         }
         function fail(status) {
             if (token !== serial) return;
-            cachedStream = null;
+            forgetStream(row.id, streamKind);
             var denied = status === 401 || status === 403;
             if (cached && !ready && !denied) return begin(index, offset, wantPause, true, retry);
             if (!denied && ready && lastPosition !== null && !retry) {
@@ -478,7 +501,7 @@
                 source = null;
                 try { av.stop(); } catch (e) {}
                 try { av.close(); } catch (e) {}
-                if (cachedStream) cachedStream.format = format.fallback;
+                if (entry) entry.format = format.fallback;
                 openStream(format.fallback, length);
             }
             duration = length || duration;
@@ -525,7 +548,7 @@
                 }, streamFailed);
             } catch (e) { streamFailed(); }
         }
-        if (cached) return openStream(cachedStream.format, cachedStream.length);
+        if (cached) return openStream(entry.format, entry.length);
         request = xhr('GET', base + '/api/v1/videos/' + row.id + '?local=true&fast=1', null, 18000, function (info, status) {
             if (token !== serial) return;
             request = null;
@@ -535,9 +558,10 @@
                 return step(1, false, true);
             if (!format) return fail(status);
             var length = mediaDuration(info.lengthSeconds) || duration;
-            cachedStream = {id: row.id, kind: playbackKind, at: Date.now(), format: format, length: length,
+            entry = {id: row.id, kind: streamKind, at: Date.now(), format: format, length: length,
                 title: streamLabel(info.title), artist: streamLabel(info.author)};
-            applyCastMetadata(cachedStream);
+            rememberStream(entry);
+            applyCastMetadata(entry);
             openStream(format, length);
         });
     }
