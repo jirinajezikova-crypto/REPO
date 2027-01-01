@@ -555,9 +555,14 @@ class TubeHausTest(unittest.TestCase):
             runner.start()
             cmd = [sys.executable, str(script), f"http://127.0.0.1:{server.server_port}", "--audit"]
             try:
-                run = subprocess.run(cmd, capture_output=True, text=True, timeout=8)
+                run = subprocess.run(cmd + ["--page-sizes", "2", "3"], capture_output=True, text=True, timeout=8)
                 self.assertEqual(run.returncode, 0, run.stderr)
-                report = json.loads(run.stdout)["identityAudit"]
+                audit = json.loads(run.stdout)
+                self.assertEqual(audit["identityAuditPageSizes"], [2, 3])
+                library_pages = [(entry["start"], entry["end"]) for entry in self.catalog.music_trace_health()
+                                 if entry["view"] == "library"]
+                self.assertEqual(library_pages, [(0, 1), (0, 2), (2, 4), (4, 5), (0, 3), (3, 5)])
+                report = audit["identityAudit"]
                 self.assertEqual(report["albums"]["repeatedAlbumNames"], 1)
                 self.assertEqual(report["songs"]["recordingsInMultipleAlbums"], 1)
                 self.assertEqual(report["songs"]["repeatedWithinAlbums"], 1)
@@ -566,6 +571,7 @@ class TubeHausTest(unittest.TestCase):
                 self.assertEqual(report["songs"]["rows"], 5)
                 self.assertEqual(report["songs"]["duplicateIds"], 0)
                 self.assertTrue(report["songs"]["sameIds"])
+                self.assertTrue(report["songs"]["sameOrder"])
                 self.assertTrue(report["albums"]["sameIds"])
                 self.assertNotIn("abcdefghi04", run.stdout)
                 ambiguous = subprocess.run(cmd[:-1] + ["--playlist", "Hudba"], capture_output=True, text=True, timeout=5)

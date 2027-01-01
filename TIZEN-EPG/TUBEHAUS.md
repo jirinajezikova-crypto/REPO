@@ -104,7 +104,7 @@ python3 check_tubehaus.py http://192.168.200.100:58082
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:b3c5ad4997eb2c987bd259517a12fd5fa6c4e0c0199ba5e62a65049009a6640d -->
+<!-- coderabbit-ai-generated-section:v1:20104cc50b89e6e3484f22a8106fcc32b35683bbfc922d5a6f922ba473d6ff7b -->
 
 Zadejte adresu EPG. Kontrola vrací dostupnost zdrojů hudby a videa v Souborech a počet alb, skladeb a interpretů v celé hudební knihovně nebo důvod chyby. Nepřehrává obsah ani nevypisuje názvy skladeb a přihlašovací údaje. Sama volá hudební JSON-RPC metody, a proto se objeví v diagnostice posledních požadavků.
 
@@ -115,6 +115,8 @@ python3 check_tubehaus.py http://192.168.200.100:58082 --audit
 ```
 
 `identityAudit` porovná dva úplné průchody. `duplicateIds` počítá opakované identifikátory v odpovědích EPG. `sameIds` znamená, že v obou průchodech přišla stejná sada ID se stejným počtem výskytů. `repeatedAlbumNames` a `recordingsInMultipleAlbums` mohou být běžné: dva různé playlisty mohou mít stejný název a stejná skladba může patřit do obou. `titlesStillIds` ukáže počet skladeb, jejichž název se stále shoduje s ID videa. `repeatedWithinAlbums` počítá další výskyty nahrávky uvnitř stejného alba napříč všemi stránkami. `albumsWithRepeats` ukazuje, kolika alb se to týká. Výpis uvádí pouze souhrny.
+
+Pokud chcete zopakovat dvě různé velikosti stránek z diagnostiky Yatse, použijte například `--audit --page-sizes 1754 1000`. Hodnota `sameOrder` porovnává také pořadí ID. Audit nepotřebuje název playlistu.
 
 Pro kontrolu jednoho uloženého playlistu použijte jeho přesný název:
 
