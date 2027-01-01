@@ -1,7 +1,7 @@
 'use strict';importScripts('common.js','device.js');
 const D=chrome.declarativeNetRequest;
 const deviceSettings={mode:'browser',endpoint:''};
-const stateDefaults={until:0,online:false,checked:0,fallback:true,destination:BASE,device:deviceSettings};
+const stateDefaults={until:0,online:false,checked:0,fallback:true,destination:BASE,device:deviceSettings,deviceProfiles:{}};
 const devicePage=()=>chrome.runtime.getURL('device-send.html');
 const pendingDevice=new Map();
 
@@ -44,7 +44,11 @@ async function sync(check=false, failedOrigin=null){const s=await chrome.storage
  s.destination=candidates[results.indexOf(true)]||BASE;s.online=results.includes(true);s.checked=Date.now();await chrome.storage.local.set({online:s.online,checked:s.checked,destination:s.destination});}const enabled=isEnabled(s);const existing=await D.getDynamicRules();await D.updateDynamicRules({removeRuleIds:existing.map(r=>r.id),addRules:enabled&&s.device.mode==='browser'?rulesFor(s.destination):[]});await chrome.action.setBadgeText({text:enabled?'ON':s.until===-1||s.until>Date.now()?'OFF':'ERR'});return {...s,enabled};}
 async function readState(){
  const s=await chrome.storage.local.get(stateDefaults);
- return {...s,enabled:isEnabled(s)};
+ const deviceProfiles={...s.deviceProfiles};
+ // Keep the previously selected endpoint when upgrading from a single saved target.
+ if(s.device.mode!=='browser'&&s.device.endpoint&&!deviceProfiles[s.device.mode])
+  deviceProfiles[s.device.mode]=s.device.endpoint;
+ return {...s,deviceProfiles,enabled:isEnabled(s)};
 }
 function refresh(check){return serial(()=>sync(check));}
 const resumeAlarm='resume-redirects';
@@ -89,14 +93,24 @@ function saveDevice(message,sender){
    if(!await chrome.permissions.contains({origins:[permission]}))throw Error('Přístup k zařízení nebyl povolen.');
    device={mode,endpoint};
   }
-  const previous=(await readState()).device;
-  if(mode==='browser'||previous.endpoint!==device.endpoint||previous.mode!==mode||message.clearCredentials||
-      message.user||message.password){
-   await chrome.storage.session.set({deviceCredentials:mode==='browser'?{}:{
-    user:String(message.user||''),password:String(message.password||'')
-   }});
+  const previous=await readState();
+  const profiles=previous.deviceProfiles;
+  const {deviceCredentials,credentialsByTarget}=await chrome.storage.session.get({
+   deviceCredentials:{},credentialsByTarget:{}
+  });
+  if(previous.device.mode!=='browser'&&(deviceCredentials.user||deviceCredentials.password)){
+   credentialsByTarget[previous.device.mode]={endpoint:previous.device.endpoint,...deviceCredentials};
   }
-  await chrome.storage.local.set({device});
+  if(mode!=='browser'){
+   if(profiles[mode]!==device.endpoint||message.clearCredentials)delete credentialsByTarget[mode];
+   if(!message.clearCredentials&&(message.user||message.password)){
+    credentialsByTarget[mode]={endpoint:device.endpoint,user:String(message.user||''),
+     password:String(message.password||'')};
+   }
+   profiles[mode]=device.endpoint;
+  }
+  await chrome.storage.session.set({credentialsByTarget,deviceCredentials:{}});
+  await chrome.storage.local.set({device,deviceProfiles:profiles});
   return sync(false);
  });
 }
@@ -116,8 +130,12 @@ async function dispatchDevice(message,sender){
    const state=await readState();
    if(turn!==latestSend||!state.enabled||state.device.mode!==pending.mode||state.device.endpoint!==pending.endpoint)
     return {message:'Odeslání bylo nahrazeno novějším výběrem nebo změnou nastavení.',fallbackLink};
-   const {deviceCredentials}=await chrome.storage.session.get({deviceCredentials:{}});
-   await openOnDevice(state.device,pending.file,deviceCredentials);
+   const {deviceCredentials,credentialsByTarget}=await chrome.storage.session.get({
+    deviceCredentials:{},credentialsByTarget:{}
+   });
+   const credentials=credentialsByTarget[pending.mode];
+   await openOnDevice(state.device,pending.file,
+    credentials?.endpoint===pending.endpoint?credentials:deviceCredentials);
    return {message:'Příkaz byl přijat: '+(pending.mode==='kodi'?'Kodi':'Samsung TV')+'.',fallbackLink};
   }catch(error){return {message:'Odeslání se nepodařilo: '+error.message,fallbackLink};}
  });

@@ -54,3 +54,7 @@ se nemění.
   nikoli samotné přehrání. Při chybě je k dispozici odkaz na YouTube.
   Samostatné playlisty lze předat Kodi; režim Samsung načítá pouze
   jednotlivé skladby a klipy.
+
+1.4.1: Adresy Kodi a Samsung TV se ukládají samostatně. Přepnutí
+na prohlížeč je nesmaže. Přihlašovací údaje pro oba cíle zůstávají
+oddělené a Chrome je při restartu zapomene.

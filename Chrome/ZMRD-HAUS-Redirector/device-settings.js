@@ -9,16 +9,25 @@ const deviceSave = document.getElementById('device-save');
 const deviceClear = document.getElementById('device-clear');
 const deviceForm = document.getElementById('device-fields');
 
-deviceMode.addEventListener('change', () => { deviceForm.hidden = deviceMode.value === 'browser'; });
+let savedProfiles = {};
+function loadDeviceFields() {
+    deviceForm.hidden = deviceMode.value === 'browser';
+    deviceAddress.value = savedProfiles[deviceMode.value] || '';
+    deviceUser.value = '';
+    devicePassword.value = '';
+    deviceClear.checked = false;
+}
+deviceMode.addEventListener('change', loadDeviceFields);
 send({type:'state'}).then(state => {
     deviceMode.value = state.device.mode;
-    deviceAddress.value = state.device.endpoint;
-    deviceForm.hidden = deviceMode.value === 'browser';
+    savedProfiles = state.deviceProfiles;
+    loadDeviceFields();
     deviceSave.disabled = false;
 }).catch(error => { deviceStatus.textContent = error.message; });
 
 deviceSave.addEventListener('click', async () => {
     deviceSave.disabled = true;
+    deviceMode.disabled = true;
     try {
         const mode = deviceMode.value;
         const endpoint = mode === 'browser' ? '' : deviceEndpoint(deviceAddress.value).endpoint;
@@ -27,13 +36,13 @@ deviceSave.addEventListener('click', async () => {
         }
         await show(await send({type:'deviceSettings',mode,endpoint,user:deviceUser.value,
             password:devicePassword.value,clearCredentials:deviceClear.checked}));
-        devicePassword.value = '';
-        deviceUser.value = '';
-        deviceClear.checked = false;
+        if (endpoint) savedProfiles[mode] = endpoint;
+        loadDeviceFields();
         deviceStatus.textContent = 'Cíl uložen.';
     } catch (error) {
         deviceStatus.textContent = error.message;
     } finally {
         deviceSave.disabled = false;
+        deviceMode.disabled = false;
     }
 });

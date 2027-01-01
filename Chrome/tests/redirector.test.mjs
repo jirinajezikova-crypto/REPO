@@ -269,3 +269,46 @@ test('device send failure leaves a browser link and never retries the playback c
     await flushWorker();
     assert.equal(tv.deliveries.length,1);
 });
+
+test('switching targets keeps separate endpoints and session credentials without leaking passwords into preferences', async () => {
+    const tv = workerFixture();
+    const popup = {url:tv.extension+'popup.html'};
+    const kodi = 'http://kodi.invalid:8080/jsonrpc';
+    const epg = 'http://epg.invalid:58082/jsonrpc';
+    const select = (mode, endpoint = '', credentials = {}) =>
+        tv.message({type:'deviceSettings', mode, endpoint, ...credentials}, popup);
+    await select('kodi',kodi,{user:'kodi-user',password:'kodi-fixture'});
+    await select('tv',epg,{user:'tv-user',password:'tv-fixture'});
+    await select('browser');
+    const stored = await tv.message({type:'state'});
+    assert.deepEqual(JSON.parse(JSON.stringify(stored.deviceProfiles)), {kodi, tv:epg});
+    assert.doesNotMatch(JSON.stringify(tv.state),/fixture|password|credentials/i);
+
+    async function deliver(mode, endpoint, expectedAuth, config) {
+        await select(mode,endpoint,config);
+        tv.navigate('https://youtu.be/abcdefghijk');
+        await flushWorker();
+        const landing = new URL(tv.captured.url);
+        const result = await tv.message({type:'deviceDispatch',ticket:landing.hash.slice(1)},
+            {url:landing.href,tab:{id:5}});
+        assert.match(result.message,/přijat/);
+        const request = tv.deliveries.at(-1);
+        assert.equal(request.url,endpoint);
+        assert.equal(request.headers.Authorization,expectedAuth);
+    }
+    await deliver('kodi',kodi,'Basic '+btoa('kodi-user:kodi-fixture'));
+    await deliver('tv',epg,'Basic '+btoa('tv-user:tv-fixture'));
+    await deliver('tv',epg,undefined,{clearCredentials:true});
+    await deliver('kodi','http://new-kodi.invalid:8080/jsonrpc',undefined);
+});
+
+test('a previously configured endpoint survives upgrading from a single saved target', async () => {
+    const tv = workerFixture();
+    const kodi = 'http://kodi.invalid:8080/jsonrpc';
+    tv.state.device = {mode:'kodi',endpoint:kodi};
+    const before = await tv.message({type:'state'});
+    assert.equal(before.deviceProfiles.kodi,kodi);
+    await tv.message({type:'deviceSettings',mode:'browser'}, {url:tv.extension+'popup.html'});
+    const after = await tv.message({type:'state'});
+    assert.equal(after.deviceProfiles.kodi,kodi);
+});
