@@ -20,6 +20,7 @@ var rebufferOptions=[6,10,'tv',4],iptvRebuffer=load('iptv.rebuffer.seconds',6);
 if(rebufferOptions.indexOf(iptvRebuffer)<0)iptvRebuffer=6;
 var pendingTune='',sourceFallback=false,requestUrl='',playlistMaxAge=21600000;
 var playlistRamChecked=Number(load('playlistChecked',0)),pendingPlaylistSave=null,playlistSaveTimer=0;
+var parsedCacheRef=null,parsedCacheRows=null;
 var playlistParseTimer=0,playlistRequestTimer=0;
 var channelStep=-1,channelStepTimer=0,channelsByGroup=Object.create(null);
 var labels={General:'Všeobecné',Movies:'Filmy',Kids:'Dětské',Documentary:'Dokumenty',Music:'Hudba',News:'Zprávy',Sports:'Sport',Travel:'Cestování',Undefined:'Ostatní',Cooking:'Vaření',Entertainment:'Zábava',Religious:'Náboženství',Legislative:'Politika',Outdoor:'Příroda'};
@@ -45,6 +46,11 @@ function parse(s){
         parser.line(s.slice(cursor,end));cursor=end+1
     }
     return parser.rows
+}
+function cachedPlaylistRows(url){
+    if(!cached||cached.url!==url||typeof cached.s!=='string')return [];
+    if(parsedCacheRef!==cached){parsedCacheRef=cached;parsedCacheRows=parse(cached.s)}
+    return parsedCacheRows
 }
 function parsePlaylistResponse(text,x,done){
     if(text.length<65536)return done(parse(text));
@@ -245,7 +251,7 @@ function tuneRemote(key,requestedSource){
             tuneKnown(key);return
         }
         if(deferred&&deferred[1]===lanPl&&!deferred[2]&&hasChannel(deferred[0],key)){tuneKnown(key,deferred);return}
-        var cachedList=cached&&cached.url===lanPl&&typeof cached.s==='string'?parse(cached.s):[];
+        var cachedList=cachedPlaylistRows(lanPl);
         if(hasChannel(cachedList,key)){cancelListRequest();tuneKnown(key,[cachedList,lanPl]);return}
         pendingTune=key;notice('Hledám stanici v playlistu…');
         if(!request||requestUrl!==lanPl)fetchList(lanPl,false);return
@@ -266,8 +272,9 @@ function playlistIsFresh(url){
 function persistPlaylist(snapshot){
     if(save('cache',snapshot.data))save('playlistChecked',snapshot.at)
 }
-function rememberPlaylist(url,text){
+function rememberPlaylist(url,text,parsed){
     cached={url:url,s:text};playlistRamChecked=Date.now();
+    parsedCacheRef=cached;parsedCacheRows=parsed;
     var snapshot={data:cached,at:playlistRamChecked};
     clearTimeout(playlistSaveTimer);playlistSaveTimer=0;
     if(playing||swapping){pendingPlaylistSave=snapshot;return}
@@ -316,7 +323,7 @@ function fetchList(url,manual){
         parsePlaylistResponse(x.responseText,x,function(a){
             if(x!==request)return;
             if(!a.length)return fail();
-            request=null;playlistRetry=Date.now()+playlistMaxAge;refresh='Aktuální seznam';save('source',url);rememberPlaylist(url,x.responseText);
+            request=null;playlistRetry=Date.now()+playlistMaxAge;refresh='Aktuální seznam';save('source',url);rememberPlaylist(url,x.responseText,a);
             var tune=pendingTune;pendingTune='';
             if(tune&&!swapping){
                 if(hasChannel(a,tune)){
@@ -1271,8 +1278,8 @@ if(legacyNovaSource){
     source=cached&&typeof cached.url==='string'&&/^https?:\/\//i.test(cached.url)?cached.url:urls[0];
     save('source',source)
 }
-var initial=source,initialList=cached&&cached.url===source&&typeof cached.s==='string'?parse(cached.s):[];
-if(cached&&cached.url===source&&!initialList.length)cached=null;
+var initial=source,initialList=cachedPlaylistRows(source);
+if(cached&&cached.url===source&&!initialList.length){cached=null;parsedCacheRef=null;parsedCacheRows=null}
 var refreshOnOpen=!initialList.length||!playlistIsFresh(source);
 refresh='Uložený seznam';
 if(initialList.length)apply(initialList,source);else apply(parse(builtin),urls[0],true);

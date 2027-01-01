@@ -1035,6 +1035,56 @@ test('opening IPTV.ER reuses a fresh channel list and still fetches for an unkno
     assert.equal(tv.opened.at(-1), 'https://stream.invalid/New.m3u8');
 });
 
+test('repeated Yatse station searches reuse the already parsed cached playlist', () => {
+    const tv = boot('First', {cachedIds: ['First', ...Array.from({length: 4999}, (_, i) => 'Station' + i)]});
+    const original = tv.ctx.parse;
+    let cacheParses = 0;
+    tv.ctx.parse = function (text) {
+        if (text === tv.ctx.cached.s) cacheParses++;
+        return original(text);
+    };
+    for (const key of ['Missing1', 'Missing2', 'Missing3'])
+        tv.remote.onCmd({action: 'tune', source: 'lan', key});
+    assert.equal(cacheParses, 0, 'the cached playlist was already parsed during startup');
+    assert.equal(tv.requests.length, 1);
+    assert.deepEqual(tv.opened, ['https://stream.invalid/First.m3u8']);
+    tv.respond('First', 'Missing3');
+    assert.equal(tv.opened.at(-1), 'https://stream.invalid/Missing3.m3u8');
+});
+
+test('replacing a cached IPTV playlist uses the new rows when Yatse selects a LAN station', () => {
+    const tv = boot('First', {cachedIds: ['First', 'Old'], age: 21600001});
+    tv.prepared[0].ready();
+    tv.respond('First', 'New');
+    const original = tv.ctx.parse, refreshed = tv.ctx.cached.s;
+    let refreshedParses = 0;
+    tv.ctx.parse = function (text) {
+        if (text === refreshed) refreshedParses++;
+        return original(text);
+    };
+    tv.remote.onCmd({action: 'tune', source: 'lan', key: 'New'});
+    assert.equal(tv.opened.at(-1), 'https://stream.invalid/New.m3u8');
+    assert.equal(tv.ctx.source, 'http://epg.invalid/ces.m3u');
+    tv.remote.onCmd({action: 'tune', source: 'lan', key: 'Old'});
+    assert.equal(tv.opened.at(-1), 'https://stream.invalid/New.m3u8');
+    assert.equal(tv.requests.at(-1).url, 'http://epg.invalid/ces.m3u');
+    assert.equal(refreshedParses, 0, 'the newly fetched playlist has already been parsed');
+});
+
+test('a cached LAN list from another source is parsed once and remains reusable', () => {
+    const tv = boot(null, {cachedIds: ['First', 'Target'], saved: {source: 'https://custom.invalid/list.m3u'}});
+    const original = tv.ctx.parse;
+    let cacheParses = 0;
+    tv.ctx.parse = function (text) {
+        if (text === tv.ctx.cached.s) cacheParses++;
+        return original(text);
+    };
+    tv.remote.onCmd({action: 'tune', source: 'lan', key: 'Target'});
+    assert.equal(tv.opened.at(-1), 'https://stream.invalid/Target.m3u8');
+    tv.remote.onCmd({action: 'tune', source: 'lan', key: 'Missing'});
+    assert.equal(cacheParses, 1);
+});
+
 test('opening IPTV.ER refreshes an expired, empty or unrelated cached playlist', () => {
     assert.equal(boot(null, {cachedIds: ['Known'], age: 7 * 3600000}).requests.length, 1);
     assert.equal(boot(null, {cachedIds: []}).requests.length, 1);
