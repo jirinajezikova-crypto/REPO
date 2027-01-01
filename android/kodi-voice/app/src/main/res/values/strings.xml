@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">VOICER</string>
+    <string name="voice_tile">Mluvit s VOICERem</string>
 </resources>

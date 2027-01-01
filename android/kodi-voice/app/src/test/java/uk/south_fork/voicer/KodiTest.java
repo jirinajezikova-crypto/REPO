@@ -5,9 +5,12 @@ import static uk.south_fork.voicer.Json.obj;
 import static org.junit.Assert.*;
 
 import java.util.concurrent.TimeUnit;
+import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
+import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.Test;
 
@@ -378,14 +381,112 @@ public class KodiTest {
         }
     }
 
-    @Test public void searchesUpcomingContentByIntentWithoutAnAddonName() throws Exception {
+    @Test public void searchesBothSourcesAndKeepsOldChoicesAfterAnotherQuery() throws Exception {
         try (MockWebServer server = new MockWebServer()) {
-            server.enqueue(rpc(obj("movies", arr())));
-            server.enqueue(rpc(obj("files", arr())));
+            server.setDispatcher(new Dispatcher() {
+                @Override public MockResponse dispatch(RecordedRequest request) {
+                    JSONObject rpc = requestJson(request);
+                    JSONObject args = rpc.optJSONObject("params");
+                    if (args == null) return new MockResponse().setResponseCode(400);
+                    return switch (rpc.optString("method")) {
+                        case "VideoLibrary.GetMovies" -> rpc(obj("movies", arr(
+                                obj("movieid", 7, "title", "Matrix", "year", 1999))));
+                        case "Files.GetDirectory" -> {
+                            String route = args.optString("directory");
+                            if (route.contains("action=search_tmdb&name=Matrix&type=movie")) yield rpc(obj("files", arr(
+                                    obj("filetype", "directory", "title", "Matrix Reloaded", "year", 2003,
+                                            "plot", "Program a jeho tvůrce", "file",
+                                            "plugin://plugin.video.play_er/?action=find_sources&tmdb_id=604&tmdb_type=movie"))));
+                            if (route.contains("action=af3_search&q=Mars")
+                                    || route.contains("action=find_sources&tmdb_id=604")) yield rpc(obj("files", arr()));
+                            yield new MockResponse().setResponseCode(400);
+                        }
+                        case "Player.Open" -> args.optJSONObject("item") != null && args.optJSONObject("item").optInt("movieid") == 7
+                                ? rpc("OK") : new MockResponse().setResponseCode(400);
+                        default -> new MockResponse().setResponseCode(400);
+                    };
+                }
+            });
             Kodi kodi = new Kodi(loopback(server), "", "");
-            assertTrue(kodi.execute("najit_obsah", obj("typ", "film", "dotaz", "Matrix")).getBoolean("ok"));
-            assertEquals("VideoLibrary.GetMovies", take(server).getString("method"));
-            assertTrue(take(server).getJSONObject("params").getString("directory").contains("action=search_tmdb&name=Matrix"));
+            JSONArray hits = kodi.execute("najit_obsah", obj("typ", "film", "dotaz", "Matrix")).getJSONArray("vysledky");
+            assertEquals(2, hits.length());
+            JSONObject local = hits.getJSONObject(0);
+            JSONObject catalog = hits.getJSONObject(1);
+            assertEquals("Kodi", local.getString("zdroj"));
+            assertEquals("PLAY_ER", catalog.getString("zdroj"));
+            assertEquals("otevrit_nabidku", catalog.getString("akce"));
+            assertEquals(1999, local.getInt("rok"));
+            assertTrue(kodi.execute("najit_obsah", obj("typ", "video", "dotaz", "Mars")).getBoolean("ok"));
+            JSONObject localChoice = obj("vyber", local.getString("vyber"));
+            JSONObject catalogChoice = obj("vyber", catalog.getString("vyber"));
+            assertFalse(kodi.execute("prehrat_z_knihovny", localChoice).getBoolean("ok"));
+            assertFalse(kodi.execute("otevrit_vyber_addonu", catalogChoice).getBoolean("ok"));
+            assertTrue(kodi.execute("otevrit_nalezeny_obsah", localChoice).getBoolean("ok"));
+            assertEquals("Program a jeho tvůrce", kodi.execute("udaje_o_titulu", catalogChoice)
+                    .getJSONObject("titul").getString("popis"));
+            assertTrue(kodi.execute("otevrit_nalezeny_obsah", catalogChoice).getBoolean("ok"));
+            assertFalse(kodi.execute("otevrit_nalezeny_obsah", obj("vyber", "obsah:1:99")).getBoolean("ok"));
+            assertEquals(5, server.getRequestCount());
+        }
+    }
+
+    @Test public void keepsLibraryResultsButReportsAnUnavailableCatalog() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.setDispatcher(new Dispatcher() {
+                @Override public MockResponse dispatch(RecordedRequest request) {
+                    String method = requestJson(request).optString("method");
+                    return method.equals("VideoLibrary.GetTVShows")
+                            ? rpc(obj("tvshows", arr(obj("tvshowid", 17, "title", "Mars"))))
+                            : new MockResponse().setResponseCode(503);
+                }
+            });
+            Kodi kodi = new Kodi(loopback(server), "", "");
+            JSONObject found = kodi.execute("najit_obsah", obj("typ", "serial", "dotaz", "Mars"));
+            assertTrue(found.getBoolean("ok"));
+            assertEquals("PLAY_ER", found.getJSONArray("neoverene_zdroje").getString(0));
+            JSONObject row = found.getJSONArray("vysledky").getJSONObject(0);
+            assertEquals("jen_informace", row.getString("akce"));
+            assertFalse(kodi.execute("otevrit_nalezeny_obsah", obj("vyber", row.getString("vyber"))).getBoolean("ok"));
+            assertEquals(2, server.getRequestCount());
+        }
+    }
+
+    @Test public void discoversScienceFictionSeriesByGenreWithoutATitleOrStremio() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.setDispatcher(new Dispatcher() {
+                @Override public MockResponse dispatch(RecordedRequest request) {
+                    return requestJson(request).optString("method").equals("VideoLibrary.GetTVShows")
+                            ? rpc(obj("tvshows", arr())) : rpc(obj("files", arr()));
+                }
+            });
+            Kodi kodi = new Kodi(loopback(server), "", "");
+            assertFalse(kodi.execute("najit_obsah", obj("typ", "serial", "zanr", "invalid")).getBoolean("ok"));
+            JSONObject found = kodi.execute("najit_obsah", obj("typ", "serial", "zanr", "scifi", "jen_nezhlednute", true));
+            assertTrue(found.getBoolean("ok"));
+            boolean sawLibrary = false, sawCatalog = false;
+            for (int i = 0; i < 2; i++) {
+                JSONObject request = take(server);
+                JSONObject params = request.getJSONObject("params");
+                if (request.getString("method").equals("VideoLibrary.GetTVShows")) {
+                    JSONArray filters = params.getJSONObject("filter").getJSONArray("and");
+                    assertEquals("genre", filters.getJSONObject(0).getString("field"));
+                    assertEquals("playcount", filters.getJSONObject(1).getString("field"));
+                    sawLibrary = true;
+                } else {
+                    assertEquals("Files.GetDirectory", request.getString("method"));
+                    assertTrue(params.getString("directory").endsWith("action=listing_genre&type=tv&id=10765&page=1"));
+                    sawCatalog = true;
+                }
+            }
+            assertTrue(sawLibrary && sawCatalog);
+        }
+    }
+
+    private static JSONObject requestJson(RecordedRequest request) {
+        try {
+            return new JSONObject(request.getBody().clone().readUtf8());
+        } catch (JSONException e) {
+            return obj();
         }
     }
 

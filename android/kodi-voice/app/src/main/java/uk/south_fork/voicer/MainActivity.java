@@ -53,6 +53,7 @@ public final class MainActivity extends Activity {
     private ConversationService conversation;
     private boolean bound;
     private boolean visible;
+    private boolean quickVoiceRequested;
     private int checkGeneration;
     private final Runnable observer = this::refresh;
     private final ServiceConnection connection = new ServiceConnection() {
@@ -60,6 +61,7 @@ public final class MainActivity extends Activity {
             if (!visible) return;
             conversation = ((ConversationService.Connection) binder).service();
             conversation.listen(observer);
+            maybeStartQuickVoice();
         }
         @Override public void onServiceDisconnected(ComponentName name) {
             conversation = null;
@@ -205,6 +207,32 @@ public final class MainActivity extends Activity {
         boolean missingConfig = address.getText().toString().isBlank() || apiKey.getText().toString().isBlank();
         showTab(saved != null ? saved.getInt("tab", 0) : missingConfig ? 2 : 0);
         refresh();
+        quickVoiceRequested = VoiceTileService.consume(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (VoiceTileService.consume(intent)) {
+            quickVoiceRequested = true;
+            maybeStartQuickVoice();
+        }
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) maybeStartQuickVoice();
+    }
+
+    private void maybeStartQuickVoice() {
+        if (!quickVoiceRequested || !visible || !hasWindowFocus() || conversation == null) return;
+        quickVoiceRequested = false;
+        if (address.getText().toString().isBlank() || !LiveSession.validKey(apiKey.getText().toString().trim())) {
+            showTab(2);
+            setStatus("Nejdřív nastav adresu Kodi a klíč Gemini API.");
+            return;
+        }
+        showTab(0);
+        if (!conversation.state().active()) requestVoice();
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {

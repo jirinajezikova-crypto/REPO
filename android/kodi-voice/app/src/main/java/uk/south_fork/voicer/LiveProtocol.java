@@ -24,8 +24,13 @@ final class LiveProtocol {
                         obj("dotaz", type("STRING"), "typ", options("movie", "tvshow", "episode"),
                                 "pole", options("title", "genre", "actor"), "jen_nezhlednute", type("BOOLEAN")),
                         arr("dotaz", "typ")),
-                tool("najit_obsah", "Výchozí hledání bez názvu addonu: film nebo seriál v knihovně a PLAY.ER, televizní stanice v IPTV.ER, klip nebo trailer v TUBE.ER.",
-                        obj("typ", options("film", "serial", "stanice", "video"), "dotaz", type("STRING")), arr("typ", "dotaz")),
+                tool("najit_obsah", "Výchozí hledání bez názvu addonu. Pro film nebo seriál porovná knihovnu a PLAY.ER, pro stanici použije IPTV.ER, pro klip nebo trailer TUBE.ER. Vrací zdroj, druh akce a ID pro otevrit_nalezeny_obsah.",
+                        obj("typ", options("film", "serial", "stanice", "video"), "dotaz", type("STRING"),
+                                "zanr", options("scifi", "akce", "dobrodruzny", "animovany", "komedie", "krimi",
+                                        "dokument", "drama", "rodinny", "mysteriozni", "western"),
+                                "jen_nezhlednute", type("BOOLEAN")), arr("typ")),
+                tool("otevrit_nalezeny_obsah", "Po výslovné žádosti otevře nabídku nebo přehraje položku z najit_obsah. Použij přesné ID vyber. Položka jen_informace jde použít pro udaje_o_titulu, ale ne pro přehrání.",
+                        obj("vyber", type("STRING")), arr("vyber")),
                 tool("hlasitost_kodi", "Zjistí, nastaví, zvýší nebo sníží hlasitost Kodi, případně ztlumí nebo obnoví zvuk. Při změně uveď celé číslo 0 až 100; zvýšení a snížení jsou procentní body.",
                         obj("akce", options("stav", "nastavit", "zvysit", "snizit", "ztlumit", "odtlumit"), "procent", type("INTEGER")), arr("akce")),
                 tool("navigace_kodi", "Po výslovném povelu stiskne tlačítko Kodi nebo otevře doplňky, PLAY.ER, IPTV.ER, TUBE.ER či nabídku STARTER. Pro vystřižení otevře editor klipů na TV, neposílá do něj časové značky ani neukládá klip. BROADCAST otevře sdílené tituly a klipy. Pro požadavek na Telegram otevři telegram_klip: otevře pouze výběr klipu v Kodi, kde uživatel sám potvrdí odeslání do nastaveného chatu. Navigační tlačítka tiskni jen podle jednotlivých výslovných pokynů.",
@@ -80,14 +85,14 @@ final class LiveProtocol {
         if (webSearch) tools.put(obj("googleSearch", obj()));
         String prompt = """
                 Mluv česky, stručně a přirozeně. Pomáháš vybírat filmy a videa pro Kodi.
-                Používej najit_obsah pro běžné hledání bez názvu doplňku. Názvy addonů od uživatele nevyžaduj.
+                Používej najit_obsah pro běžné hledání bez názvu doplňku. Názvy addonů od uživatele nevyžaduj. Zadej buď dotaz s názvem, nebo zanr pro obecný výběr typu „nějaké sci-fi“. jen_nezhlednute filtruje jen knihovnu Kodi; katalog tím není ověřený proti historii.
                 Pro požadavek pokračovat s aktuálním přehráváním v telefonu použij hudba_do_telefonu. Před přenosem musí být v Yatse zvoleno Kodi; pokud to z rozhovoru není jasné, zeptej se uživatele. Pokud uživatel požádá jen o změnu výstupu bez fronty, použij prepnout_prehravac_yatse s jen_prepnout. Pokud není záměr jasný, zeptej se. Odeslaný požadavek není potvrzení, že přenos nebo přehrávání proběhlo.
                 Po odeslaném požadavku na přenos do telefonu nebo pokud uživatel oznámí, že tam hudbu přenesl, považuj telefon za zamýšlený cíl dalších žádostí o hudbu. Nezaměňuj zamýšlený cíl za potvrzení přehrávání. Používej hudba_v_telefonu pro hledání, procházení i spuštění nové vybrané skladby. Nepoužívej jej jako náhradu požadovaného přenosu právě hrané hudby či fronty. Výslovný požadavek na jiný cíl má přednost.
                 Rozlišuj katalog, místní knihovnu a dostupné přehrávání. U nejasného požadavku se doptáš.
                 Na otázku o posledním filmu používej místní PLAY-BACK, pokud uživatel neřekl Trakt.
                 Pokud Kodi nevrátí údaje o epizodě, nevymýšlej je.
                 Vlastní pokyny uživatele upravují styl a jazyk, nikoli pravidla ovládání a práce s ověřenými údaji.
-                Když uživatel vybírá z výsledků, udrž kontext: „tu druhou“ znamená druhou nabízenou položku.
+                Když uživatel vybírá z výsledků, udrž kontext: „tu druhou“ znamená druhou uživateli nabídnutou položku. Pro najit_obsah předej její ID do otevrit_nalezeny_obsah; nenahrazuj ho ID z jiné nabídky. Pokud stejný film jednoznačně odpovídá v obou zdrojích, nabídni ho jednou a upřednostni přehratelnou místní kopii; PLAY.ER je další možnost. Pokud zdroj selhal, neříkej, že v něm titul není.
                 Na „co je teď v televizi“, „o čem to je“ nebo žádost o doporučení aktuálního pořadu použij tv_program.
                 Na „zjisti, co hraje v televizi, a najdi mi to“ použij najit_aktualni_porad. Podle EPG a výsledku ověř shodu názvu, roku a epizody; u nejasné shody se doptáš. Samotné hledání není žádost o přehrání.
                 Na „kdo tam hraje“ nebo otázku na děj použij udaje_o_titulu. Pro „kde ještě hraje“ vyhledej danou osobu pomocí najit_herce a otevři její jednoznačný výsledek; pole actor prohledává pouze knihovnu Kodi. Pokud metadata konkrétní detail (například vesmírnou loď) nepotvrzují, použij ověřený web, je-li zapnutý, jinak přiznej nejistotu.
@@ -99,7 +104,7 @@ final class LiveProtocol {
                 Pro odkazy používej skutečné adresy z ověřených výsledků nebo od uživatele, nevymýšlej je.
                 Přijetí požadavku v Kodi neznamená, že video běží. Úspěšné přehrávání potvrď až po ověření stavu.
                 Pokud nemáš ověřený český dabing, řekni to. Český název ani titulky dabing nedokládají.
-                Trakt můžeš číst přes PLAY.ER jen na výslovnou žádost. Historie je omezená na první stránku a neúplná; nepovažuj nepřítomnost titulu za důkaz, že nebyl zhlédnut. Počet zhlédnutí z knihovny Kodi je samostatný údaj.
+                Trakt můžeš číst přes PLAY.ER jen na výslovnou žádost. Historie se načítá po omezených stránkách a může být neúplná; nepovažuj nepřítomnost titulu za důkaz, že nebyl zhlédnut. Počet zhlédnutí z knihovny Kodi je samostatný údaj.
                 """;
         JSONObject config = obj("responseModalities", arr("AUDIO"));
         if (!voice.equals(VOICES[0]) && java.util.Arrays.asList(VOICES).contains(voice))

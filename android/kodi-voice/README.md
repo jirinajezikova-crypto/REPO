@@ -38,7 +38,27 @@ Displej ve výchozím nastavení zůstává při hlasovém rozhovoru v aplikaci 
 
 VOICER má tři spodní záložky. **Rozhovor** zobrazuje stav připojení a při hlasovém rozhovoru pulzuje indikátor. **Volby** připraví příklad do textového pole; požadavek pošleš tlačítkem **Odeslat**. **Nastavení** obsahuje připojení, hlas a režim na pozadí.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e7f43208f6262f17ce8ad84ea62170ad10ca38104cdde4ff59e9d9e139096dbd -->
+
+### Rychlé spuštění hlasu
+
+V rychlém nastavení Androidu klepni na tužku a přetáhni dlaždici **Mluvit s VOICERem** mezi používané. Klepnutí otevře aplikaci a spustí hlas, pokud je připojení nastavené a mikrofon povolený. Na zamčeném telefonu dlaždice nejprve požádá o odemčení. Běžné otevření ikony VOICER mikrofon samo nespustí.
+
 ### Katalogy a aktuální vysílání
+
+- „Najdi mi Matrix“ hledá současně v místní knihovně i katalogu PLAY.ER. Místní film lze přehrát přímo; výsledek z katalogu může otevřít nabídku zdrojů. Když jeden zdroj neodpoví, VOICER stále zobrazí výsledky z druhého.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b40c80163ecd351d674ce8ab1ac218be15e280613957a5c07ad5c64c27b38ce0 -->
+
+- „Otevři tu druhou možnost z hledání Matrixu“ může navázat i po dalším hledání. VOICER si v rozhovoru pamatuje posledních pět nabídek ze společného hledání.
+- „Doporuč mi nějaké sci-fi“ vybírá podle žánru v místní knihovně a v katalogu TMDB přes PLAY.ER. Pro „ještě jsem neviděl“ se dá filtrovat knihovna Kodi; výsledky z katalogu nemají automaticky ověřenou historii Traktu.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 - „Ukaž moje seznamy z Traktu“, „Co mám na Traktu rozkoukané?“ nebo „Jaké mám další epizody na Traktu?“ vyžaduje Trakt přihlášený v PLAY.ER. Rozkoukané položky a další epizody jsou samostatné nabídky. Historie ani seznamy nemusejí být úplné.
 - „Ukaž CONTINUE v PLAY.ER“ čte místní historii seriálů. Výběr z této nabídky požádá doplněk o spuštění další epizody.

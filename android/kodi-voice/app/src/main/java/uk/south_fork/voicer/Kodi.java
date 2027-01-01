@@ -12,10 +12,12 @@ import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import okhttp3.Credentials;
 import okhttp3.HttpUrl;
@@ -51,6 +53,24 @@ final class Kodi {
             "TUBE_ER", "plugin.video.tube_er");
     private final Map<String, AddonItem> addonItems = new java.util.HashMap<>();
     private int addonGeneration;
+    private record Genre(String kodiLabel, int filmId, int seriesId) {}
+    // TMDB has separate genre identifiers for movie and TV discovery.
+    private static final Map<String, Genre> GENRES = Map.ofEntries(
+            Map.entry("scifi", new Genre("Science Fiction", 878, 10765)),
+            Map.entry("akce", new Genre("Action", 28, 10759)),
+            Map.entry("dobrodruzny", new Genre("Adventure", 12, 10759)),
+            Map.entry("animovany", new Genre("Animation", 16, 16)),
+            Map.entry("komedie", new Genre("Comedy", 35, 35)),
+            Map.entry("krimi", new Genre("Crime", 80, 80)),
+            Map.entry("dokument", new Genre("Documentary", 99, 99)),
+            Map.entry("drama", new Genre("Drama", 18, 18)),
+            Map.entry("rodinny", new Genre("Family", 10751, 10751)),
+            Map.entry("mysteriozni", new Genre("Mystery", 9648, 9648)),
+            Map.entry("western", new Genre("Western", 37, 37)));
+    // General discovery keeps choices from the last five successful queries in this conversation.
+    private final Map<Long, List<DiscoveryChoice>> discoveries = new LinkedHashMap<>();
+    private long discoveryGeneration;
+    private record DiscoveryChoice(String libraryId, AddonItem addon) {}
     private final Set<String> availableVideoAddons = new java.util.HashSet<>();
     private record AddonItem(String path, String addon, boolean directory, String title, int year, JSONObject details) {}
 
@@ -131,6 +151,7 @@ final class Kodi {
                 case "seznam_play_er" -> playErList(args);
                 case "pridat_watch_later" -> addWatchLater(args);
                 case "najit_obsah" -> findContent(args);
+                case "otevrit_nalezeny_obsah" -> openDiscovery(args);
                 case "posunout_prehravani" -> seek(args);
                 case "tv_program" -> tvGuide(args);
                 case "prepnout_tv" -> tuneChannel(args);
@@ -388,13 +409,14 @@ final class Kodi {
     private JSONObject titleDetails(JSONObject args) throws IOException, JSONException {
         String choice = args.optString("vyber");
         JSONObject item;
+        DiscoveryChoice discovery = discoveryChoice(choice);
+        AddonItem addon = discovery == null ? addonItems.get(choice) : discovery.addon();
         if (choice.isEmpty()) {
             item = currentItem(arr("title", "plot", "genre", "cast", "year", "showtitle", "season", "episode"));
-        } else if (addonItems.containsKey(choice)) {
-            return obj("ok", true, "titul", addonItems.get(choice).details(),
-                    "zdroj", addonItems.get(choice).addon());
-        } else if (offered.contains(choice)) {
-            String[] parts = choice.split(":", 2);
+        } else if (addon != null) {
+            return obj("ok", true, "titul", addon.details(), "zdroj", addon.addon());
+        } else if (discovery != null || offered.contains(choice)) {
+            String[] parts = (discovery == null ? choice : discovery.libraryId()).split(":", 2);
             String kind = parts[0];
             String capital = kind.substring(0, 1).toUpperCase(Locale.ROOT) + kind.substring(1);
             JSONArray fields = kind.equals("episode")
@@ -458,6 +480,10 @@ final class Kodi {
     }
 
     private JSONObject search(JSONObject args) throws IOException, JSONException {
+        return search(args, offered);
+    }
+
+    private JSONObject search(JSONObject args, Set<String> selections) throws IOException, JSONException {
         String query = args.optString("dotaz").strip();
         String scope = args.optString("typ");
         String field = args.optString("pole", "title");
@@ -474,14 +500,14 @@ final class Kodi {
                 "limits", obj("start", 0, "end", 10), "filter", filter));
         JSONArray matches = result.optJSONArray(PLURALS.get(scope));
         JSONArray visible = new JSONArray();
-        offered.clear();
+        selections.clear();
         for (int i = 0; matches != null && i < Math.min(matches.length(), 10); i++) {
             JSONObject item = matches.optJSONObject(i);
             if (item == null) continue;
             int id = item.optInt(LIBRARY_IDS.get(scope), -1);
             if (id <= 0) continue;
             String choice = scope + ":" + id;
-            offered.add(choice);
+            selections.add(choice);
             JSONObject row = obj("vyber", choice, "nazev", safeTitle(item.optString("title", item.optString("label"))),
                     "zhlednuti_v_kodi", item.optInt("playcount"));
             for (String property : properties.subList(2, properties.size())) {
@@ -497,6 +523,10 @@ final class Kodi {
     private JSONObject playLibrary(JSONObject args) throws IOException, JSONException {
         String choice = args.optString("vyber");
         if (!offered.contains(choice)) return fail("Nejdřív najdi položku v knihovně Kodi.");
+        return playLibraryId(choice);
+    }
+
+    private JSONObject playLibraryId(String choice) throws IOException, JSONException {
         int colon = choice.indexOf(':');
         String type = choice.substring(0, colon);
         if (type.equals("tvshow")) return fail("Nejdřív vyber konkrétní epizodu.");
@@ -505,6 +535,11 @@ final class Kodi {
     }
 
     private JSONObject searchAddon(JSONObject args) throws IOException, JSONException {
+        return searchAddon(args, null);
+    }
+
+    private JSONObject searchAddon(JSONObject args, Map<String, AddonItem> selections)
+            throws IOException, JSONException {
         String source = args.optString("addon");
         String query = args.optString("dotaz").strip();
         String kind = args.optString("typ", "filmy");
@@ -529,26 +564,108 @@ final class Kodi {
                 + parameter + "=" + URLEncoder.encode(query, StandardCharsets.UTF_8);
         if (source.equals("PLAY_ER") && !kind.equals("zdroje"))
             directory += "&type=" + (kind.equals("serialy") ? "tv" : "movie");
-        return addonDirectory(directory, source, "Výsledky hledání v " + source + ".");
+        String context = "Výsledky hledání v " + source + ".";
+        if (selections == null) return addonDirectory(directory, source, context);
+        return readAddonDirectory(directory, source, context, false, selections, "");
     }
 
     private JSONObject findContent(JSONObject args) throws IOException, JSONException {
-        String query = args.optString("dotaz");
-        return switch (args.optString("typ")) {
-            case "stanice" -> searchAddon(obj("addon", "IPTV_ER", "dotaz", query));
-            case "video" -> searchAddon(obj("addon", "TUBE_ER", "dotaz", query));
-            case "film", "serial" -> {
-                boolean series = args.optString("typ").equals("serial");
-                try {
-                    JSONObject local = search(obj("dotaz", query, "typ", series ? "tvshow" : "movie"));
-                    if (!series && local.optBoolean("ok") && local.getJSONArray("vysledky").length() > 0) yield local;
-                } catch (IOException | JSONException e) {
-                    // A catalog search can still work if the library is unavailable.
-                }
-                yield searchAddon(obj("addon", "PLAY_ER", "dotaz", query, "typ", series ? "serialy" : "filmy"));
-            }
-            default -> fail("Vyber film, seriál, stanici nebo video.");
+        String query = args.optString("dotaz").strip();
+        String genreKey = args.optString("zanr");
+        Genre genre = GENRES.get(genreKey);
+        String type = args.optString("typ");
+        boolean series = type.equals("serial");
+        if (!genreKey.isEmpty() && (genre == null || !query.isEmpty() || !(type.equals("film") || series)))
+            return fail("Pro film nebo seriál zadej buď známý žánr, nebo název.");
+        if (genre == null && (query.isEmpty() || query.length() > 100 || query.chars().anyMatch(Character::isISOControl)))
+            return fail("Zadej název o 1 až 100 znacích.");
+        String source = switch (type) {
+            case "film", "serial" -> "PLAY_ER";
+            case "stanice" -> "IPTV_ER";
+            case "video" -> "TUBE_ER";
+            default -> null;
         };
+        if (source == null) return fail("Vyber film, seriál, stanici nebo video.");
+        if (type.equals("video") && query.length() < 3) return fail("Pro video zadej alespoň tři znaky.");
+
+        CompletableFuture<JSONObject> library = source.equals("PLAY_ER")
+                ? CompletableFuture.supplyAsync(() -> {
+                    try {
+                        return search(obj("dotaz", genre == null ? query : genre.kodiLabel(),
+                                "typ", series ? "tvshow" : "movie", "pole", genre == null ? "title" : "genre",
+                                "jen_nezhlednute", args.optBoolean("jen_nezhlednute")), new java.util.HashSet<>());
+                    } catch (IOException | JSONException | ClassCastException e) {
+                        return fail("Místní knihovna je nedostupná.");
+                    }
+                }) : null;
+        Map<String, AddonItem> addonSelections = new LinkedHashMap<>();
+        JSONObject catalog;
+        try {
+            if (genre != null) {
+                String directory = "plugin://plugin.video.play_er/?action=listing_genre&type="
+                        + (series ? "tv" : "movie") + "&id=" + (series ? genre.seriesId() : genre.filmId()) + "&page=1";
+                catalog = readAddonDirectory(directory, source, "Žánr v katalogu PLAY.ER.", false, addonSelections, "");
+            } else {
+                catalog = searchAddon(obj("addon", source, "dotaz", query,
+                        "typ", series ? "serialy" : "filmy"), addonSelections);
+            }
+        } catch (IOException | JSONException | ClassCastException e) {
+            catalog = fail("Katalog je nedostupný.");
+        }
+        JSONObject local = library == null ? null : library.join();
+        JSONArray unavailable = arr();
+        if (local != null && !local.optBoolean("ok")) unavailable.put("Kodi");
+        if (!catalog.optBoolean("ok")) unavailable.put(source);
+        if (unavailable.length() == (local == null ? 1 : 2))
+            return obj("ok", false, "detail", "Vyhledávání je dočasně nedostupné.",
+                    "neoverene_zdroje", unavailable);
+
+        JSONArray visible = arr();
+        List<DiscoveryChoice> choices = new ArrayList<>();
+        long generation = ++discoveryGeneration;
+        // Prefer locally playable films; for series prefer the catalog, since a library show is metadata only.
+        if (type.equals("film")) appendDiscovery(visible, choices, local, "Kodi", null, generation);
+        appendDiscovery(visible, choices, catalog, source, addonSelections, generation);
+        if (type.equals("serial")) appendDiscovery(visible, choices, local, "Kodi", null, generation);
+        if (!choices.isEmpty()) {
+            discoveries.put(generation, choices);
+            if (discoveries.size() > 5) discoveries.remove(discoveries.keySet().iterator().next());
+        }
+        return obj("ok", true, "vysledky", visible, "neoverene_zdroje", unavailable,
+                "poznamka", "Výsledek z katalogu sám o sobě nepotvrzuje dostupné přehrávání, českou stopu ani zhlédnutí.");
+    }
+
+    private static void appendDiscovery(JSONArray visible, List<DiscoveryChoice> choices, JSONObject result,
+                                        String source, Map<String, AddonItem> addonSelections, long generation)
+            throws JSONException {
+        JSONArray rows = result.optJSONArray("vysledky");
+        for (int i = 0; rows != null && i < Math.min(rows.length(), 6); i++) {
+            JSONObject row = rows.getJSONObject(i);
+            String id = row.getString("vyber");
+            AddonItem addon = addonSelections == null ? null : addonSelections.get(id);
+            if (addonSelections != null && addon == null) continue;
+            row.put("vyber", "obsah:" + generation + ":" + choices.size());
+            row.put("zdroj", source);
+            row.put("akce", addon == null ? (id.startsWith("tvshow:") ? "jen_informace" : "prehrat")
+                    : addon.directory() ? "otevrit_nabidku" : "prehrat");
+            if (row.has("year")) row.put("rok", row.remove("year"));
+            choices.add(new DiscoveryChoice(addon == null ? id : null, addon));
+            visible.put(row);
+        }
+    }
+
+    private DiscoveryChoice discoveryChoice(String id) {
+        if (!id.matches("obsah:[1-9][0-9]{0,17}:[0-9]{1,2}")) return null;
+        String[] parts = id.split(":");
+        List<DiscoveryChoice> choices = discoveries.get(Long.parseLong(parts[1]));
+        int index = Integer.parseInt(parts[2]);
+        return choices == null || index >= choices.size() ? null : choices.get(index);
+    }
+
+    private JSONObject openDiscovery(JSONObject args) throws IOException, JSONException {
+        DiscoveryChoice choice = discoveryChoice(args.optString("vyber"));
+        if (choice == null) return fail("Výběr už není dostupný. Vyhledej položku znovu.");
+        return choice.addon() == null ? playLibraryId(choice.libraryId()) : openAddonItem(choice.addon());
     }
 
     private JSONObject volume(JSONObject args) throws IOException, JSONException {
@@ -674,7 +791,9 @@ final class Kodi {
     }
 
     private JSONObject addWatchLater(JSONObject args) throws IOException, JSONException {
-        AddonItem item = addonItems.get(args.optString("vyber"));
+        String id = args.optString("vyber");
+        DiscoveryChoice choice = discoveryChoice(id);
+        AddonItem item = choice == null ? addonItems.get(id) : choice.addon();
         if (item == null || !item.addon().equals("PLAY_ER"))
             return fail("Nejdřív najdi a vyber titul v katalogu PLAY.ER.");
         String tmdbId = routeField(item.path(), "tmdb_id");
@@ -741,6 +860,10 @@ final class Kodi {
     private JSONObject openAddonChoice(JSONObject args) throws IOException, JSONException {
         AddonItem item = addonItems.get(args.optString("vyber"));
         if (item == null) return fail("Nejdřív znovu vyhledej položku v addonu.");
+        return openAddonItem(item);
+    }
+
+    private JSONObject openAddonItem(AddonItem item) throws IOException, JSONException {
         if (item.directory())
             return addonDirectory(item.path(), item.addon(), "Obsah výběru v " + item.addon() + ".");
         if (item.addon().equals("PLAY_ER") && routeField(item.path(), "action").equals("continue_quick_play_action")) {
@@ -761,6 +884,12 @@ final class Kodi {
             throws IOException, JSONException {
         addonItems.clear();
         addonGeneration++;
+        return readAddonDirectory(directory, source, context, lastMovie, addonItems, "addon:" + addonGeneration + ":");
+    }
+
+    private JSONObject readAddonDirectory(String directory, String source, String context, boolean lastMovie,
+                                          Map<String, AddonItem> selections, String prefix)
+            throws IOException, JSONException {
         JSONObject result = (JSONObject) call("Files.GetDirectory", obj("directory", directory,
                 "media", "video", "properties", arr("title", "year", "plot", "genre", "showtitle", "season", "episode", "resume", "cast"),
                 "limits", obj("start", 0, "end", lastMovie ? 100 : 30)));
@@ -778,7 +907,7 @@ final class Kodi {
             String title = cleanLabel(row.optString("title"));
             if (title.isEmpty()) title = cleanLabel(row.optString("label"));
             if (title.isEmpty()) continue;
-            String id = "addon:" + addonGeneration + ":" + visible.length();
+            String id = prefix + visible.length();
             int year = row.optInt("year");
             JSONObject item = obj("vyber", id, "nazev", title,
                     "typ", isDirectory ? "složka" : "přehratelná položka");
@@ -789,7 +918,7 @@ final class Kodi {
             for (String key : List.of("serial", "season", "episode", "prubeh_procent")) {
                 if (details.has(key)) item.put(key, details.get(key));
             }
-            addonItems.put(id, new AddonItem(path, source, isDirectory, title, year, details));
+            selections.put(id, new AddonItem(path, source, isDirectory, title, year, details));
             visible.put(item);
         }
         return obj("ok", true, "zdroj", context, "vysledky", visible,
