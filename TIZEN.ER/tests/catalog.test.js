@@ -113,6 +113,12 @@ test('PLAY.ER zero from Yatse opens TubeHaus', () => {
     assert.deepEqual(tv.redirects, ['tube.html']);
 });
 
+test('PLAY.ER movie action uses the same key styling as series', () => {
+    const tv = openCatalog();
+    assert.equal(tv.nodes.get('#summary').children[3].innerHTML,
+        '<b class="keycap">[ <b class="kwhite">OK</b> ]</b> VYHLEDAT TITUL');
+});
+
 test('PLAY.ER arrow navigation reuses each page and still updates the title details and focus', () => {
     const {nodes, document, key} = openCatalog();
     const nodesBefore = nodes.get('#titles').children.slice();

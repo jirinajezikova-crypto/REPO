@@ -1358,7 +1358,7 @@
             } else if (ci === 5 && v.progress) {
                 action.innerHTML = '<b class="keycap">[ <b class="kwhite">OK</b> ]</b> POKRAČOVAT (' + v.progress + ' %)';
             } else {
-                action.innerHTML = series(v) ? '<b class="keycap">[ <b class="kwhite">OK</b> ]</b> VYBRAT ŘADU A DÍL' : '[ OK = VYHLEDAT NA SERVERU ]';
+                action.innerHTML = '<b class="keycap">[ <b class="kwhite">OK</b> ]</b> ' + (series(v) ? 'VYBRAT ŘADU A DÍL' : 'VYHLEDAT TITUL');
             }
             if (hit) action.appendChild(d.createTextNode('   ·   Poslední hledání: ' + hit.count));
 
