@@ -1078,6 +1078,21 @@ test('PLAY.ER gives explicitly Czech audio precedence over subtitles, English an
     assert.match(tv.requests[3].url, /\/english$/);
 });
 
+test('Czech dubbing with subtitles ranks ahead of English dubbing with Czech subtitles', () => {
+    const tv = openCatalog({remoteEnabled: true, remoteMode: 'auto'});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+    searchResult(tv.requests[0], [
+        {title: 'Series S02E01 EN dabing CZ titulky 1080p', href: '/english-subtitles'},
+        {title: 'Series S02E01 CZ dabing CZ titulky 1080p', href: '/czech-both'},
+        {title: 'Series S02E01 český dabing 720p', href: '/czech-audio'},
+    ]);
+    assert.match(tv.requests[1].url, /\/czech-both$/);
+    videoDetail(tv.requests[1], '<p>No sources.</p>');
+    assert.match(tv.requests[2].url, /\/czech-audio$/);
+    videoDetail(tv.requests[2], '<p>No sources.</p>');
+    assert.match(tv.requests[3].url, /\/english-subtitles$/);
+});
+
 test('automatic Yatse playback selects the discovered Czech audio once but leaves unidentified tracks alone', () => {
     const make = (language, trackFails = false) => {
         const tracks = [

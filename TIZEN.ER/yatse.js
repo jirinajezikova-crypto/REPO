@@ -36,6 +36,7 @@ var yatse = (function () {
 
     function playbackLanguage(tags) {
         if (!/\b(?:cz|cze|ces|cesky|ceske|ceska|czech)\b/.test(tags)) return 0;
+        if (/\b(?:cz|cze|ces|cesky|ceske|ceska|czech) (?:dabing|dab|dubbing)\b/.test(tags)) return 9;
         if (/\b(?:titulky|tit|subs?)\b/.test(tags)) return 3;
         return /\b(?:dabing|dab|dubbing)\b/.test(tags) ? 9 : 6;
     }
