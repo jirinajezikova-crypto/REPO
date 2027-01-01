@@ -2912,6 +2912,9 @@ def resolve_share_uri(uri, *, capture_tube_queue=False, tube_cached_only=False):
             value = qs.get(key) or "0"
             cmd[key] = int(value) if re.fullmatch(r"[0-9]{1,10}", value) else 0
         cmd["epTitle"] = qs.get("epTitle", "")
+        if cmd["isSeries"] and cmd["episode"] and not re.fullmatch(r"[0-9]{1,10}", qs.get("season", "")):
+            # A missing season is not season zero. Let the viewer choose the episode.
+            cmd.update(season=None, episode=0, id=0, progress=0, epTitle="", chooseEpisode=True)
         cmd["traktIds"] = clean_ids(qs)
         for key in ("poster", "fanart"):
             value = qs.get(key) or ""
@@ -3408,6 +3411,38 @@ def kodi_file_entry(item, kind, filetype="file", file=None):
     year = item.get("year")
     label = item["label"] + (f" ({year})" if year else "")
     row.update(type=kind, filetype=filetype, file=file or item["file"], label=label)
+    return row
+
+
+def kodi_playlist_video_file(file, label):
+    row = {"file": file, "label": label or file, "type": "unknown"}
+    if not file.startswith("tizen://play?"):
+        return row
+    cmd = resolve_share_uri(file)
+    if not cmd:
+        return row
+    if cmd["isSeries"]:
+        params = urllib.parse.parse_qs(file.partition("?")[2], keep_blank_values=True)
+        season = (params.get("season") or [""])[0]
+        episode = (params.get("episode") or [""])[0]
+        if not (re.fullmatch(r"[0-9]{1,10}", season) and re.fullmatch(r"[0-9]{1,10}", episode)
+                and int(episode) > 0):
+            return row
+        title = cmd["epTitle"] or f"S{int(season):02d}E{int(episode):02d}"
+        row.update(type="episode", title=title, showtitle=cmd["title"], season=int(season), episode=int(episode))
+    else:
+        title = cmd["title"]
+        row.update(type="movie", title=title, originaltitle=cmd["altTitle"] or title)
+    row["label"] = label or title
+    if cmd["id"]:
+        row["id"] = cmd["id"]
+    if re.fullmatch(r"[0-9]{1,4}", cmd["year"]):
+        row["year"] = int(cmd["year"])
+    poster = kodi_image_uri(cmd["poster"])
+    fanart = kodi_image_uri(cmd["fanart"]) or poster
+    art = {key: value for key, value in {"poster": poster, "thumb": poster or fanart, "fanart": fanart}.items() if value}
+    if art:
+        row.update(art=art, thumbnail=art.get("thumb", ""), fanart=fanart)
     return row
 
 
@@ -4331,6 +4366,7 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
         for item in items:
             if not isinstance(item, dict):
                 return err(-32602, "Invalid playlist item")
+            library_kind = None
             if "songid" in item or "albumid" in item:
                 if playlist is not kodi_audio_playlist:
                     return err(-32602, "Unknown playlist item")
@@ -4344,16 +4380,27 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
                 if library is None:
                     library = build_kodi_library_items()
                 if "movieid" in item:
+                    library_kind = "movie"
                     item = next((m for m in library[0] if m["movieid"] == item["movieid"]), {})
                 else:
+                    library_kind = "episode"
                     item = find_kodi_episode(item["episodeid"], library[1]) or {}
             if not isinstance(item.get("file"), str) or not item["file"]:
                 return err(-32602, "Unknown playlist item")
             if playlist is kodi_audio_playlist and not item["file"].startswith(tubehaus.PLAY_ROOT + "/music/"):
                 return err(-32602, "Unknown playlist item")
+            if library_kind:
+                # Keep the library snapshot for queue display without reloading it on each read.
+                entry = kodi_public(item)
+                entry.update(type=library_kind, id=item[library_kind + "id"], label=item.get("label") or item["file"])
+                entries.append(entry)
+                continue
             item_type = ("song" if playlist is kodi_audio_playlist else
                          "musicvideo" if item["file"].startswith(tubehaus.PLAY_ROOT + "/video/") else "unknown")
-            entries.append({"file": item["file"], "label": item.get("label") or item["file"], "type": item_type})
+            if playlist is kodi_playlist and item_type == "unknown":
+                entries.append(kodi_playlist_video_file(item["file"], item.get("label")))
+            else:
+                entries.append({"file": item["file"], "label": item.get("label") or item["file"], "type": item_type})
         with playlist_lock:
             if method == "Playlist.Insert":
                 pos = params.get("position", 0)

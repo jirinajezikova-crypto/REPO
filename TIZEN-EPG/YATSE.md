@@ -155,7 +155,19 @@ Při souběžném načítání stejného seznamu Trakt může server při vyšš
 
 <!-- coderabbit-ai-generated-section:v1:2d3196fbe6fdd992f68e131f5a16300bf5f20134c8a5ea641f1e1fb300db6984 -->
 
-Fronta zachovává původní pořadí včetně opakování. U rozsáhlé fronty server uchová názvy, které už znal při spuštění seznamu nebo získal při předchozím načtení části fronty. Při zobrazení fronty kvůli nim znovu nekontaktuje TubeHaus. Položky, které ještě nezná, zobrazí podle pozice.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0f73dc0bb8757383cd82ef67981afcd8feb3305c5b31d3c388d41e9018133291 -->
+
+Fronta zachovává původní pořadí včetně opakování. U rozsáhlé fronty server uchová názvy, které už znal při spuštění seznamu nebo získal při předchozím načtení části fronty. Při zobrazení fronty kvůli nim znovu nekontaktuje TubeHaus. Položky, které ještě nezná, zobrazí podle pozice. Filmy a epizody přidané z knihovny si zachovávají dostupný název, typ, popis i grafiku. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:eb59b53b0e08b1b4254fa5fe97ce62f393144b19b134d19e135c852adcdb0e44 -->
+
+U položek ze Souborů server použije informace obsažené v jejich adrese; chybějící číslo řady nedoplňuje. Pokud má položka číslo dílu bez platné řady, při spuštění TV nabídne výběr epizody místo předpokladu řady 00.
+
+<!-- /coderabbit-ai-generated:v1 --> To upravuje zobrazení fronty; přehrání celé smíšené fronty PLAY.ER a TubeHaus zatím není podporováno.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 U jednotlivě spuštěného videa v PLAY.ER se při prázdné video frontě zobrazí právě přehrávaný titul. Popis, žánr, hodnocení a obrázky se zobrazí, pokud je TV pro titul zná.
 

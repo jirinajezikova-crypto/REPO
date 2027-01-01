@@ -674,6 +674,16 @@ test('a shared Moviebase show lets the viewer choose a season and searches only 
     assert.equal(tv.nodes.get('#list').children.length, 1);
 });
 
+test('an incomplete shared episode opens the picker without guessing season zero', () => {
+    const tv = openCatalog({remoteEnabled: true, remoteMode: 'auto'});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: null,
+        episode: 0, chooseEpisode: true, allowAutoplay: true});
+    assert.equal(tv.requests.length, 0);
+    assert.equal(tv.nodes.get('#pop').children[1].textContent, 'Řada  01');
+    assert.equal(tv.nodes.get('#pop').children[2].textContent, 'Díl  01');
+    assert.deepEqual(tv.opened, []);
+});
+
 test('the shared-show episode picker works with the TV remote', () => {
     const tv = openCatalog({remoteEnabled: true});
     tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, chooseEpisode: true});

@@ -1,6 +1,8 @@
+import json
 import tempfile
 import threading
 import unittest
+import urllib.request
 from concurrent.futures import Future, ThreadPoolExecutor
 from unittest.mock import patch
 
@@ -62,6 +64,97 @@ class LibraryTest(unittest.TestCase):
             self.assertEqual((command["season"], command["episode"]), (2, 1))
             self.assertEqual(command["poster"], self.show["poster"])
         self.api.assert_called_once_with("/shows/10/seasons?extended=full,episodes", timeout=8)
+
+    def test_video_queue_retains_library_metadata_and_duplicate_order_when_edited(self):
+        movie = {"traktType": "movie", "u": "/trakt/movie/11", "traktIds": {"trakt": 11},
+                 "n": "Film", "origTitle": "Film Original", "y": "2021", "r": "86%",
+                 "g": "Drama, Mystery", "overview": "Český popis", "poster": "https://example.com/film.jpg"}
+        bridge.trakt_list_mem[8]["items"].append(movie)
+        episode = self.rpc("VideoLibrary.GetEpisodes", tvshowid=10, season=2)["episodes"][0]
+        self.assertEqual(self.rpc("Playlist.Add", playlistid=1, item=[{"movieid": 11}, {"movieid": 11}]), "OK")
+        self.assertEqual(self.rpc("Playlist.Insert", playlistid=1, position=1,
+                                  item={"episodeid": episode["episodeid"]}), "OK")
+        bridge.trakt_list_mem[8]["items"] = []
+        with patch.object(bridge, "build_kodi_library_items", side_effect=AssertionError("queue read must not fetch library")):
+            rows = self.rpc("Playlist.GetItems", playlistid=1)["items"]
+        self.assertEqual([(row["type"], row["id"]) for row in rows],
+                         [("movie", 11), ("episode", episode["episodeid"]), ("movie", 11)])
+        self.assertEqual((rows[0]["title"], rows[0]["year"], rows[0]["plot"], rows[0]["genre"], rows[0]["rating"]),
+                         ("Film", 2021, "Český popis", ["Drama", "Mystery"], 8.6))
+        self.assertIn("film.jpg", rows[0]["art"]["poster"])
+        self.assertEqual((rows[1]["title"], rows[1]["showtitle"], rows[1]["season"], rows[1]["episode"]),
+                         ("Return", "Knihovna", 2, 1))
+        self.assertTrue(rows[1]["art"]["poster"])
+        self.assertNotIn("_raw", rows[0])
+        self.assertEqual(rows[0], rows[2])
+
+        self.assertEqual(self.rpc("Playlist.Swap", playlistid=1, position1=0, position2=1), "OK")
+        self.assertEqual(self.rpc("Playlist.Remove", playlistid=1, position=1), "OK")
+        remaining = self.rpc("Playlist.GetItems", playlistid=1)["items"]
+        self.assertEqual(remaining, [rows[1], rows[2]])
+        self.rpc("Player.Open", item={"playlistid": 1, "position": 0})
+        self.assertEqual((bridge.tv_cmds[-1]["season"], bridge.tv_cmds[-1]["episode"]), (2, 1))
+
+    def test_video_queue_keeps_known_metadata_from_file_sources_without_network(self):
+        episode = self.rpc("VideoLibrary.GetEpisodes", tvshowid=10, season=2)["episodes"][0]
+        special = self.rpc("VideoLibrary.GetEpisodes", tvshowid=10, season=0)["episodes"][0]
+        movie = bridge.kodi_media_file({"n": "Film", "origTitle": "Original", "y": "2021"}, False,
+                                       "https://example.com/film.jpg", "https://example.com/background.jpg", id=11)
+        incomplete = "tizen://play?title=Series&series=1&episode=2"
+        malformed = "tizen://play?title=Series&series=1&season=bad&episode=2"
+        with patch.object(bridge, "fetch_bytes", side_effect=AssertionError("queue metadata must not use network")):
+            self.assertEqual(self.rpc("Playlist.Add", playlistid=1,
+                                      item=[{"file": movie}, {"file": episode["file"], "label": "Vlastní štítek"},
+                                            {"file": special["file"]}, {"file": incomplete}, {"file": malformed}]), "OK")
+            rows = self.rpc("Playlist.GetItems", playlistid=1)["items"]
+        self.assertEqual((rows[0]["type"], rows[0]["id"], rows[0]["title"], rows[0]["year"]),
+                         ("movie", 11, "Film", 2021))
+        self.assertIn("film.jpg", rows[0]["art"]["poster"])
+        self.assertEqual((rows[1]["type"], rows[1]["id"], rows[1]["title"], rows[1]["showtitle"],
+                          rows[1]["season"], rows[1]["episode"], rows[1]["label"]),
+                         ("episode", episode["episodeid"], "Return", "Knihovna", 2, 1, "Vlastní štítek"))
+        self.assertEqual((rows[2]["type"], rows[2]["season"], rows[2]["episode"]), ("episode", 0, 1))
+        for row, file in zip(rows[3:], (incomplete, malformed)):
+            self.assertEqual((row["type"], row["file"]), ("unknown", file))
+            self.assertNotIn("season", row)
+        self.rpc("Player.Open", item={"playlistid": 1, "position": 1})
+        self.assertEqual((bridge.tv_cmds[-1]["season"], bridge.tv_cmds[-1]["episode"]), (2, 1))
+
+    def test_yatse_reads_video_queue_metadata_over_http(self):
+        episode = self.rpc("VideoLibrary.GetEpisodes", tvshowid=10, season=2)["episodes"][0]
+        with bridge.Server(("127.0.0.1", 0), bridge.Handler) as server:
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            url = f"http://127.0.0.1:{server.server_port}/jsonrpc"
+
+            def rpc(method, **params):
+                body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
+                with urllib.request.urlopen(url, data=body, timeout=2) as response:
+                    return json.load(response)["result"]
+
+            try:
+                self.assertEqual(rpc("Playlist.Add", playlistid=1, item={"episodeid": episode["episodeid"]}), "OK")
+                row, = rpc("Playlist.GetItems", playlistid=1, limits={"start": 0, "end": 1})["items"]
+                self.assertEqual((row["id"], row["type"], row["season"], row["episode"], row["title"]),
+                                 (episode["episodeid"], "episode", 2, 1, "Return"))
+                self.assertTrue(row["art"]["poster"])
+            finally:
+                server.shutdown()
+                worker.join(2)
+
+    def test_incomplete_episode_file_asks_for_a_choice_instead_of_inventing_a_special(self):
+        for season in ("", "&season=bad"):
+            file = ("tizen://play?title=Series&series=1&episode=2&id=123&progress=70&epTitle=Old" + season)
+            self.assertEqual(self.rpc("Player.Open", item={"file": file}), "OK")
+            command = bridge.tv_cmds[-1]
+            self.assertEqual((command["action"], command["season"], command["episode"], command["chooseEpisode"]),
+                             ("search", None, 0, True))
+            self.assertEqual((command["id"], command["progress"], command["epTitle"]), (0, 0, ""))
+        special = "tizen://play?title=Series&series=1&season=0&episode=2&id=123"
+        self.assertEqual(self.rpc("Player.Open", item={"file": special}), "OK")
+        command = bridge.tv_cmds[-1]
+        self.assertEqual((command["season"], command["episode"], command["id"]), (0, 2, 123))
+        self.assertNotIn("chooseEpisode", command)
 
     def test_file_sources_expose_series_as_folders(self):
         sources = self.rpc("Files.GetSources", media="video")["sources"]
