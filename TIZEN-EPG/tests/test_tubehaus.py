@@ -150,6 +150,47 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(bridge.tv_cmds[-1]["position"], 2)
         self.assertEqual(len(self.requests), 2)
 
+    def test_music_library_uses_favorites_and_history_without_playlists_or_an_active_tv(self):
+        del self.payloads["/api/p/yt/lib"]["playlists"]["my-music"]
+        favorite = {"id": "abcdefghi01", "title": "Skladba", "artist": "Interpret", "len": 200}
+        self.payloads["/api/p/yt/mstate"] = {"likes": [favorite], "recent": [favorite]}
+        with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
+              bridge.Server(("127.0.0.1", 0), bridge.Handler) as server):
+            runner = threading.Thread(target=server.serve_forever, daemon=True)
+            runner.start()
+
+            def rpc(method, **params):
+                request = json.dumps({"jsonrpc": "2.0", "id": 2, "method": method, "params": params}).encode()
+                with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/jsonrpc", data=request, timeout=3) as response:
+                    return json.load(response)["result"]
+
+            try:
+                self.assertEqual(rpc("Player.GetActivePlayers"), [])
+                self.assertEqual(rpc("XBMC.GetInfoBooleans", booleans=["Library.HasContent(Music)"]),
+                                 {"Library.HasContent(Music)": True})
+                albums = rpc("AudioLibrary.GetAlbums")["albums"]
+                self.assertEqual([album["title"] for album in albums], ["Oblíbené · TubeHaus", "Nedávné · TubeHaus"])
+                self.assertTrue(all(album["thumbnail"] for album in albums))
+                self.assertIn("AudioLibrary.GetRecentlyAddedAlbums", rpc("JSONRPC.Introspect")["methods"])
+                self.assertEqual(rpc("AudioLibrary.GetRecentlyAddedAlbums")["albums"], albums)
+                self.assertEqual(rpc("AudioLibrary.GetAlbumDetails", albumid=albums[0]["albumid"])["albumdetails"], albums[0])
+                first, second = rpc("AudioLibrary.GetSongs")["songs"]
+                self.assertNotEqual(first["songid"], second["songid"])
+                self.assertEqual(rpc("AudioLibrary.GetSongs", filter={"albumid": albums[0]["albumid"]})["songs"], [first])
+                self.assertEqual(rpc("AudioLibrary.GetSongDetails", songid=first["songid"])["songdetails"], first)
+                self.assertEqual(rpc("Player.Open", item={"songid": first["songid"]}), "OK")
+                self.assertEqual((bridge.tv_cmds[-1]["kind"], bridge.tv_cmds[-1]["items"][0]["libraryId"]),
+                                 ("music", first["songid"]))
+                self.assertEqual(rpc("Playlist.Add", playlistid=0, item={"albumid": albums[1]["albumid"]}), "OK")
+                self.assertEqual(rpc("Player.Open", item={"playlistid": 0, "position": 0}), "OK")
+                self.assertEqual(bridge.tv_cmds[-1]["items"][0]["libraryId"], second["songid"])
+                video = rpc("Files.GetDirectory", directory="tizen://dir/tube/video")["files"]
+                self.assertEqual([row["label"] for row in video], ["Odběry", "Trendy", "Klipy"])
+                self.assertEqual(self.requests, [("/api/p/yt/lib", True), ("/api/p/yt/mstate", True)])
+            finally:
+                server.shutdown()
+                runner.join(2)
+
     def test_search_cache_pressure_preserves_album_and_tracks_for_tv_and_yatse(self):
         album, = self.rpc("AudioLibrary.GetAlbums")["result"]["albums"]
         songs = self.rpc("AudioLibrary.GetSongs", filter={"albumid": album["albumid"]})["result"]["songs"]

@@ -25,7 +25,13 @@ Aktualizujte službu `TIZEN-EPG`. Používá dva různé cíle:
 | TIZEN-EPG → TubeHaus | Načtení seznamů s existujícím účtem TubeHaus | `http://zmrd-haus:3010` na společné síti Docker |
 | TV → most ZMRD-TV | Přehrávání streamu v Samsung AVPlay | `http://192.168.200.100:58081` |
 
-1. Nastavte v prostředí nebo v `TIZEN-EPG/.env` hodnoty `TUBEHAUS_URL` a `TUBEHAUS_AUTH_FILE`. První musí označovat přímo službu TubeHaus dostupnou z kontejneru EPG. Druhá je cesta k souboru **uvnitř** kontejneru, například `/app/data/.tubehaus-account.json`.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5c4a7537b1863cba94e7f40b4d642980c8de153eff4603ff9c93d46cedbae9bf -->
+
+1. Nastavte v prostředí nebo v `TIZEN-EPG/.env` hodnoty `TUBEHAUS_URL` a `TUBEHAUS_AUTH_FILE`. První musí označovat přímo službu TubeHaus dostupnou z kontejneru EPG. Druhá je cesta k souboru **uvnitř** kontejneru, například `/app/data/.tubehaus-account.json`. Pokud jste EPG připojili k existující síti Docker, například Inviduous, použijte jméno nebo alias služby TubeHaus v této síti a její interní port. Při aktualizaci zdrojových souborů ponechte vlastní `docker-compose.yml`, `.env` a `DATA`.
+
+<!-- /coderabbit-ai-generated:v1 -->
 2. Do místního souboru `TIZEN-EPG/DATA/.tubehaus-account.json` uložte JSON s polem `account` se dvěma prvky: existujícím jménem a heslem TubeHaus. Soubor je ignorovaný v Gitu. Zpřístupněte jej pro čtení uživateli kontejneru EPG (UID 65534) a nezpřístupňujte jej jako veřejný soubor.
 <!-- coderabbit-ai-generated:v1 -->
 
@@ -140,7 +146,15 @@ Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původ
 
 1. Aktualizujte balíček TIZEN.ER. Na TV otevřete **PLAY.ER → Nastavení → TubeHaus · Hudba a videoklipy** nebo **IPTV.ER → zelené tlačítko → TubeHaus · Hudba a videoklipy**.
 2. Zeleným tlačítkem na obrazovce TubeHaus otevřete nastavení mostu a uložte jeho adresu a existující párovací klíč. Při prvním přehrávání je možné klíč zadat i z výzvy na TV. Klíč se ukládá lokálně na TV a neodesílá se Yatse.
-3. V Yatse znovu načtěte knihovnu existujícího hostitele. V **Hudba → Alba** najdete hudební playlisty jako kolekce skladeb. V **Soubory → TUBEHAUS : Hudba** jsou navíc oblíbené a nedávno přehrávané skladby. **TUBEHAUS : Videa** v Souborech obsahuje video playlisty, odběry a trendy.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:1114c50122e7e0a7efcd4dd5c4d515c82ed584310b1157b70c57e794c5798fdb -->
+
+3. V Yatse znovu načtěte knihovnu existujícího hostitele. V **Hudba → Alba** najdete hudební playlisty jako kolekce skladeb. Pokud účet nemá žádný hudební playlist, server zde nabídne **Oblíbené · TubeHaus** a **Nedávné · TubeHaus**, pokud obsahují skladby. V **Soubory → TUBEHAUS : Hudba** jsou obě kolekce dostupné i při existujících playlistech. **TUBEHAUS : Videa** v Souborech obsahuje video playlisty, odběry a trendy.
+
+K načtení knihovny v Yatse nemusí být TV zapnutá. Pokud v **Soubory** chybí i zdroje TubeHaus, ověřte obě proměnné z části nastavení EPG. Pokud se zdroje zobrazí, ale seznamy se neotevřou, ověřte dostupnost URL z kontejneru EPG a přístup kontejneru k souboru účtu. Nastavení mostu v TV ovlivňuje až samotné přehrávání.
+
+<!-- /coderabbit-ai-generated:v1 -->
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:0deaf18dbc12c444b27284b8015e622b16824c3216f727b097d0a949418f3249 -->

@@ -25,6 +25,7 @@ CATALOG_MAX_BYTES = 4_000_000
 CATALOG_CACHE_LIMIT = 256
 SEARCH_CACHE_LIMIT = 32
 SEARCH_PATHS = ("/api/p/yt/music/search", "/api/v1/search")
+MUSIC_STATE_COLLECTIONS = (("likes", "Oblíbené"), ("recent", "Nedávné"))
 
 
 def media_id(*parts):
@@ -283,16 +284,26 @@ class Catalog:
         return out
 
     def albums(self, *, cached_only=False):
-        return self.playlists("music", cached_only=cached_only)
+        albums = self.playlists("music", cached_only=cached_only)
+        if albums:
+            return albums
+        # A TubeHaus account can have a music history without any saved playlists.
+        # Keep playlist browsing lazy and consult music state only in that case.
+        for source, title in MUSIC_STATE_COLLECTIONS:
+            tracks = self.entries("music", source, cached_only=cached_only)
+            if tracks:
+                albums.append({"id": None, "source": source, "albumid": media_id("tube-state-album", source),
+                               "title": f"{title} · TubeHaus", "description": "", "first": tracks[0]["id"]})
+        return albums
 
-    def album_tracks(self, album):
-        return self.entries("music", "playlist", album["id"])
+    def album_tracks(self, album, *, cached_only=False):
+        return self.entries("music", album.get("source", "playlist"), album["id"], cached_only=cached_only)
 
     def collections(self, albums, *, cached_only=False):
         if not albums:
             return []
         if cached_only:
-            return [(album, self.entries("music", "playlist", album["id"], cached_only=True)) for album in albums]
+            return [(album, self.album_tracks(album, cached_only=True)) for album in albums]
         # One bounded pool per cold library view; no per-track calls.
         with ThreadPoolExecutor(max_workers=4) as pool:
             return list(zip(albums, pool.map(self.album_tracks, albums)))
@@ -327,7 +338,7 @@ def path_for(kind, source, pid=None, mid=None, occurrence=0, query=""):
 def source_queue(kind, source, pid, query, rows, index, capture_queue):
     start = (index // MAX_QUEUE) * MAX_QUEUE
     cmd = {"action": "tube_play", "kind": kind, "position": index - start,
-           "items": [track_command(row, kind, pid) for row in rows[start:start + MAX_QUEUE]]}
+           "items": [track_command(row, kind, source, pid) for row in rows[start:start + MAX_QUEUE]]}
     if capture_queue and len(rows) > MAX_QUEUE:
         cmd["queueStart"] = start
         cmd["_queueFiles"] = tuple(path_for(kind, source, pid, row["id"], row["occurrence"], query) for row in rows)
@@ -349,12 +360,13 @@ def album_object(album, image):
 def song_object(album, row, number, image):
     cover = image(row["thumb"])
     artist = row["artist"] or "TubeHaus"
-    return {"songid": song_id(album["id"], row),
+    source, pid = album.get("source", "playlist"), album["id"]
+    return {"songid": song_id(song_collection(source, pid), row),
             "albumid": album["albumid"], "label": row["title"], "title": row["title"],
             "artist": [artist], "artistid": [media_id("tube-artist", artist)], "album": album["title"],
             "duration": row["duration"], "track": number, "disc": 1, "genre": ["TubeHaus"],
             "thumbnail": cover, "art": {"thumb": cover} if cover else {}, "playcount": 0,
-            "file": path_for("music", "playlist", album["id"], row["id"], row["occurrence"])}
+            "file": path_for("music", source, pid, row["id"], row["occurrence"])}
 
 
 def music_rows(albums, image, *, cached_only=False):
@@ -390,7 +402,7 @@ def directory(path, image, *, compact=False, cached_only=False):
         return []
     kind, source, pid = match.groups()
     if not source:
-        extras = (("likes", "Oblíbené"), ("recent", "Nedávné")) if kind == "music" else (("feed", "Odběry"), ("trending", "Trendy"))
+        extras = MUSIC_STATE_COLLECTIONS if kind == "music" else (("feed", "Odběry"), ("trending", "Trendy"))
         folders = [{"file": path_for(kind, source), "filetype": "directory", "label": title,
                     "type": "unknown"} for source, title in extras]
         for album in catalog.playlists(kind, cached_only=cached_only):
@@ -480,13 +492,18 @@ def play_queue(files, position, kind="music", *, cached_only=False):
         track = sources[key].get((mid, occurrence))
         if not track:
             return None
-        items.append(track_command(track, kind, key[1]))
+        items.append(track_command(track, kind, key[0], key[1]))
     return {"action": "tube_play", "kind": kind, "items": items, "position": position - start,
             "queueStart": start}
 
 
-def track_command(row, kind, pid):
-    return dict(row, libraryId=song_id(pid, row) if kind == "music" and pid else 0)
+def song_collection(source, pid):
+    return pid if source == "playlist" else f"state:{source}" if source in ("likes", "recent") else None
+
+
+def track_command(row, kind, source, pid):
+    collection = song_collection(source, pid)
+    return dict(row, libraryId=song_id(collection, row) if kind == "music" and collection else 0)
 
 
 def song_id(pid, row):
