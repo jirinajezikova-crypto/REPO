@@ -163,7 +163,25 @@ Po obnovení sítě se TV hned pokusí obnovit příjem příkazů Yatse a odeš
 
 Při potížích s posuvníkem nebo stavem přehrávání obsahuje `/health` položka `tvBridge` stáří posledního hlášení TV (`stateAgeSeconds`), časový limit (`stateTimeoutSeconds`) a posledních nejvýše 24 hlášení (`recentReports`). `connected` vyjadřuje čerstvost hlášení TV, nikoliv připojení aplikace Yatse. `sessionChanged` upozorňuje na změnu relace, `accepted` na přijetí hlášení a `durationKnown` na známou délku. Výpis neobsahuje názvy médií ani identifikátory zařízení.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8de28f6629bff68422f75f34c280b44839a0ed0c1a340b18ab1a8ecce0e48472 -->
+
 Pokud se TV znovu ohlásí po uplynutí limitu, `lastStateGap` ukáže délku mezery mezi přijatými hlášeními a počet sekund od obnovení. Poslední taková mezera zůstane viditelná do další mezery nebo restartu serveru, i když je `connected` opět `true`.
+
+### Co zaznamenat při odpojení
+
+1. Poznamenejte si přibližný čas výpadku a co běželo na TV: IPTV.ER, PLAY.ER, hudba nebo videoklip v TubeHaus. Zkontrolujte, zda TV přehrávala dál a zda Yatse označilo celý server za odpojený, nebo jen skrylo posuvník.
+2. Na telefonu s Yatse otevřete `/health` na stejné adrese a portu, které má Yatse nastavené pro server (například `http://192.168.200.100:58082/health`). Stačí uložit část `tvBridge`. Pokud se stránka nenačte, poznamenejte si, zda byla nedostupná i po návratu Yatse.
+3. Vyhodnoťte stav podle okamžiku výpadku:
+
+   - `connected: false` se stářím hlášení nad limitem znamená, že server stále odpovídá telefonu, ale stav TV už vypršel.
+   - `lastStateGap.durationSeconds` udává délku poslední mezery. Jestli `endedAgeSeconds` odpovídá době od výpadku, zachytil server chybějící hlášení i přesto, že je TV už znovu připojená.
+   - Pokud server odpovídá a TV se během výpadku pravidelně hlásí, výpis nepotvrzuje ztrátu spojení TV se serverem. Pro další rozlišení pomůže, zda zmizel jen posuvník nebo Yatse označilo celý server za odpojený. Krátká mezera pod limitem se v `lastStateGap` neukládá.
+
+Pokud si všimnete výpadku pozdě, `lastStateGap` je pořád použitelný do další mezery nebo restartu serveru. Starší záznam s odlišným časem nepřiřazujte novému výpadku.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
