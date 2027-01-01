@@ -396,10 +396,11 @@ class Catalog:
     def fill_song_titles(self, songs, budget=0):
         missing = []
         for index, song in enumerate(songs):
-            if not MEDIA_ID.fullmatch(song["title"]):
+            title = song.get("title", song["label"])
+            if not MEDIA_ID.fullmatch(title):
                 continue
             mid = song["file"].split("/play/")[-1].split("/")[0].split("?")[0]
-            if song["title"] == mid:
+            if title == mid:
                 missing.append((index, mid))
         hints = self.reuse_music_hints({mid for _, mid in missing}) if missing else {}
         looked_up = {}
@@ -407,11 +408,14 @@ class Catalog:
             song = songs[index]
             if mid in hints:
                 donor = hints[mid]
-                song = dict(song, title=donor["title"], label=donor["title"],
-                            duration=song["duration"] or donor["duration"])
-                if donor["artist"] and song["artist"] == ["TubeHaus"]:
-                    song.update(artist=[donor["artist"]], artistid=[track_artist_id(donor)])
-                songs[index] = song
+                entry = dict(song, label=donor["title"], duration=song["duration"] or donor["duration"])
+                if "title" in song:
+                    entry["title"] = donor["title"]
+                if donor["artist"] and (not song["artist"] or ("artistid" in song and song["artist"] == ["TubeHaus"])):
+                    entry["artist"] = [donor["artist"]]
+                    if "artistid" in song:
+                        entry["artistid"] = [track_artist_id(donor)]
+                songs[index] = entry
                 continue
             if mid not in looked_up:
                 path = SONG_DETAILS_PREFIX + mid
@@ -429,7 +433,10 @@ class Catalog:
                         pass
                 looked_up[mid] = title
             if looked_up[mid]:
-                songs[index] = dict(song, title=looked_up[mid], label=looked_up[mid])
+                entry = dict(song, label=looked_up[mid])
+                if "title" in song:
+                    entry["title"] = looked_up[mid]
+                songs[index] = entry
         return songs
 
     def remember_songs(self, songs):

@@ -226,6 +226,14 @@ class TubeHausTest(unittest.TestCase):
                          ["result"]["songs"], tracks)
         self.assertEqual([album["albumid"] for album in self.rpc("AudioLibrary.GetAlbums",
                          filter={"albumid": albumid, "artistid": artistid})["result"]["albums"]], [albumid])
+        directory = "tizen://dir/tube/music/playlist/other"
+        for compact in (False, True):
+            files = self.rpc("Files.GetDirectory", media="music", directory=directory,
+                             tizenCompact=compact)["result"]["files"]
+            self.assertEqual([(row["label"], row["artist"], row["duration"]) for row in files],
+                             [("Jedna", ["Interpret"], 210)] * 2)
+            self.assertEqual([row["file"] for row in files], [row["file"] for row in tracks])
+            self.assertEqual("title" in files[0], not compact)
         self.assertEqual(self.requests, upstream_before)
 
     def test_optional_unique_music_playlists_keep_first_ids_without_deduplicating_client_queues(self):
@@ -298,6 +306,9 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(detail["songid"], original[-1]["songid"])
         after = self.rpc("AudioLibrary.GetSongs")["result"]["songs"]
         self.assertEqual(after[-1]["title"], detail["title"])
+        compact, = self.rpc("Files.GetDirectory", directory="tizen://dir/tube/music/playlist/my-music",
+                            tizenCompact=True, limits={"start": 13, "end": 14})["result"]["files"]
+        self.assertEqual(compact["label"], detail["title"])
         self.assertEqual([path for path, _ in self.requests if path.startswith("/api/v1/videos/")],
                          [metadata_paths[0], metadata_paths[1], metadata_paths[-1]])
 
@@ -524,6 +535,8 @@ class TubeHausTest(unittest.TestCase):
                 report = json.loads(run.stdout)["identityAudit"]
                 self.assertEqual(report["albums"]["repeatedAlbumNames"], 1)
                 self.assertEqual(report["songs"]["recordingsInMultipleAlbums"], 1)
+                self.assertEqual(report["songs"]["repeatedWithinAlbums"], 1)
+                self.assertEqual(report["songs"]["albumsWithRepeats"], 1)
                 self.assertEqual(report["songs"]["titlesStillIds"], 1)
                 self.assertEqual(report["songs"]["rows"], 5)
                 self.assertEqual(report["songs"]["duplicateIds"], 0)

@@ -4157,6 +4157,10 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
                     if index is not None:
                         start = (index // size) * size
                         params = {**params, "limits": {"start": start, "end": start + size}}
+            page = kodi_page("files", files, params)
+            if dpath.startswith(tubehaus.ROOT + "/music/"):
+                tubehaus.catalog.fill_song_titles(page["files"])
+            return ok(page)
         elif dpath == "tizen://dir/iptv-nova":
             if state.get("novaEnabled") is True:
                 channels = load_nova_channels()

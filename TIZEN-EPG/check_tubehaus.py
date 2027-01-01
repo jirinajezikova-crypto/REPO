@@ -39,7 +39,7 @@ def catalog_scan(rpc):
     for kind, method, id_field in (("albums", "AudioLibrary.GetAlbums", "albumid"),
                                    ("songs", "AudioLibrary.GetSongs", "songid")):
         ids, titles = Counter(), Counter()
-        recordings = {}
+        recordings, album_recordings = {}, Counter()
         actual_total, title_ids, total_changed = None, 0, False
         for rows, total in pages(rpc, method, kind):
             total_changed |= actual_total is not None and total != actual_total
@@ -55,7 +55,9 @@ def catalog_scan(rpc):
                 match = MEDIA_FILE.search(urllib.parse.urlsplit(row["file"]).path)
                 if match:
                     recording = match[1]
-                    recordings.setdefault(recording, set()).add(row["albumid"])
+                    albumid = row["albumid"]
+                    recordings.setdefault(recording, set()).add(albumid)
+                    album_recordings[albumid, recording] += 1
                     title_ids += row["title"] == recording
         report = {"rows": sum(ids.values()), "uniqueIds": len(ids),
                   "duplicateIds": sum(count - 1 for count in ids.values()), "pageTotalsChanged": total_changed}
@@ -64,6 +66,9 @@ def catalog_scan(rpc):
         else:
             report["titlesStillIds"] = title_ids
             report["recordingsInMultipleAlbums"] = sum(len(albums) > 1 for albums in recordings.values())
+            repeats = [(albumid, count - 1) for (albumid, _), count in album_recordings.items() if count > 1]
+            report["repeatedWithinAlbums"] = sum(count for _, count in repeats)
+            report["albumsWithRepeats"] = len({albumid for albumid, _ in repeats})
         result[kind] = (ids, report)
     return result
 
