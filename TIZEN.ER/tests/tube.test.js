@@ -1248,6 +1248,8 @@ test('Android start position remains pending until AVPlay finishes seeking', () 
     assert.equal(tv.remote.getState().time, 60);
     tv.setPlayerTime(18000);
     tv.seekCallbacks.shift()();
+    assert.deepEqual(tv.seeks, [18000]);
+    tv.flush(0);
     assert.deepEqual(tv.seeks, [18000, 60000]);
     tv.setPlayerTime(60000);
     tv.seekCallbacks.shift()();
@@ -1676,12 +1678,30 @@ test('an Android or TV remote jump uses the target of an unfinished AVPlay seek'
     assert.deepEqual(tv.seeks, [45000]);
     assert.equal(tv.remote.getState().seekPending, true);
     tv.seekCallbacks[0]();
+    assert.deepEqual(tv.seeks, [45000]);
+    tv.flush(0);
     assert.deepEqual(tv.seeks, [45000, 60000]);
     assert.equal(tv.remote.getState().seekPending, true);
     tv.seekCallbacks[1]();
     assert.equal(tv.remote.getState().seekPending, false);
 });
 
+
+test('Stop cancels a follow-up seek queued after native completion', () => {
+    const tv = screen({deferSeek: true});
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+    tv.respond({formatStreams: [progressive]});
+    tv.press(39);
+    tv.flush(250);
+    tv.press(39);
+    tv.flush(250);
+    tv.seekCallbacks[0]();
+    tv.press(413);
+    tv.flush(0);
+    assert.deepEqual(tv.seeks, [45000]);
+    assert.equal(tv.remote.getState().seekPending, false);
+    assert.equal(tv.remote.getState().playing, false);
+});
 
 test('Android pause survives skipping the first music item before resolving a stream', () => {
     const tv = screen();

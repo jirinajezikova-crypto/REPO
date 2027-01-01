@@ -885,7 +885,15 @@
                 finished = true;
                 clearTimeout(seekLimit);
                 activeSeek = null;
-                if (seekTarget !== null && !seekTimer) return commitSeek();
+                if (seekTarget !== null && !seekTimer) {
+                    // A second seek must not call into AVPlay from its native callback.
+                    seekTimer = setTimeout(function () {
+                        if (token !== serial) return;
+                        seekTimer = 0;
+                        commitSeek();
+                    }, 0);
+                    return;
+                }
                 reveal();
                 trakt.pushState();
                 reportCast(false);
