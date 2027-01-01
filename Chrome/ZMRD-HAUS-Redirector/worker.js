@@ -323,16 +323,17 @@ async function controlKodi(message,sender){
  let player=null;
  if(playerid!==null){
   const [timing,file]=await Promise.all([
-   call('Player.GetProperties',{playerid,properties:['time','totaltime','canseek']}),
-   kodiPlayingFile(device,credentials,playerid)
+   call('Player.GetProperties',{playerid,properties:['time','totaltime','canseek']}).catch(()=>null),
+   kodiPlayingFile(device,credentials,playerid).catch(()=>'')
   ]);
-  const duration=kodiSeconds(timing.totaltime);
-  const seekable=timing.canseek===true&&duration>0&&!!file;
+  const timeKnown=!!(timing?.time&&timing?.totaltime);
+  const duration=kodiSeconds(timing?.totaltime);
+  const seekable=timeKnown&&timing.canseek===true&&duration>0&&!!file;
   const previous=kodiSelection;
   kodiSelection=seekable?{endpoint,playerid,file,duration,
    token:previous?.endpoint===endpoint&&previous.playerid===playerid&&previous.file===file?
     previous.token:crypto.randomUUID()}:null;
-  player={time:kodiSeconds(timing.time),duration,token:kodiSelection?.token||''};
+  player={time:kodiSeconds(timing?.time),duration,timeKnown,token:kodiSelection?.token||''};
  }else kodiSelection=null;
  return {volume:audio.volume,muted:audio.muted,player};
 }

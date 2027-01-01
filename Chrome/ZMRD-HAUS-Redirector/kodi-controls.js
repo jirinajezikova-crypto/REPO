@@ -29,9 +29,12 @@
         if (editing !== 'seek') {
             slider.max = Math.max(0,Math.ceil(playback?.duration||0)-1);
             slider.value = Math.min(Number(slider.max),Math.floor(playback?.time||0));
-            timeline(playback?.time,playback?.duration);
+            if (playback?.timeKnown === false) $('kodi-seek-time').textContent = '– / –';
+            else timeline(playback?.time,playback?.duration);
         }
-        status.textContent = playback ? '' : 'Kodi nic nepřehrává.';
+        status.textContent = !playback ? 'Kodi nic nepřehrává.' :
+            playback.timeKnown === false ? 'Čas přehrávání není dostupný.' :
+            !playback.token ? 'Přetáčení není dostupné.' : '';
     }
     function schedule() {
         clearTimeout(poll);

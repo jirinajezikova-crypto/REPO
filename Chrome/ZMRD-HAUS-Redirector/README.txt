@@ -1,4 +1,4 @@
-ZMRD|HAUS :: REDIRECTOR 1.5.13
+ZMRD|HAUS :: REDIRECTOR 1.5.14
 SOUTH-FORK NETWORK | https://yt.south-fork.uk
 
 INSTALACE:
@@ -145,3 +145,7 @@ stránky Google obnov klávesou F5.
 1.5.13: Po otevření nabídky se ovládání Kodi automaticky rozbalí,
 pokud uložené Kodi přehrává. Po odeslání příkazu doplněk krátce počká
 i na pomalejší start přehrávání. Ovládání lze ručně zavřít.
+
+1.5.14: Pokud Kodi u streamu nevrátí údaje o položce nebo čase,
+zůstane dostupná hlasitost. Přetáčení je dostupné jen při ověřené položce;
+nedostupný čas nebo přetáčení se zobrazí v ovládání.

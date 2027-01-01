@@ -979,6 +979,36 @@ test('Kodi controls read volume and timeline, then seek only if the same item is
     assert.equal((await call('state')).player,null);
 });
 
+test('Kodi controls remain available when stream details or timing are unavailable', async () => {
+    const tv=workerFixture(), popup={url:tv.extension+'popup.html'};
+    await tv.message({type:'deviceSettings',mode:'kodi',endpoint:'http://kodi.invalid:8080'},popup);
+    let missing='';
+    tv.setRpcResult(({method})=>{
+        if(method===missing)return {id:1,error:{message:'Temporarily unavailable'}};
+        return {id:1,result:{
+            'Application.GetProperties':{volume:25,muted:false},
+            'Player.GetActivePlayers':[{playerid:1,type:'video'}],
+            'Player.GetProperties':{time:{seconds:23},totaltime:{minutes:2},canseek:true},
+            'Player.GetItem':{item:{file:'https://stream.invalid/live'}},
+        }[method]};
+    });
+    const call=(action,extra={})=>tv.message({type:'kodiControl',action,...extra},popup);
+    const original=await call('state');
+    assert.ok(original.player.token);
+    missing='Player.GetItem';
+    const withoutFile=await call('state');
+    assert.equal(withoutFile.volume,25);
+    assert.equal(withoutFile.player.time,23);
+    assert.equal(withoutFile.player.token,'');
+    assert.match((await call('seek',{value:20,token:original.player.token})).error,/Obnov/);
+    missing='Player.GetProperties';
+    const withoutTiming=await call('state');
+    assert.equal(withoutTiming.volume,25);
+    assert.equal(withoutTiming.player.timeKnown,false);
+    assert.equal(withoutTiming.player.token,'');
+    assert.equal(tv.deliveries.filter(row=>row.payload.method==='Player.Seek').length,0);
+});
+
 test('Kodi popup stops polling when controls close and abandons a drag across an item change', async () => {
     const controls = new Map(), timers = new Map(), calls = [];
     let id = 0, playback = {token:'first',time:25,duration:120};
@@ -1020,6 +1050,18 @@ test('Kodi popup stops polling when controls close and abandons a drag across an
     await slider.change();
     assert.equal(calls.filter(call=>call.action==='seek').length,1);
     assert.equal(get('kodi-seek-time').textContent,'0:04 / 1:00');
+    playback={token:'',time:4,duration:60,timeKnown:true};
+    [...timers.values()][0]();
+    await flushWorker();
+    assert.equal(get('kodi-control-status').textContent,'Přetáčení není dostupné.');
+    assert.equal(slider.disabled,true);
+    playback={token:'',time:0,duration:0,timeKnown:false};
+    [...timers.values()][0]();
+    await flushWorker();
+    assert.equal(get('kodi-seek-time').textContent,'– / –');
+    assert.equal(get('kodi-control-status').textContent,'Čas přehrávání není dostupný.');
+    assert.equal(slider.disabled,true);
+    assert.equal(get('kodi-volume').disabled,false);
     section.open=false;
     section.toggle();
     assert.equal(timers.size,0,'closing the controls stops playback polling');
