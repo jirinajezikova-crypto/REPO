@@ -289,6 +289,23 @@ class TubeHausTest(unittest.TestCase):
                         second = self.rpc(rpc, sort=sort, limits={"start": 1, "end": 2})["result"][key][0]
                         self.assertNotEqual(first[id_key], second[id_key])
 
+    def test_unsorted_song_pages_do_not_overlap_after_a_playlist_timestamp_changes(self):
+        playlists = self.payloads["/api/p/yt/lib"]["playlists"]
+        playlists["other"] = {"title": "Another", "music": True}
+        self.payloads["/api/p/yt/pl?id=other"] = {"items": [{"id": "abcdefghi04", "title": "Fourth"}]}
+        now = [1000]
+        with patch.object(tubehaus.time, "monotonic", side_effect=lambda: now[0]):
+            first = self.rpc("AudioLibrary.GetSongs", limits={"end": 1})["result"]["songs"]
+            recently_added = self.rpc("AudioLibrary.GetRecentlyAddedSongs")["result"]["songs"]
+            self.assertEqual(recently_added[0]["title"], "Fourth")
+            playlists["my-music"]["updated"] = now[0]
+            now[0] += 61
+            rest = self.rpc("AudioLibrary.GetSongs", limits={"start": 1})["result"]["songs"]
+            self.assertEqual(len({song["songid"] for song in first + rest}), 4)
+            self.assertEqual(first + rest, self.rpc("AudioLibrary.GetSongs")["result"]["songs"])
+            recently_added = self.rpc("AudioLibrary.GetRecentlyAddedSongs")["result"]["songs"]
+            self.assertEqual(recently_added[0]["title"], "Jedna")
+
     def test_missing_track_titles_resolve_without_changing_ids_or_bulk_fetching(self):
         items = [f"sample{n:05}" for n in range(14)]
         self.payloads["/api/p/yt/pl?id=my-music"]["items"] = items

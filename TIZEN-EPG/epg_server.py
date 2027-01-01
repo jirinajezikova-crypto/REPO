@@ -3222,6 +3222,12 @@ def tube_audio_library(method, params, *, cached_only=False):
         rows = [tubehaus.album_object(a, kodi_image_uri) for a in albums]
         return kodi_page("albums", tubehaus.ordered(rows, params, tie_key=lambda row: row["albumid"]), params)
     if method in ("AudioLibrary.GetSongs", "AudioLibrary.GetRecentlyAddedSongs"):
+        sort = params.get("sort") or {}
+        if (method == "AudioLibrary.GetSongs" and sort.get("method") in (None, "none") and len(albums) > 1 and
+                all(album.get("source", "playlist") == "playlist" for album in albums)):
+            # Use a stable album order for full song scans, independent of playlist edit times.
+            # Keep track order inside each album and the separate Recently Added view unchanged.
+            albums = sorted(albums, key=lambda album: album["albumid"])
         tracks = [track for track in tubehaus.music_tracks(albums, cached_only=cached_only)
                   if not artistid or tubehaus.track_artist_id(track[1]) == artistid]
         page = kodi_page("songs", tubehaus.ordered(tracks, params, tubehaus.track_value,
