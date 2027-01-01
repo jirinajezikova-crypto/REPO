@@ -52,7 +52,8 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
     const nodes = new Map(), requests = [], played = [], seeks = [], seekCallbacks = [], redirects = [], reports = [], listeners = {}, timers = new Map();
     let timerId = 0, now = Date.now(), failRequest = false, failPreparation = false, playerTime = 30000;
     function element() {
-        return {style: {}, value: '', textContent: '', children: [], appendChild(child) { this.children.push(child); },
+        return {style: {}, value: '', textContent: '', children: [], set innerHTML(_value) { this.children = []; },
+            appendChild(child) { this.children.push(child); },
             focus() { d.activeElement = this; }, blur() {}, tagName: 'DIV'};
     }
     const storage = new Map(paired ? [['tubeBridge', JSON.stringify({address: 'http://bridge.invalid:58081', code: 'fictional-code'})]] : []);
@@ -734,6 +735,33 @@ test('Info shows the full selected title and navigates without reloading the lis
     assert.equal(tv.nodes.get('itemDetail').style.display, 'none');
 });
 
+test('TubeHaus loads only the requested detail artwork and keeps a local fallback for missing art', () => {
+    const tv = screen({launch: {cmd: {kind: 'video'}}});
+    tv.respond({result: {files: [
+        {label: 'Klip', filetype: 'file', file: 'tizen://tube/video/search/play/abcdefghi01?q=A%26B'},
+        {label: 'Opakování', filetype: 'file', file: 'tizen://tube/video/playlist/mix/play/abcdefghi01/2'},
+        {label: 'Složka', filetype: 'directory', file: 'tizen://dir/tube/video/playlist/mix'},
+        {label: 'Bez náhledu', filetype: 'file', file: 'https://images.invalid/video/play/abcdefghi02'},
+    ]}});
+    assert.equal(tv.nodes.has('detailArtImage'), false);
+    tv.press(457);
+    const slot = tv.nodes.get('detailArtImage');
+    const image = slot.children[0];
+    assert.equal(image.src, 'https://i.ytimg.com/vi/abcdefghi01/mqdefault.jpg');
+    assert.equal(image.style.display, 'none', 'fallback remains visible while the image has not loaded');
+    assert.equal(tv.nodes.get('detailArtLabel').textContent, 'VIDEO');
+    image.onload();
+    assert.equal(image.style.display, 'block');
+    tv.press(40);
+    assert.deepEqual(slot.children, [image], 'a duplicate clip keeps the already loaded image');
+    tv.press(40);
+    assert.equal(slot.children.length, 0);
+    assert.equal(tv.nodes.get('detailArtLabel').textContent, 'SLOŽKA');
+    tv.press(40);
+    assert.equal(slot.children.length, 0, 'the server file field cannot load an arbitrary image URL');
+    assert.equal(tv.nodes.get('detailArtLabel').textContent, 'VIDEO');
+});
+
 test('Stop cancels a pending TubeHaus item even when its detail is open', () => {
     for (const origin of ['yatse', 'remote']) {
         const tv = screen();
@@ -1160,7 +1188,10 @@ test('playback panel keeps the clip title visible while loading and reopens on I
     assert.equal(tv.nodes.get('now').textContent, 'Two');
     assert.equal(tv.nodes.get('hudStatus').textContent, 'Videoklip · Načítám');
     assert.equal(tv.nodes.get('hudPosition').textContent, '2 / 2');
+    const artwork = tv.nodes.get('cover').children[0];
+    assert.equal(artwork.src, 'https://i.ytimg.com/vi/abcdefghi02/mqdefault.jpg');
     tv.respond({formatStreams: [progressive], lengthSeconds: '5400'});
+    assert.equal(artwork.style.display, 'none', 'unloaded artwork does not delay playback');
     assert.equal(tv.nodes.get('time').textContent, '0:30 / 1:30:00');
     tv.flush(5000);
     assert.equal(tv.nodes.get('hud').style.display, 'none');
