@@ -584,6 +584,47 @@ class PlaybackTest(unittest.TestCase):
             self.assertEqual(rpc("Player.PlayPause"), {"speed": 0})
             self.assertEqual(bridge.tv_cmds[-1]["code"], 10252)
 
+    def test_yatse_controls_follow_automatic_search_session(self):
+        with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "tv_cmds", []), patch.object(bridge, "pending_pause", None)):
+            state = {"page": "play", "playing": False, "paused": False, "title": "Series",
+                     "playLoadingSession": "load-100-1", "playLoadingPaused": False}
+            bridge.update_tv_state(state)
+
+            def rpc(method, **params):
+                return bridge.handle_jsonrpc_one({"id": 1, "method": method, "params": params})["result"]
+
+            self.assertEqual(rpc("Player.GetActivePlayers")[0]["playerid"], 1)
+            self.assertEqual(rpc("Player.GetProperties", playerid=1, properties=["speed"])["speed"], 1)
+            self.assertEqual(rpc("Player.PlayPause", playerid=1)["speed"], 0)
+            self.assertEqual(rpc("Player.PlayPause", playerid=1)["speed"], 1)
+            pause, play = bridge.tv_cmds
+            self.assertEqual([pause["code"], play["code"]], [19, 415])
+            self.assertEqual([pause["playLoadingSession"], play["playLoadingSession"]], ["load-100-1"] * 2)
+            bridge.update_tv_state(dict(state, commandSeq=pause["seq"], paused=True, playLoadingPaused=True))
+            self.assertEqual(rpc("Player.GetProperties", playerid=1, properties=["speed"])["speed"], 1)
+            bridge.update_tv_state(dict(state, commandSeq=play["seq"]))
+            self.assertIsNone(bridge.pending_pause)
+            self.assertEqual(rpc("Player.Stop", playerid=1), "OK")
+            self.assertEqual(bridge.tv_cmds[-1]["playLoadingSession"], "load-100-1")
+            bridge.tv_state_seen = bridge.time.monotonic() - bridge.TV_STATE_TTL - 1
+            self.assertEqual(rpc("Player.GetActivePlayers"), [])
+
+    def test_invalid_loading_sessions_do_not_create_a_player(self):
+        with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "pending_pause", None)):
+            for page, token, paused in (("iptv", "load-100-1", False),
+                                        ("play", "invalid", False),
+                                        ("play", "load-100-1", None)):
+                with self.subTest(page=page, token=token, paused=paused):
+                    bridge.update_tv_state({"page": page, "playing": False,
+                                            "playLoadingSession": token, "playLoadingPaused": paused})
+                    snapshot = bridge.tv_state_snapshot()
+                    self.assertEqual(snapshot["playLoadingSession"], "")
+                    self.assertIsNone(snapshot["playLoadingPaused"])
+                    result = bridge.handle_jsonrpc_one({"id": 1, "method": "Player.GetActivePlayers"})
+                    self.assertEqual(result["result"], [])
+
     def test_play_pause_toggles_remain_scoped_while_playback_prepares(self):
         with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
               patch.object(bridge, "tv_cmds", []), patch.object(bridge, "pending_pause", None)):

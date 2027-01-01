@@ -18,7 +18,17 @@
     } }
     function without(key, v) { return read(key).filter(function (a) { return a.href !== v.href; }); }
     function favorite(v) { return read('fav').some(function (a) { return a.href === v.href; }); }
-    var netTimer=0,netId=0,launchTimer=0,remoteSearch=null,nowPlaying=null,nowPlayingSource=null,activePlaySession='',startupPaused=false;
+    var netTimer=0,netId=0,launchTimer=0,remoteSearch=null,nowPlaying=null,nowPlayingSource=null,activePlaySession='',startupPaused=false,loadCounter=0;
+    function endAutoLoading(remote,keepToken){
+        if(!remote)return;
+        var wasPending=remote.autoPending;
+        remote.autoPending=false;
+        if(!keepToken){remote.autoplay=false;remote.loadSession='';}
+        if(wasPending&&typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
+    }
+    function autoPaused(fallback){
+        return remoteSearch&&remoteSearch.autoPending?!!remoteSearch.paused:fallback;
+    }
     function cancel(){
         netId++;clearTimeout(netTimer);var x=pending;pending=null;
         if(x)try{x.abort();}catch(e){}
@@ -26,11 +36,11 @@
     function isLocalPath(path){return typeof path==='string'&&/^\/(?!\/)/.test(path)&&!/\\/.test(path)}
     function get(path,done,onMissing){
         cancel();
-        if(!isLocalPath(path)){msg.textContent='Neplatný odkaz.';return;}
+        if(!isLocalPath(path)){msg.textContent='Neplatný odkaz.';endAutoLoading(remoteSearch,false);return;}
         var id=netId;
         function error(text){
             if(netId!==id)return;
-            cancel();msg.textContent=text+'   ·   [ INFO ] ÚČET    [ MODRÉ ] KATALOG';
+            cancel();endAutoLoading(remoteSearch,false);msg.textContent=text+'   ·   [ INFO ] ÚČET    [ MODRÉ ] KATALOG';
             if(!rows.length)tabs[1].focus();
         }
         function send(auth){
@@ -100,10 +110,12 @@
         var q = input.value.trim();
         if (!q) {
             input.focus();
+            endAutoLoading(remoteSearch,false);
             msg.textContent = 'Zadej název videa.';
             return;
         }
         if (!auto) {
+            endAutoLoading(remoteSearch,false);
             remoteSearch=null;tvTitle='';leaveCat();
             fromCat = false;
             pendingResumePct = 0;
@@ -120,6 +132,7 @@
                     search(1, true, scanEpisode);
                     return;
                 }
+                endAutoLoading(remote,false);
                 msg.textContent = 'Web nevrátil seznam videí. Zkus to později.';
                 return;
             }
@@ -150,6 +163,7 @@
             if (auto) rows = yatse.rankSearchRows(rows, remote || selected, year);
             pos = 0;
             if (remote && remote.autoplay && tryAutoplay(remote)) return;
+            endAutoLoading(remote,false);
             draw();
             if (!rows.length && auto)
                 msg.textContent = remote && remote.episode ? 'Přesný díl se nenašel. Uprav název a zkus hledat znovu.' :
@@ -158,10 +172,10 @@
                 msg.textContent = 'Na této straně není přesný díl. [ CH + ] DALŠÍ STRANA';
         });
     }
-    function local(key) { remoteSearch = null; leaveCat(); fromCat = false; pendingResumePct = 0; cancel(); rows = read(key); mode = key === 'fav' ? 'Oblíbené' : 'Historie'; pos = 0; draw(); }
+    function local(key) { endAutoLoading(remoteSearch,false); remoteSearch = null; leaveCat(); fromCat = false; pendingResumePct = 0; cancel(); rows = read(key); mode = key === 'fav' ? 'Oblíbené' : 'Historie'; pos = 0; draw(); }
     function openAccount(){
         if(playing||modal||traktUI.visible())return;
-        if(pending){cancel();msg.textContent='Načítání zrušeno. Stiskni Hledat pro nový pokus.';}
+        if(pending){cancel();endAutoLoading(remoteSearch,false);msg.textContent='Načítání zrušeno. Stiskni Hledat pro nový pokus.';}
         ptLogin.open();
     }
     el('#account').onclick=tabs[4].onclick=openAccount;
@@ -472,7 +486,8 @@
                     urls[m[2]] = url;
             }
             if (!Object.keys(urls).length) {
-                if (onUnavailable) return onUnavailable(initialPaused, initialSeeks);
+                if (onUnavailable) return onUnavailable(autoPaused(initialPaused), initialSeeks);
+                endAutoLoading(remoteSearch,false);
                 msg.textContent = 'Chybí podporované MP4 do ' + maxP + 'p. Zkus jinou verzi nebo změň limit.';
                 return;
             }
@@ -494,8 +509,8 @@
                 }
                 if (!matches) pendingResumePct = 0;
             }
-            play(urls[best], automatic, onUnavailable, initialPaused, initialSeeks);
-        }, onUnavailable ? function () { onUnavailable(initialPaused, initialSeeks); } : null);
+            play(urls[best], automatic, onUnavailable, autoPaused(initialPaused), initialSeeks);
+        }, onUnavailable ? function () { onUnavailable(autoPaused(initialPaused), initialSeeks); } : null);
     }
     function hint(s) { hud.textContent = s; hud.style.display = 'block'; clearTimeout(timer); timer = w.setTimeout(function () { hud.style.display = 'none'; }, 2700); }
     var panel=el('#transport'), buttons=el('#actions').children,rail=el('#rail'),visible=false,ready=false,focusIndex=-1,clockTimer,hideTimer,seekTimer,seekLimit,goal=-1,busySeek=false,seekId=0;
@@ -626,6 +641,7 @@
         if(!ready){
             if(k===19||k===415||k===10252||k===13){
                 startupPaused=k===19?true:k===415?false:!startupPaused;
+                if(remoteSearch&&remoteSearch.autoPending)remoteSearch.paused=startupPaused;
                 if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
             } else if(k===37||k===39||k===412||k===417||k===427||k===428){
                 queueDeferredSeek('delta',k===427?300:k===428?-300:(k===37||k===412?-60:60));
@@ -936,6 +952,7 @@
 
     function beginPanel(id, automatic){
         ready=true;
+        endAutoLoading(remoteSearch,true);
         if(automatic&&nativePlayer)preferCzechAudio();
         clearTimeout(timer);hud.style.display='none';el('#movieName').textContent=rows[pos].title;reveal();
         startScrobbling(id);
@@ -963,7 +980,7 @@
         }
     }
 
-    function stop(reason, completed) {
+    function stop(reason, completed, keepLoading) {
         var finalPct=completed?100:currentPct();
         clearInterval(scrobbleBeat);scrobbleBeat=0;
         if(scrobbleMedia&&typeof trakt!=='undefined'){
@@ -974,6 +991,7 @@
         clearTimeout(launchTimer);resetPanel();
         ++serial;
         playing = false;
+        if(!keepLoading)endAutoLoading(remoteSearch,false);
         activePlaySession = '';
         startupPaused = false;
         deferredSeeks = [];
@@ -1039,7 +1057,8 @@
                     if (id !== serial) return;
                     var next = !startedOnce && onStartupFailure;
                     var resume = pendingResumePct, paused = startupPaused, seeks = deferredSeeks;
-                    stop(message);
+                    if(next&&remoteSearch&&remoteSearch.autoPending)remoteSearch.paused=paused;
+                    stop(message,false,!!next);
                     if (next) {
                         pendingResumePct = resume;
                         next(paused, seeks);
@@ -1148,6 +1167,7 @@
             return stop();
         if (pending) {
             cancel();
+            endAutoLoading(remoteSearch,false);
             if(tvTitle&&fromCat&&!rows.length)return returnTV();
             if (fromCat && !rows.length)
                 showCat();
@@ -1182,16 +1202,23 @@
         if(leaving){ev.preventDefault();return;}
         if(ptLogin.key(ev))return;
         if(traktUI.key(ev))return;
+        if(!playing&&remoteSearch&&remoteSearch.autoPending&&(k===19||k===415||k===10252)){
+            ev.preventDefault();
+            remoteSearch.paused=k===19?true:k===415?false:!remoteSearch.paused;
+            if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
+            return;
+        }
         if(!playing&&pending&&k===413){
             ev.preventDefault();cancel();
             if(remoteSearch)remoteSearch.autoplay=false;
+            endAutoLoading(remoteSearch,false);
             draw();msg.textContent='Načítání zrušeno.';
             return
         }
         if(!playing&&!modal&&inCat&&i<0&&(k===405||k===70)&&repeat){ev.preventDefault();return;}
         if(!playing&&k===457&&!modal){ev.preventDefault();openAccount();return;}
         if(!playing&&!modal&&pending&&[37,38,39,40,406].indexOf(k)>=0){
-            cancel();msg.textContent='Načítání zrušeno.';if(i<0){tabs[1].focus();i=1;f=tabs[1];}
+            cancel();endAutoLoading(remoteSearch,false);msg.textContent='Načítání zrušeno.';if(i<0){tabs[1].focus();i=1;f=tabs[1];}
         }
         if(!playing&&!modal&&!pending&&!inCat&&i<0&&k===38&&pos===0){ev.preventDefault();tabs[1].focus();return;}
         if(!playing&&!modal&&i>=1&&k===13){ev.preventDefault();if(!repeat)tabs[i].click();return;}
@@ -1444,6 +1471,7 @@
 
         function showCat() {
             cancel();
+            endAutoLoading(remoteSearch,false);
             if (ci >= 5 && !db[ci].length && !traktLoading[ci] && !traktErr[ci] && !traktLoaded[ci]) {
                 loadTraktTab(ci, false);
             }
@@ -1810,9 +1838,11 @@
             function runRemoteCmd(cmd) {
                 if (leaving || !cmd || !cmd.action) return;
                 if (cmd.playSession && cmd.playSession !== playSession()) return;
+                if (cmd.playLoadingSession && (!remoteSearch || cmd.playLoadingSession !== remoteSearch.loadSession ||
+                    (!remoteSearch.autoPending && !playing))) return;
                 if (cmd.action === 'tube_play' || (cmd.action === 'nav' && cmd.target === 'tube')) return openTube(cmd);
                 if (cmd.action === 'key') {
-                    if (cmd.playSession && (cmd.code === 19 || cmd.code === 415)) transportKey(cmd.code, true);
+                    if (playing && (cmd.playSession || cmd.playLoadingSession) && (cmd.code === 19 || cmd.code === 415)) transportKey(cmd.code, true);
                     else handleKey(cmd.code, false, null);
                     if (typeof trakt !== 'undefined' && trakt.pushState) trakt.pushState();
                     return;
@@ -1877,6 +1907,7 @@
                     pendingResumePct = 0;
                     var isSer = !!cmd.isSeries;
                     var hasEp = isSer && trakt.hasEpisode(cmd);
+                    var autoStart = !!cmd.allowAutoplay && yatse.mode() === 'auto' && (!isSer || hasEp);
                     season = hasEp ? Number(cmd.season) || 0 : 1;
                     episode = hasEp ? Number(cmd.episode) : 1;
                     remoteSearch = {
@@ -1884,7 +1915,8 @@
                         season: hasEp ? season : 0, episode: hasEp ? episode : 0,
                         id: cmd.id, epTitle: cmd.epTitle,
                         progress: Number(cmd.progress) || 0,
-                        autoplay: !!cmd.allowAutoplay && yatse.mode() === 'auto' && (!isSer || hasEp)
+                        autoplay: autoStart, autoPending: autoStart, paused: false,
+                        loadSession: autoStart ? 'load-' + bootAt + '-' + (++loadCounter) : ''
                     };
                     var tag = hasEp ? (' S' + pad(season) + 'E' + pad(episode)) : '';
                     selected = {
@@ -1916,6 +1948,7 @@
                     msg.textContent = 'Načítám z telefonu…';
                     tabs[1].focus();
                     search(1, true, hasEp);
+                    if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
                 }
             }
 
@@ -1946,16 +1979,19 @@
                 trakt.startRemote({
                     getState: function () {
                         var a = playing ? values() : { t: 0, len: 0, paused: false };
+                        var loading = !playing && remoteSearch && remoteSearch.autoPending;
                         return {
                             page: 'play',
                             playing: playing,
-                            paused: playing && !ready ? startupPaused :
-                                (playing && lastPauseRequest && Date.now()-lastPauseRequest.at<1500 ? lastPauseRequest.paused : a.paused),
-                            title: (nowPlaying && nowPlaying.title) || '',
+                            paused: loading ? !!remoteSearch.paused : (playing && !ready ? startupPaused :
+                                (playing && lastPauseRequest && Date.now()-lastPauseRequest.at<1500 ? lastPauseRequest.paused : a.paused)),
+                            title: (nowPlaying && nowPlaying.title) || (loading ? remoteSearch.title : ''),
                             item: nowPlaying,
                             tracks: playbackTracks(),
                             trackSession: trackSession(),
                             playSession: playSession(),
+                            playLoadingSession: loading ? remoteSearch.loadSession : '',
+                            playLoadingPaused: loading ? !!remoteSearch.paused : null,
                             seekPending: goal >= 0 || busySeek || deferredSeeks.length > 0,
                                   show: nowPlaying ? nowPlaying.showtitle || '' : ((selected && selected.n) || ''),
                                   time: Math.round(deferredSeeks.length && a.len ? deferredSeekTarget(a) : a.t),

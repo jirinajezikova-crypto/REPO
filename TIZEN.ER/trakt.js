@@ -1039,7 +1039,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                 st.audioSeq = remAudioSeq;
                 if (remEpoch) st.epoch = remEpoch;
             } catch (audioError) {}
-            if (st.playSession || st.tubeQueueSession) {
+            if (st.playSession || st.tubeQueueSession || st.playLoadingSession) {
                 st.commandSeq = remSeq;
                 if (remEpoch) st.epoch = remEpoch;
             }
@@ -1079,9 +1079,10 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
     }
 
     function remoteTargetMatches(cmd) {
-        if (typeof cmd.playerId === 'undefined' && !cmd.queueSession && !cmd.openTicket) return true;
+        if (typeof cmd.playerId === 'undefined' && !cmd.queueSession && !cmd.playLoadingSession && !cmd.openTicket) return true;
         var state = remOpts.getState && remOpts.getState();
         return state && (!cmd.openTicket || state.page === 'tube') &&
+            (!cmd.playLoadingSession || state.page === 'play') &&
             (!cmd.queueSession || cmd.queueSession === state.tubeQueueSession) &&
             (typeof cmd.playerId === 'undefined' || cmd.playerId === (state.page === 'tube' && state.mediaType === 'audio' ? 0 : 1));
     }

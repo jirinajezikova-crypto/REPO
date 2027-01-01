@@ -13,7 +13,13 @@
 
 - **Soubory** zachovávají jednotlivé zdroje Trakt, ČSFD a IPTV. Seriál otevřete jako složku a zvolíte řadu i díl. **Filmy** a **Seriály** zobrazují společnou knihovnu napříč zdroji.
 - Data o řadách a dílech dodává Trakt. U titulů ČSFD je potřeba najít odpovídající záznam v Traktu. Pokud jej server nenajde, seznam dílů může zůstat prázdný. Již známé díly se ukládají do serverové složky `DATA`.
-- V aplikaci **PLAY.ER → Nastavení** najdete volbu **Yatse: Zobrazit výsledky hledání / Spustit první shodu**. Výchozí režim otevře výsledky. Automatické spuštění vyžaduje odpovídající název a u epizody také řadu a číslo dílu; bez bezpečné shody zůstane hledání otevřené.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5bdd7272b707159960f94f6fda01000d49a4bc2fb05e5efd8f77c72785edbfd1 -->
+
+- V aplikaci **PLAY.ER → Nastavení** najdete volbu **Yatse: Zobrazit výsledky hledání / Spustit první shodu**. Výchozí režim otevře výsledky. Automatické spuštění vyžaduje odpovídající název a u epizody také řadu a číslo dílu; bez bezpečné shody zůstane hledání otevřené. V režimu automatického spuštění lze během hledání použít Pauza, Přehrát a Stop; příkazy platí pro vybraný titul.
+
+<!-- /coderabbit-ai-generated:v1 -->
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:972e9ea2bc5304f2fcc8b3d564ad8cd27d17fa261ca1ba9c998d6d2ca6117a53 -->

@@ -1659,6 +1659,8 @@ def pause_session(state):
         return ("queueSession", state["tubeQueueSession"])
     if state.get("playing") and state.get("playSession"):
         return ("playSession", state["playSession"])
+    if state.get("playLoadingSession") and type(state.get("playLoadingPaused")) is bool:
+        return ("playLoadingSession", state["playLoadingSession"])
     return None
 
 
@@ -1669,8 +1671,9 @@ def queue_play_pause(play, scope):
         if scope and scope["playerId"] != tv_player_id(state):
             return None
         session = pause_session(state)
-        queue_scoped = session and session[0] == "queueSession"
-        playing = bool(state.get("tubeQueuePaused" if queue_scoped else "paused")) if play == "toggle" else play
+        pause_key = ({"queueSession": "tubeQueuePaused", "playLoadingSession": "playLoadingPaused"}.get(session[0], "paused")
+                     if session else "paused")
+        playing = bool(state.get(pause_key)) if play == "toggle" else play
         if session:
             scope_key, token = session
             entry = push_tv_cmd({"action": "key", "code": 415 if playing else 19, scope_key: token, **scope})
@@ -1738,6 +1741,16 @@ def update_tv_state(state):
         )
         if not state["tubeQueueSession"] or type(state.get("tubeQueuePaused")) is not bool:
             state["tubeQueuePaused"] = None
+        loading = state.get("playLoadingSession")
+        state["playLoadingSession"] = (
+            loading if state.get("page") == "play" and not state.get("playing") and isinstance(loading, str)
+            and re.fullmatch(r"load-\d{1,16}-\d{1,16}", loading) else ""
+        )
+        if not state["playLoadingSession"] or type(state.get("playLoadingPaused")) is not bool:
+            state["playLoadingSession"] = ""
+            state["playLoadingPaused"] = None
+        else:
+            state["paused"] = state["playLoadingPaused"]
         if pending_pause:
             expected_session, expected_seq, _, _ = pending_pause
             if (pause_session(state) != expected_session or
@@ -1782,11 +1795,13 @@ def tv_state_snapshot():
     if seen is not None and now - seen >= TV_STATE_TTL:
         snapshot.update(playing=False, paused=False, title="", show="", item=None, tracks={},
                         channel="", channelKey="", time=0, duration=0, position=0, playSession="", queueId="",
-                        tubeQueueSession="")
+                        tubeQueueSession="", playLoadingSession="", playLoadingPaused=None)
     if waiting and pause_session(snapshot) == waiting[0] and now - waiting[3] < PAUSE_COMMAND_TTL:
         if waiting[0][0] == "queueSession":
             snapshot["tubeQueuePaused"] = waiting[2]
-        if snapshot.get("playing"):
+        elif waiting[0][0] == "playLoadingSession":
+            snapshot["playLoadingPaused"] = waiting[2]
+        if snapshot.get("playing") or waiting[0][0] == "playLoadingSession":
             snapshot["paused"] = waiting[2]
     if (seeking and snapshot.get("playing") and snapshot.get("playSession") == seeking[0] and
             now - seeking[3] < SEEK_COMMAND_TTL):
@@ -2842,7 +2857,8 @@ def _handle_jsonrpc_one(req, open_playlist):
     audio = tv_player_id(state) == 0
     ready = bool(state.get("playing"))
     queue_session = state.get("tubeQueueSession")
-    has_player = ready or bool(queue_session)
+    loading_session = state.get("playLoadingSession")
+    has_player = ready or bool(queue_session) or bool(loading_session)
     if method == "Application.GetProperties":
         props = params.get("properties") or []
         res = {"volume": state["volume"], "muted": state["muted"], "name": "TizenER", "version": {"major": 21, "minor": 1, "revision": "20261231", "tag": "stable"}}
@@ -3028,7 +3044,7 @@ def _handle_jsonrpc_one(req, open_playlist):
             "canseek": d > 0 and state.get("page") in ("play", "tube") and bool(state.get("playing")), "canshuffle": bool(can_shuffle),
             "currentaudiostream": {}, "currentsubtitle": {}, "partymode": False,
             "percentage": round(pct, 2), "playlistid": active_id, "position": state.get("position", 0), "repeat": repeat, "shuffled": bool(can_shuffle and state.get("tubeShuffled") is True),
-            "speed": 0 if state.get("paused") else (1 if state.get("playing") else 0),
+            "speed": 0 if state.get("paused") else (1 if state.get("playing") or loading_session else 0),
             "subtitleenabled": False, "subtitles": [],
             "time": kodi_time_obj(t), "totaltime": kodi_time_obj(d), "type": active_type,
         }
@@ -3109,7 +3125,8 @@ def _handle_jsonrpc_one(req, open_playlist):
         return err(-32100, "This player is not active") if speed is None else ok({"speed": speed})
 
     if method == "Player.Stop":
-        push_tv_cmd({"action": "key", "code": 413, **transport_scope})
+        loading_scope = {"playLoadingSession": loading_session} if loading_session else {}
+        push_tv_cmd({"action": "key", "code": 413, **loading_scope, **transport_scope})
         return ok("OK")
 
     if method == "Player.Seek":

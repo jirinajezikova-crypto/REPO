@@ -1181,3 +1181,126 @@ test('an immediate absolute Yatse seek stays in seconds when duration changes', 
     tv.fireTimers(240);
     assert.deepEqual(tv.nativeSeeks, [70000]);
 });
+
+test('Yatse pause during automatic search or source loading follows the selected video', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+    const loading = tv.remote.getState().playLoadingSession;
+    assert.match(loading, /^load-\d+-\d+$/);
+    assert.equal(tv.remote.getState().playing, false);
+    tv.remote.onCmd({action: 'key', code: 19, playLoadingSession: loading});
+    assert.equal(tv.remote.getState().playLoadingPaused, true);
+    searchResult(tv.requests[0], [resultRow('01')]);
+    tv.remote.onCmd({action: 'key', code: 415, playLoadingSession: loading});
+    tv.remote.onCmd({action: 'key', code: 19, playLoadingSession: loading});
+    videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/clip.mp4",label:"720p"});');
+    tv.prepared();
+    assert.deepEqual(tv.transport, ['play', 'pause']);
+    assert.equal(tv.remote.getState().playLoadingSession, '');
+    assert.equal(tv.remote.getState().paused, true);
+    tv.remote.onCmd({action: 'key', code: 415, playLoadingSession: loading});
+    assert.deepEqual(tv.transport, ['play', 'pause', 'play']);
+});
+
+test('an old loading session cannot pause or stop a newer search', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'search', title: 'First', allowAutoplay: true});
+    const oldSession = tv.remote.getState().playLoadingSession;
+    tv.remote.onCmd({action: 'search', title: 'Second', allowAutoplay: true});
+    const current = tv.remote.getState().playLoadingSession;
+    assert.notEqual(current, oldSession);
+    const search = tv.requests.at(-1);
+    tv.remote.onCmd({action: 'key', code: 19, playLoadingSession: oldSession});
+    tv.remote.onCmd({action: 'key', code: 413, playLoadingSession: oldSession});
+    assert.equal(search.aborted, undefined);
+    assert.equal(tv.remote.getState().playLoadingPaused, false);
+    tv.remote.onCmd({action: 'key', code: 413, playLoadingSession: current});
+    assert.equal(search.aborted, true);
+    assert.equal(tv.remote.getState().playLoadingSession, '');
+});
+
+test('manual search and exhausted or failed automatic search have no loading player', () => {
+    const manual = openCatalog({remoteEnabled: true, remoteMode: 'search'});
+    manual.remote.onCmd({action: 'search', title: 'Movie', allowAutoplay: true});
+    assert.equal(manual.remote.getState().playLoadingSession, '');
+    const noMatch = openCatalog({remoteEnabled: true});
+    noMatch.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+    searchResult(noMatch.requests[0], [{title: 'Other S02E01', href: '/other'}]);
+    assert.equal(noMatch.remote.getState().playLoadingSession, '');
+    const failed = openCatalog({remoteEnabled: true});
+    failed.remote.onCmd({action: 'search', title: 'Movie', allowAutoplay: true});
+    failed.requests[0].status = 503;
+    failed.requests[0].responseText = '';
+    failed.requests[0].onload();
+    assert.equal(failed.remote.getState().playLoadingSession, '');
+});
+
+test('pause during an automatic source retry applies to the next version', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+    const loading = tv.remote.getState().playLoadingSession;
+    searchResult(tv.requests[0], [resultRow('01'), {...resultRow('01'), href: '/next'}]);
+    videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/first.mp4",label:"720p"});');
+    tv.failPrepare();
+    tv.nodes.get('video').onerror();
+    assert.equal(tv.remote.getState().playLoadingSession, loading);
+    tv.remote.onCmd({action: 'key', code: 19, playLoadingSession: loading});
+    videoDetail(tv.requests[2], 'videos.push({src:"https://video.prehrajto.cz/next.mp4",label:"720p"});');
+    tv.prepared();
+    assert.deepEqual(tv.transport, ['play', 'pause']);
+});
+
+test('navigation cancels automatic search and discards its delayed controls', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'search', title: 'Movie', allowAutoplay: true});
+    const loading = tv.remote.getState().playLoadingSession;
+    const request = tv.requests[0];
+    tv.key(39);
+    assert.equal(request.aborted, true);
+    assert.equal(tv.remote.getState().playLoadingSession, '');
+    tv.remote.onCmd({action: 'key', code: 19, playLoadingSession: loading});
+    searchResult(request, [{title: 'Movie', href: '/late'}]);
+    assert.equal(tv.requests.length, 1);
+    assert.deepEqual(tv.opened, []);
+});
+
+test('an unplayable final automatic result closes the loading session', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+    searchResult(tv.requests[0], [resultRow('01')]);
+    videoDetail(tv.requests[1], '<p>No compatible sources.</p>');
+    assert.equal(tv.remote.getState().playLoadingSession, '');
+    assert.equal(tv.remote.getState().playing, false);
+});
+
+test('a pause during automatic search starts the correct Trakt episode paused', () => {
+    const actions = [];
+    const tv = openCatalog({remoteEnabled: true, traktMock: {
+        isSignedIn: () => true, getAuth: () => ({}),
+        resolveMedia(info, done) { done({...info, traktType: 'show', traktIds: {trakt: 42}}); },
+        scrobble(action, media) { actions.push({action, season: media.season, episode: media.episode}); },
+    }});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1,
+        traktIds: {trakt: 42}, allowAutoplay: true});
+    tv.key(19);
+    searchResult(tv.requests[0], [resultRow('01')]);
+    videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/clip.mp4",label:"720p"});');
+    tv.prepared();
+    assert.deepEqual(actions, [{action: 'pause', season: 2, episode: 1}]);
+});
+
+test('late automatic search controls cannot affect a different direct video', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+    const oldLoading = tv.remote.getState().playLoadingSession;
+    searchResult(tv.requests[0], [resultRow('01')]);
+    videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/clip.mp4",label:"720p"});');
+    tv.prepared();
+    tv.remote.onCmd({action: 'play_url', title: 'New', url: 'https://video.prehrajto.cz/new.mp4'});
+    tv.remote.onCmd({action: 'key', code: 19, playLoadingSession: oldLoading});
+    tv.remote.onCmd({action: 'key', code: 413, playLoadingSession: oldLoading});
+    tv.prepared();
+    assert.equal(tv.remote.getState().title, 'New');
+    assert.equal(tv.remote.getState().playing, true);
+    assert.deepEqual(tv.transport, ['play', 'play']);
+});

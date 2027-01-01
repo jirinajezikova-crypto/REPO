@@ -760,3 +760,61 @@ test('episode identity rejects combined episodes and series remakes with another
     assert.equal(ctx.yatse.episodeInfo('Series S02E01E02 1080p'), null);
     assert.equal(ctx.yatse.episodeInfo('Series S00E01').season, 0);
 });
+
+test('scoped automatic search controls cannot reach IPTV after a handoff', () => {
+    const requests = [], delivered = [];
+    function Xhr() {
+        this.open = (_method, url) => { this.url = new URL(url); };
+        this.setRequestHeader = () => {};
+        this.send = body => { this.body = body && JSON.parse(body); requests.push(this); };
+    }
+    const ctx = vm.createContext({sessionStorage: storage(), localStorage: storage(), XMLHttpRequest: Xhr,
+        setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {}});
+    loadScript('trakt.js', ctx);
+    const state = {page: 'play', playing: false, playLoadingSession: 'load-100-1', playLoadingPaused: false};
+    ctx.trakt.startRemote({syncTrakt: false, getState: () => ({...state}), onCmd: cmd => {
+        delivered.push(cmd.seq);
+        state.playLoadingPaused = true;
+        ctx.trakt.pushState();
+    }});
+    const initial = requests.find(x => x.url.pathname === '/tv/state');
+    const poll = requests.find(x => x.url.pathname === '/tv/poll');
+    poll.status = 200;
+    poll.responseText = JSON.stringify({seq: 2, epoch: 'fixture', cmds: [
+        {seq: 1, action: 'key', code: 19, playerId: 1, playLoadingSession: 'load-100-1'},
+        {seq: 2, action: 'key', code: 413, playLoadingSession: 'load-100-1'},
+    ]});
+    state.page = 'iptv';
+    poll.onload();
+    initial.onload();
+    assert.deepEqual(delivered, []);
+});
+
+test('automatic search state acknowledges a scoped pause command', () => {
+    const requests = [];
+    function Xhr() {
+        this.open = (_method, url) => { this.url = new URL(url); };
+        this.setRequestHeader = () => {};
+        this.send = body => { this.body = body && JSON.parse(body); requests.push(this); };
+    }
+    const ctx = vm.createContext({sessionStorage: storage(), localStorage: storage(), XMLHttpRequest: Xhr,
+        setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {}});
+    loadScript('trakt.js', ctx);
+    const state = {page: 'play', playing: false, playLoadingSession: 'load-100-1', playLoadingPaused: false};
+    ctx.trakt.startRemote({syncTrakt: false, getState: () => ({...state}), onCmd() {
+        state.playLoadingPaused = true;
+        ctx.trakt.pushState();
+    }});
+    const initial = requests.find(x => x.url.pathname === '/tv/state');
+    const poll = requests.find(x => x.url.pathname === '/tv/poll');
+    poll.status = 200;
+    poll.responseText = JSON.stringify({seq: 4, epoch: 'fixture', cmds: [
+        {seq: 4, action: 'key', code: 19, playerId: 1, playLoadingSession: 'load-100-1'},
+    ]});
+    poll.onload();
+    initial.onload();
+    const report = requests.at(-1).body;
+    assert.equal(report.commandSeq, 4);
+    assert.equal(report.epoch, 'fixture');
+    assert.equal(report.playLoadingPaused, true);
+});
