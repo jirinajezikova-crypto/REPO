@@ -2539,7 +2539,8 @@ def kodi_playlist_rows(state, playlistid, entries):
 
         return range(size), render
     if not entries and state.get("page") == "play" and state.get("playing"):
-        return [kodi_playing_item(state)], None
+        # A size-only read does not need to look up the title's artwork.
+        return range(1), lambda _: kodi_playing_item(state)
     return entries, None
 
 
@@ -3865,6 +3866,7 @@ def handle_jsonrpc_batch(requests):
     # Leave mixed batches on the usual dispatch path so controls see live state.
     if requests and all(isinstance(req, dict) and req.get("method") in PLAYBACK_READS for req in requests):
         state = tv_state_snapshot()
+        playlist_views = {}
         programme_lookup = None
         if state.get("page") == "iptv" and state.get("playing"):
             programme_time = time.time()
@@ -3878,7 +3880,8 @@ def handle_jsonrpc_batch(requests):
                     programme = lan_programme_now(channel, programme_time)
                 return programme
 
-        return [_handle_jsonrpc_one(req, None, playback_state=state, programme_lookup=programme_lookup)
+        return [_handle_jsonrpc_one(req, None, playback_state=state, programme_lookup=programme_lookup,
+                                    playlist_views=playlist_views)
                 for req in requests]
     return [handle_jsonrpc_one(req) for req in requests]
 
@@ -3975,7 +3978,7 @@ def resolve_external_share(uri):
 
 
 def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_intent=None,
-                        playback_state=None, programme_lookup=None):
+                        playback_state=None, programme_lookup=None, playlist_views=None):
     if not isinstance(req, dict):
         return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}
     rid = req.get("id")
@@ -4550,9 +4553,15 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
                 playlist.extend(entries)
         return ok("OK")
     if method in ("Playlist.GetProperties", "Playlist.GetItems"):
-        with playlist_lock:
-            entries = playlist[:]
-        items, render = kodi_playlist_rows(state, playlistid, entries)
+        view = playlist_views.get(playlistid) if playlist_views is not None else None
+        if view is None:
+            with playlist_lock:
+                entries = playlist[:]
+            view = kodi_playlist_rows(state, playlistid, entries)
+            # Reuse both the editable list and the captured TubeHaus queue metadata.
+            if playlist_views is not None:
+                playlist_views[playlistid] = view
+        items, render = view
         if method == "Playlist.GetProperties":
             values = {"size": len(items), "type": "audio" if playlistid == 0 else "video"}
             props = params.get("properties")

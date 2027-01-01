@@ -221,7 +221,15 @@ U položek ze Souborů server použije informace obsažené v jejich adrese; chy
 
 U jednotlivě spuštěného videa v PLAY.ER se při prázdné video frontě zobrazí právě přehrávaný titul. Popis, žánr, hodnocení a obrázky se zobrazí, pokud je TV pro titul zná.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:601a752e5a6b47ac0d1a9f2f7470fb1369b8eba7c8ccf00c8f6968600ccbe14f -->
+
 Od verze 1.0.348 může Yatse získat délku právě načítané skladby či klipu z TubeHaus, pokud ji TV zná. Čas zůstává při načítání na nule a posun je dostupný až po zahájení přehrávání. Pokud TV délku ještě nezná, server nepřebírá délku předchozí skladby či klipu.
+
+Od verze 1.0.352 server v jedné dávce dotazů na čtení používá stejný stav fronty. Počet a položky tak souhlasí, i když frontu mezitím upraví jiný ovladač nebo se doplní názvy položek z TubeHaus. Další dávka už dostane nový stav.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

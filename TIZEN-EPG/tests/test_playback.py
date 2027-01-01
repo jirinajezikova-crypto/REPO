@@ -102,6 +102,20 @@ class PlaybackTest(unittest.TestCase):
             self.assertEqual((now["item"]["plot"], now["item"]["genre"], now["item"]["rating"]),
                              ("Český popis", ["Drama"], 8.6))
 
+    def test_playlist_size_of_a_direct_play_er_video_needs_no_artwork_lookup(self):
+        state = {"page": "play", "playing": True, "item": {"type": "movie", "title": "Film"}}
+        with (patch.object(bridge, "tv_state_snapshot", return_value=state),
+              patch.object(bridge, "kodi_playlist", []),
+              patch.object(bridge, "csfd_poster_for_title", return_value="https://example.test/art.jpg") as artwork):
+            props = bridge.handle_jsonrpc_one({"id": 1, "method": "Playlist.GetProperties",
+                                                "params": {"playlistid": 1, "properties": ["size"]}})
+            self.assertEqual(props["result"], {"size": 1})
+            artwork.assert_not_called()
+            queue = bridge.handle_jsonrpc_one({"id": 2, "method": "Playlist.GetItems", "params": {"playlistid": 1}})
+            self.assertEqual(queue["result"]["items"][0]["title"], "Film")
+            self.assertIn("art.jpg", queue["result"]["items"][0]["thumbnail"])
+            artwork.assert_called_once()
+
     def test_iptv_read_batch_keeps_title_and_timeline_on_the_same_programme(self):
         state = dict(bridge.tv_state, page="iptv", playing=True, item=None, channelKey="news")
         channel = {"num": 1, "name": "News", "key": "news", "epg": "news", "logo": ""}
@@ -292,6 +306,94 @@ class PlaybackTest(unittest.TestCase):
               patch.object(bridge, "queue_audio", side_effect=set_volume)):
             replies = bridge.handle_jsonrpc_batch(requests)
         self.assertEqual([reply["result"] for reply in replies], [{"volume": 25}, 60, {"volume": 60}])
+
+    def test_playlist_read_batch_uses_the_same_queue_across_a_concurrent_edit(self):
+        entered, released = threading.Event(), threading.Event()
+        original = bridge._handle_jsonrpc_one
+        old_queue = [{"file": "https://example.test/first.mp4", "label": "First"},
+                     {"file": "https://example.test/second.mp4", "label": "Second"}]
+
+        def pause_after_size(req, *args, **kwargs):
+            result = original(req, *args, **kwargs)
+            if req["id"] == "initial-size":
+                entered.set()
+                if not released.wait(4):
+                    raise TimeoutError("playlist edit fixture did not release the read")
+            return result
+
+        first = {"jsonrpc": "2.0", "id": "initial-size", "method": "Playlist.GetProperties", "params": {"playlistid": 1}}
+        edit = {"jsonrpc": "2.0", "id": "edit", "method": "Playlist.Remove", "params": {"playlistid": 1, "position": 0}}
+        listing = {"jsonrpc": "2.0", "id": "list", "method": "Playlist.GetItems", "params": {"playlistid": 1}}
+        with (patch.object(bridge, "tv_state_snapshot", return_value={"page": "play", "playing": False}),
+              patch.object(bridge, "kodi_playlist", old_queue),
+              patch.object(bridge, "_handle_jsonrpc_one", side_effect=pause_after_size),
+              bridge.Server(("127.0.0.1", 0), bridge.Handler) as server):
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            url = f"http://127.0.0.1:{server.server_port}/jsonrpc"
+
+            def send(payload):
+                request = urllib.request.Request(url, data=json.dumps(payload).encode(),
+                                                 headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(request, timeout=4) as response:
+                    return json.load(response)
+
+            try:
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    reading = pool.submit(send, [first, listing])
+                    try:
+                        self.assertTrue(entered.wait(2))
+                        self.assertEqual(send(edit)["result"], "OK")
+                    finally:
+                        released.set()
+                    props, queue = (row["result"] for row in reading.result(timeout=2))
+                self.assertEqual(props["size"], 2)
+                self.assertEqual(queue["limits"]["total"], props["size"])
+                self.assertEqual([item["label"] for item in queue["items"]], ["First", "Second"])
+                self.assertEqual([item["label"] for item in send(listing)["result"]["items"]], ["Second"])
+            finally:
+                server.shutdown()
+                worker.join(2)
+
+    def test_playlist_batch_with_a_mutation_reads_the_changed_queue(self):
+        request = [
+            {"id": 1, "method": "Playlist.GetProperties", "params": {"playlistid": 1}},
+            {"id": 2, "method": "Playlist.Clear", "params": {"playlistid": 1}},
+            {"id": 3, "method": "Playlist.GetItems", "params": {"playlistid": 1}},
+        ]
+        with (patch.object(bridge, "tv_state_snapshot", return_value={"page": "play", "playing": False}),
+              patch.object(bridge, "kodi_playlist", [{"file": "https://example.test/video.mp4"}])):
+            before, cleared, after = (row["result"] for row in bridge.handle_jsonrpc_batch(request))
+        self.assertEqual(before["size"], 1)
+        self.assertEqual(cleared, "OK")
+        self.assertEqual(after["limits"]["total"], 0)
+
+    def test_playlist_read_batch_keeps_tubehaus_labels_from_one_queue_snapshot(self):
+        files = ("tizen://tube/music/likes/play/abcdefghij1", "tizen://tube/music/likes/play/abcdefghij2")
+        state = {"page": "tube", "mediaType": "audio", "tubeQueueSession": "queue-1-1", "queueId": "saved",
+                 "tubeQueueBlock": {"start": 0, "size": 2, "rows": (("abcdefghij1", "First", "", 0, 0),)}}
+        old = (files, "music", {1: ("abcdefghij2", "Cached title", "", 0, 0)})
+        refreshed = (files, "music", {1: ("abcdefghij2", "Refreshed title", "", 0, 0)})
+        original = bridge._handle_jsonrpc_one
+
+        def refresh_queue_after_size(req, *args, **kwargs):
+            result = original(req, *args, **kwargs)
+            if req["method"] == "Playlist.GetProperties":
+                with bridge.tv_cond:
+                    bridge.tube_queue_sessions["saved"] = refreshed
+            return result
+
+        props = {"id": 1, "method": "Playlist.GetProperties", "params": {"playlistid": 0}}
+        page = {"id": 2, "method": "Playlist.GetItems", "params": {"playlistid": 0, "limits": {"start": 1}}}
+        with (patch.object(bridge, "tv_state_snapshot", return_value=state),
+              patch.object(bridge, "kodi_audio_playlist", []),
+              patch.object(bridge, "tube_queue_sessions", {"saved": old}),
+              patch.object(bridge, "_handle_jsonrpc_one", side_effect=refresh_queue_after_size)):
+            size, queue = (row["result"] for row in bridge.handle_jsonrpc_batch([props, page]))
+            self.assertEqual(size["size"], 2)
+            self.assertEqual(queue["items"][0]["file"], files[1])
+            self.assertEqual(queue["items"][0]["title"], "Cached title")
+            self.assertEqual(bridge.handle_jsonrpc_one(page)["result"]["items"][0]["title"], "Refreshed title")
 
     def test_image_followers_are_bounded_and_leave_http_controls_responsive(self):
         entered, waiting, release = threading.Event(), threading.Event(), threading.Event()
