@@ -1066,6 +1066,69 @@ test('paired TV plays complete direct music and video queues without EPG', () =>
     }
 });
 
+test('TV preloads only the next small bridge block near the end of a track', () => {
+    for (const ending of ['cached', 'pending', 'temporary-failure', 'stop']) {
+        const tv = screen({lan: ''});
+        const token = 'a'.repeat(24);
+        const view = 'tizen://dir/tube-bridge/music/playlist/saved';
+        const rows = Array.from({length: 52},
+            (_, i) => ({id: String(i).padStart(11, '0'), title: 'Song ' + i, duration: 100}));
+        const block = (start, continuation) => ({kind: 'music', queueStart: start, queueSize: rows.length,
+            queueId: token, queueBlockSize: 50, position: 0, continuation, items: rows.slice(start, start + 50)});
+        const queueReads = () => tv.requests.filter(r => r.x.url.includes('/tv/queue?token='));
+        const mediaReads = () => tv.requests.filter(r => r.x.url.includes('/api/v1/videos/'));
+        tv.respond({files: [{file: view, label: 'Playlist', filetype: 'directory'}]});
+        tv.press(415);
+        tv.respond(block(0, false));
+        tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+        tv.remote.onCmd({action: 'tube_step', position: 49});
+        tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+
+        tv.progress(60000);
+        tv.flush(0);
+        assert.equal(queueReads().length, 0, 'do not fetch until near end');
+        tv.press(19);
+        tv.progress(91000);
+        tv.flush(0);
+        assert.equal(queueReads().length, 0, 'do not prefetch while paused');
+        tv.press(415);
+        tv.progress(93000);
+        tv.flush(0);
+        tv.progress(95000);
+        tv.flush(0);
+        const pending = queueReads().at(-1);
+        assert.match(pending.x.url, /position=50$/);
+        assert.equal(queueReads().length, 1);
+        assert.equal(tv.remote.getState().position, 49);
+        assert.equal(mediaReads().length, 2, 'preload metadata only');
+
+        if (ending === 'cached') tv.respond(block(50, true), pending);
+        if (ending === 'stop') {
+            const late = pending.x.onload;
+            tv.press(413);
+            assert.equal(pending.x.aborted, true);
+            pending.x.status = 200;
+            pending.x.responseText = JSON.stringify(block(50, true));
+            late();
+            assert.equal(tv.remote.getState().playing, false);
+            assert.equal(mediaReads().length, 2);
+            continue;
+        }
+        tv.complete();
+        assert.equal(queueReads().length, 1, 'end reuses the cached or in-flight block');
+        if (ending === 'pending') tv.respond(block(50, true), pending);
+        if (ending === 'temporary-failure') {
+            pending.x.status = 503;
+            pending.x.onload();
+            assert.equal(queueReads().length, 2, 'failed speculative load is retried as an ordinary read');
+            tv.respond(block(50, true), queueReads().at(-1));
+        }
+        tv.respond({adaptiveFormats: [audio], lengthSeconds: 100}, mediaReads().at(-1));
+        assert.equal(tv.remote.getState().position, 50);
+        assert.equal(tv.remote.getState().item.title, 'Song 50');
+    }
+});
+
 test('an older paired bridge still plays a direct track from the loaded page', () => {
     const tv = screen({lan: ''});
     tv.respond({files: [{label: 'Song', file: 'tizen://tube/music/likes/play/abcdefghi01'}]});

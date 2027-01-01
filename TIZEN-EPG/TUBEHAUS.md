@@ -518,7 +518,13 @@ Od verze 1.0.56 server předá skok TV bez čekání na katalog. Pokud část fr
 
 <!-- coderabbit-ai-generated-section:v1:629d49af9c1994b8aea7dbf03d488390842f29256635496eec12e3799d749c10 -->
 
-Po dohrání se načte další blok automaticky, ať jste spustili vlastní frontu Yatse, nebo položku přímo ze seznamu TubeHaus. Mezi bloky fungují i příkazy Další a Předchozí. Při ručním přechodu na další nebo předchozí položku zůstane zachována pauza. Po běžném dohrání pokračuje fronta v přehrávání. Pokud při přechodu mezi bloky uloženého playlistu přestane EPG odpovídat nebo po restartu už nezná frontu, může TV převzít zbytek fronty ze spárovaného mostu. Stejně lze obnovit i frontu spuštěnou přímo přes most, pokud mezitím most restartoval nebo jeho fronta vypršela. Most musí mít stejné položky ve stejném pořadí, včetně opakovaných skladeb či klipů. Při rozdílu TV požádá o nové otevření playlistu. Funkce vyžaduje aktualizovanou TV aplikaci, EPG i most ZMRD-TV.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:dad591101c1f6d096e3812cce636c2b345d6b0114a1ccd213ad7f2182d45ed72 -->
+
+Po dohrání se načte další blok automaticky, ať jste spustili vlastní frontu Yatse, nebo položku přímo ze seznamu TubeHaus. Mezi bloky fungují i příkazy Další a Předchozí. Při ručním přechodu na další nebo předchozí položku zůstane zachována pauza. Po běžném dohrání pokračuje fronta v přehrávání. Při přehrávání přes most si TV ke konci položky může předem načíst údaje o nejbližším bloku fronty, aby přechod nečekal na stejný požadavek. Samotná skladba nebo klip se načítá až při spuštění. Pokud při přechodu mezi bloky uloženého playlistu přestane EPG odpovídat nebo po restartu už nezná frontu, může TV převzít zbytek fronty ze spárovaného mostu. Stejně lze obnovit i frontu spuštěnou přímo přes most, pokud mezitím most restartoval nebo jeho fronta vypršela. Most musí mít stejné položky ve stejném pořadí, včetně opakovaných skladeb či klipů. Při rozdílu TV požádá o nové otevření playlistu. Funkce vyžaduje aktualizovanou TV aplikaci, EPG i most ZMRD-TV.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

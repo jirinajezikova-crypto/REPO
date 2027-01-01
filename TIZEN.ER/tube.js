@@ -37,6 +37,7 @@
     var queueRepeat = 'off', shuffleOrder = null, queueGeneration = 0;
     var queueId = '', queueStart = 0, queueSize = 0, queueBlockSize = 0, queueBridge = '';
     var queueOrigin = '', queueOrder = '';
+    var queuePrefetch = null, queuePrefetchTimer = 0;
     var blockPending = false, blockTarget = -1, blockRequested = -1;
     var tubeBootAt = Date.now();
     var serial = 0, request = null, timeout = 0, prepareLimit = 0, source = null, offset = 0, duration = 0, streamCache = [];
@@ -733,6 +734,7 @@
 
     function clearPlayer() {
         serial++;
+        cancelQueuePrefetch();
         stopBufferWatch();
         bufferRecovery = null;
         blockPending = false;
@@ -1084,6 +1086,7 @@
                         if (healthySince === null || confirmedPosition === null || current < confirmedPosition) healthySince = now;
                         else if (current > confirmedPosition && retry && now - healthySince >= 60000) retry = 0;
                         confirmedPosition = current;
+                        scheduleQueuePrefetch(token);
                     }
                 });
                 if (format.fallback) prepareLimit = setTimeout(function () {
@@ -1142,6 +1145,67 @@
         }, lookupMs + 1000);
     }
 
+    function bridgeBlockUrl(base, target) {
+        return base + '/tv/queue?token=' + encodeURIComponent(queueId) + '&position=' + target;
+    }
+
+    function validBridgeBlock(next, status, target) {
+        return status === 200 && bridgeQueueReply(next, playbackKind) && next.queueId === queueId &&
+            next.queueSize === queueSize && next.continuation === true && next.queueStart + next.position === target;
+    }
+
+    function cancelQueuePrefetch() {
+        clearTimeout(queuePrefetchTimer);
+        queuePrefetchTimer = 0;
+        if (!queuePrefetch) return;
+        clearTimeout(queuePrefetch.deadline);
+        if (queuePrefetch.request) abortRequest(queuePrefetch.request);
+        queuePrefetch = null;
+    }
+
+    function scheduleQueuePrefetch(token) {
+        // Only the bridge's small metadata blocks are preloaded. Never open a second stream.
+        if (!queueBridge || !queueId || !ready || paused || wantPause || castPlaying || shuffleOrder ||
+            queueRepeat === 'one' || bufferRecovery || activeSeek !== null || seekTarget !== null || !duration ||
+            confirmedPosition === null || duration - confirmedPosition > 12 || confirmedPosition > duration ||
+            queuePrefetch || queuePrefetchTimer) return;
+        var target = adjacentPosition(queueStart + position, 1, queueRepeat === 'all');
+        if (target < 0 || queue[target - queueStart]) return;
+        queuePrefetchTimer = setTimeout(function () {
+            queuePrefetchTimer = 0;
+            if (token !== serial || !ready || paused || wantPause || bufferRecovery || shuffleOrder ||
+                queueRepeat === 'one' || activeSeek !== null || seekTarget !== null ||
+                adjacentPosition(queueStart + position, 1, queueRepeat === 'all') !== target) return;
+            var pending = {target: target, id: queueId, base: queueBridge, deadline: 0, request: null, next: null};
+            queuePrefetch = pending;
+            pending.request = xhr('GET', bridgeBlockUrl(queueBridge, target), null, 7000, function (next, status) {
+                clearTimeout(pending.deadline);
+                pending.request = null;
+                if (pending.promote) return pending.promote(next, status);
+                if (queuePrefetch !== pending || token !== serial) return;
+                if (validBridgeBlock(next, status, target)) {
+                    pending.next = next;
+                    pending.at = Date.now();
+                }
+            }, CATALOG_RESPONSE_LIMIT);
+            pending.deadline = setTimeout(function () {
+                if (queuePrefetch !== pending || !pending.request) return;
+                abortRequest(pending.request);
+                pending.request = null;
+            }, 8000);
+        }, 0);
+    }
+
+    function takeQueuePrefetch(target) {
+        var pending = queuePrefetch, age = pending && pending.next ? Date.now() - pending.at : -1;
+        if (!pending || pending.id !== queueId || pending.base !== queueBridge || !queueBlockSize ||
+            Math.floor(target / queueBlockSize) !== Math.floor(pending.target / queueBlockSize) ||
+            (!pending.request && (age < 0 || age >= 30000))) return null;
+        clearTimeout(pending.deadline);
+        queuePrefetch = null;
+        return pending;
+    }
+
     function loadQueueBlock(target) {
         if (!queueId || typeof target !== 'number' || !isFinite(target) || Math.floor(target) !== target ||
             target < 0 || target >= queueSize) return;
@@ -1152,6 +1216,7 @@
             remote.pushState();
             return reveal();
         }
+        var preloaded = takeQueuePrefetch(target);
         clearPlayer();
         blockPending = true;
         blockRequested = blockTarget = target;
@@ -1204,7 +1269,7 @@
             if (token !== serial) return;
             request = null;
             clearTimeout(timeout);
-            if ((!base || (status === 200 && bridgeQueueReply(next, playbackKind) && next.queueSize === queueSize)) &&
+            if ((!base || validBridgeBlock(next, status, target)) &&
                 next && next.continuation === true && next.queueId === queueId &&
                 next.queueStart + next.position === target && Array.isArray(next.items) && next.items[next.position]) {
                 var index = blockTarget - next.queueStart;
@@ -1219,8 +1284,26 @@
             if (blockTarget !== target) return loadQueueBlock(blockTarget);
             stop(expired ? 'Platnost fronty vypršela. Vyber položku znovu.' : 'Další část fronty nelze načíst.');
         }
-        if (base) bridgeRequest(base + '/tv/queue?token=' + encodeURIComponent(queueId) + '&position=' + target, complete);
-        else {
+        if (base) {
+            function usePreloaded(next, status) {
+                if (token !== serial) return;
+                if (validBridgeBlock(next, status, preloaded.target) && next.items[target - next.queueStart]) {
+                    next.position = target - next.queueStart;
+                    return complete(next, status);
+                }
+                clearTimeout(timeout);
+                if (status === 410) return complete(null, status);
+                // A speculative read cannot replace the normal attempt if the network briefly failed.
+                bridgeRequest(bridgeBlockUrl(base, target), complete);
+            }
+            if (!preloaded) bridgeRequest(bridgeBlockUrl(base, target), complete);
+            else if (preloaded.next) usePreloaded(preloaded.next, 200);
+            else {
+                preloaded.promote = usePreloaded;
+                request = preloaded.request;
+                retryDeadline(usePreloaded, 8000);
+            }
+        } else {
             request = rpc('TubeHaus.GetQueueBlock', {queueId: queueId, position: target}, complete);
             retryDeadline(complete, 15500);
         }
