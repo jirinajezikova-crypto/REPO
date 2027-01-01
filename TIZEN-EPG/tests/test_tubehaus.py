@@ -186,6 +186,28 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(detail["artistdetails"], artist)
         self.assertEqual(len(self.requests), 2)
 
+    def test_music_pages_and_artists_reuse_normalized_tracks_until_a_playlist_refresh(self):
+        path = "/api/p/yt/pl?id=my-music"
+        self.payloads[path]["items"] = [
+            {"id": f"sample{n:05}", "title": f"Skladba {n:04}", "artist": "Interpret"}
+            for n in range(4613)
+        ]
+        now = [1000]
+        with (patch.object(tubehaus.time, "monotonic", side_effect=lambda: now[0]),
+              patch.object(self.catalog, "_normalize_entries", wraps=self.catalog._normalize_entries) as normalize):
+            first = self.rpc("AudioLibrary.GetSongs", limits={"start": 0, "end": 1000})["result"]
+            last = self.rpc("AudioLibrary.GetSongs", limits={"start": 4000, "end": 5000})["result"]
+            self.assertEqual(first["limits"]["total"], 4613)
+            self.assertEqual(last["limits"], {"start": 4000, "end": 4613, "total": 4613})
+            self.assertEqual(last["songs"][-1]["track"], 4613)
+            self.assertEqual(self.rpc("AudioLibrary.GetArtists")["result"]["artists"][0]["artist"], "Interpret")
+            self.assertEqual(normalize.call_count, 1)
+            self.payloads[path]["items"] = [{"id": "abcdefghi04", "title": "Nová"}]
+            now[0] += 61
+            fresh = self.rpc("AudioLibrary.GetSongs")["result"]["songs"]
+            self.assertEqual([row["title"] for row in fresh], ["Nová"])
+            self.assertEqual(normalize.call_count, 2)
+
     def test_artist_sort_uses_the_performer_and_does_not_reorder_playback(self):
         self.payloads["/api/p/yt/pl?id=my-music"]["items"] = [
             {"id": "abcdefghi01", "title": "A skladba", "artist": "Zpěvák"},

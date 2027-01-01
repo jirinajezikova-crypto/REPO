@@ -25,6 +25,8 @@ CATALOG_MAX_BYTES = 4_000_000
 CATALOG_CACHE_LIMIT = 256
 SEARCH_CACHE_LIMIT = 32
 RESPONSE_RETRY_LIMIT = 64
+NORMALIZED_PLAYLIST_LIMIT = 64
+NORMALIZED_TRACK_LIMIT = 12000
 SEARCH_PATHS = ("/api/p/yt/music/search", "/api/v1/search")
 CATALOG_FIELDS = {
     "/api/p/yt/lib": {"playlists": dict},
@@ -93,6 +95,7 @@ class Catalog:
         self.auth_file = auth_file
         self.cache = OrderedDict()
         self.search_cache = OrderedDict()
+        self.normalized_playlists = OrderedDict()
         self.songs = {}
         self.inflight = {}
         self.lock = threading.Lock()
@@ -267,7 +270,9 @@ class Catalog:
                     elif search:
                         return
                     else:
-                        self.cache.popitem(last=False)
+                        evicted, _ = self.cache.popitem(last=False)
+                        self.normalized_playlists.pop(evicted, None)
+            self.normalized_playlists.pop(endpoint, None)
             cache[endpoint] = (time.monotonic(), result)
             cache.move_to_end(endpoint)
 
@@ -317,7 +322,7 @@ class Catalog:
     def entries(self, kind, source, pid=None, query="", *, cached_only=False):
         if source == "playlist" and pid and PLAYLIST_ID.fullmatch(pid):
             data = self.fetch("/api/p/yt/pl", id=pid, cached_only=cached_only)
-            items = data.get("items") if isinstance(data, dict) else []
+            return self._playlist_entries(pid, data)
         elif kind == "music" and source in ("likes", "recent"):
             data = self.fetch("/api/p/yt/mstate", cached_only=cached_only)
             items = data.get(source) if isinstance(data, dict) else []
@@ -331,6 +336,35 @@ class Catalog:
             items = search_rows(data)
         else:
             return []
+        return self._normalize_entries(items)
+
+    def _playlist_entries(self, pid, data):
+        endpoint = "/api/p/yt/pl?id=" + pid  # PLAYLIST_ID allows only URL-safe characters.
+        with self.lock:
+            current = self.cache.get(endpoint)
+            hit = self.normalized_playlists.get(endpoint)
+            if current and current[1] is data and hit is not None:
+                self.normalized_playlists.move_to_end(endpoint)
+                return hit
+        rows = self._normalize_entries(data.get("items") if isinstance(data, dict) else [])
+        if len(rows) > NORMALIZED_TRACK_LIMIT:
+            return rows
+        with self.lock:
+            current = self.cache.get(endpoint)
+            if current and current[1] is data:
+                hit = self.normalized_playlists.get(endpoint)
+                if hit is not None:
+                    return hit
+                total = sum(map(len, self.normalized_playlists.values()))
+                while self.normalized_playlists and (len(self.normalized_playlists) >= NORMALIZED_PLAYLIST_LIMIT or
+                                                     total + len(rows) > NORMALIZED_TRACK_LIMIT):
+                    _, old = self.normalized_playlists.popitem(last=False)
+                    total -= len(old)
+                self.normalized_playlists[endpoint] = rows
+        return rows
+
+    @staticmethod
+    def _normalize_entries(items):
         out = []
         occurrences = {}
         for item in items if isinstance(items, list) else []:
