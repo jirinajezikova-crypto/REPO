@@ -21,7 +21,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
     const stored = Object.assign({}, saved, key ? {remoteTune: {key}} : {});
     if (cachedIds) {
         stored.cache = {url: cacheUrl, s: playlist(...cachedIds)};
-        stored.playlistChecked = Date.now() - age;
+        stored.playlistChecked = now - age;
     }
     let remote;
     const localStorage = {

@@ -832,6 +832,27 @@ test('a delayed LAN list from a signed-out account cannot repopulate recommendat
     assert.equal(current.items[0].n, 'Public recommendation');
 });
 
+test('direct Trakt fallback preserves the complete list after a partial outage', () => {
+    const fx = scrobbleFixture();
+    const find = part => fx.requests.findLast(r => r.url.includes(part));
+    let result;
+    const load = () => fx.trakt.loadInProgress(true, (err, items) => { result = {err, items}; });
+    load();
+    fx.finish(find('/trakt/list?tab=5'), 200, [{n: 'Saved'}]);
+    load();
+    fx.finish(find('/trakt/list?tab=5'), 503);
+    fx.finish(find('/sync/playback/movies'), 200, [{movie: {title: 'Partial', ids: {trakt: 42}}}]);
+    fx.finish(find('/sync/playback/episodes'), 503);
+    assert.equal(result.err, null);
+    assert.equal(result.items[0].n, 'Saved');
+    load();
+    fx.finish(find('/trakt/list?tab=5'), 404);
+    fx.finish(find('/sync/playback/movies'), 200, []);
+    fx.finish(find('/sync/playback/episodes'), 200, []);
+    assert.equal(result.err, null);
+    assert.equal(result.items.length, 0);
+});
+
 test('a partially completed direct Trakt list is discarded after sign out', () => {
     const fx = scrobbleFixture();
     let result;

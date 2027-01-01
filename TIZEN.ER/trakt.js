@@ -589,6 +589,16 @@ var trakt = (function () {
         return c.items;
     }
 
+    function finishDirectList(tab, error, items, cb) {
+        if (error) {
+            var previous = memValid(tab, 3600);
+            if (previous && error.status !== 401 && error.status !== 403) return cb(null, previous);
+            return items.length ? cb(null, items) : cb(error, []);
+        }
+        memLists[tab] = { at: Date.now(), items: items };
+        cb(null, items);
+    }
+
     function loadInProgress(force, cb) {
         if (!isSignedIn()) return cb({ status: 401, error: 'Přihlas se k Trakt.tv' }, []);
         if (!force) {
@@ -605,7 +615,6 @@ var trakt = (function () {
             function finish() {
                 if (++doneCount < 2) return;
                 if (generation !== authGeneration) return cb(changedListSession(), []);
-                if (firstErr && !pbMovies.length && !pbEps.length) return cb(firstErr, []);
                 var out = [];
                 for (var i = 0; i < pbMovies.length; i++) {
                     if (pbMovies[i].movie) out.push(normalizeItem('movie', pbMovies[i].movie, {
@@ -626,8 +635,7 @@ var trakt = (function () {
                     }));
                 }
                 out.sort(function (a, b) { return String(b.listedAt).localeCompare(String(a.listedAt)); });
-                memLists[5] = { at: Date.now(), items: out };
-                cb(null, out);
+                finishDirectList(5, firstErr, out, cb);
             }
             api('GET', '/sync/playback/movies?limit=25', null, { auth: true }, function (e, d) {
                 if (e) firstErr = firstErr || e; else if (d && d.length) pbMovies = d;
@@ -656,13 +664,11 @@ var trakt = (function () {
             function finish() {
                 if (++done < 2) return;
                 if (generation !== authGeneration) return cb(changedListSession(), []);
-                if (firstErr && !movies.length && !shows.length) return cb(firstErr, []);
                 var out = [];
                 for (var i = 0; i < movies.length; i++) if (movies[i].movie) out.push(normalizeItem('movie', movies[i].movie, { listedAt: movies[i].listed_at || '' }));
                 for (var j = 0; j < shows.length; j++) if (shows[j].show) out.push(normalizeItem('show', shows[j].show, { listedAt: shows[j].listed_at || '' }));
                 out.sort(function (a, b) { return String(b.listedAt).localeCompare(String(a.listedAt)); });
-                memLists[tab] = { at: Date.now(), items: out };
-                cb(null, out);
+                finishDirectList(tab, firstErr, out, cb);
             }
             api('GET', pathMovies, null, { auth: true }, function (e, d) { if (e) firstErr = firstErr || e; else if (d && d.length) movies = d; finish(); });
             api('GET', pathShows, null, { auth: true }, function (e, d) { if (e) firstErr = firstErr || e; else if (d && d.length) shows = d; finish(); });
@@ -708,7 +714,6 @@ var trakt = (function () {
             function finish() {
                 if (++done < need) return;
                 if (generation !== authGeneration) return cb(changedListSession(), []);
-                if (!buckets.length && firstErr) return cb(firstErr, []);
                 var seen = {}, out = [];
                 shuffle(buckets);
                 for (var i = 0; i < buckets.length; i++) {
@@ -716,8 +721,7 @@ var trakt = (function () {
                     if (!seen[k]) { seen[k] = 1; out.push(buckets[i]); }
                 }
                 out = out.slice(0, 50);
-                memLists[8] = { at: Date.now(), items: out };
-                cb(null, out);
+                finishDirectList(8, firstErr, out, cb);
             }
             if (signed) {
                 api('GET', '/recommendations/movies?limit=20', null, { auth: true }, function (e, d) { if (e) firstErr = firstErr || e; else pushItems('movie', d, null); finish(); });
