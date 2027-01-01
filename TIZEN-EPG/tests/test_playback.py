@@ -241,6 +241,16 @@ class PlaybackTest(unittest.TestCase):
             self.assertEqual(playing["art"]["fanart"], playing["thumbnail"])
             lookup.assert_not_called()
 
+    def test_web_remote_only_marks_a_recently_reported_tv_connected(self):
+        with patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None):
+            self.assertFalse(bridge.tv_state_snapshot()["connected"])
+            bridge.update_tv_state({"page": "tube", "mediaType": "video", "playing": True, "title": "Klip"})
+            self.assertTrue(bridge.tv_state_snapshot()["connected"])
+            bridge.tv_state_seen = bridge.time.monotonic() - bridge.TV_STATE_TTL - 1
+            expired = bridge.tv_state_snapshot()
+            self.assertFalse(expired["connected"])
+            self.assertEqual((expired["title"], expired["playing"]), ("", False))
+
     def test_tubehaus_loading_item_supplies_metadata_without_claiming_playback(self):
         thumb = "https://i.ytimg.com/vi/abcdefghi01/mqdefault.jpg"
         with (patch.object(bridge, "tv_state", {}),

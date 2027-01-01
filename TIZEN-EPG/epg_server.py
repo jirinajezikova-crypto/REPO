@@ -2136,7 +2136,8 @@ def tv_state_snapshot():
         snapshot = tv_state.copy()
         seen, waiting, seeking = tv_state_seen, pending_pause, pending_seek
     now = time.monotonic()
-    if seen is not None and now - seen >= TV_STATE_TTL:
+    snapshot["connected"] = seen is not None and now - seen < TV_STATE_TTL
+    if seen is not None and not snapshot["connected"]:
         snapshot.update(playing=False, paused=False, title="", show="", item=None, tracks={},
                         channel="", channelKey="", time=0, duration=0, position=0, playSession="", queueId="",
                         tubeQueueSession="", tubeLoadingItem=None, playLoadingSession="", playLoadingPaused=None)
@@ -4315,7 +4316,7 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
     return err(-32601, f"Method not found: {method}")
 
 
-REMOTE_HTML = """<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+REMOTE_HTML = r"""<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tizen.ER Ovladač</title>
 <style>
 body{margin:0;background:#0c1622;color:#f6fafc;font:17px Arial,sans-serif;padding:18px;max-width:460px;margin:0 auto}
@@ -4324,27 +4325,99 @@ input{flex:1;padding:11px;border-radius:8px;border:0;background:#162535;color:#f
 button{padding:12px 14px;border-radius:8px;border:0;background:#1b2f45;color:#fff;font-size:16px;font-weight:bold;cursor:pointer}
 button:active{background:#50e6bf;color:#091c24}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
 .ok{background:#ff9b43;color:#101721}.red{background:#8b2630}.blue{background:#214a80}.green{background:#1f6142}.yellow{background:#80641a}
-#st{font-size:14px;color:#9eb3c7;margin-bottom:14px;min-height:20px}
+#st{font-size:16px;color:#9eb3c7;margin-bottom:14px;min-height:20px;word-wrap:break-word;overflow-wrap:anywhere}
+#st[data-mode=iptv]{color:#a6e95f}#st[data-mode=play]{color:#ffb779}
+#st[data-mode=music]{color:#f3a1bf}#st[data-mode=video]{color:#ff9a93}
+#feedback{font-size:14px;color:#ffbf9b;margin-bottom:12px}#feedback:empty{display:none}
 </style></head><body>
-<h2>Tizen.ER · Ovladač & Sdílení</h2>
-<div id="st">Připojeno</div>
-<form onsubmit="sendSearch();return false"><input id="q" placeholder="Název filmu nebo odkaz (ČSFD, Trakt, TMDB)"><button class="ok">Hledat</button></form>
+<h2>Tizen.ER · Ovladač a sdílení</h2>
+<div id="st" role="status">Čekám na stav TV…</div>
+<form onsubmit="sendSearch();return false"><input id="q" aria-label="Název nebo odkaz" placeholder="Název nebo odkaz"><button class="ok">Odeslat</button></form>
+<div id="feedback" role="status"></div>
 <div class="grid">
 <button onclick="k(457)">INFO</button><button onclick="k(38)">▲</button><button onclick="k(10009)">ZPĚT</button>
 <button onclick="k(37)">◀</button><button class="ok" onclick="k(13)">OK</button><button onclick="k(39)">▶</button>
 <button onclick="k(427)">CH +</button><button onclick="k(40)">▼</button><button onclick="k(428)">CH −</button>
 <button onclick="k(412)">◀◀</button><button onclick="k(10252)">▶/❚❚</button><button onclick="k(417)">▶▶</button>
+<button onclick="k(48)" aria-label="Přepnout sekci tlačítkem nula">0 · SEKCE</button><button onclick="k(413)">STOP</button><button onclick="k(415)">PLAY</button>
 </div>
 <div class="grid" style="grid-template-columns:repeat(4,1fr)">
 <button class="red" onclick="k(403)">RED</button><button class="green" onclick="k(404)">GRN</button>
 <button class="yellow" onclick="k(405)">YLW</button><button class="blue" onclick="k(406)">BLU</button>
 </div>
 <script>
-function post(b){fetch('/tv/cmd',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(r=>r.json()).then(()=>refresh())}
-function k(code){post({action:'key',code:code})}
-function sendSearch(){var v=document.getElementById('q').value.trim();if(v)post({action:'share',uri:v})}
-function refresh(){fetch('/tv/state').then(r=>r.json()).then(s=>{document.getElementById('st').textContent=(s.page==='play'?'PLAY.ER':'IPTV.ER')+(s.playing?' · ▶ '+(s.title||s.channel||''):'');})}
-setInterval(refresh,3000);refresh();
+const statusNode = document.getElementById('st');
+const feedbackNode = document.getElementById('feedback');
+let stateRevision = 0, commandRevision = 0, statePending = false;
+function readJson(response) {
+    if (!response.ok) throw Error('HTTP ' + response.status);
+    return response.json();
+}
+function displayState(s) {
+    if (!s || s.connected !== true) {
+        statusNode.removeAttribute('data-mode');
+        statusNode.textContent = 'Čekám na TV';
+        return;
+    }
+    const mode = s.page === 'tube' ? (s.mediaType === 'video' ? 'video' : 'music') :
+        s.page === 'play' ? 'play' : s.page === 'iptv' ? 'iptv' : '';
+    const labels = {iptv: 'IPTV.ER', play: 'PLAY.ER', music: 'TUBE|HAUS MUSIC', video: 'TUBE|HAUS VIDEO'};
+    const activity = s.playing ? (s.paused ? 'Pozastaveno' : 'Přehrává se') :
+        s.tubeQueueSession || s.playLoadingSession ? 'Připravuji' : '';
+    const item = s.playing ? s.item : s.tubeLoadingItem;
+    const title = activity ? (item && item.title || (s.playing ? s.title || s.channel : '')) : '';
+    statusNode.setAttribute('data-mode', mode);
+    statusNode.textContent = [labels[mode] || 'TIZEN.ER', activity, title].filter(Boolean).join(' · ');
+}
+function refresh() {
+    if (statePending) return;
+    statePending = true;
+    const revision = ++stateRevision;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = setTimeout(() => {
+        if (revision !== stateRevision) return;
+        ++stateRevision;
+        statePending = false;
+        if (controller) controller.abort();
+        statusNode.removeAttribute('data-mode');
+        statusNode.textContent = 'Stav TV se nepodařilo načíst';
+    }, 4000);
+    function finish(state) {
+        if (revision !== stateRevision) return;
+        clearTimeout(timer);
+        statePending = false;
+        if (state) displayState(state);
+        else {
+            statusNode.removeAttribute('data-mode');
+            statusNode.textContent = 'Stav TV se nepodařilo načíst';
+        }
+    }
+    fetch('/tv/state', controller ? {cache: 'no-store', signal: controller.signal} : {cache: 'no-store'})
+        .then(readJson).then(finish, () => finish(null));
+}
+function post(path, body, showSuccess) {
+    const revision = ++commandRevision;
+    feedbackNode.textContent = '';
+    fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
+        .then(readJson).then(result => {
+            if (!result || (path === '/jsonrpc' ? result.result !== 'OK' : result.ok !== true))
+                throw Error('Command rejected');
+            if (revision === commandRevision && showSuccess) feedbackNode.textContent = 'Příkaz odeslán';
+            refresh();
+        }).catch(() => {
+            if (revision === commandRevision) feedbackNode.textContent = 'Příkaz se nepodařilo odeslat';
+        });
+}
+function k(code) { post('/tv/cmd', {action: 'key', code}); }
+function sendSearch() {
+    const value = document.getElementById('q').value.trim();
+    if (!value) return;
+    if (/(?:https?:\/\/|^tizen:\/\/)/i.test(value))
+        post('/tv/cmd', {action: 'share', uri: value}, true);
+    else post('/jsonrpc', {jsonrpc: '2.0', id: 1, method: 'Input.SendText', params: {text: value}}, true);
+}
+setInterval(refresh, 3000);
+refresh();
 </script></body></html>"""
 
 

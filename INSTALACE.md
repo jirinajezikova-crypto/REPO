@@ -514,7 +514,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:1dbc41ddcb16879fdd45eb07f7e9ad80c340de50da12d0d738a0f6524855d67b -->
 
-Tento návod platí pro [TIZEN.ER 1.0.235 a odpovídající servery](packages/TIZEN.ER-1.0.235-server-845c052caeb4.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu. Pro zobrazení údajů v Yatse během přípravy videa nebo hudby aktualizujte WGT i TIZEN-EPG. Most ZMRD-TV je shodný s balíčkem 1.0.230.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:57c9cd1292986a2f7695cfd83eff86efd4b42b5eb7568170e81052de6fc0db18 -->
+
+Tento návod platí pro [TIZEN.ER 1.0.235 a odpovídající servery](packages/TIZEN.ER-1.0.235-server-4053e86692c5.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu. Pro zobrazení údajů v Yatse během přípravy videa nebo hudby aktualizujte WGT i TIZEN-EPG. Most ZMRD-TV je shodný s balíčkem 1.0.230. Pro nový webový ovladač `/remote` stačí aktualizovat a restartovat TIZEN-EPG; WGT 1.0.235 se kvůli ovladači nepřeinstalovává.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

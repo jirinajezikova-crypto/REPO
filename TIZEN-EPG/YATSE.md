@@ -143,7 +143,17 @@ Aplikace posílá stav průběžně ze všech tří obrazovek. Opožděná zprá
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0342ebabe2648245943379a078a5ad06eda68ffeb315772f66607d3975d7cad2 -->
+
+## Webový ovladač
+
+Na adrese serveru TIZEN-EPG otevřete v domácí síti cestu `/remote`. Ovladač ukazuje aktivní sekci TV, přípravu položky nebo probíhající přehrávání. Pokud TV přestane hlásit stav, uvidíte „Čekám na TV“. Tlačítko **0 · SEKCE** funguje stejně jako nula na TV ovladači, **STOP** ukončí přehrávání a **PLAY** ho spustí nebo obnoví. Text se hledá v otevřené sekci; vložené odkazy používají stávající sdílení.
+
 ## Místní ověření
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
