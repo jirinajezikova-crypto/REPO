@@ -1698,16 +1698,38 @@
 
             delay = w.setTimeout(function () {
                 var csfdImg = v.i || findLocalPoster(v);
-                var imgUrl = csfdImg ? ('https://image.pmgstatic.com' + csfdImg) : (v.poster || '');
-                if (imgUrl) {
+                var localArt = csfdImg ? 'https://image.pmgstatic.com' + csfdImg : '';
+                var tried = [];
+                function stillSelected() {
+                    return revision === detailRevision && inCat && db[ci][cp] === v;
+                }
+                function showArt(urls, missing) {
+                    if (!stillSelected()) return;
+                    var url = urls.shift();
+                    while (urls.length && (!url || tried.indexOf(url) !== -1)) url = urls.shift();
+                    if (!url || tried.indexOf(url) !== -1) {
+                        if (missing) missing();
+                        return;
+                    }
+                    tried.push(url);
                     var img = new Image();
                     img.onload = function () {
-                        if (revision !== detailRevision) return;
+                        if (!stillSelected()) return;
                         cover.innerHTML = '';
                         cover.appendChild(img);
                     };
-                    img.src = imgUrl;
+                    img.onerror = function () { showArt(urls, missing); };
+                    img.src = url;
                 }
+                showArt([localArt, v.poster, v.fanart], function () {
+                    if (!v.traktIds || typeof trakt === 'undefined') return;
+                    trakt.getArtwork(v, function (art) {
+                        if (!art || !stillSelected()) return;
+                        v.poster = art.poster || v.poster;
+                        v.fanart = art.fanart || v.fanart;
+                        showArt([art.poster, art.fanart]);
+                    }, function () { return !stillSelected(); });
+                });
                 if (v.traktIds && typeof trakt !== 'undefined') {
                     trakt.getCzTranslation(v, function (tr) {
                         if (!tr || revision !== detailRevision || !inCat || db[ci][cp] !== v) return;

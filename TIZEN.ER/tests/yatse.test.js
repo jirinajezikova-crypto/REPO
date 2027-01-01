@@ -1579,6 +1579,39 @@ test('direct Trakt fallback preserves the complete list after a partial outage',
     assert.equal(result.items.length, 0);
 });
 
+test('direct Trakt lists keep inline posters and missing art can be looked up by title ID', () => {
+    const fx = scrobbleFixture();
+    let items, artwork;
+    fx.trakt.loadInProgress(false, (err, rows) => { assert.ifError(err); items = rows; });
+    const find = part => fx.requests.findLast(r => r.url.includes(part));
+    fx.finish(find('/trakt/list?tab=5'), 404);
+    fx.finish(find('/sync/playback/movies'), 200, [{movie: {
+        title:'Movie', ids:{trakt:7}, images:{poster:['img.example/movie.jpg']},
+    }}]);
+    fx.finish(find('/sync/playback/episodes'), 200, [{show:{title:'Show',ids:{trakt:8}},
+        episode:{season:1,number:1}}]);
+    assert.equal(items.find(item => item.traktType === 'movie').poster, 'https://img.example/movie.jpg');
+    fx.trakt.getArtwork(items.find(item => item.traktType === 'show'), result => { artwork = result; });
+    const lookup = find('/shows/8?extended=images');
+    assert.equal(lookup.headers.Authorization, undefined);
+    fx.finish(lookup, 200, {images:{poster:{medium:'//img.example/show.jpg'},fanart:['https://img.example/wide.jpg']}});
+    assert.equal(artwork.poster, 'https://img.example/show.jpg');
+    assert.equal(artwork.fanart, 'https://img.example/wide.jpg');
+});
+
+test('missing title artwork does not disable the Trakt list server', () => {
+    const fx = scrobbleFixture();
+    let artwork;
+    fx.trakt.getArtwork({traktType:'movie',traktIds:{trakt:7}}, result => { artwork = result; });
+    assert.match(fx.requests[0].url, /\/trakt\/api\/movies\/7\?extended=images$/);
+    fx.finish(fx.requests[0], 404);
+    assert.equal(fx.requests[1].url, 'https://api.trakt.tv/movies/7?extended=images');
+    fx.finish(fx.requests[1], 404);
+    assert.equal(artwork, null);
+    fx.trakt.loadInProgress(false, () => {});
+    assert.ok(fx.requests.some(r => r.url.includes('/trakt/list?tab=5')));
+});
+
 test('malformed LAN and direct replies cannot replace a complete Trakt list', () => {
     const fx = scrobbleFixture();
     const find = part => fx.requests.findLast(r => r.url.includes(part));

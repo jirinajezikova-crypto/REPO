@@ -5,7 +5,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 const {screen} = require('./tube-harness');
 
-function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false, traktMock = {}, series = [], captureWindowTimers = false, delaySeek = false, wakeMock = null, realWake = false, signedIn = false, hidden = false, initialLaunch = null} = {}) {
+function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false, traktMock = {}, series = [], captureWindowTimers = false, delaySeek = false, wakeMock = null, realWake = false, signedIn = false, hidden = false, initialLaunch = null, Image} = {}) {
     const nodes = new Map(), events = {}, requests = [], opened = [], audioSelections = [], subtitleSilence = [], transport = [], nativeSeeks = [], seekCallbacks = [], redirects = [];
     const stored = new Map();
     if (initialLaunch) stored.set('remoteLaunch', JSON.stringify(initialLaunch));
@@ -93,7 +93,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
                 if (type === 'AUDIO' && !lagAudio) currentAudio = tracks.find(track => track && track.type === type && track.index === index);
             },
         }}},
-        XMLHttpRequest: Xhr, signedIn,
+        XMLHttpRequest: Xhr, signedIn, Image,
         localStorage: {getItem: name => name === 'yatsePlayback' ? remoteMode : stored.get(name) || null,
             setItem: (key,value) => stored.set(key,value), removeItem: key => stored.delete(key)},
         location: {hash: initialLaunch ? '#remote=1' : '', replace: url => redirects.push(url)},
@@ -924,11 +924,13 @@ test('blue adds the selected movie or series to the Trakt watchlist once', () =>
     }
 });
 
-function watchlistFixture({deferRefresh=false}={}) {
+function watchlistFixture({deferRefresh=false, artwork, Image, posters=[]}={}) {
     const pending=[]; let refresh;
     const rows=[{u:'/trakt/movie/1',n:'První',y:'2020',traktIds:{trakt:1}},
         {u:'/trakt/movie/2',n:'Druhý',y:'2021',traktIds:{trakt:2}}];
-    const tv=openCatalog({remoteEnabled:true,traktMock:{isSignedIn:()=>true,hasKeys:()=>true,
+    rows.forEach((row, i) => { row.poster = posters[i]; });
+    const tv=openCatalog({remoteEnabled:true,Image,captureWindowTimers:!!Image,
+        traktMock:{isSignedIn:()=>true,hasKeys:()=>true,getCzTranslation:(_item,cb)=>cb(null),getArtwork:artwork,
         getAuth:()=>({username:'fixture'}),loadWatchlist:(force,cb)=>{if(force&&deferRefresh) refresh=cb; else cb(null,rows.slice());},
         loadInProgress:(_force,cb)=>cb(null,[]),loadFavorites:(_force,cb)=>cb(null,[]),
         loadRecommended:(_force,cb)=>cb(null,[]),
@@ -941,6 +943,39 @@ function watchlistFixture({deferRefresh=false}={}) {
     }
     throw Error('Watchlist tab missing');
 }
+
+test('PLAY.ER requests missing Trakt artwork for the selected title and ignores a late result', () => {
+    const requests = [], images = [];
+    const {tv} = watchlistFixture({
+        artwork: (item, cb) => requests.push({id:item.traktIds.trakt, cb}),
+        Image: function () { images.push(this); },
+    });
+    tv.fireTimers(650);
+    assert.deepEqual(requests.map(r => r.id), [1]);
+    tv.key(40);
+    tv.fireTimers(650);
+    assert.deepEqual(requests.map(r => r.id), [1,2]);
+    requests[0].cb({poster:'https://images.example/first.jpg'});
+    assert.equal(images.length, 0);
+    requests[1].cb({poster:'https://images.example/second.jpg', fanart:'https://images.example/second-wide.jpg'});
+    assert.equal(images[0].src, 'https://images.example/second.jpg');
+    images[0].onerror();
+    assert.equal(images[1].src, 'https://images.example/second-wide.jpg');
+    images[1].onload();
+    assert.equal(tv.nodes.get('#summary').children[0].children[0], images[1]);
+});
+
+test('PLAY.ER uses an available Trakt poster without requesting title artwork', () => {
+    const images = [];
+    const {tv} = watchlistFixture({
+        posters:['https://images.example/first.jpg'],
+        artwork: () => assert.fail('already has a poster'),
+        Image: function () { images.push(this); },
+    });
+    tv.fireTimers(650);
+    images[0].onload();
+    assert.equal(tv.nodes.get('#summary').children[0].children[0].src, 'https://images.example/first.jpg');
+});
 
 test('watchlist removal keeps the newly selected title', () => {
     const {tv,pending}=watchlistFixture();

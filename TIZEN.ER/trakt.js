@@ -189,14 +189,14 @@ var trakt = (function () {
                 x.onerror = x.ontimeout = function () {
                     if (opts.cancelled && opts.cancelled()) return cb({ status: 0, error: 'Zrušeno' }, null);
                     if (viaProxy) {
-                        lanDisabled = true;
+                        if (!opts.keepLan) lanDisabled = true;
                         return send(true);
                     }
                     cb({ status: 0, error: 'Síťová chyba spojení' }, null);
                 };
                 x.onload = function () {
                     if (viaProxy && x.status === 404 && url.indexOf('/trakt/') >= 0) {
-                        lanDisabled = true;
+                        if (!opts.keepLan) lanDisabled = true;
                         return send(true);
                     }
                     var data = null;
@@ -307,6 +307,7 @@ var trakt = (function () {
                 body: body,
                 auth: requireAuth,
                 optionalAuth: !!opts.optionalAuth,
+                keepLan: opts.keepLan,
                 timeout: opts.timeout || 15000,
                 cancelled: cancelled
             }, function (netErr, res) {
@@ -482,6 +483,32 @@ var trakt = (function () {
         return out;
     }
 
+    function artworkUrl(value) {
+        if (typeof value !== 'string') return '';
+        var url = value.trim().replace(/^\/\//, '');
+        if (/^[a-z0-9.-]+\.[a-z]{2,}\//i.test(url)) url = 'https://' + url;
+        return /^https?:\/\/[a-z0-9.-]+\/[^\s]+$/i.test(url) ? url : '';
+    }
+
+    function readArtwork(media) {
+        var images = media && media.images;
+        function image(name) {
+            var value = images && images[name];
+            if (Array.isArray(value)) {
+                for (var i = 0; i < value.length; i++) {
+                    var url = artworkUrl(value[i]);
+                    if (url) return url;
+                }
+                return '';
+            }
+            if (value && typeof value === 'object') {
+                return artworkUrl(value.medium) || artworkUrl(value.thumb) || artworkUrl(value.full);
+            }
+            return artworkUrl(value);
+        }
+        return {poster: image('poster'), fanart: image('fanart')};
+    }
+
     function normalizeItem(type, media, extra) {
         extra = extra || {};
         var ids = cleanIds(media.ids);
@@ -489,6 +516,7 @@ var trakt = (function () {
         var trans = memTrans[key];
         var csTitle = extra.csTitle || (trans && trans.title) || '';
         var overview = (trans && trans.overview) || media.overview || '';
+        var art = readArtwork(media);
         return {
             u: key,
              n: csTitle || media.title || 'Neznámý titul',
@@ -499,7 +527,8 @@ var trakt = (function () {
              r: media.rating ? Math.round(media.rating * 10) + '%' : '',
              g: mapGenres(media.genres),
              i: '',
-             poster: '',
+             poster: art.poster,
+             fanart: art.fanart,
              c: overview ? (overview.length > 200 ? overview.slice(0, 197).replace(/\s+\S*$/, '') + '…' : overview) : '',
              overview: overview,
              series: type === 'show',
@@ -514,6 +543,19 @@ var trakt = (function () {
              isNextEp: !!extra.isNextEp,
              listedAt: extra.listedAt || ''
         };
+    }
+
+    function getArtwork(item, cb, cancelled) {
+        var ids = (item && item.traktIds) || {}, id = ids.trakt || ids.slug;
+        if (!id || (item.traktType !== 'movie' && item.traktType !== 'show')) return cb(null);
+        var path = '/' + (item.traktType === 'show' ? 'shows' : 'movies') + '/' + encodeURIComponent(id);
+        api('GET', path + '?extended=images', null, {
+            auth: false, timeout: 8000, keepLan: true, cancelled: cancelled
+        }, function (err, data) {
+            if (err) return cb(null);
+            var art = readArtwork(data);
+            cb(art.poster || art.fanart ? art : null);
+        });
     }
 
     function getCzTranslation(item, cb) {
@@ -1635,6 +1677,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
             toggleFavorite: toggleFavorite,
             toggleWatchlist: toggleWatchlist,
             getCzTranslation: getCzTranslation,
+            getArtwork: getArtwork,
             getShowNextEpisode: getShowNextEpisode,
             parseTitle: parseTitle,
             hasEpisode: hasEpisode,
