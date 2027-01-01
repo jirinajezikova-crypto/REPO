@@ -434,12 +434,26 @@
                 return;
             }
             if (ci === 7) {
+                if (watchPending) return;
+                var list = db[7], ticket = watchPending = {};
                 hint('Odebírám z Trakt Watchlistu…');
                 trakt.toggleWatchlist(v, false, function (err) {
+                    if (watchPending !== ticket) return;
+                    watchPending = null;
                     if (err) return hint(err.error || 'Chyba Trakt.tv');
-                    db[7].splice(cp, 1);
-                    cp = Math.max(0, Math.min(cp, db[7].length - 1));
-                    showCat();
+                    var selected = inCat && ci === 7 ? db[7][cp] : null;
+                    watchRevision++;
+                    traktLoading[7] = false;
+                    if (db[7] === list) {
+                        var index = list.indexOf(v);
+                        if (index >= 0) list.splice(index, 1);
+                        if (selected && selected !== v && list.indexOf(selected) >= 0) cp = list.indexOf(selected);
+                        else if (inCat && ci === 7) cp = Math.max(0, Math.min(cp, list.length - 1));
+                    } else {
+                        db[7] = [];
+                        traktLoaded[7] = false;
+                    }
+                    if (inCat && ci === 7 && !modal && !traktUI.visible()) showCat();
                     hint('Odebráno z Trakt Watchlistu');
                 });
                 return;

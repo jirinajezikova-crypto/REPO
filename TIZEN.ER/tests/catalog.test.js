@@ -135,6 +135,56 @@ test('blue adds the selected movie or series to the Trakt watchlist once', () =>
     }
 });
 
+function watchlistFixture({deferRefresh=false}={}) {
+    const pending=[]; let refresh;
+    const rows=[{u:'/trakt/movie/1',n:'První',y:'2020',traktIds:{trakt:1}},
+        {u:'/trakt/movie/2',n:'Druhý',y:'2021',traktIds:{trakt:2}}];
+    const tv=openCatalog({remoteEnabled:true,traktMock:{isSignedIn:()=>true,hasKeys:()=>true,
+        getAuth:()=>({username:'fixture'}),loadWatchlist:(force,cb)=>{if(force&&deferRefresh) refresh=cb; else cb(null,rows.slice());},
+        loadInProgress:(_force,cb)=>cb(null,[]),loadFavorites:(_force,cb)=>cb(null,[]),
+        loadRecommended:(_force,cb)=>cb(null,[]),
+        toggleWatchlist:(item,add,cb)=>pending.push({item,add,cb})}});
+    for(let i=0;i<9;i++) {
+        const nav=tv.nodes.get('#types').children;
+        const tab=nav.find(x=>x.textContent==='Trakt: Watchlist');
+        if(tab) {tab.onclick(); return {tv,pending,finishRefresh:()=>refresh(null,rows.slice())};}
+        nav.at(-1).onclick();
+    }
+    throw Error('Watchlist tab missing');
+}
+
+test('watchlist removal keeps the newly selected title', () => {
+    const {tv,pending}=watchlistFixture();
+    tv.key(405); tv.key(405);
+    tv.key(40);
+    assert.equal(pending.length,1);
+    assert.equal(pending[0].item.n,'První');
+    pending[0].cb(null);
+    assert.equal(tv.nodes.get('#summary').children[1].children[0].textContent,'Druhý');
+    assert.equal(tv.nodes.get('#titles').children.length,1);
+});
+
+test('a late watchlist refresh cannot restore a removed title', () => {
+    const {tv,pending,finishRefresh}=watchlistFixture({deferRefresh:true});
+    tv.key(405);
+    tv.key(404);
+    pending[0].cb(null);
+    finishRefresh();
+    assert.equal(tv.nodes.get('#titles').children.length,1);
+    assert.equal(tv.nodes.get('#summary').children[1].children[0].textContent,'Druhý');
+});
+
+test('watchlist removal does not cancel a search started while it was pending', () => {
+    const {tv,pending}=watchlistFixture();
+    tv.key(405);
+    tv.key(13);
+    assert.equal(tv.nodes.get('#catalog').style.display,'none');
+    const search=tv.requests.at(-1);
+    pending[0].cb(null);
+    assert.equal(tv.nodes.get('#catalog').style.display,'none');
+    assert.ok(!search.aborted);
+});
+
 test('PLAY.ER catalog footer prominently shows the TubeHaus zero shortcut', () => {
     const tv = openCatalog();
     const footer = tv.nodes.get('footer').innerHTML;
