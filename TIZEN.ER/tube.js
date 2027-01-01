@@ -27,6 +27,7 @@
     var seekTimer = 0, seekTarget = null, activeSeek = null, seekLimit = 0;
     var settings = false, searching = false, pending = null, leaving = false, hudTimer = 0, browserStatus = '';
     var castRequest = null, castTimer = 0, castCursor = -1, castPlaying = false;
+    var castPollFailures = 0;
     var castReports = Object.create(null), castReportedAt = 0;
     var address = lan.replace(/:\d+\/?$/, '').replace(/\/+$/, '') + ':58081';
 
@@ -777,9 +778,20 @@
                     Array.isArray(reply.cmds);
                 if (valid) {
                     castCursor = reply.seq;
+                    castPollFailures = 0;
                     applyCastBatch(reply.cmds);
                 }
-                if (!leaving && !d.hidden) castTimer = setTimeout(pollCast, valid ? 80 : 5000);
+                var delay = 80;
+                if (!valid) {
+                    if (!status || status >= 500) {
+                        castPollFailures = Math.min(3, castPollFailures + 1);
+                        delay = castPollFailures === 1 ? 500 : castPollFailures === 2 ? 1500 : 5000;
+                    } else {
+                        castPollFailures = 3;
+                        delay = 5000;
+                    }
+                }
+                if (!leaving && !d.hidden) castTimer = setTimeout(pollCast, delay);
             });
         castRequest = active;
     }
@@ -796,6 +808,7 @@
     function stopCastPoll() {
         pauseCastPoll();
         castCursor = -1;
+        castPollFailures = 0;
     }
 
     function startCastPoll() {

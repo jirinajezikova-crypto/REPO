@@ -627,6 +627,41 @@ test('a malformed receiver reply backs off without blocking catalog browsing or 
     assert.equal(tv.played.length, 0);
 });
 
+test('Android receiver retries transient failures quickly with a bounded backoff and resets after recovery', () => {
+    const tv = screen();
+    const polls = () => tv.requests.filter(r => r.x.url.includes('/cast/wait?'));
+    const error = () => {
+        const poll = polls().at(-1);
+        poll.x.status = 0;
+        poll.x.onerror();
+    };
+    tv.flush(80);
+    tv.respond({seq: 7, cmds: []}, polls().at(-1));
+    tv.flush(80);
+    error();
+    tv.flush(499);
+    assert.equal(polls().length, 2);
+    tv.flush(500);
+    assert.equal(polls().length, 3);
+    assert.match(polls().at(-1).x.url, /since=7&music=1/);
+    error();
+    tv.flush(1499);
+    assert.equal(polls().length, 3);
+    tv.flush(1500);
+    assert.equal(polls().length, 4);
+    error();
+    tv.flush(4999);
+    assert.equal(polls().length, 4);
+    tv.flush(5000);
+    tv.respond({seq: 8, cmds: [{cmd: {type: 'play', id: items[0].id}}]}, polls().at(-1));
+    assert.ok(tv.requests.some(r => r.x.url.includes('/api/v1/videos/abcdefghi01')));
+    tv.flush(80);
+    error();
+    tv.flush(500);
+    assert.match(polls().at(-1).x.url, /since=8&music=1/);
+    assert.equal(polls().length, 7);
+});
+
 test('Android music keeps its audio queue and leaving the foreground cancels the receiver', () => {
     const tv = screen();
     tv.flush(80);
@@ -1185,7 +1220,7 @@ test('Android cast polling restarts after the TV cannot construct a request', ()
     tv.flush(80);
     assert.equal(tv.requests.filter(r => r.x.url.includes('/cast/wait?')).length, 0);
     tv.flush(0);
-    tv.flush(5000);
+    tv.flush(500);
     const poll = tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
     assert.ok(poll);
     tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[0].id, t: 18}}]}, poll);
