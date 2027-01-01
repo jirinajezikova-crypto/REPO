@@ -6,6 +6,7 @@ import hashlib
 import html as html_lib
 import io
 import json
+import math
 import os
 import random
 import re
@@ -2483,16 +2484,45 @@ def refresh_kodi_catalog(show, key, cached, now):
         if status == 200 and isinstance(data, list):
             refreshed = True
             for row in data:
+                if not isinstance(row, dict):
+                    refreshed = False
+                    continue
                 number = row.get("number")
                 if type(number) is not int or number < 0:
+                    refreshed = False
                     continue
+                episode_data = row.get("episodes")
+                if not isinstance(episode_data, list):
+                    refreshed = False
+                    continue
+                title = row.get("title")
+                if title is not None and not isinstance(title, str):
+                    title = ""
+                    refreshed = False
                 eps = []
-                for ep in row.get("episodes") or []:
-                    if type(ep.get("number")) is not int or ep["number"] < 1:
+                for ep in episode_data:
+                    if not isinstance(ep, dict):
+                        refreshed = False
                         continue
-                    eps.append({k: ep[k] for k in ("number", "title", "overview", "first_aired", "rating", "runtime") if k in ep})
+                    if type(ep.get("number")) is not int or ep["number"] < 1:
+                        refreshed = False
+                        continue
+                    clean = {"number": ep["number"]}
+                    for field in ("title", "overview", "first_aired", "rating", "runtime"):
+                        value = ep.get(field)
+                        if value is None:
+                            continue
+                        valid = (isinstance(value, str) if field in ("title", "overview", "first_aired")
+                                 else type(value) is int or (type(value) is float and math.isfinite(value)))
+                        if valid:
+                            clean[field] = value
+                        else:
+                            refreshed = False
+                    eps.append(clean)
                 if eps:
-                    seasons.append({"number": number, "title": row.get("title") or "", "episodes": eps})
+                    seasons.append({"number": number, "title": title or "", "episodes": eps})
+            if not refreshed and cached.get("seasons"):
+                seasons = cached["seasons"]
         else:
             seasons = cached.get("seasons") or []
     identity = {k: raw[k] for k in ("u", "n", "origTitle", "alt", "y", "traktIds", "traktType", "i") if k in raw}

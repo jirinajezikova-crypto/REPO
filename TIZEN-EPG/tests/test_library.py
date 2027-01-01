@@ -81,6 +81,42 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(episodes["episodes"], [])
         self.assertEqual(self.rpc("VideoLibrary.GetRecentlyAddedEpisodes")["episodes"], [])
 
+    def test_incomplete_catalog_preserves_cached_episodes_until_healthy_refresh(self):
+        original = self.rpc("VideoLibrary.GetEpisodes", tvshowid=10, season=2)["episodes"]
+        for response in ([None, {"number": 2, "episodes": [{"number": 1}, None]}],
+                         [{"number": 2, "episodes": [{"number": 1, "first_aired": {}}]}]):
+            with self.subTest(response=response):
+                bridge.kodi_catalogs["10"]["at"] = 0
+                self.api.return_value = (200, response)
+                episodes = self.rpc("VideoLibrary.GetEpisodes", tvshowid=10, season=2)["episodes"]
+                self.assertEqual([(e["episode"], e["title"]) for e in episodes],
+                                 [(e["episode"], e["title"]) for e in original])
+                self.assertEqual(bridge.kodi_catalogs["10"]["ttl"], 600)
+        self.rpc("Player.Open", item={"episodeid": episodes[1]["episodeid"]})
+        self.assertEqual((bridge.tv_cmds[-1]["season"], bridge.tv_cmds[-1]["episode"]), (2, 2))
+
+        bridge.kodi_catalogs["10"]["at"] = 0
+        self.api.return_value = (200, [{"number": 3, "episodes": [{"number": 1, "title": "New"}]}])
+        updated = self.rpc("VideoLibrary.GetEpisodes", tvshowid=10)["episodes"]
+        self.assertEqual([(e["season"], e["episode"]) for e in updated], [(3, 1)])
+        self.assertEqual(bridge.kodi_catalogs["10"]["ttl"], bridge.CATALOG_TTL)
+        bridge.kodi_catalogs["10"]["at"] = 0
+        self.api.return_value = (200, [])
+        self.assertEqual(self.rpc("VideoLibrary.GetEpisodes", tvshowid=10)["episodes"], [])
+
+    def test_incomplete_catalog_without_cache_keeps_only_usable_episodes(self):
+        self.api.return_value = (200, [None, {"number": 1, "episodes": "broken"},
+            {"number": 2, "title": [], "episodes": [None, {"number": "2"},
+                {"number": 1, "title": "Pilot", "overview": [], "first_aired": {},
+                 "rating": "bad", "runtime": {}}, {"number": 2, "title": "Next"}]}])
+        episodes = self.rpc("VideoLibrary.GetEpisodes", tvshowid=10, season=2)["episodes"]
+        self.assertEqual([(e["episode"], e["title"]) for e in episodes], [(1, "Pilot"), (2, "Next")])
+        self.assertEqual((episodes[0]["plot"], episodes[0]["firstaired"], episodes[0]["rating"], episodes[0]["runtime"]),
+                         ("", "", 0, 0))
+        self.assertEqual(bridge.kodi_catalogs["10"]["ttl"], 600)
+        self.rpc("Player.Open", item={"episodeid": episodes[0]["episodeid"]})
+        self.assertEqual((bridge.tv_cmds[-1]["season"], bridge.tv_cmds[-1]["episode"]), (2, 1))
+
     def test_missing_season_is_not_invented_as_a_special(self):
         media = {"title": "Series", "ids": {"trakt": 10}}
         with patch.object(bridge, "csfd_poster_for_title", return_value=None):

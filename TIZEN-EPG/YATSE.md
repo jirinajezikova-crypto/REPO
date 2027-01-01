@@ -12,7 +12,13 @@
 ## Výběr a přehrávání
 
 - **Soubory** zachovávají jednotlivé zdroje Trakt, ČSFD a IPTV. Seriál otevřete jako složku a zvolíte řadu i díl. **Filmy** a **Seriály** zobrazují společnou knihovnu napříč zdroji.
-- Data o řadách a dílech dodává Trakt. U titulů ČSFD je potřeba najít odpovídající záznam v Traktu. Pokud jej server nenajde, seznam dílů může zůstat prázdný. Již známé díly se ukládají do serverové složky `DATA`.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:3f3b565706a17581b76bd4205a6b546fba3d0c6c620bb5d796af3445b9b3d55f -->
+
+- Data o řadách a dílech dodává Trakt. U titulů ČSFD je potřeba najít odpovídající záznam v Traktu. Pokud jej server nenajde, seznam dílů může zůstat prázdný. Již známé díly se ukládají do serverové složky `DATA`. Při neúplné odpovědi Traktu server přednostně použije uložený seznam a později se pokusí o aktualizaci znovu; bez uložených dat zobrazí použitelné díly.
+
+<!-- /coderabbit-ai-generated:v1 -->
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:5bdd7272b707159960f94f6fda01000d49a4bc2fb05e5efd8f77c72785edbfd1 -->
