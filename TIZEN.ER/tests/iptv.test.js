@@ -10,7 +10,8 @@ const playlist = (...ids) => '#EXTM3U\n' + ids.map(entry => {
 }).join('');
 
 function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3u", programs = () => [], saved = {},
-                    hasBuffer = true, bufferThrows = false, deferNative = false, monotonicPlayer = false, storageFail = [], nova = playlist('Nova')} = {}) {
+                    hasBuffer = true, bufferThrows = false, deferNative = false, monotonicPlayer = false, storageFail = [], nova = playlist('Nova'),
+                    actualGuide = false} = {}) {
     const nodes = new Map();
     const requests = [], opened = [], prepared = [], intervals = [], played = [], listeners = [], htmlPlayed = [], redirects = [];
     const buffers = [], playerCalls = [], htmlCleanup = [];
@@ -44,7 +45,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         removeAttribute(name) { htmlCleanup.push(name); delete this[name]; },
     });
     function XHR() {
-        this.open = (method, url) => { this.url = url; };
+        this.open = (method, url) => { this.url = url; this.readyState = 1; };
         this.abort = () => { this.aborted = true; };
         this.send = () => requests.push(this);
     }
@@ -90,6 +91,10 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         setInterval(fn) { intervals.push(fn); }, clearTimeout(id) { timers.delete(id); },
         trakt: {syncLocalCsfd() {}, isSignedIn() { return false; }, pushState() { reports++; }, startRemote(options) { remote = options; }},
     });
+    if (actualGuide) {
+        Object.assign(ctx, {localStorage, seed: {}});
+        vm.runInContext(fs.readFileSync(require.resolve('../guide.js'), 'utf8'), ctx);
+    }
     vm.runInContext(fs.readFileSync(require.resolve('../tv.js'), 'utf8'), ctx);
     return {ctx, opened, prepared, played, htmlPlayed, htmlCleanup, listeners, requests, nodes, stored, remote, buffers, playerCalls, redirects,
         reports: () => reports, guideSaveSchedules: () => guideSaveSchedules, shiftWallClock(ms) { wallOffset += ms; },
@@ -105,6 +110,27 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         request.onload();
     }};
 }
+
+test('tuning aborts the automatic public guide request and idle IPTV can retry it after Stop', () => {
+    const tv = boot(null, {cachedIds: ['First'], actualGuide: true});
+    tv.flush(6000);
+    assert.equal(tv.requests[0].url, 'http://epg.invalid/epg.json');
+    tv.requests[0].onerror();
+    const publicGuide = tv.requests[1], lateError = publicGuide.onerror;
+    assert.match(publicGuide.url, /epg-cz\.xml\.gz$/);
+
+    tv.press(13);
+    assert.equal(publicGuide.aborted, true);
+    assert.deepEqual(tv.opened, ['https://stream.invalid/First.m3u8']);
+    lateError();
+    tv.prepared[0].ready();
+    assert.equal(tv.requests.length, 2);
+    assert.equal(tv.remote.getState().playing, true);
+
+    tv.press(413);
+    tv.refreshGuide();
+    assert.equal(tv.requests[2].url, 'http://epg.invalid/epg.json');
+});
 
 test('IPTV zero opens TubeHaus after the channel entry timeout', () => {
     const tv = boot('First', {cachedIds: ['First', 'Second']});

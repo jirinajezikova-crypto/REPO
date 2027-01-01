@@ -155,7 +155,10 @@ function trimDb(db,maxEnd){
     }
     return out;
 }
-var pendingGuideSave=null,guideSaveTimer=0,guideRamChecked=0,guideRamUrl='',cancelGuideUpdate=null;
+var pendingGuideSave=null,guideSaveTimer=0,guideRamChecked=0,guideRamUrl='',cancelGuideUpdate=null,deferGuideForPlayback=null;
+function pauseExternalGuide(){
+    if(deferGuideForPlayback)deferGuideForPlayback()
+}
 function persistGuide(snapshot){
     var data=snapshot.data,now=snapshot.at/1000;
     var saved=save('epg',data)||save('epg',trimDb(data,now+64800))||save('epg',trimDb(data,now+28800))||save('epg',trimDb(data,now+14400))||save('epg',trimDb(data,now+7200));
@@ -234,6 +237,7 @@ function updateGuide(force){
     var age=Date.now()-checked,knownSrc=urls.indexOf(lastUrl)>=0;
     if(!force&&Date.now()<retryAfter)return;
     if(!force&&knownSrc&&age>=0&&age<14400000&&hasFuturePrograms())return;
+    var priorStatus=epgStatus;
     busy=true;epgStatus='EPG se na\u010d\u00edt\u00e1\u2026';if(typeof statusBar==='function')statusBar();
     var activeReq=null,urlIndex=0,lastReason='',cancelled=false;
     function cleanupReq(x){
@@ -242,10 +246,15 @@ function updateGuide(force){
         try{if(x.readyState&&x.readyState<4)x.abort();}catch(e){}
         if(activeReq===x)activeReq=null;
     }
-    cancelGuideUpdate=function(){cancelled=true;cleanupReq(activeReq);busy=false;cancelGuideUpdate=null};
+    cancelGuideUpdate=function(){cancelled=true;cleanupReq(activeReq);busy=false;cancelGuideUpdate=deferGuideForPlayback=null};
+    function defer(){
+        cancelGuideUpdate();
+        epgStatus=priorStatus;
+        if(typeof statusBar==='function')statusBar()
+    }
     function finish(ok,reason,srcName,ramOnly){
         if(cancelled)return;
-        busy=false;cancelGuideUpdate=null;
+        busy=false;cancelGuideUpdate=deferGuideForPlayback=null;
         retryAfter=Date.now()+(ok?1800000:(hasFuturePrograms()?1800000:300000));
         var count=Object.keys(guide||{}).length;
         if(ok){
@@ -263,7 +272,12 @@ function updateGuide(force){
     function tryNext(reason){
         if(reason)lastReason=reason;
         if(urlIndex>=urls.length)return finish(false,lastReason);
-        var url=urls[urlIndex++],srcTag=guideHost(url),isJson=/\.json(?:[?#]|$)/i.test(url),x=activeReq=new XMLHttpRequest(),ended=false;
+        var url=urls[urlIndex++],srcTag=guideHost(url),isJson=/\.json(?:[?#]|$)/i.test(url);
+        // Allow automatic refresh from our compact LAN feed. Public guides can be large XML/gzip files.
+        var autoExternal=!force&&!(LAN_EPG_BASE&&(url===LAN_EPG_BASE+'/epg.json'||url===LAN_EPG_BASE+'/epg-sk.json'));
+        if(autoExternal&&typeof playing!=='undefined'&&playing)return defer();
+        deferGuideForPlayback=autoExternal?defer:null;
+        var x=activeReq=new XMLHttpRequest(),ended=false;
         var bytes=null,inf=null,plainDecode=null;
         function failUrl(why){
             if(ended||activeReq!==x)return;

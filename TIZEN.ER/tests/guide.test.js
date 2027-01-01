@@ -318,3 +318,21 @@ test('when every EPG source fails the prior guide remains and retry is possible'
     fx.ctx.updateGuide(true);
     assert.equal(fx.requests.length, 4);
 });
+
+test('automatic EPG uses the LAN feed during IPTV and defers public fallback until it is idle', () => {
+    const fx = fixture();
+    fx.storage.set('checked', '0');
+    fx.ctx.updateGuide(false);
+    assert.equal(fx.requests[0].url, 'http://epg.invalid/epg.json');
+    fx.respond('', {status: 503});
+    assert.equal(fx.requests.length, 1);
+    assert.equal(fx.ctx.busy, false);
+    assert.equal(fx.ctx.retryAfter, 0, 'deferred work is not treated as a failed refresh');
+
+    fx.ctx.updateGuide(true);
+    fx.respond('', {status: 503});
+    const explicit = fx.requests[2];
+    assert.match(explicit.url, /epg-cz\.xml\.gz$/);
+    fx.ctx.pauseExternalGuide();
+    assert.equal(explicit.aborted, undefined, 'an explicit update is still allowed while watching');
+});

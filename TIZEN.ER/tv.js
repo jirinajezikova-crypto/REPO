@@ -941,6 +941,7 @@ function play(html,retries){
     cleanup(continuing);
     var v=current(),token=seq,lastPosition=-1,firstAdvance=null,lastAdvance=null,announced=false,buffering=false;
     playing=true;$('main').style.display='none';
+    if(typeof pauseExternalGuide==='function')pauseExternalGuide();
     osd(retries?'Obnovuji připojení…':'Připojuji…');
     if(!continuing)reportIptvState();
 
