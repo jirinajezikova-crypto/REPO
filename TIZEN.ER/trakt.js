@@ -1078,9 +1078,10 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
     }
 
     function remoteTargetMatches(cmd) {
-        if (typeof cmd.playerId === 'undefined' && !cmd.queueSession) return true;
+        if (typeof cmd.playerId === 'undefined' && !cmd.queueSession && !cmd.openTicket) return true;
         var state = remOpts.getState && remOpts.getState();
-        return state && (!cmd.queueSession || cmd.queueSession === state.tubeQueueSession) &&
+        return state && (!cmd.openTicket || state.page === 'tube') &&
+            (!cmd.queueSession || cmd.queueSession === state.tubeQueueSession) &&
             (typeof cmd.playerId === 'undefined' || cmd.playerId === (state.page === 'tube' && state.mediaType === 'audio' ? 0 : 1));
     }
 

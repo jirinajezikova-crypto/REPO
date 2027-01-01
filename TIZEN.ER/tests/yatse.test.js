@@ -617,6 +617,32 @@ test('Yatse text follows the receiving screen despite a stale server page report
     }
 });
 
+test('a delayed local TubeHaus selection cannot reopen it after leaving its screen', () => {
+    for (const page of ['iptv', 'play', 'tube']) {
+        const requests = [], delivered = [], sessionStorage = storage();
+        function Xhr() {
+            this.open = (_, url) => { this.url = new URL(url); };
+            this.setRequestHeader = () => {};
+            this.send = () => requests.push(this);
+        }
+        const ctx = vm.createContext({sessionStorage, localStorage: storage(), XMLHttpRequest: Xhr,
+            setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {}});
+        loadScript('trakt.js', ctx);
+        ctx.trakt.startRemote({getState: () => ({page}), onCmd: cmd => delivered.push(cmd.seq)});
+        const poll = requests.find(x => x.url.pathname === '/tv/poll');
+        poll.status = 200;
+        poll.responseText = JSON.stringify({seq: 2, cmds: [
+            {seq: 1, action: 'tube_play', openTicket: '1700000000000-1'},
+            {seq: 2, action: 'tube_play'},
+        ]});
+        poll.onload();
+        assert.deepEqual(delivered, page === 'tube' ? [1, 2] : [2], page);
+        ctx.trakt.stopRemote();
+        ctx.trakt.startRemote({getState: () => ({page}), onCmd() {}});
+        assert.equal(requests.filter(x => x.url.pathname === '/tv/poll').at(-1).url.searchParams.get('since'), '2');
+    }
+});
+
 test('delayed transport commands only reach the player they were addressed to', () => {
     for (const [page, mediaType, playerId] of [
         ['iptv', 'video', 1], ['play', 'video', 1], ['tube', 'video', 1], ['tube', 'audio', 0],
