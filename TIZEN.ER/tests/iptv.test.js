@@ -465,9 +465,36 @@ test('IPTV scrobbling stays disabled after the page is reloaded', () => {
     assert.equal(tv.ctx.iptvScrobbleEnabled, false);
 });
 
+test('IPTV scrobbling defaults off and can be explicitly enabled and retained', () => {
+    const tv=boot('First',{cachedIds:['First']});
+    assert.equal(tv.ctx.iptvScrobbleEnabled,false);
+    tv.ctx.sources();
+    const toggle=()=>tv.nodes.get('#dialog').children.find(el=>el.textContent.startsWith('Trakt.tv scrobbling v IPTV:'));
+    assert.match(toggle().textContent,/Vypnuto/);
+    toggle().onclick();
+    assert.equal(tv.stored.iptvScrobble,true);
+    assert.equal(boot('First',{cachedIds:['First'],saved:tv.stored}).ctx.iptvScrobbleEnabled,true);
+});
+
+test('default-off IPTV playback sends no Trakt scrobble despite an authenticated account', () => {
+    const now=Date.now()/1000, calls=[];
+    const tv=boot('First',{cachedIds:['First'],programs:()=>[[now-300,now+3000,'Series','S01E01']]});
+    Object.assign(tv.ctx.trakt,{isSignedIn:()=>true,resolveMedia:()=>calls.push('lookup'),scrobble:()=>calls.push('scrobble')});
+    tv.prepared[0].ready();
+    tv.ctx.tickIptvScrobble();
+    assert.equal(tv.ctx.iptvScrobble,null);
+    assert.deepEqual(calls,[]);
+    assert.equal(tv.remote.getState().playing,true);
+});
+
+test('invalid saved IPTV scrobble values do not enable tracking', () => {
+    for (const value of ['true',1,{},null])
+        assert.equal(boot('First',{cachedIds:['First'],saved:{iptvScrobble:value}}).ctx.iptvScrobbleEnabled,false);
+});
+
 test('disabling IPTV scrobbling finishes the active session and re-enabling starts fresh', () => {
     const now = Date.now() / 1000;
-    const tv = boot('First', {cachedIds: ['First'], programs: () => [[now - 300, now + 3000, 'Series', 'S00E01']]});
+    const tv = boot('First', {cachedIds: ['First'], saved: {iptvScrobble:true}, programs: () => [[now - 300, now + 3000, 'Series', 'S00E01']]});
     tv.prepared[0].ready();
     const calls = [];
     Object.assign(tv.ctx.trakt, {
@@ -497,7 +524,7 @@ test('disabling IPTV scrobbling finishes the active session and re-enabling star
 
 test('IPTV scrobbles an explicitly identified season-zero special', () => {
     const now = Date.now() / 1000;
-    const tv = boot('First', {cachedIds: ['First'], programs: () => [[now - 300, now + 3000, 'Series', 'S00E01']]});
+    const tv = boot('First', {cachedIds: ['First'], saved: {iptvScrobble:true}, programs: () => [[now - 300, now + 3000, 'Series', 'S00E01']]});
     const calls = [];
     Object.assign(tv.ctx.trakt, {
         isSignedIn: () => true,
@@ -515,7 +542,7 @@ test('IPTV scrobbles an explicitly identified season-zero special', () => {
 
 test('IPTV retries a failed Trakt start after a delay without repeating the lookup', () => {
     const now = Date.now() / 1000;
-    const tv = boot('First', {cachedIds: ['First'], programs: () => [[now - 300, now + 3000, 'Series', 'S00E01']]});
+    const tv = boot('First', {cachedIds: ['First'], saved: {iptvScrobble:true}, programs: () => [[now - 300, now + 3000, 'Series', 'S00E01']]});
     tv.prepared[0].ready();
     const callbacks = [];
     let lookups = 0;
@@ -546,7 +573,7 @@ test('IPTV retries a failed Trakt start after a delay without repeating the look
 
 test('a late Trakt response after IPTV stops does not revive scrobbling', () => {
     const now = Date.now() / 1000;
-    const tv = boot('First', {cachedIds: ['First'], programs: () => [[now - 300, now + 3000, 'Series', 'S00E01']]});
+    const tv = boot('First', {cachedIds: ['First'], saved: {iptvScrobble:true}, programs: () => [[now - 300, now + 3000, 'Series', 'S00E01']]});
     tv.prepared[0].ready();
     const callbacks = [];
     Object.assign(tv.ctx.trakt, {
@@ -939,7 +966,7 @@ test('Stop and a direct tune cancel reconnects and discard late callbacks', () =
 
 test('Yatse and Trakt only see an IPTV station playing after the latest stream starts', () => {
     const now = Date.now() / 1000;
-    const tv = boot('First', {cachedIds: ['First', 'Second', 'Third'],
+    const tv = boot('First', {cachedIds: ['First', 'Second', 'Third'], saved: {iptvScrobble:true},
         programs: station => [[now - 60, now + 600, station.key + ' programme']]});
     tv.ctx.trakt.isSignedIn = () => true;
     const state = () => tv.remote.getState();
@@ -1065,7 +1092,7 @@ test('normal station without a cached list is fetched after leaving NOVA', () =>
 test('IPTV saves the exit position after a pending Start succeeds', () => {
     for (const ok of [true, false]) {
         const now = Date.now() / 1000;
-        const tv = boot('First', {cachedIds: ['First'], programs: () => [[now - 600, now + 1200, 'Series', 'S00E01']]});
+        const tv = boot('First', {cachedIds: ['First'], saved: {iptvScrobble:true}, programs: () => [[now - 600, now + 1200, 'Series', 'S00E01']]});
         tv.prepared[0].ready();
         const calls = [];
         let finishStart;

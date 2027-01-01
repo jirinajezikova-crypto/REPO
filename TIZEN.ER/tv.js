@@ -8,7 +8,7 @@ var names=lanPl?['Vše CZ (LAN)','Čeština','Slovenština','Česko','Slovensko'
 var novaEnabled=!load('iptv.nova.disabled',false);
 var source=load('source',urls[0]),cached=load('cache',null),favorites=load('iptv.fav',[]),all=[],groups=[],group=0,rows=[],pos=0,playing=false,dialog=$('#dialog'),menu='',request=null,refresh='',playlistRetry=0,nt,ot,jump='',jt;
 var baseRows=[],mergeDirty=false,pendingNovaGroup=false,novaFavMigrated=load('iptv.nova.favMigrated',false)===true;
-var iptvScrobbleEnabled=load('iptvScrobble',true);
+var iptvScrobbleEnabled=load('iptvScrobble',false)===true;
 var rebufferOptions=[6,10,'tv',4],iptvRebuffer=load('iptv.rebuffer.seconds',6);
 if(rebufferOptions.indexOf(iptvRebuffer)<0)iptvRebuffer=6;
 var pendingTune='',sourceFallback=false,requestUrl='',playlistMaxAge=21600000;

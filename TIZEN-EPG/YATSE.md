@@ -38,8 +38,21 @@
 
 <!-- coderabbit-ai-generated-section:v1:5f14ae2c4b20ca2d1f539224bf46f3b6a87104d4dd21be1ef0d0772f99e7c813 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:81e960ee9c22ccf072f8433efdb85157fb25ef801691402bdf315548188913fe -->
+
 - U ovládání hlasitosti a ztlumení se používá systémový zvuk televizoru, takže funguje z IPTV.ER i PLAY.ER.
-- V katalogu PLAY.ER vyberte film nebo seriál a modrým tlačítkem jej přidejte do Trakt Watchlistu. Ve Watchlistu se položka odebírá žlutým tlačítkem. Mimo výběr titulu modré tlačítko otevírá katalog.
+- Scrobbling IPTV je ve výchozím stavu vypnutý. Zapnete jej v **IPTV.ER → zelené tlačítko → Trakt.tv scrobbling v IPTV**. Dříve uložená volba se zachová. Scrobbling PLAY.ER funguje samostatně po přihlášení k Traktu.
+
+<!-- /coderabbit-ai-generated:v1 -->
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:3f0aa0bfe63ef170a728a4dba8dac265e556cb34f5d1cee80f7d08428b47b11a -->
+
+- V katalogu PLAY.ER vyberte film nebo seriál a modrým tlačítkem jej přidejte do Trakt Watchlistu. Ve Watchlistu se položka odebírá žlutým tlačítkem. Mimo výběr titulu modré tlačítko otevírá katalog. Pokud titul nemá známé Trakt ID, aplikace odmítne nalezený výsledek s jiným typem nebo rokem vzdáleným o více než jeden rok; může být proto nutné titul přidat přímo v Traktu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

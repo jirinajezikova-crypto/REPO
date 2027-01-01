@@ -761,6 +761,9 @@ var trakt = (function () {
 
     function toggleWatchlist(item, add, cb) {
         var generation = authGeneration;
+        var knownIds = item.traktIds && (item.traktIds.trakt || item.traktIds.imdb || item.traktIds.tmdb);
+        var expectedType = item.series || item.traktType === 'show' ? 'show' : 'movie';
+        var expectedYear = parseInt(item.y, 10) || 0;
         resolveMedia({
             title: item.origTitle || item.n,
             altTitle: item.alt || '',
@@ -770,6 +773,9 @@ var trakt = (function () {
         }, function (resolved) {
             if (generation !== authGeneration) return cb({ error: 'Zrušeno' });
             if (!resolved || !resolved.traktIds) return cb({ error: 'Titul se nepodařilo najít na Trakt.tv' });
+            if (!knownIds && (resolved.traktType !== expectedType ||
+                (expectedYear && resolved.year && Math.abs(expectedYear - resolved.year) > 1)))
+                return cb({ error: 'Nalezený titul neodpovídá typu nebo roku.' });
             item.traktIds = resolved.traktIds;
             item.traktType = resolved.traktType;
             api('POST', add ? '/sync/watchlist' : '/sync/watchlist/remove', buildSyncPayload(item), { auth: true }, function (err, data) {

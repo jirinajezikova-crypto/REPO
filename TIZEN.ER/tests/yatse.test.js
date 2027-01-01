@@ -183,6 +183,40 @@ test('watchlist addition sends the correct movie or show identifier', () => {
     }
 });
 
+test('watchlist lookup rejects a different year or media type before writing', () => {
+    for (const candidate of [
+        {type:'movie',movie:{title:'Film',year:2000,ids:{trakt:1}}},
+        {type:'show',show:{title:'Film',year:2020,ids:{trakt:2}}},
+    ]) {
+        const fx=scrobbleFixture(); let result;
+        fx.trakt.toggleWatchlist({n:'Film',y:'2020',series:false},true,err=>{result=err;});
+        fx.finish(fx.requests[0],200,[candidate]);
+        assert.ok(result && result.error);
+        assert.equal(fx.requests.filter(r=>/\/sync\/watchlist/.test(r.url)).length,0);
+    }
+});
+
+test('watchlist accepts a translated title with matching year and type', () => {
+    const fx=scrobbleFixture(); let result='pending';
+    fx.trakt.toggleWatchlist({n:'Český název',y:'2020',series:false},true,err=>{result=err;});
+    fx.finish(fx.requests[0],200,[{type:'movie',movie:{title:'Original Title',year:2020,ids:{trakt:42}}}]);
+    assert.equal(fx.requests[1].body.movies[0].ids.trakt,42);
+    fx.finish(fx.requests[1],201,{added:{movies:1}});
+    assert.equal(result,null);
+});
+
+test('watchlist allows one-year differences, missing years and established IDs', () => {
+    for (const year of [2019,0]) {
+        const fx=scrobbleFixture();
+        fx.trakt.toggleWatchlist({n:'Film',y:'2020'},true,()=>{});
+        fx.finish(fx.requests[0],200,[{type:'movie',movie:{title:'Film',year,ids:{trakt:42}}}]);
+        assert.match(fx.requests[1].url,/\/sync\/watchlist$/);
+    }
+    const fx=scrobbleFixture();
+    fx.trakt.toggleWatchlist({n:'Film',y:'2020',traktIds:{trakt:42}},true,()=>{});
+    assert.match(fx.requests[0].url,/\/sync\/watchlist$/);
+});
+
 test('failed scrobbles can be retried without a false success', () => {
     const fx = scrobbleFixture(), media = {traktType: 'movie', traktIds: {trakt: 42}};
     let first, second;
