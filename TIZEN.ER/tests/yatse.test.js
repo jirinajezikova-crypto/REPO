@@ -72,6 +72,23 @@ test('slash and typographic dashes do not turn double episodes into exact matche
     }
 });
 
+test('conjunctions and punctuation do not turn combined episodes into exact matches', () => {
+    const ctx=vm.createContext({});
+    loadScript('yatse.js',ctx);
+    const show={title:'Series',isSeries:true,season:2,episode:1};
+    for(const title of ['Series S02E01 & E02', 'Series S02E01, E02', 'Series S02E01; 02',
+        'Series S02E01 a E02', 'Series S02E01 až E02', 'Series S02E01 and E02',
+        'Series S02E01 to E02', 'Series 2x01 & 02']) {
+        assert.equal(ctx.yatse.episodeInfo(title),null,title);
+        assert.equal(ctx.yatse.canAutoplay(show,{title}),false,title);
+    }
+    for(const title of ['Series S02E01, CZ 720p', 'Series S02E01 & CZ 1080p',
+        'Series S02E01 a 1080p', 'Series S02E01 — CZ dabing']) {
+        assert.equal(ctx.yatse.episodeMatch(title,2,1),true,title);
+        assert.equal(ctx.yatse.canAutoplay(show,{title}),true,title);
+    }
+});
+
 test('shared episode results put matching titles before other shows with Czech dubbing', () => {
     const ctx = vm.createContext({});
     loadScript('yatse.js', ctx);
