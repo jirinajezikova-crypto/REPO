@@ -1034,6 +1034,8 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
         }
     }
 
+    function isRemoteAudio(cmd) { return cmd && (cmd.action === 'volume' || cmd.action === 'mute'); }
+
     function stopRemote() {
         remRunning = false;
         clearTimeout(remNextTimer);
@@ -1151,6 +1153,8 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                 if (x.status === 200 && x.responseText) {
                     try {
                         var res = JSON.parse(x.responseText);
+                        var audioBaseline = res && res.epoch && (remSeq < 0 || res.epoch !== remEpoch) &&
+                            (!res.cmds || !res.cmds.length);
                         if (res && res.epoch && res.epoch !== remEpoch) {
                             remEpoch = res.epoch;
                             remAudioSeq = 0;
@@ -1158,6 +1162,10 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                         if (res && res.cmds && res.cmds.length && remOpts && remOpts.onCmd) {
                             for (var i = 0; i < res.cmds.length; i++) {
                                 var cmd = res.cmds[i];
+                                // Audio commands contain absolute values. Apply only the last one in a run of the same action.
+                                while (isRemoteAudio(cmd) && res.cmds[i + 1] && res.cmds[i + 1].action === cmd.action) {
+                                    cmd = res.cmds[++i];
+                                }
                                 // Consecutive station selections supersede each other. Keep other
                                 // commands as barriers, including Stop and screen navigation.
                                 while (cmd && cmd.action === 'tune' && typeof cmd.key === 'string' && cmd.key &&
@@ -1171,7 +1179,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                                 remSeq = cmd.seq;
                                 saveRemoteCursor();
                                 try {
-                                    if (cmd.action === 'volume' || cmd.action === 'mute') applyRemoteAudio(cmd);
+                                    if (isRemoteAudio(cmd)) applyRemoteAudio(cmd);
                                     else if (remoteTargetMatches(cmd)) remOpts.onCmd(routeRemoteText(cmd));
                                 } catch (ce) {}
                                 if (!remRunning) break;
@@ -1179,7 +1187,10 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                         }
                         if (remRunning && res && typeof res.seq === 'number') {
                             remSeq = res.seq;
+                            // An empty handshake starts at the server cursor without replaying old commands.
+                            if (audioBaseline && remSeq >= 0) remAudioSeq = remSeq;
                             saveRemoteCursor();
+                            if (audioBaseline) pushState();
                         }
                     } catch (e) {}
                     if (remRunning) remNextTimer = setTimeout(poll, 80);

@@ -1749,6 +1749,8 @@ tube_queue_sessions = {}
 tube_rpc_slots = threading.BoundedSemaphore(3)
 tube_cached_rpc_slots = threading.BoundedSemaphore(2)
 pending_audio = {}
+confirmed_audio = {}
+AUDIO_COMMAND_TTL = 15.0
 pending_pause = None
 PAUSE_COMMAND_TTL = 5.0
 pending_seek = None
@@ -1909,7 +1911,7 @@ def queue_audio(key, value):
         elif type(value) is not bool:
             raise ValueError("Invalid mute")
         entry = push_tv_cmd({"action": "volume" if key == "volume" else "mute", key: value})
-        pending_audio[key] = (entry["seq"], entry["ts"])
+        pending_audio[key] = (entry["seq"], time.monotonic())
         tv_state[key] = value
         return value
 
@@ -1994,6 +1996,8 @@ def update_tv_state(state):
         command_seq = state.pop("commandSeq", 0)
         if state.pop("epoch", tv_epoch) != tv_epoch:
             seq = command_seq = 0
+        if type(seq) is not int or not 0 <= seq <= tv_cmd_seq:
+            seq = 0
         playback = state.get("playSession")
         if not isinstance(playback, str) or not re.fullmatch(r"[a-z0-9-]{1,48}", playback):
             playback = ""
@@ -2036,19 +2040,23 @@ def update_tv_state(state):
         state.setdefault("trackSession", "")
         state.setdefault("position", 0)
         state.setdefault("queueId", "")
+        now = time.monotonic()
         for key, cls in (("volume", int), ("muted", bool)):
             if key not in state:
                 continue
             value = state.pop(key)
             if type(value) is not cls or (key == "volume" and not 0 <= value <= 100):
                 continue
-            expected, sent = pending_audio.get(key, (0, 0))
-            if (type(seq) is int and seq >= expected) or time.time() - sent >= 15:
-                tv_state[key] = value
-                if time.time() - sent >= 15:
-                    pending_audio.pop(key, None)
+            if seq < confirmed_audio.get(key, 0):
+                continue
+            expected, sent = pending_audio.get(key, (0, now))
+            if seq < expected and now - sent < AUDIO_COMMAND_TTL:
+                continue
+            tv_state[key] = value
+            confirmed_audio[key] = seq
+            pending_audio.pop(key, None)
         tv_state.update(state, updated=int(time.time()))
-        tv_state_seen = time.monotonic()
+        tv_state_seen = now
 
 
 def tv_state_snapshot():

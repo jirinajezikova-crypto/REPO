@@ -9,8 +9,10 @@ class AudioTest(unittest.TestCase):
         for name, value in {
             "tv_state": {"volume": 38, "muted": False},
             "pending_audio": {},
+            "confirmed_audio": {},
             "tv_cmds": [],
             "tv_cmd_seq": 0,
+            "tv_state_seen": None,
         }.items():
             stub = patch.object(bridge, name, value)
             stub.start()
@@ -43,3 +45,30 @@ class AudioTest(unittest.TestCase):
         self.assertFalse(bridge.tv_cmds)
         self.rpc("Application.SetVolume", volume=100)
         self.assertEqual(self.rpc("Application.SetVolume", volume="increment")["result"], 100)
+
+    def test_confirmed_volume_and_mute_ignore_late_reports_even_after_the_grace_period(self):
+        with patch.object(bridge.time, "monotonic", return_value=100) as now:
+            self.rpc("Application.SetVolume", volume=50)
+            self.rpc("Application.SetMute", mute=True)
+            bridge.update_tv_state({"volume": 50, "muted": True, "audioSeq": 2})
+            now.return_value = 130
+            bridge.update_tv_state({"volume": 38, "muted": False, "audioSeq": 1, "page": "tube"})
+            bridge.update_tv_state({"volume": 38, "muted": False, "audioSeq": 2, "epoch": "previous-server"})
+            self.assertEqual(self.rpc("Application.GetProperties", properties=["volume", "muted"])["result"],
+                             {"volume": 50, "muted": True})
+            self.assertEqual(bridge.tv_state["page"], "tube")
+            bridge.update_tv_state({"volume": 54, "muted": False, "audioSeq": 2})
+            self.assertEqual(self.rpc("Application.GetProperties", properties=["volume", "muted"])["result"],
+                             {"volume": 54, "muted": False})
+
+    def test_unconfirmed_audio_command_expires_back_to_last_reported_hardware_state(self):
+        with patch.object(bridge.time, "monotonic", return_value=100) as now:
+            self.rpc("Application.SetVolume", volume=42)
+            bridge.update_tv_state({"volume": 42, "audioSeq": 1})
+            self.rpc("Application.SetVolume", volume=50)
+            bridge.update_tv_state({"volume": 42, "audioSeq": 1})
+            self.assertEqual(bridge.tv_state["volume"], 50)
+            now.return_value = 116
+            bridge.update_tv_state({"volume": 42, "audioSeq": 1})
+            self.assertEqual(bridge.tv_state["volume"], 42)
+            self.assertEqual(self.rpc("Application.SetVolume", volume="increment")["result"], 43)

@@ -454,9 +454,9 @@ test('Trakt session sync preserves a monotonic identity across TV pages', () => 
     assert.deepEqual(syncs.map(r => Number(r.url.searchParams.get('seq'))), [1, 2, 3]);
 });
 
-test('the shared bridge applies TV audio even when no media is playing', () => {
+test('the shared bridge coalesces absolute audio writes while preserving command order even when idle', () => {
     let volume = 32, muted = false;
-    const requests = [];
+    const requests = [], audioWrites = [];
     function Xhr() {
         this.open = (method, url) => { this.url = new URL(url); };
         this.setRequestHeader = () => {};
@@ -466,21 +466,25 @@ test('the shared bridge applies TV audio even when no media is playing', () => {
     const ctx = vm.createContext({
         window: {tizen: {tvaudiocontrol: {
             getVolume: () => volume, isMute: () => muted,
-            setVolume: value => { volume = value; }, setMute: value => { muted = value; },
+            setVolume: value => { volume = value; audioWrites.push(['volume', value]); },
+            setMute: value => { muted = value; audioWrites.push(['mute', value]); },
         }}},
         localStorage: storage(), XMLHttpRequest: Xhr,
         setTimeout: () => 1, setInterval: () => 1, clearTimeout: () => {}, clearInterval: () => {},
     });
     loadScript('trakt.js', ctx);
     const otherCommands = [];
-    ctx.trakt.startRemote({getState: () => ({page: 'iptv', playing: false}), onCmd: cmd => otherCommands.push(cmd)});
+    ctx.trakt.startRemote({getState: () => ({page: 'iptv', playing: false}), onCmd: cmd => otherCommands.push([cmd.code, volume, muted])});
     const poll = requests.find(x => x.request.url.pathname === '/tv/poll').request;
     poll.status = 200;
-    poll.responseText = JSON.stringify({seq: 2, cmds: [
-        {action: 'volume', volume: 33, seq: 1}, {action: 'mute', muted: true, seq: 2},
+    poll.responseText = JSON.stringify({seq: 6, cmds: [
+        {action: 'volume', volume: 33, seq: 1}, {action: 'volume', volume: 34, seq: 2},
+        {action: 'key', code: 457, seq: 3}, {action: 'volume', volume: 35, seq: 4},
+        {action: 'mute', muted: false, seq: 5}, {action: 'mute', muted: true, seq: 6},
     ]});
     poll.onload();
-    assert.deepEqual(otherCommands, []);
+    assert.deepEqual(otherCommands, [[457, 34, false]]);
+    assert.deepEqual(audioWrites, [['volume', 34], ['volume', 35], ['mute', true]]);
     const reports = () => requests.filter(x => x.request.url.pathname === '/tv/state');
     assert.equal(reports().length, 1);
     reports()[0].request.onload();
@@ -488,7 +492,34 @@ test('the shared bridge applies TV audio even when no media is playing', () => {
     const {stateSession, stateSeq, ...state} = reports()[1].body;
     assert.equal(stateSession, reports()[0].body.stateSession);
     assert.equal(stateSeq, 2);
-    assert.deepEqual(state, {page: 'iptv', playing: false, novaEnabled: true, volume: 33, muted: true, audioSeq: 2});
+    assert.deepEqual(state, {page: 'iptv', playing: false, novaEnabled: true, volume: 35, muted: true, audioSeq: 6});
+});
+
+test('a freshly started TV reports its actual audio state from the new server cursor without replaying old commands', () => {
+    const requests = [], writes = [];
+    function Xhr() {
+        this.open = (_method, url) => { this.url = new URL(url); };
+        this.setRequestHeader = () => {};
+        this.send = body => { this.body = body && JSON.parse(body); requests.push(this); };
+    }
+    const ctx = vm.createContext({
+        window: {tizen: {tvaudiocontrol: {getVolume: () => 27, isMute: () => true,
+            setVolume: v => writes.push(v), setMute: v => writes.push(v)}}},
+        sessionStorage: storage(), localStorage: storage(), XMLHttpRequest: Xhr,
+        setTimeout: () => 1, setInterval: () => 1, clearTimeout() {}, clearInterval() {},
+    });
+    loadScript('trakt.js', ctx);
+    ctx.trakt.startRemote({syncTrakt: false, getState: () => ({page: 'iptv'}), onCmd() {}});
+    const initial = requests.find(x => x.url.pathname === '/tv/state');
+    const poll = requests.find(x => x.url.pathname === '/tv/poll');
+    assert.equal(poll.url.searchParams.get('since'), '-1');
+    poll.status = 200;
+    poll.responseText = JSON.stringify({seq: 17, epoch: 'bridge-epoch', cmds: []});
+    poll.onload();
+    initial.onload();
+    const state = requests.at(-1).body;
+    assert.deepEqual([state.volume, state.muted, state.audioSeq, state.epoch], [27, true, 17, 'bridge-epoch']);
+    assert.deepEqual(writes, []);
 });
 
 test('page navigation leaves the next command for the new page', () => {
