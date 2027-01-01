@@ -57,6 +57,21 @@ test('autoplay accepts titles containing trailer or review but rejects actual ex
     assert.equal(ctx.yatse.canAutoplay(movie, {title: 'Review 2021 CZ 1080p'}), false);
 });
 
+test('slash and typographic dashes do not turn double episodes into exact matches', () => {
+    const ctx = vm.createContext({});
+    loadScript('yatse.js', ctx);
+    const show = {title: 'Series', isSeries: true, season: 2, episode: 1};
+    for (const title of ['Series S02E01/E02', 'Series S02E01 / 02', 'Series S02E01–E02',
+        'Series S02E01 — 02', 'Series 2x01/02']) {
+        assert.equal(ctx.yatse.episodeInfo(title), null, title);
+        assert.equal(ctx.yatse.canAutoplay(show, {title}), false, title);
+    }
+    for (const title of ['Series S02E01 / CZ 1080p', 'Series S02E01 — CZ dabing',
+        'Series S02E01 / 1080p']) {
+        assert.equal(ctx.yatse.canAutoplay(show, {title}), true, title);
+    }
+});
+
 test('shared episode results put matching titles before other shows with Czech dubbing', () => {
     const ctx = vm.createContext({});
     loadScript('yatse.js', ctx);

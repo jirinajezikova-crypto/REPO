@@ -918,6 +918,19 @@ function videoDetail(request, html) {
     request.onload();
 }
 
+test('Yatse automatic episode search skips slash and dash double episodes', () => {
+    const tv = openCatalog({remoteEnabled: true, remoteMode: 'auto'});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+    searchResult(tv.requests[0], [
+        {title: 'Series S02E01/E02 CZ 1080p', href: '/slash-double'},
+        {title: 'Series S02E01–02 CZ 1080p', href: '/dash-double'},
+        {title: 'Series S02E01 CZ 1080p', href: '/single'},
+    ]);
+    assert.match(tv.requests[1].url, /\/single$/);
+    videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/single.mp4",label:"720p"});');
+    assert.deepEqual(tv.opened, ['https://video.prehrajto.cz/single.mp4']);
+});
+
 test('automatic playback skips an unplayable version and tries only the next exact match', () => {
     const tv = openCatalog({remoteEnabled: true});
     tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
@@ -1521,7 +1534,8 @@ test('a multi-episode result does not guess one Trakt episode', () => {
 });
 
 test('direct multi-episode and invalid episode names never guess a Trakt item', () => {
-    for (const title of ['Series S02E01-E02', 'Series S02E01E02', 'Series S00E00']) {
+    for (const title of ['Series S02E01-E02', 'Series S02E01E02', 'Series S02E01/E02',
+        'Series S02E01–02', 'Series S00E00']) {
         const infos = [], parseTitle = titleParser();
         const tv = openCatalog({remoteEnabled: true, traktMock: {
             isSignedIn: () => true, getAuth: () => ({}), parseTitle,

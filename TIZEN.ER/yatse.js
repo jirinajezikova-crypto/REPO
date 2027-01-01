@@ -23,7 +23,7 @@ var yatse = (function () {
         var match = episodePattern.exec(title);
         if (!match) return null;
         var tail = title.slice(match.index + match[0].length);
-        if (/^(?:[. _-]*e\d|[. _]*[-+]\s*(?:s\d+e|e)?\d{1,3}(?=$|[^a-z0-9]))/i.test(tail) ||
+        if (/^(?:[. _-]*e\d|[. _]*[-+\/\u2013\u2014]\s*(?:s\d+e|e)?\d{1,3}(?=$|[^a-z0-9]))/i.test(tail) ||
             /(?:^|[^a-z0-9])(?:s\d{1,2}[. _-]*e\d{1,3}|\d{1,2}x\d{1,3})(?=$|[^a-z0-9])/i.test(tail)) return null;
         return {season: Number(match[1] || match[3]), episode: Number(match[2] || match[4])};
     }
