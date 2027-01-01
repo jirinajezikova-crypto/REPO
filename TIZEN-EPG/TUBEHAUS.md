@@ -33,7 +33,13 @@ Aktualizujte službu `TIZEN-EPG`. Používá dva různé cíle:
 
    Volitelně nastavte v `.env` hodnotu `TUBEHAUS_UNIQUE_MUSIC_PLAYLISTS=1`. Pokud používáte vlastní Compose, doplňte do `tizen-epg.environment` také `TUBEHAUS_UNIQUE_MUSIC_PLAYLISTS: "${TUBEHAUS_UNIQUE_MUSIC_PLAYLISTS:-0}"`. Potom použijte `docker compose up -d tizen-epg`, aby služba převzala nové nastavení. V uložených hudebních playlistech ponechá EPG první výskyt každé nahrávky, se stejným ID a pořadím. Platí pro knihovnu, Soubory i spuštění celého playlistu. Nemění uložený obsah TubeHaus, historii, video ani frontu sestavenou ručně v Yatse. Výchozí hodnota `0` zachovává všechny položky.
 
-   V Hudbě se z uložených playlistů objeví pouze ty, které TubeHaus výslovně označuje jako hudební. Samotná předpona ID nerozlišuje hudbu a video. Hudební Soubory a režim TV nabízejí také **Rychlý výběr**, **Poslechnout znovu** a **Nedávná alba** ze samostatných hudebních dat TubeHaus. Nedávná alba vycházejí z historie otevřených alb; interpreti a videa se do této nabídky nezařazují.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:d6caf8441c6c3105b4592894258d3ca456a1287e2e765dedad261ceb7369d422 -->
+
+   V Hudbě se z uložených playlistů objeví pouze ty, které TubeHaus výslovně označuje jako hudební. **Rychlý výběr**, **Poslechnout znovu** a skutečná nedávno otevřená alba vycházejí ze samostatného hudebního katalogu TubeHaus. Výsledky neobsahují video playlisty ani historii návštěv stránek interpretů.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 
 <!-- /coderabbit-ai-generated:v1 -->
@@ -269,11 +275,29 @@ Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původ
 
 <!-- coderabbit-ai-generated-section:v1:636c4dac5abc4df28e958ac1d5e512fcacc6c4c081ad3217a0184f8b43440511 -->
 
-3. V Yatse znovu načtěte knihovnu existujícího hostitele. V **Hudba → Alba** najdete hudební playlisty jako kolekce skladeb. Pokud účet nemá žádný hudební playlist, server zde nabídne **Oblíbené · TubeHaus** a **Nedávné · TubeHaus**, pokud obsahují skladby. V **Soubory → TUBEHAUS : Hudba** jsou obě kolekce dostupné i při existujících playlistech. **TUBEHAUS : Videa** v Souborech obsahuje video playlisty, odběry a trendy. Oba zdroje v Souborech EPG přidává automaticky, také vedle ČSFD, Traktu a IPTV v seznamu zdrojů videa. Ruční přidání zdroje není podmínkou pro Hudba → Alba.
+<!-- coderabbit-ai-generated:v1 -->
 
-   **Objevit · hudební mixy** v hudebních Souborech i na TV nabízí generované playlisty z hudební sekce TubeHaus. Načítají se teprve při otevření složky a přehrávají se jako hudba. Nepřidávají se do uložených alb a nezobrazují se mezi videoklipy.
+<!-- coderabbit-ai-generated-section:v1:d4d9c4b5026fe5464dac8488fef8ed3e39f0a3fa7143d6386f7ef3c2b59c088f -->
 
-   **Rychlý výběr** vytvoří nabídku podle poslední platné položky v historii poslechu, případně podle oblíbené skladby. Původní skladbu nezopakuje a nabízí nanejvýš 20 tipů. Bez historie i oblíbených zůstane složka prázdná. Mix se nevkládá do Alb ani do Videa.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0c6c663ac55f9cc9afca89c53bcc62cac38ea09e2d33102bcb97b904651ff155 -->
+
+3. V Yatse znovu načtěte knihovnu existujícího hostitele. V **Hudba → Alba** najdete uložené hudební playlisty i kolekce **Rychlý výběr · TubeHaus**, **Poslechnout znovu · TubeHaus** a **Oblíbené · TubeHaus**, pokud k nim jsou dostupná data. Nedávno otevřená alba se zobrazí pod vlastními názvy. Nahrávky se v rámci každé automatické kolekce objeví jen jednou. V ručně uložených playlistech se zachová původní pořadí i opakování, pokud je nevypnete v nastavení serveru.
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5191f14e593d0ad1d9f3ed3f3f58eb367faa356579711e61f64d26b070ecc117 -->
+
+   V **Soubory → TUBEHAUS : Hudba → MUSIC FEED / DOPORUČENÉ** najdete také **Nedávná alba / interpreti**, **Nedávná hledání** a **Objevit · hudební mixy**. Objevit se načítá až při otevření složky. **TUBEHAUS : Videa** v Souborech obsahuje video playlisty, odběry a trendy. EPG přidává oba zdroje automaticky. Ruční přidání složky není potřeba pro zobrazení Alb.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+   **Rychlý výběr** stejně jako v doplňku TUBE.ER **Hudba : YATSE CONNECT** použije poslední přehrávanou skladbu. Nabídne až 20 doporučení a vynechá výchozí skladbu. Pokud historie neobsahuje žádnou přehrávanou skladbu, Rychlý výběr se v Albech nezobrazí.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

@@ -38,6 +38,7 @@ class TubeHausTest(unittest.TestCase):
             ]},
             "/api/p/yt/pl?id=clip-set": {"items": [{"id": "abcdefghiv1", "title": "Klip"}]},
             "/api/p/yt/feed": {"items": [{"id": "abcdefghiv2", "title": "Odběr"}]},
+            "/api/p/yt/mstate": {},
             "/api/p/yt/music/search?q=A%26B&hl=cs&region=CZ": {"songs": [{"id": same, "title": "Píseň A&B"}]},
             "/api/v1/search?type=video&q=A%26B": [{"videoId": "abcdefghiv1", "title": "Klip A&B"}],
         }
@@ -242,6 +243,7 @@ class TubeHausTest(unittest.TestCase):
         self.payloads["/api/p/yt/pl?id=other"] = {"items": ["abcdefghi01"]}
         self.payloads["/api/p/yt/pl?id=clip-set"]["items"] = ["abcdefghiv1"] * 2
         self.payloads["/api/p/yt/mstate"] = {"likes": [], "recent": ["abcdefghi01"] * 2}
+        self.payloads["/api/p/yt/music/mix?list=RDAMVMabcdefghi01&v=abcdefghi01&hl=cs&region=CZ"] = {"songs": []}
         albumid = tubehaus.media_id("tube-album", "my-music")
         def songs():
             return self.rpc("AudioLibrary.GetSongs", filter={"albumid": albumid})["result"]["songs"]
@@ -251,7 +253,7 @@ class TubeHausTest(unittest.TestCase):
         self.catalog.unique_music_playlists = True
         self.assertEqual(songs(), [first, middle])
         all_songs = self.rpc("AudioLibrary.GetSongs")["result"]["songs"]
-        self.assertEqual(sum(row["file"].endswith("/play/abcdefghi01") for row in all_songs), 2)
+        self.assertEqual(sum(row["file"].endswith("/play/abcdefghi01") for row in all_songs), 3)
         music = self.rpc("Files.GetDirectory", media="music", directory="tizen://dir/tube/music/playlist/my-music")
         self.assertEqual([row["file"] for row in music["result"]["files"]], [first["file"], middle["file"]])
         self.assertEqual(music["result"]["files"][0]["title"], "Jedna")
@@ -261,7 +263,7 @@ class TubeHausTest(unittest.TestCase):
         explicit = tubehaus.play_queue([first["file"], repeated["file"], first["file"]], 1)
         self.assertEqual([row["libraryId"] for row in explicit["items"]],
                          [first["songid"], repeated["songid"], first["songid"]])
-        self.assertEqual(len(self.catalog.entries("music", "recent")), 2)
+        self.assertEqual(len(self.catalog.entries("music", "recent")), 1)
         self.assertEqual(len(self.catalog.entries("video", "playlist", "clip-set")), 2)
 
     def test_equal_song_and_artist_sort_values_do_not_repeat_across_refreshed_pages(self):
@@ -366,7 +368,7 @@ class TubeHausTest(unittest.TestCase):
     def test_music_album_and_tracks_lazy_and_cached(self):
         album, = self.rpc("AudioLibrary.GetAlbums")["result"]["albums"]
         self.assertEqual(album["title"], "Hudba")
-        self.assertEqual(self.requests, [("/api/p/yt/lib", True)])
+        self.assertEqual(self.requests, [("/api/p/yt/lib", True), ("/api/p/yt/mstate", True)])
         songs = self.rpc("AudioLibrary.GetSongs", filter={"albumid": album["albumid"]})["result"]["songs"]
         self.assertEqual([song["title"] for song in songs], ["Jedna", "Druhá", "Jedna"])
         self.assertNotEqual(songs[0]["songid"], songs[2]["songid"])
@@ -376,7 +378,7 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(command["items"][0]["duration"], 210)
         self.rpc("Player.Open", item={"songid": songs[2]["songid"]})
         self.assertEqual(bridge.tv_cmds[-1]["position"], 2)
-        self.assertEqual(len(self.requests), 2)
+        self.assertEqual(len(self.requests), 3)
 
     def test_untyped_playlists_are_listed_only_in_the_matching_media_catalog(self):
         self.payloads["/api/p/yt/lib"]["playlists"].update({
@@ -391,7 +393,7 @@ class TubeHausTest(unittest.TestCase):
             return {row["label"] for row in result["files"] if "/playlist/" in row["file"]}
         self.assertEqual(folders("music"), {"Hudba"})
         self.assertEqual(folders("video"), {"Klipy", "Untyped HP video", "Untyped video", "Explicit video"})
-        self.assertEqual(self.requests, [("/api/p/yt/lib", True)])
+        self.assertEqual(self.requests, [("/api/p/yt/lib", True), ("/api/p/yt/mstate", True)])
 
     def test_music_discovery_lists_generated_mixes_lazily_and_plays_them_as_audio(self):
         topic = "/api/p/yt/topic?key=music&hl=cs&region=CZ"
@@ -408,7 +410,11 @@ class TubeHausTest(unittest.TestCase):
         root = "tizen://dir/tube/"
         for media in ("video", "music"):
             files = self.rpc("Files.GetDirectory", media=media, directory=root + media)["result"]["files"]
-            self.assertEqual(any(row["file"].endswith("/discover") for row in files), media == "music")
+            feed = [row for row in files if row["file"].endswith("/music-feed")]
+            self.assertEqual([row["label"] for row in feed], ["MUSIC FEED / DOPORUČENÉ"] if media == "music" else [])
+            if feed:
+                subfolders = self.rpc("Files.GetDirectory", directory=feed[0]["file"])["result"]["files"]
+                self.assertIn(root + "music/discover", [row["file"] for row in subfolders])
         self.assertEqual(self.requests, [("/api/p/yt/lib", True)])
         self.assertEqual(self.rpc("Files.GetDirectory", directory=root + "video/discover")["result"]["files"], [])
         discover = root + "music/discover"
@@ -440,22 +446,28 @@ class TubeHausTest(unittest.TestCase):
         reply = self.rpc("Files.GetDirectory", directory="tizen://dir/tube/music/mix/RDsample")
         self.assertEqual([row["label"] for row in reply["result"]["files"]], ["Objev"])
 
-    def test_personalized_mix_uses_recent_music_or_likes_without_changing_saved_albums(self):
+    def test_personalized_mix_uses_recent_music_and_preserves_its_album_id(self):
         music = "tizen://dir/tube/music"
         state = "/api/p/yt/mstate"
         recent, liked, suggestion = "abcdefghi01", "abcdefghi02", "abcdefghi04"
         self.payloads[state] = {"recent": [{"id": recent, "title": "Naposledy"}], "likes": [{"id": liked, "title": "Líbí"}]}
         for seed in (recent, liked):
             endpoint = f"/api/p/yt/music/mix?list=RDAMVM{seed}&v={seed}&hl=cs&region=CZ"
-            self.payloads[endpoint] = {"songs": [{"id": seed}, {"id": suggestion, "title": "Tip"}]}
+            self.payloads[endpoint] = {"songs": [{"id": seed}, {"id": suggestion, "title": "Tip"}, {"id": suggestion}]}
         albums = self.rpc("AudioLibrary.GetAlbums")["result"]["albums"]
+        by_name = {album["title"]: album["albumid"] for album in albums}
+        mix_id = by_name["Rychlý výběr · TubeHaus"]
+        self.assertEqual(set(by_name), {"Hudba", "Rychlý výběr · TubeHaus",
+                                        "Poslechnout znovu · TubeHaus", "Oblíbené · TubeHaus"})
         root = self.rpc("Files.GetDirectory", directory=music)["result"]["files"]
-        self.assertIn(music + "/recommended", [row["file"] for row in root])
+        self.assertNotIn(music + "/recommended", [row["file"] for row in root])
+        feed = self.rpc("Files.GetDirectory", directory=music + "/music-feed")["result"]["files"]
+        self.assertIn(music + "/recommended", [row["file"] for row in feed])
         compact = self.rpc("Files.GetDirectory", directory=music, tizenCompact=True)["result"]["files"]
         saved = next(row for row in compact if row["file"].endswith("/my-music"))
         self.assertEqual(saved["coverId"], recent)
-        self.assertEqual(self.requests, [("/api/p/yt/lib", True)])
-        for seed, title in ((recent, "Naposledy"), (liked, "Líbí")):
+        self.assertEqual(self.requests, [("/api/p/yt/lib", True), (state, True)])
+        for seed, title in ((recent, "Naposledy"), (liked, "Nový poslech")):
             folder, = self.rpc("Files.GetDirectory", directory=music + "/recommended")["result"]["files"]
             self.assertEqual(folder["label"], "Mix podle: " + title)
             self.assertEqual(folder["file"], music + "/mix/RDAMVM" + seed)
@@ -467,9 +479,16 @@ class TubeHausTest(unittest.TestCase):
             self.assertEqual((bridge.tv_cmds[-1]["kind"], bridge.tv_cmds[-1]["items"][0]["id"]), ("music", suggestion))
             self.assertEqual(self.rpc("Player.Open", item={"path": music + "/recommended"})["result"], "OK")
             self.assertEqual(bridge.tv_cmds[-1]["items"][0]["id"], suggestion)
-            self.payloads[state]["recent"] = []
+            song, = self.rpc("AudioLibrary.GetSongs", filter={"albumid": mix_id})["result"]["songs"]
+            self.assertEqual(song["file"], track["file"])
+            self.assertEqual(self.rpc("Player.Open", item={"songid": song["songid"]})["result"], "OK")
+            self.assertEqual(bridge.tv_cmds[-1]["items"][0]["libraryId"], song["songid"])
+            self.assertEqual(self.rpc("AudioLibrary.GetAlbumDetails", albumid=mix_id)["result"]["albumdetails"]["albumid"], mix_id)
+            self.payloads[state]["recent"] = [{"id": liked, "title": "Nový poslech"}]
             self.catalog.cache.pop(state)
-        self.assertEqual(self.rpc("AudioLibrary.GetAlbums")["result"]["albums"], albums)
+        self.payloads[state]["recent"] = []
+        self.assertNotIn(mix_id, [a["albumid"] for a in self.rpc("AudioLibrary.GetAlbums")["result"]["albums"]])
+        self.assertEqual(self.rpc("Files.GetDirectory", directory=music + "/recommended")["result"]["files"], [])
 
     def test_recent_music_albums_use_opened_music_history_and_play_tracks_as_audio(self):
         self.payloads["/api/p/yt/mstate"] = {"opened": [
@@ -477,17 +496,36 @@ class TubeHausTest(unittest.TestCase):
             {"kind": "album", "id": "MPREfixture", "title": "Repeated"},
             {"kind": "artist", "id": "ArtistFixture", "title": "Artist"},
             {"kind": "video", "id": "abcdefghi01", "title": "Video"},
-        ]}
+        ], "searches": [{"id": "A&B"}, {"id": "a&b"}, {"id": ""}]}
         endpoint = "/api/p/yt/music/album?id=MPREfixture&hl=cs&region=CZ"
-        self.payloads[endpoint] = {"tracks": [{"videoId": "abcdefghi02", "title": "Album song"}]}
+        self.payloads[endpoint] = {"tracks": [{"videoId": "abcdefghi02", "title": "Album song"}] * 2}
         root = "tizen://dir/tube/music"
-        files = self.rpc("Files.GetDirectory", directory=root, tizenCompact=True)["result"]["files"]
-        self.assertEqual([row["label"] for row in files[:3]], ["Rychlý výběr", "Poslechnout znovu", "Nedávná alba"])
-        self.assertEqual(self.requests, [("/api/p/yt/lib", True)])
-        album, = self.rpc("Files.GetDirectory", directory=root + "/recent-albums")["result"]["files"]
+        files = self.rpc("Files.GetDirectory", directory=root + "/music-feed", tizenCompact=True)["result"]["files"]
+        self.assertEqual([row["label"] for row in files], [
+            "Rychlý výběr", "Poslechnout znovu", "Oblíbené", "Nedávná alba / interpreti",
+            "Objevit · hudební mixy", "Nedávná hledání",
+        ])
+        self.assertEqual(self.requests, [], "opening the feed only lists folders")
+        album, artist = self.rpc("Files.GetDirectory", directory=root + "/recent-albums")["result"]["files"]
+        self.assertEqual((artist["label"], artist["file"]), ("Artist", root + "/artist/ArtistFixture"))
+        self.payloads["/api/p/yt/music/artist?id=ArtistFixture&hl=cs&region=CZ"] = {
+            "songs": [{"videoId": "abcdefghi04", "title": "Artist song"}],
+        }
+        self.assertEqual(self.rpc("Player.Open", item={"path": artist["file"]})["result"], "OK")
+        self.assertEqual((bridge.tv_cmds[-1]["kind"], bridge.tv_cmds[-1]["items"][0]["id"]), ("music", "abcdefghi04"))
+        search, = self.rpc("Files.GetDirectory", directory=root + "/recent-searches")["result"]["files"]
+        self.assertEqual((search["label"], search["file"]), ("A&B", root + "/search?q=A%26B"))
+        song, = self.rpc("Files.GetDirectory", directory=search["file"])["result"]["files"]
+        self.assertEqual(song["title"], "Píseň A&B")
         self.assertEqual((album["label"], album["file"]), ("Recent album", root + "/album/MPREfixture"))
         song, = self.rpc("Files.GetDirectory", directory=album["file"])["result"]["files"]
         self.assertEqual(song["title"], "Album song")
+        albums = self.rpc("AudioLibrary.GetRecentlyAddedAlbums")["result"]["albums"]
+        self.assertEqual([row["title"] for row in albums], ["Hudba", "Recent album"])
+        library_song, = self.rpc("AudioLibrary.GetSongs", filter={"albumid": albums[1]["albumid"]})["result"]["songs"]
+        self.assertEqual(library_song["file"], song["file"])
+        self.assertEqual(self.rpc("Player.Open", item={"albumid": albums[1]["albumid"]})["result"], "OK")
+        self.assertEqual(bridge.tv_cmds[-1]["items"][0]["libraryId"], library_song["songid"])
         self.assertEqual(self.rpc("Player.Open", item={"path": album["file"]})["result"], "OK")
         self.assertEqual((bridge.tv_cmds[-1]["kind"], bridge.tv_cmds[-1]["items"][0]["id"]), ("music", "abcdefghi02"))
         video = self.rpc("Files.GetDirectory", directory="tizen://dir/tube/video/album/MPREfixture")["result"]["files"]
@@ -500,7 +538,7 @@ class TubeHausTest(unittest.TestCase):
         ]}
         albums = self.rpc("AudioLibrary.GetAlbums")["result"]["albums"]
         self.assertEqual(len(albums), 2)
-        self.assertEqual(self.requests, [("/api/p/yt/lib", True)])
+        self.assertEqual(self.requests, [("/api/p/yt/lib", True), ("/api/p/yt/mstate", True)])
         artists = self.rpc("AudioLibrary.GetArtists")["result"]["artists"]
         artist = next(row for row in artists if row["artist"] == "Druhý interpret")
         for method in ("AudioLibrary.GetAlbums", "AudioLibrary.GetRecentlyAddedAlbums"):
@@ -524,7 +562,7 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(artist["art"]["thumb"], artist["thumbnail"])
         detail = self.rpc("AudioLibrary.GetArtistDetails", artistid=artist["artistid"])["result"]
         self.assertEqual(detail["artistdetails"], artist)
-        self.assertEqual(len(self.requests), 2)
+        self.assertEqual(len(self.requests), 3)
 
     def test_music_pages_and_artists_reuse_normalized_tracks_until_a_playlist_refresh(self):
         path = "/api/p/yt/pl?id=my-music"
@@ -585,7 +623,8 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(self.rpc("Player.Open", item={"songid": songs[0]["songid"]})["result"], "OK")
         self.assertEqual(bridge.tv_cmds[-1]["position"], 29)
         self.assertEqual(bridge.tv_cmds[-1]["items"][29]["id"], "sample00120")
-        self.assertEqual(self.requests, [("/api/p/yt/lib", True), ("/api/p/yt/pl?id=my-music", True)])
+        self.assertEqual(self.requests, [("/api/p/yt/lib", True), ("/api/p/yt/mstate", True),
+                                         ("/api/p/yt/pl?id=my-music", True)])
 
     def test_music_availability_is_independent_of_video_catalogs_and_upstream(self):
         flag = "library.hascontent(music)"
@@ -742,7 +781,9 @@ class TubeHausTest(unittest.TestCase):
     def test_music_library_uses_favorites_and_history_without_playlists_or_an_active_tv(self):
         del self.payloads["/api/p/yt/lib"]["playlists"]["my-music"]
         favorite = {"id": "abcdefghi01", "title": "Skladba", "artist": "Interpret", "len": 200}
-        self.payloads["/api/p/yt/mstate"] = {"likes": [favorite], "recent": [favorite]}
+        self.payloads["/api/p/yt/mstate"] = {"likes": [favorite], "recent": [favorite, favorite]}
+        mix = "/api/p/yt/music/mix?list=RDAMVMabcdefghi01&v=abcdefghi01&hl=cs&region=CZ"
+        self.payloads[mix] = {"songs": []}
         with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
               bridge.Server(("127.0.0.1", 0), bridge.Handler) as server):
             runner = threading.Thread(target=server.serve_forever, daemon=True)
@@ -768,9 +809,9 @@ class TubeHausTest(unittest.TestCase):
                 albums = rpc("AudioLibrary.GetAlbums")["albums"]
                 with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/health", timeout=2) as response:
                     health = json.load(response)
-                    self.assertEqual(health["tubehausMusic"], {"state": "ready", "albums": 2})
-                    self.assertEqual(health["tubehausMusicRequests"]["albums"]["returned"], 2)
-                self.assertEqual([album["title"] for album in albums], ["Oblíbené · TubeHaus", "Nedávné · TubeHaus"])
+                    self.assertEqual(health["tubehausMusic"], {"state": "ready", "albums": 3})
+                    self.assertEqual(health["tubehausMusicRequests"]["albums"]["returned"], 3)
+                self.assertEqual([album["title"] for album in albums], ["Oblíbené · TubeHaus", "Poslechnout znovu · TubeHaus", "Rychlý výběr · TubeHaus"])
                 self.assertTrue(all(album["thumbnail"] for album in albums))
                 self.assertIn("AudioLibrary.GetRecentlyAddedAlbums", rpc("JSONRPC.Introspect")["methods"])
                 self.assertEqual(rpc("AudioLibrary.GetRecentlyAddedAlbums")["albums"], albums)
@@ -787,7 +828,7 @@ class TubeHausTest(unittest.TestCase):
                 self.assertEqual(bridge.tv_cmds[-1]["items"][0]["libraryId"], second["songid"])
                 video = rpc("Files.GetDirectory", directory="tizen://dir/tube/video")["files"]
                 self.assertEqual([row["label"] for row in video], ["Odběry", "Trendy", "Klipy"])
-                self.assertEqual(self.requests, [("/api/p/yt/lib", True), ("/api/p/yt/mstate", True)])
+                self.assertEqual(self.requests, [("/api/p/yt/lib", True), ("/api/p/yt/mstate", True), (mix, True)])
             finally:
                 server.shutdown()
                 runner.join(2)
@@ -797,15 +838,15 @@ class TubeHausTest(unittest.TestCase):
         songs = self.rpc("AudioLibrary.GetSongs", filter={"albumid": album["albumid"]})["result"]["songs"]
         for query in ("first", "second", "third"):
             self.payloads[f"/api/v1/search?type=video&q={query}"] = [{"id": "abcdefghiv1", "title": query}]
-        with patch.object(tubehaus, "CATALOG_CACHE_LIMIT", 3):
+        with patch.object(tubehaus, "CATALOG_CACHE_LIMIT", 4):
             for query in ("first", "second", "third", "third"):
                 self.assertEqual(self.catalog.entries("video", "search", query=query)[0]["title"], query)
-            self.assertEqual(len(self.requests), 5, "a repeat of the latest search uses its cached result")
+            self.assertEqual(len(self.requests), 6, "a repeat of the latest search uses its cached result")
             self.outage.set()
             self.assertEqual(self.rpc("AudioLibrary.GetAlbums")["result"]["albums"][0]["albumid"], album["albumid"])
             playlist = self.rpc("Files.GetDirectory", directory="tizen://dir/tube/music/playlist/my-music")
             self.assertEqual([row["title"] for row in playlist["result"]["files"]], [row["title"] for row in songs])
-            self.assertEqual(len(self.requests), 5, "searches must not evict the album or its playlist")
+            self.assertEqual(len(self.requests), 6, "searches must not evict the album or its playlist")
 
     def test_repeat_music_pages_use_fresh_albums_without_worker_threads(self):
         self.payloads["/api/p/yt/lib"]["playlists"]["other"] = {"title": "Second", "music": True}
@@ -1406,7 +1447,7 @@ class TubeHausTest(unittest.TestCase):
             self.assertEqual(self.rpc("AudioLibrary.GetAlbums")["result"]["albums"][0]["title"], "Hudba")
             unavailable = self.rpc("Files.GetDirectory", directory="tizen://dir/tube/video/feed")
             self.assertEqual(unavailable["error"]["code"], -32100)
-            self.assertEqual(len(self.requests), 2)
+            self.assertEqual(len(self.requests), 3)
             self.outage.clear()
             now[0] += 16
             recovered = self.rpc("Files.GetDirectory", directory="tizen://dir/tube/video/feed")
@@ -1808,7 +1849,7 @@ class TubeHausTest(unittest.TestCase):
             self.assertEqual(feed[0]["title"], "Odběr")
             self.assertEqual(self.rpc("AudioLibrary.GetAlbums")["result"]["albums"][0]["title"], "Hudba")
             self.assertEqual(self.rpc("JSONRPC.Ping")["result"], "pong")
-            expected = [path, path, "/api/p/yt/feed", "/api/p/yt/lib"]
+            expected = [path, path, "/api/p/yt/feed", "/api/p/yt/lib", "/api/p/yt/mstate"]
             self.assertEqual([request[0] for request in self.requests], expected)
 
             self.payloads[path] = {"items": []}
