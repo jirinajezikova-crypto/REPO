@@ -464,6 +464,95 @@ test('Stop and direct station choices cancel queued channel steps', () => {
     assert.deepEqual(tv.opened, ['First', 'First', 'Third'].map(cid => 'https://stream.invalid/' + cid + '.m3u8'));
 });
 
+test('IPTV shows only sustained AVPlay buffering and clears it on recovery', () => {
+    const tv = boot('First', {cachedIds: ['First']});
+    const listener = tv.listeners[0], status = () => tv.nodes.get('#bufferStatus').style.display;
+    assert.ok(fs.readFileSync(require.resolve('../index.html'), 'utf8').includes('id="bufferStatus"'));
+    tv.prepared[0].ready();
+    listener.onbufferingstart();
+    tv.flush(1000);
+    assert.equal(status(), 'none');
+    listener.onbufferingcomplete();
+    tv.flush(600);
+    assert.equal(status(), 'none', 'brief buffering never flashes the indicator');
+    listener.onbufferingstart();
+    tv.flush(1500);
+    assert.equal(status(), 'block');
+    listener.onbufferingcomplete();
+    assert.equal(status(), 'none');
+    assert.equal(tv.remote.getState().playing, true);
+    listener.onbufferingstart();
+    tv.flush(1000);
+    listener.onbufferingstart();
+    tv.flush(500);
+    assert.equal(status(), 'block', 'repeated start events do not postpone the indicator');
+    listener.oncurrentplaytime(4000);
+    assert.equal(status(), 'none', 'actual playback progress clears a missing completion event');
+});
+
+test('initial buffering remains on the connection screen until playback is ready', () => {
+    const tv = boot('First', {cachedIds: ['First']});
+    const listener = tv.listeners[0], status = () => tv.nodes.get('#bufferStatus').style.display;
+    listener.onbufferingstart();
+    tv.flush(2000);
+    assert.equal(status(), 'none');
+    tv.prepared[0].ready();
+    tv.flush(1500);
+    assert.equal(status(), 'block');
+    listener.onbufferingcomplete();
+    assert.equal(status(), 'none');
+});
+
+test('old buffering callbacks cannot affect the newly selected IPTV station', () => {
+    const tv = boot('First', {cachedIds: ['First', 'Second']});
+    const first = tv.listeners[0];
+    tv.prepared[0].ready();
+    first.onbufferingstart();
+    tv.remote.onCmd({action: 'tune', key: 'Second'});
+    const second = tv.listeners[1];
+    tv.prepared[1].ready();
+    second.onbufferingstart();
+    tv.flush(1500);
+    assert.equal(tv.nodes.get('#bufferStatus').style.display, 'block');
+    first.onbufferingcomplete();
+    first.onbufferingstart();
+    assert.equal(tv.nodes.get('#bufferStatus').style.display, 'block');
+    second.onbufferingcomplete();
+    assert.equal(tv.nodes.get('#bufferStatus').style.display, 'none');
+});
+
+test('IPTV buffering indication does not prevent the stall watchdog from reconnecting', () => {
+    const tv = boot('First', {cachedIds: ['First']});
+    tv.prepared[0].ready();
+    tv.listeners[0].oncurrentplaytime(3000);
+    tv.listeners[0].onbufferingstart();
+    tv.flush(1500);
+    assert.equal(tv.nodes.get('#bufferStatus').style.display, 'block');
+    tv.flush(16500);
+    assert.equal(tv.nodes.get('#bufferStatus').style.display, 'none');
+    assert.equal(tv.remote.getState().playing, false);
+    tv.flush(1000);
+    assert.equal(tv.opened.length, 2);
+});
+
+test('HTML IPTV fallback also clears its waiting indication on recovery and Stop', () => {
+    const tv = boot('First', {cachedIds: ['First']});
+    tv.prepared[0].fail();
+    const video = tv.nodes.get('video');
+    video.onplaying();
+    video.onwaiting();
+    const delayed = video.onwaiting;
+    tv.flush(1500);
+    assert.equal(tv.nodes.get('#bufferStatus').style.display, 'block');
+    video.onplaying();
+    assert.equal(tv.nodes.get('#bufferStatus').style.display, 'none');
+    video.onwaiting();
+    tv.press(413);
+    delayed();
+    tv.flush(1500);
+    assert.equal(tv.nodes.get('#bufferStatus').style.display, 'none');
+});
+
 test('an AVPlay stall after real playback reconnects once, then falls back to the TV web player', () => {
     const tv = boot('First', {cachedIds: ['First']});
     const url = 'https://stream.invalid/First.m3u8';

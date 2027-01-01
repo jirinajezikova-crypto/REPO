@@ -98,7 +98,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:98e8c295eae510010a99aabf65ccaf9a4d68229bca9874fd8832e5101d9b31aa -->
 
-Tento návod platí pro [TIZEN.ER 1.0.133 a odpovídající servery](packages/TIZEN.ER-1.0.133-server-2100760906da.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:dc4a4c39148cb4c470b8129150faa45c306ddd008205e81649982050de2f1f58 -->
+
+Tento návod platí pro [TIZEN.ER 1.0.134 a odpovídající servery](packages/TIZEN.ER-1.0.134-server-d529cd002f6a.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -251,7 +257,13 @@ Při aktualizaci zazálohujte stávající `docker-compose.yml`, `.env` a adres�
 
 <!-- coderabbit-ai-generated-section:v1:4bb206c7693e9000c92fe2a00db86842215c32f45845ed87359397aabed0f2ac -->
 
-2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.133-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:26c0d464eb12a20cc1d2bbdd036897573bdd40c69cd0fef2e77917ecaf2a50f5 -->
+
+2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.134-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -342,7 +354,13 @@ V Kodi použijte [plugin.video.iptv_er 10.10.08](packages/plugin.video.iptv_er-1
 
 Pokud zařízení server nevidí, ověřte adresu, porty a dostupnost mezi zařízeními. Při chybě TubeHaus ověřte adresu z kontejneru a čitelnost souboru účtu. Po změně seznamu obnovte playlist a program v IPTV.ER a knihovnu v Yatse. Dodaný Compose má logování vypnuté; podle potřeby jej nastavte ve vlastní konfiguraci.
 
-Při opakovaném načítání IPTV lze v nastavení IPTV.ER změnit **Buffer při obnovení**. Výchozích 6 s určuje množství načteného média před obnovením, nikoli přesnou délku čekání. Volby 4 s, 10 s a Dle TV se projeví při dalším spuštění kanálu; nepodporované televizory použijí své výchozí nastavení. Nižší hodnota může urychlit obnovení, ale při pomalé síti způsobit častější načítání.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:f5f12a36f924036ff2a12c09ab5abc9283ba18efc42b562623d6d48e3723e025 -->
+
+Při opakovaném načítání IPTV lze v nastavení IPTV.ER změnit **Buffer při obnovení**. Výchozích 6 s určuje množství načteného média před obnovením, nikoli přesnou délku čekání. Volby 4 s, 10 s a Dle TV se projeví při dalším spuštění kanálu; nepodporované televizory použijí své výchozí nastavení. Nižší hodnota může urychlit obnovení, ale při pomalé síti způsobit častější načítání. Při delším načítání se zobrazí „Načítání streamu…“, pokud ho přehrávač nahlásí.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

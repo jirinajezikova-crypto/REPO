@@ -287,7 +287,7 @@ function sources(){
     node(dialog,'small','').innerHTML='<b class="keycap">[ <b class="kwhite">↑ ↓</b> ]</b> VÝBĚR　 <b class="keycap">[ <b class="kwhite">OK</b> ]</b> POTVRDIT　 <b class="keycap">[ <b class="kwhite">ZPĚT</b> ]</b> ZAVŘÍT　 ·　 URL pole jsou na konci kvůli klávesnici';
     dialog.querySelectorAll('button')[Math.max(0,urls.indexOf(source))].focus()
 }
-var av=window.webapis&&window.webapis.avplay,vid=$('video'),obj=$('object'),nativeMode=false,iptvReady=false,seq=0,watch,reconnectTimer;
+var av=window.webapis&&window.webapis.avplay,vid=$('video'),obj=$('object'),nativeMode=false,iptvReady=false,seq=0,watch,reconnectTimer,bufferTimer=0;
 var LIVE_STALL_MS=18000,LIVE_STABLE_MS=60000,LIVE_RETRY_MS=1000;
 var osdPinned=false,osdIndex=0,activeShow='',activeEp='',swapping=false;
 function leaveIptvPage(url){
@@ -836,10 +836,11 @@ function cleanup(keepScrobble){
     cancelChannelStep();
     if(!keepScrobble)finishIptvScrobble();
     iptvReady=false;
-    hideOsd();++seq;clearTimeout(watch);clearTimeout(reconnectTimer);
+    hideOsd();++seq;clearTimeout(watch);clearTimeout(reconnectTimer);clearTimeout(bufferTimer);bufferTimer=0;
+    $('#bufferStatus').style.display='none';
     if(nativeMode){try{av.stop()}catch(e){}try{av.close()}catch(e){}}
     nativeMode=false;
-    vid.onerror=vid.onplaying=vid.onended=vid.ontimeupdate=null;
+    vid.onerror=vid.onplaying=vid.onended=vid.ontimeupdate=vid.onwaiting=null;
     vid.pause();vid.removeAttribute('src');vid.load();
     vid.style.display=obj.style.display=$('#osd').style.display='none'
 }
@@ -850,7 +851,7 @@ function play(html,retries){
     var continuing=typeof retries==='number';
     if(!continuing){pendingTune='';retries=0}
     cleanup(continuing);
-    var v=current(),token=seq,lastPosition=-1,firstAdvance=0,lastAdvance=0,announced=false;
+    var v=current(),token=seq,lastPosition=-1,firstAdvance=0,lastAdvance=0,announced=false,buffering=false;
     playing=true;$('main').style.display='none';
     osd(retries?'Obnovuji připojení…':'Připojuji…');
     if(!continuing)reportIptvState();
@@ -879,8 +880,22 @@ function play(html,retries){
         if(remaining>0)watch=setTimeout(checkProgress,remaining);
         else failed()
     }
+    function bufferStart(){
+        if(token!==seq)return;
+        buffering=true;
+        if(!announced||bufferTimer||$('#bufferStatus').style.display==='block')return;
+        bufferTimer=setTimeout(function(){
+            bufferTimer=0;
+            if(token===seq&&buffering&&playing)$('#bufferStatus').style.display='block'
+        },1500)
+    }
+    function bufferEnd(){
+        if(token!==seq)return;
+        buffering=false;clearTimeout(bufferTimer);bufferTimer=0;$('#bufferStatus').style.display='none'
+    }
     function progress(position){
         if(token!==seq||!(position>0)||!isFinite(position)||position===lastPosition)return;
+        if(buffering)bufferEnd();
         lastPosition=position;lastAdvance=Date.now();
         if(!firstAdvance){
             firstAdvance=lastAdvance;
@@ -892,6 +907,7 @@ function play(html,retries){
         if(token!==seq||announced)return;
         announced=true;
         iptvReady=true;
+        if(buffering)bufferStart();
         // Some live formats on older models do not report a changing clock. Watch for stalls only after movement.
         if(!lastAdvance)clearTimeout(watch);
         save('last',v.key);tickIptvScrobble();
@@ -904,13 +920,15 @@ function play(html,retries){
             av.open(v.url);av.setDisplayRect(0,0,1920,1080);
             if(v.ua)try{av.setStreamingProperty('USER_AGENT',v.ua)}catch(e){}
             if(iptvRebuffer!=='tv')try{av.setBufferingParam('PLAYER_BUFFER_FOR_RESUME','PLAYER_BUFFER_SIZE_IN_SECOND',iptvRebuffer)}catch(e){}
-            av.setListener({onerror:failed,onstreamcompleted:failed,oncurrentplaytime:progress});
+            av.setListener({onerror:failed,onstreamcompleted:failed,oncurrentplaytime:progress,
+                onbufferingstart:bufferStart,onbufferingcomplete:bufferEnd});
             av.prepareAsync(function(){if(token!==seq)return;try{av.play();ready()}catch(e){failed()}},failed)
         }catch(e){failed()}
     }else{
         vid.style.display='block';
         vid.onerror=vid.onended=failed;
-        vid.onplaying=ready;
+        vid.onplaying=function(){bufferEnd();ready()};
+        vid.onwaiting=bufferStart;
         vid.ontimeupdate=function(){progress(vid.currentTime)};
         vid.src=v.url;
         try{var p=vid.play();if(p&&p.catch)p.catch(failed)}catch(e){failed()}
