@@ -59,3 +59,11 @@ test('TV sections use the requested names in their navigation and headers', () =
     assert.match(iptv, /IPTV<em>\.ER<\/em>/);
     assert.match(play, /PLAY<span>\.ER<\/span>/);
 });
+
+test('the TubeHaus zero shortcut is shown in PLAY.ER and TubeHaus footers', () => {
+    const play = fs.readFileSync(require.resolve('../play.html'), 'utf8');
+    const tube = fs.readFileSync(require.resolve('../tube.html'), 'utf8');
+    assert.match(play, /\[ 0 \]<\/b> TUBE\|HAUS/);
+    assert.match(tube, /\[0\] ZPĚT DO IPTV \/ PLAY/);
+    assert.match(tube, /\[ 0 \] IPTV \/ PLAY/);
+});

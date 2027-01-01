@@ -25,26 +25,40 @@ class ProgressiveAudioTest(unittest.TestCase):
                 '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4', '-c:v', 'mpeg4', '-c:a', 'aac',
                 '-threads', '1', '-movflags', '+faststart', '-y', str(source)], check=True, timeout=20)
             media = source.read_bytes()
+            audio_source = Path(directory) / 'audio.mp4'
+            subprocess.run(['ffmpeg', '-v', 'error', '-i', str(source), '-vn', '-c:a', 'copy',
+                '-movflags', '+faststart', '-y', str(audio_source)], check=True, timeout=20)
+            audio_media = audio_source.read_bytes()
 
             class Upstream(BaseHTTPRequestHandler):
                 def log_message(self, *_args): pass
                 def do_GET(self):
+                    if self.path.startswith('/api/v1/videos/'):
+                        payload = json.dumps({'adaptiveFormats':[{'itag':141,
+                            'type':'audio/mp4; codecs="mp4a.40.2"',
+                            'url':'/videoplayback?fixture=audio141'}]}).encode()
+                        self.send_response(200)
+                        self.send_header('Content-Length', str(len(payload)))
+                        self.end_headers()
+                        self.wfile.write(payload)
+                        return
+                    payload = audio_media if self.path == '/videoplayback?fixture=audio141' else media
                     start = 0
                     header = self.headers.get('Range', '')
                     if header.startswith('bytes='):
                         start = int(header[6:].split('-', 1)[0])
-                    if start >= len(media):
+                    if start >= len(payload):
                         self.send_response(416)
                         self.end_headers()
                         return
                     self.send_response(206 if header else 200)
                     self.send_header('Content-Type', 'video/mp4')
-                    self.send_header('Content-Length', str(len(media) - start))
+                    self.send_header('Content-Length', str(len(payload) - start))
                     self.send_header('Accept-Ranges', 'bytes')
                     if header:
-                        self.send_header('Content-Range', 'bytes %d-%d/%d' % (start, len(media)-1, len(media)))
+                        self.send_header('Content-Range', 'bytes %d-%d/%d' % (start, len(payload)-1, len(payload)))
                     self.end_headers()
-                    try: self.wfile.write(media[start:])
+                    try: self.wfile.write(payload[start:])
                     except (BrokenPipeError, ConnectionResetError): pass
 
             upstream = ThreadingHTTPServer(('127.0.0.1', 0), Upstream)
@@ -81,6 +95,20 @@ class ProgressiveAudioTest(unittest.TestCase):
                     self.assertGreater(durations[1] - durations[2], 0.6)
                     self.assertLess(durations[0] - durations[1], 1.4)
                     self.assertLess(durations[1] - durations[2], 1.4)
+                    metadata_url = 'http://127.0.0.1:%d/fixture/api/v1/videos/abcdefghi01?local=true' % television.server_port
+                    with urlopen(metadata_url, timeout=10) as response:
+                        alternative = json.load(response)['adaptiveFormats'][0]
+                    self.assertEqual(alternative['itag'], 141)
+                    url = 'http://127.0.0.1:%d/fixture%s/audio.ts' % (television.server_port, alternative['url'])
+                    with urlopen(url, timeout=15) as response:
+                        data = response.read()
+                    self.assertGreater(len(data), 1000)
+                    output = Path(directory) / 'alternative.ts'
+                    output.write_bytes(data)
+                    probe = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'stream=codec_name,codec_type',
+                        '-of', 'json', str(output)], check=True, capture_output=True, text=True, timeout=10)
+                    streams = json.loads(probe.stdout)['streams']
+                    self.assertEqual([(s['codec_type'], s['codec_name']) for s in streams], [('audio', 'aac')])
                 finally:
                     for server in servers: server.shutdown()
                     for server in servers: server.server_close()

@@ -6,7 +6,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:b857ca70522e8a4f31af3816c613e31fd2b2a821a363ea65c2f5ff84f2b08f20 -->
 
-Hudba a videoklipy mají oddělené seznamy i přehrávače. Pro ovládání stačí jeden existující hostitel Kodi v Yatse. Samostatná aplikace ZMRD.TV může na TV zůstat, pro přehrávání přes tento hostitel otevřete aktualizovanou aplikaci TIZEN.ER. Soubory `ZMRD.TV-1.0.5.wgt` a `ZMRD-TV.zip` zůstávají původní. Pokud má hudební položka pouze kompatibilní MP4 se zvukem AAC, aktualizovaný most z něj do TV předá samotný zvuk. K tomu je nutné aktualizovat aplikaci i most ZMRD-TV; při použití videa jako zdroje může most stáhnout více dat než u samostatné zvukové stopy.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:f2e5bd4eede96505169192dfeed7a432c73433846adb892ad4e1dcd038814818 -->
+
+Hudba a videoklipy mají oddělené seznamy i přehrávače. Pro ovládání stačí jeden existující hostitel Kodi v Yatse. Samostatná aplikace ZMRD.TV může na TV zůstat, pro přehrávání přes tento hostitel otevřete aktualizovanou aplikaci TIZEN.ER. Soubory `ZMRD.TV-1.0.5.wgt` a `ZMRD-TV.zip` zůstávají původní. Pokud má hudební položka pouze kompatibilní MP4 se zvukem AAC, aktualizovaný most z něj do TV předá samotný zvuk. K tomu je nutné aktualizovat aplikaci i most ZMRD-TV; při použití videa jako zdroje může most stáhnout více dat než u samostatné zvukové stopy. Most podporuje také další samostatné stopy AAC-LC v MP4, nejen variantu 140; pokud je 140 dostupná, TV ji nadále upřednostní.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

@@ -25,6 +25,15 @@ test('music stays audio even when TubeHaus also returns video representations', 
     assert.equal(ctx.tubeMedia.bridgeBase('http://example.test:58081', '../bad'), '');
 });
 
+test('music accepts an alternative AAC-LC track and prefers itag 140 when present', () => {
+    const ctx=vm.createContext({});
+    load(ctx, 'tube-media.js');
+    const alternative={...audio,itag:141,url:'/media/eeeeeeeeeeeeeeeeeeeeeeee'};
+    assert.equal(ctx.tubeMedia.selectFormat({adaptiveFormats:[alternative]},'music').path, alternative.url+'/audio.ts');
+    assert.equal(ctx.tubeMedia.selectFormat({adaptiveFormats:[alternative,audio]},'music').path, audio.url+'/audio.ts');
+    assert.equal(ctx.tubeMedia.selectFormat({adaptiveFormats:[audio,alternative]},'music').path, audio.url+'/audio.ts');
+});
+
 test('a capable bridge extracts music from the smallest explicitly AAC progressive stream', () => {
     const ctx = vm.createContext({});
     load(ctx, 'tube-media.js');

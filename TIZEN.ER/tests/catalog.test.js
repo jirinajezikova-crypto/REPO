@@ -119,6 +119,16 @@ test('PLAY.ER movie action uses the same key styling as series', () => {
         '<b class="keycap">[ <b class="kwhite">OK</b> ]</b> VYHLEDAT TITUL');
 });
 
+test('PLAY.ER catalog footer prominently shows the TubeHaus zero shortcut', () => {
+    const tv = openCatalog();
+    const footer = tv.nodes.get('footer').innerHTML;
+    assert.match(footer, /\[ 0 \]<\/b> TUBE\|HAUS/);
+    assert.ok(footer.indexOf('[ 0 ]') < footer.indexOf('[ INFO ]'));
+    assert.ok(footer.indexOf('[ ZPĚT ]') < footer.indexOf('kred'));
+    assert.ok(footer.indexOf('kred') < footer.indexOf('kgreen'));
+    assert.ok(footer.indexOf('kgreen') < footer.indexOf('kyellow'));
+});
+
 test('PLAY.ER arrow navigation reuses each page and still updates the title details and focus', () => {
     const {nodes, document, key} = openCatalog();
     const nodesBefore = nodes.get('#titles').children.slice();

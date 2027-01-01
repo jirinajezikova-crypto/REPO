@@ -132,7 +132,8 @@ class Handler(BaseHTTPRequestHandler):
                         if not isinstance(f,dict):continue
                         mime=f.get('type');original=f.get('url')
                         if not isinstance(mime,str) or not isinstance(original,str) or not re.search('avc1|mp4a',mime,re.I):continue
-                        if field=='adaptiveFormats' and str(f.get('itag')) not in ('140','136','135','134','133','160'):continue
+                        if field=='adaptiveFormats' and str(f.get('itag')) not in ('140','136','135','134','133','160'):
+                            if not re.match(r'^audio/mp4\b',mime,re.I) or not re.search(r'mp4a\.40\.2(?:[,\s";]|$)',mime,re.I):continue
                         url=remember(original,f)
                         if url:out[field].append(dict(f,url=url))
                 data=json.dumps(out).encode()

@@ -439,8 +439,8 @@ function osd(extra,pin){
         });
     }
     node(box,'div','','osdHelp').innerHTML=pin
-    ?'<b class="keycap">[ <b class="kwhite">← →</b> ]</b> AKCE　 <b class="kwhite">OK</b> POTVRDIT　 <b class="kwhite">↑ ↓</b> STANICE　 <b class="kwhite">ZPĚT</b> SKRÝT'
-    :'<b class="keycap">[ OK ]</b> PANEL　 <b class="keycap">[ ↑ ↓ ]</b> STANICE　 <b class="keycap">[ <b class="kblue">PROGRAM</b> ]</b>　 <b class="keycap">[ <b class="kyellow">OBLÍBENÉ</b> ]</b>　 <b class="keycap">[ 0 ]</b> TUBE|HAUS　 <b class="keycap">[ <b class="kred">PLAY.ER</b> ]</b>　 <b class="keycap">[ ZPĚT ]</b> SEZNAM';
+    ?'<b class="keycap">[ <b class="kwhite">← →</b> ]</b> AKCE　 <b class="kwhite">OK</b> POTVRDIT　 <b class="kwhite">↑ ↓</b> STANICE　 <b class="keycap">[ 0 ]</b> TUBE|HAUS　 <b class="kwhite">ZPĚT</b> SKRÝT'
+    :'<b class="keycap">[ OK ]</b> PANEL　 <b class="keycap">[ ↑ ↓ ]</b> STANICE　 <b class="keycap">[ 0 ]</b> TUBE|HAUS　 <b class="keycap">[ ZPĚT ]</b> SEZNAM　 <b class="keycap">[ <b class="kred">PLAY.ER</b> ]</b>　 <b class="keycap">[ <b class="kyellow">OBLÍBENÉ</b> ]</b>　 <b class="keycap">[ <b class="kblue">PROGRAM</b> ]</b>';
     ot=setTimeout(hideOsd,pin?9000:4800)
 }
 

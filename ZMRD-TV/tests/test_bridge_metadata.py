@@ -56,7 +56,7 @@ class BridgeMetadataTest(unittest.TestCase):
         result = self.transformed({
             'adaptiveFormats': [None, 'bad', {'type': None},
                 {'itag': 140, 'type': 'audio/mp4; codecs="mp4a.40.2"', 'url': None},
-                {'itag': 141, 'type': 'audio/mp4; codecs="mp4a.40.2"', 'url': '/videoplayback?fixture=unsupported'},
+                {'itag': 141, 'type': 'audio/mp4; codecs="mp4a.40.20"', 'url': '/videoplayback?fixture=unsupported'},
                 {'itag': 140, 'type': 'audio/mp4; codecs="mp4a.40.2"', 'url': '/videoplayback?fixture=audio'}],
             'formatStreams': [42, {'type': ['avc1'], 'url': '/videoplayback?fixture=wrong'},
                 {'itag': 22, 'type': 'video/mp4; codecs="avc1,mp4a"', 'url': '/videoplayback?fixture=video'}],
@@ -65,6 +65,21 @@ class BridgeMetadataTest(unittest.TestCase):
         self.assertEqual([row['itag'] for row in result['formatStreams']], [22])
         self.assertRegex(result['adaptiveFormats'][0]['url'], r'^/media/[\w-]{24}$')
         self.assertRegex(result['formatStreams'][0]['url'], r'^/media/[\w-]{24}$')
+
+    def test_additional_aac_lc_tracks_are_retained_without_allowing_other_formats(self):
+        def row(itag, mime):
+            return {'itag':itag, 'type':mime, 'url':'/videoplayback?fixture=%s' % itag}
+        result = self.transformed({'adaptiveFormats':[
+            row(139, 'audio/mp4; codecs="mp4a.40.2"'),
+            row(141, 'audio/mp4; codecs="mp4a.40.2"'),
+            row(140, 'audio/mp4; codecs="mp4a.40.2"'),
+            row(250, 'audio/webm; codecs="opus"'),
+            row(998, 'audio/mp4; codecs="mp4a.40.5"'),
+            row(999, 'video/mp4; codecs="avc1.64001F"'),
+        ]})
+        self.assertEqual([item['itag'] for item in result['adaptiveFormats']], [139,141,140])
+        for item in result['adaptiveFormats']:
+            self.assertRegex(item['url'], r'^/media/[\w-]{24}$')
 
     def test_non_object_metadata_is_rejected_as_a_bad_response(self):
         with self.assertRaises(ValueError):
