@@ -75,11 +75,11 @@
 
     function xhr(method, url, body, limit, cb, maxChars) {
         var x;
-        function finish(data, timedOut) {
+        function finish(data, timedOut, oversized) {
             if (!x.onload) return;
             var status = timedOut ? 0 : x.status;
-            if (timedOut) abortRequest(x);
-            else x.onload = x.onerror = x.ontimeout = null;
+            if (timedOut || oversized) abortRequest(x);
+            else x.onload = x.onerror = x.ontimeout = x.onprogress = null;
             cb(data, status);
         }
         try {
@@ -97,6 +97,12 @@
             };
             x.onerror = function () { finish(null); };
             x.ontimeout = function () { finish(null, true); };
+            if (maxChars) x.onprogress = function (event) {
+                if (event && typeof event.loaded === 'number' && event.loaded <= maxChars) return;
+                var length;
+                try { length = x.responseText.length; } catch (e) { return; }
+                if (length > maxChars) finish(null, false, true);
+            };
             x.send(body ? JSON.stringify(body) : null);
         } catch (e) {
             // Keep a unique, cancellable handle even when the TV cannot create XHR.
@@ -367,7 +373,7 @@
         clearTimeout(listTimer);
         listTimer = 0;
         if (!listRequest) return;
-        listRequest.onload = listRequest.onerror = listRequest.ontimeout = null;
+        listRequest.onload = listRequest.onerror = listRequest.ontimeout = listRequest.onprogress = null;
         try { listRequest.abort(); } catch (e) {}
         listRequest = null;
     }
@@ -2315,7 +2321,7 @@
     }
 
     function abortRequest(active) {
-        active.onload = active.onerror = active.ontimeout = null;
+        active.onload = active.onerror = active.ontimeout = active.onprogress = null;
         try { active.abort(); } catch (e) {}
     }
 

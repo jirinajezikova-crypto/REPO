@@ -598,7 +598,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:565e3784f462fb192000d2faf5d0ad9944863d9b2d6edd8fafab36ac8039b764 -->
 
-Stáhněte [TIZEN.ER 1.0.354 pro TV a server](packages/TIZEN.ER-1.0.354-server-0763ef06302e.zip). V ZIPu najdete WGT ve složce `app`, soubory serveru v `TIZEN-EPG` a zdroje mostu v `ZMRD-TV`. Pokud už používáte server 1.0.352 nebo 1.0.353, pro opravu příkazů Yatse stačí aktualizovat WGT na TV. Pro přímé odesílání z Chrome na Samsung potřebujete nejméně TIZEN.ER 1.0.342 a odpovídající EPG server. Zachovejte vlastní Compose, `.env` a data.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:7831e4a138921b99d6f9a0df00a875db09832168461adbc1f72d3c79e3e578ce -->
+
+Stáhněte [TIZEN.ER 1.0.355 pro TV a server](packages/TIZEN.ER-1.0.355-server-8fca61278ec8.zip). V ZIPu najdete WGT ve složce `app`, soubory serveru v `TIZEN-EPG` a zdroje mostu v `ZMRD-TV`. Pokud už používáte server ze společného balíčku 1.0.354, stačí aktualizovat WGT na TV. Pro přímé odesílání z Chrome na Samsung potřebujete nejméně TIZEN.ER 1.0.342 a odpovídající EPG server. Zachovejte vlastní Compose, `.env` a data.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -1361,7 +1367,13 @@ Při aktualizaci zazálohujte stávající `docker-compose.yml`, `.env` a adres�
 
 <!-- coderabbit-ai-generated-section:v1:a07abb5061b7f2a837cbc40be718fce12624c02f65a47931068a24d526b5891a -->
 
-2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.354-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:fea8b140da162bb4783efeb246262ea7db723bb76b43034ef395e7d1b0668b67 -->
+
+2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.355-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

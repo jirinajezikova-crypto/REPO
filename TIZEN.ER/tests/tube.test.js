@@ -2088,6 +2088,43 @@ test('an oversized TubeHaus catalogue reply does not replace the responsive scre
     assert.deepEqual(tv.redirects, ['index.html']);
 });
 
+test('an oversized catalogue response is cancelled while downloading and ignores late completion', () => {
+    const tv=screen(), request=tv.requests[0], late=request.x.onload;
+    request.x.status=200;
+    request.x.responseText='x'.repeat(160001);
+    request.x.onprogress({loaded:160001});
+    assert.equal(request.x.aborted,true);
+    assert.match(tv.nodes.get('status').textContent,/Katalog TubeHaus neodpovídá/);
+    late();
+    tv.press(403);
+    assert.equal(tv.body.className,'tube-video');
+    tv.press(48);
+    assert.deepEqual(tv.redirects,['index.html']);
+});
+
+test('multibyte text is not rejected just because its byte count exceeds the character limit', () => {
+    const tv=screen(), request=tv.requests[0];
+    const response={result:{files:[{label:'Český název',filetype:'directory',file:'tizen://dir/tube/music/likes'}]},
+        padding:'ě'.repeat(81000)};
+    request.x.status=200;
+    request.x.responseText=JSON.stringify(response);
+    request.x.onprogress({loaded:Buffer.byteLength(request.x.responseText,'utf8')});
+    assert.notEqual(request.x.aborted,true);
+    request.x.onload();
+    assert.equal(tv.nodes.get('rows').children[0].children[1].textContent,'Český název');
+});
+
+test('catalogue still loads if the TV cannot expose responseText during progress', () => {
+    const tv=screen(), request=tv.requests[0];
+    Object.defineProperty(request.x,'responseText',{configurable:true,get(){throw Error('not ready');}});
+    request.x.status=200;
+    assert.doesNotThrow(()=>request.x.onprogress({loaded:160001}));
+    assert.notEqual(request.x.aborted,true);
+    Object.defineProperty(request.x,'responseText',{configurable:true,writable:true,value:''});
+    tv.respond({result:{files:[{label:'Hudba',filetype:'directory',file:'tizen://dir/tube/music/likes'}]}},request);
+    assert.equal(tv.nodes.get('rows').children[0].children[1].textContent,'Hudba');
+});
+
 test('Info shows the full selected title and navigates without reloading the list', () => {
     const tv = screen();
     const longTitle = '<Dlouhý název> ' + 'videoklip '.repeat(20);
@@ -2859,6 +2896,21 @@ test('an oversized Android reply preserves playback and retries without acknowle
     tv.respond({seq: 2, cmds: [{cmd: {type: 'pause'}}]}, polls().at(-1));
     assert.equal(tv.remote.getState().playing, true);
     assert.equal(tv.remote.getState().paused, true);
+});
+
+test('an oversized Android response is stopped during download without acknowledging commands', () => {
+    const tv=readyAndroidVideo();
+    const polls=()=>tv.requests.filter(r=>r.x.url.includes('/cast/wait?'));
+    tv.flush(80);
+    const request=polls().at(-1), late=request.x.onload;
+    request.x.status=200;
+    request.x.responseText='x'.repeat(160001);
+    request.x.onprogress({loaded:160001});
+    assert.equal(request.x.aborted,true);
+    assert.equal(tv.remote.getState().playing,true);
+    late();
+    tv.flush(5000);
+    assert.match(polls().at(-1).x.url,/since=1&music=1/);
 });
 
 test('the Android receiver accepts a large command batch and the maximum music queue', () => {
