@@ -139,6 +139,39 @@ class PVRGuideTest(unittest.TestCase):
 
 
 class EPGSnapshotTest(unittest.TestCase):
+    def test_invalid_programme_intervals_do_not_replace_a_valid_guide(self):
+        now = 1800000000
+        names = ("One", "Two", "Three")
+        playlist = ("#EXTM3U\n" + "".join(
+            f'#EXTINF:-1 tvg-id="{name}",{name}\nhttps://tv.test/{name}\n' for name in names)).encode()
+        cfg = {"cz": {"m3u": ["playlist"], "epg": ["guide"], "m3u_out": "ces.m3u",
+                      "epg_out": "epg.json", "missing_out": "missing.json", "skip": set()}}
+        original = {name: [[now - 80, now + 80, f"Valid {name}"]] for name in names}
+        # An invalid source must not meet the minimum of three matched channels.
+        invalid = ("<tv>" + "".join(
+            f'<programme channel="{name}" start="20270115080140 +0000" stop="20270115075820 +0000">'
+            f'<title>Invalid {name}</title></programme>' for name in names) + "</tv>").encode()
+        with (tempfile.TemporaryDirectory() as directory, patch.object(bridge, "DATA_DIR", directory),
+              patch.object(bridge, "SOURCES", cfg), patch.object(bridge, "status", {}),
+              patch.object(bridge, "load_nova_channels", return_value=[]),
+              patch.object(bridge.time, "time", return_value=now),
+              patch.object(bridge, "fetch_bytes", side_effect=[playlist, invalid])):
+            bridge.atomic_write("epg.json", json.dumps(original).encode())
+            self.assertFalse(bridge.update_lang("cz"))
+            self.assertEqual(bridge.load_lan_epg(), original)
+            self.assertFalse(bridge.status["cz"]["epg_ok"])
+
+    def test_invalid_rows_are_not_returned_from_partial_guide_cache(self):
+        now = 1800000000
+        with tempfile.TemporaryDirectory() as directory, patch.object(bridge, "DATA_DIR", directory):
+            bridge.atomic_write("epg.json", json.dumps({"One": [
+                [now + 80, now - 80, "Reversed"], [now, now, "Zero length"],
+                [now - 10, now + 10, "Valid"]]}).encode())
+            merged = {}
+            stations = [{"base": "One", "name": "One"}]
+            self.assertEqual(bridge.retain_missing_epg(merged, stations, {"epg_out": "epg.json"}, False, now), 1)
+            self.assertEqual(merged, {"One": [[now - 10, now + 10, "Valid"]]})
+
     def test_czech_refresh_imports_programme_for_a_nova_only_station(self):
         now = 1800000000
         regular = ("One", "Two", "Three")

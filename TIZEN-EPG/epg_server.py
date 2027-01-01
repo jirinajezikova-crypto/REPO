@@ -492,7 +492,7 @@ def parse_xmltv(raw_bytes, wanted, now, skip_targets=None, logos=None):
                 if target and target not in skip_targets:
                     start = parse_stamp(elem.attrib.get("start"))
                     stop = parse_stamp(elem.attrib.get("stop"))
-                    if start is not None and stop is not None and stop > min_stop and start <= max_start:
+                    if start is not None and stop is not None and start < stop and stop > min_stop and start <= max_start:
                         title_el = elem.find("title")
                         title = re.sub(r"\s+", " ", (title_el.text or "")).strip() if title_el is not None else ""
                         if title:
@@ -580,7 +580,7 @@ def retain_missing_epg(merged, stations, cfg, use_mapping, now):
         if not isinstance(programmes, list):
             continue
         active = [p for p in programmes if isinstance(p, list) and len(p) >= 3
-                  and type(p[0]) is int and type(p[1]) is int and isinstance(p[2], str)
+                  and type(p[0]) is int and type(p[1]) is int and p[0] < p[1] and isinstance(p[2], str) and p[2].strip()
                   and p[1] > now - 600 and p[0] <= now + HOURS_AHEAD * 3600]
         if active:
             merged[target] = active
