@@ -11,9 +11,55 @@ import urllib.request
 from unittest.mock import patch
 
 import epg_server as bridge
+from watch_yatse import sample as sample_yatse
 
 
 class PlaybackTest(unittest.TestCase):
+    def test_recorder_observes_tv_expiry_and_recovery_over_epg_http(self):
+        now = bridge.time.monotonic()
+        with (patch.object(bridge, "time", wraps=bridge.time) as clock,
+              patch.object(bridge, "tv_state", dict(bridge.tv_state)),
+              patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "tv_last_state_gap", None),
+              patch.object(bridge, "tv_last_report_session", ""),
+              patch.object(bridge, "tv_report_trace", bridge.deque(maxlen=24)),
+              patch.object(bridge, "tv_state_order", {}),
+              bridge.Server(("127.0.0.1", 0), bridge.Handler) as server):
+            clock.monotonic.return_value = now
+            runner = threading.Thread(target=server.serve_forever, daemon=True)
+            runner.start()
+            base = f"http://127.0.0.1:{server.server_port}"
+
+            def report(sequence, **state):
+                body = dict(stateSession="fixture-tv", stateSeq=sequence, **state)
+                request = urllib.request.Request(base + "/tv/state", data=json.dumps(body).encode(),
+                                                 headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(request, timeout=2) as response:
+                    self.assertTrue(json.load(response)["ok"])
+
+            try:
+                report(1, page="tube", mediaType="audio", playing=True, time=32, duration=120)
+                before = sample_yatse(base)
+                self.assertTrue(before["tvBridge"]["connected"])
+                self.assertEqual(before["jsonRpc"]["activePlayerCount"], 1)
+
+                clock.monotonic.return_value = now + bridge.TV_STATE_TTL + 2
+                report(1, page="tube", mediaType="audio", playing=True, time=33, duration=120)
+                expired = sample_yatse(base)
+                self.assertEqual(expired["status"], "ok")
+                self.assertFalse(expired["tvBridge"]["connected"])
+                self.assertEqual(expired["jsonRpc"]["activePlayerCount"], 0)
+
+                report(2, page="play", playing=True, time=40, duration=120)
+                recovered = sample_yatse(base)
+                self.assertTrue(recovered["tvBridge"]["connected"])
+                self.assertEqual(recovered["tvBridge"]["lastStateGap"],
+                                 {"durationSeconds": bridge.TV_STATE_TTL + 2, "endedAgeSeconds": 0})
+                self.assertEqual(recovered["jsonRpc"]["activePlayerCount"], 1)
+            finally:
+                server.shutdown()
+                runner.join(2)
+
     def test_playback_read_batch_keeps_one_snapshot_across_a_tv_update(self):
         active = dict(bridge.tv_state, page="tube", mediaType="audio", playing=True,
                       time=32, duration=180, title="Track", item=None)
