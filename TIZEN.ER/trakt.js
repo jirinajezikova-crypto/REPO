@@ -1057,13 +1057,18 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
         return true;
     }
 
-    function resetRemoteTransport() {
-        clearTimeout(remNextTimer);
+    function resetRemoteStateTransport() {
         clearTimeout(remStateRetry);
-        remNextTimer = remStateRetry = remStateFailures = 0;
-        if (remPollXhr) releaseRemotePoll(remPollXhr, true);
+        remStateRetry = remStateFailures = 0;
         remStatePending = false;
         if (remStateXhr) releaseRemoteState(remStateXhr, true);
+    }
+
+    function resetRemoteTransport() {
+        clearTimeout(remNextTimer);
+        remNextTimer = 0;
+        if (remPollXhr) releaseRemotePoll(remPollXhr, true);
+        resetRemoteStateTransport();
     }
 
     function stopRemote() {
@@ -1241,6 +1246,12 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                         if (typeof audioBaseline === 'number' && audioBaseline >= 0 && audioBaseline <= res.seq &&
                             Math.floor(audioBaseline) === audioBaseline) remAudioSeq = audioBaseline;
                         else audioBaseline = null;
+                        var recovered = pollWasDown;
+                        if (recovered) {
+                            pollWasDown = false;
+                            // Drop a pre-recovery report before a command can publish fresh state.
+                            resetRemoteStateTransport();
+                        }
                         if (res && res.cmds && res.cmds.length && remOpts && remOpts.onCmd) {
                             for (var i = 0; i < res.cmds.length; i++) {
                                 var cmd = res.cmds[i];
@@ -1270,12 +1281,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                         if (remRunning && res && typeof res.seq === 'number') {
                             remSeq = res.seq;
                             saveRemoteCursor();
-                            if (pollWasDown) {
-                                pollWasDown = false;
-                                clearTimeout(remStateRetry);
-                                remStateRetry = 0;
-                                pushState();
-                            } else if (audioBaseline !== null) pushState();
+                            if (recovered || audioBaseline !== null) pushState();
                         }
                     } catch (e) {
                         // A malformed successful reply must not cause a tight retry loop.

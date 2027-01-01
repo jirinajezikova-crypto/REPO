@@ -1182,6 +1182,28 @@ test('Yatse replaces a silent state POST and retries only the latest TV status',
     assert.equal([...fx.timers.values()].some(timer => timer.ms === 5000), false);
 });
 
+test('Yatse replaces a stalled TV report when polling recovers without an online event', () => {
+    const fx = recoveryFixture();
+    const initial = fx.states()[0], stale = initial.onload;
+    fx.reply(fx.polls()[0], {seq: 7, epoch: 'fixture-epg', cmds: []});
+    fx.fire(80);
+    fx.polls().at(-1).onerror();
+    fx.setTitle('New track after recovery');
+    fx.fire(2000);
+    fx.reply(fx.polls().at(-1), {seq: 8, epoch: 'fixture-epg', cmds: [{seq: 8, action: 'key', code: 415}]});
+    assert.equal(initial.aborted, true);
+    const current = fx.states().at(-1);
+    assert.equal(current.body.title, 'New track after recovery');
+    assert.equal(current.body.stateSession, initial.body.stateSession);
+    assert.ok(current.body.stateSeq > initial.body.stateSeq);
+    assert.deepEqual(fx.delivered, [8]);
+    fx.reply(initial, {ok: true}, stale);
+    assert.equal(fx.states().length, 2);
+    fx.fire(80);
+    assert.equal(fx.polls().at(-1).url.searchParams.get('since'), '8');
+    fx.trakt.stopRemote();
+});
+
 test('Yatse restores polling and state as soon as the TV reconnects without resetting its cursor', () => {
     const fx = recoveryFixture();
     const first = fx.states()[0], lateState = first.onload;
