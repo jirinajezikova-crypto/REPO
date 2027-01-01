@@ -3,3 +3,5 @@ input:not([type=range]):not([type=checkbox]){background:#121315;color:var(--text
 #deviceForm{display:grid;gap:8px}#deviceForm label{display:grid;gap:4px}#deviceForm label:has(input[type=checkbox]){display:flex;align-items:center}#deviceForm input:not([type=checkbox]){width:100%;min-width:0;background:#131416;border:1px solid #3b3b3d;color:var(--text);border-radius:7px;padding:8px;font:inherit}#devices{display:block;width:100%;margin:5px 0 9px}#connectBox .selectrow{gap:6px;margin-bottom:8px}#deviceFormBox{margin:8px 0}#connectBox .selectrow button{flex:1;font-size:12px}#targetLabel{color:var(--gold)}
 
 [hidden]{display:none!important}
+#tracks[aria-disabled="true"] .item,#playAll[aria-disabled="true"]{opacity:.65;cursor:default}
+#results[aria-busy="true"] .item{opacity:.72;cursor:wait}

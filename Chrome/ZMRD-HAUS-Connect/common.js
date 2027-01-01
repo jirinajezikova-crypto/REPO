@@ -31,19 +31,57 @@ export const DEFAULT = {
 };
 export const clamp = (v, min, max) => Math.min(max, Math.max(min, Number.isFinite(+v) ? +v : min));
 export const validId = (id) => typeof id === 'string' && /^[\w-]{11}$/.test(id);
+const musicImage = /^https:\/\/(lh3\.googleusercontent\.com|yt3\.googleusercontent\.com|yt3\.ggpht\.com)((?:\/[A-Za-z0-9._-]+)+(?:=[A-Za-z0-9-]+)?)$/i;
+export function musicArt(value) {
+  if (typeof value !== 'string' || value.length > 500 || /[\x00-\x20\x7f]/.test(value)) return '';
+  const match = musicImage.exec(value);
+  if (!match || match[2].split('/').some(part => part === '.' || part === '..')) return '';
+  return 'https://' + match[1].toLowerCase() + match[2];
+}
+export const musicArtPath = '/api/p/yt/music/img?u=';
+const imageDimensions = /=(?:w([1-9][0-9]{0,3})-h([1-9][0-9]{0,3})|s([1-9][0-9]{0,3}))(?=-|$)/;
+export function artworkURL(track, maxEdge) {
+  if (!validId(track?.id)) return '';
+  let art = musicArt(track?.art);
+  if (Number.isInteger(maxEdge) && maxEdge > 0) {
+    art = art.replace(imageDimensions, (dimensions, w, h, s) => {
+      const largest = Math.max(+(w || s), +(h || s));
+      if (largest <= maxEdge) return dimensions;
+      // Resize only the explicit dimensions; keep the aspect ratio and crop options.
+      return s ? `=s${maxEdge}` : `=w${Math.max(1, Math.floor(w * maxEdge / largest))}`
+        + `-h${Math.max(1, Math.floor(h * maxEdge / largest))}`;
+    });
+  }
+  return art ? BASE + musicArtPath + encodeURIComponent(art) : '';
+}
+export function thumbnailURL(track) {
+  return validId(track?.id) ? BASE + '/vi/' + track.id + '/mqdefault.jpg' : '';
+}
 export function songs(a) {
   return (Array.isArray(a) ? a : [])
     .map((s) => (typeof s === 'string' ? { id: s } : s))
     .filter((s) => s && validId(s.id || s.videoId))
     .map((s) => {
       const id = s.id || s.videoId;
+      const art = musicArt(s.art);
       return {
         id,
         title: String(s.title || id),
         artist: String(s.artist || s.author || ''),
         len: Math.max(0, Number(s.len || s.lengthSeconds || s.duration) || 0),
+        ...(art && {art}),
       };
     });
+}
+export function playerOverview(state) {
+  if (!state) return null;
+  const {queue, index, position, duration, playing, ready, error} = state;
+  const full = Array.isArray(queue);
+  return {
+    index, position, duration, playing, ready, error,
+    track: state.track ?? (full ? queue[index] || null : null),
+    queueSize: full ? queue.length : state.queueSize ?? 0,
+  };
 }
 export function settings(x = {}) {
   return {

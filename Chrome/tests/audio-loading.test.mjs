@@ -8,23 +8,30 @@ const source = fs.readFileSync(new URL('../ZMRD-HAUS-Connect/audio.js', import.m
 
 function player() {
   let listener;
-  const events = {}, checkpoints = [];
+  const events = {}, checkpoints = [], handlers = {}, audios = [];
   class FakeAudio {
-    constructor() { this.currentTime = 0; this.duration = NaN; this.readyState = 0; this.paused = true; }
+    constructor() { this.currentTime = 0; this.duration = NaN; this.readyState = 0; this.paused = true; this.ended = false; this.loads = 0; }
     pause() { this.paused = true; }
     play() { this.paused = false; return Promise.resolve(); }
-    load() {}
+    load() { this.loads++; }
     removeAttribute() { this.src = ''; }
     getAttribute(name) { return this[name]; }
-    addEventListener(name, callback) { events[name] = callback; }
+    addEventListener(name, callback) {
+      (handlers[name] ||= []).push(callback);
+      events[name] = () => [...handlers[name]].forEach(fn => fn());
+    }
+    removeEventListener(name, callback) { handlers[name] = (handlers[name] || []).filter(fn => fn !== callback); }
   }
   let audio;
   const context = vm.createContext({
-    Audio: class extends FakeAudio { constructor() { super(); audio = this; } },
+    Audio: class extends FakeAudio { constructor() { super(); audio = this; audios.push(this); } },
     BASE: 'https://example.test', BANDS: [], navigator: {},
     settings: x => ({volume: 0.8, width: 100, balance: 0, speed: 1, ...x}),
     clamp: (v, min, max) => Math.min(max, Math.max(min, Number.isFinite(+v) ? +v : min)),
-    songs: rows => rows.map(row => ({...row})), Date,
+    songs: rows => rows.map(row => ({...row})), Date, performance, setTimeout, clearTimeout,
+    crypto: {randomUUID: () => 'fixture-document'}, validId: () => true,
+    playerOverview: state => ({index: state.index, position: state.position, duration: state.duration,
+      playing: state.playing, ready: state.ready, error: state.error}),
     chrome: {runtime: {id: 'fixture', sendMessage(message) { checkpoints.push(message); return Promise.resolve({}); },
       onMessage: {addListener(fn) { listener = fn; }}}},
   });
@@ -34,7 +41,9 @@ function player() {
     listener({target: 'audio', action, ...extra}, {id: 'fixture'}, value => { result = value; });
     return result;
   };
-  return {audio, events, checkpoints, command};
+  const request = (action, extra = {}) => new Promise(resolve =>
+    listener({target: 'audio', action, ...extra}, {id: 'fixture'}, resolve));
+  return {audio, audios, events, checkpoints, command, request};
 }
 
 const queue = [{id: 'abcdefghij1', title: 'One'}, {id: 'abcdefghij2', title: 'Two'}];
@@ -64,7 +73,7 @@ test('previous resets a pending resume to zero before switching tracks', () => {
   assert.equal(p.audio.currentTime, 0);
 });
 
-test('the latest queued seek is bounded once duration becomes known', () => {
+test('the latest queued seek is bounded once duration becomes known', async () => {
   const p = player();
   p.command('playList', {queue, index: 0, position: 42, paused: true});
   p.command('seek', {position: 10});
@@ -76,6 +85,7 @@ test('the latest queued seek is bounded once duration becomes known', () => {
   assert.equal(p.command('state').ready, true);
   p.command('seek', {position: 30});
   assert.equal(p.audio.currentTime, 30);
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(p.checkpoints.at(-1).state.position, 30);
 });
 
@@ -181,9 +191,79 @@ test('a play promise resolving after Stop cannot publish an obsolete checkpoint'
   p.audio.play = () => new Promise(done => { resolve = done; });
   p.command('toggle');
   p.command('stop');
+  await settle();
   const count = p.checkpoints.length;
   resolve();
   await settle();
   assert.equal(p.checkpoints.length, count);
   assert.equal(p.command('state').queue.length, 0);
+});
+
+test('a prepared handoff retains its loaded audio and applies the requested position', () => {
+  const p = player();
+  const warm = p.command('prepareHandoffAudio', {token: 'fixture-warm', id: queue[0].id, epoch: 'profile'});
+  assert.equal(warm.prepared, true);
+  const loads = p.audio.loads;
+  p.audio.duration = 120;
+  p.audio.readyState = 2;
+  const state = p.command('playList', {queue, index: 0, position: 42, paused: true,
+    epoch: 'profile', warmToken: 'fixture-warm'});
+  assert.equal(p.audio.loads, loads);
+  assert.equal(p.audio.currentTime, 42);
+  assert.equal(state.ready, true);
+  assert.equal(state.playing, false);
+});
+
+test('Android receiver confirms the paused track only after its metadata and position are ready', async () => {
+  const p = player(), token = 'A'.repeat(20);
+  const confirmation = p.request('playList', {queue, index: 0, position: 35, paused: true,
+    epoch: 'profile', confirm: 'receiver', receiverToken: token});
+  p.audio.duration = 120;
+  p.audio.readyState = 2;
+  p.events.loadedmetadata();
+  const state = await confirmation;
+  assert.equal(state.token, token);
+  assert.equal(state.id, queue[0].id);
+  assert.equal(state.position, 35);
+  assert.equal(state.playing, false);
+  assert.equal(state.ready, true);
+});
+
+test('Android receiver waits for the playing event before confirming an active transfer', async () => {
+  const p = player(), token = 'B'.repeat(20);
+  let completed = false;
+  const confirmation = p.request('playList', {queue, index: 1, position: 15, paused: false,
+    epoch: 'profile', confirm: 'receiver', receiverToken: token}).then(value => { completed = true; return value; });
+  p.audio.duration = 120;
+  p.audio.readyState = 2;
+  p.events.loadedmetadata();
+  await settle();
+  assert.equal(completed, false);
+  p.events.playing();
+  const state = await confirmation;
+  assert.equal(state.id, queue[1].id);
+  assert.equal(state.position, 15);
+  assert.equal(state.playing, true);
+  assert.equal(state.ready, true);
+});
+
+test('a ready current track can prefetch and promote the next music item', async () => {
+  const p = player();
+  p.command('playList', {queue, index: 0, paused: false});
+  const current = p.audio, ended = p.events.ended;
+  current.duration = 100;
+  current.readyState = 4;
+  current.currentTime = 95;
+  current.buffered = {length: 1, start: () => 0, end: () => 100};
+  p.events.loadedmetadata();
+  current.currentTime = 95;
+  p.events.timeupdate();
+  assert.equal(p.audios.length, 2);
+  assert.match(p.audios[1].src, /abcdefghij2/);
+  current.ended = true;
+  ended();
+  await settle();
+  assert.equal(p.command('state').index, 1);
+  assert.equal(p.audios[1].paused, false);
+  assert.equal(current.src, '');
 });

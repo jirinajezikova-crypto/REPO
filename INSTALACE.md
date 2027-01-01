@@ -506,4 +506,18 @@ Vlastní URL programu zadané v nastavení IPTV.ER se zkouší jako první; při
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:055d0ebad8ef5b81ad2e55aa024924997d9257fb927ede449247e573d30473f7 -->
+
 Instalace a přehrávání na skutečné TV s Tizen 2.3, Yatse a Androidem nebyly v tomto prostředí ověřeny.
+
+## Chrome Music Connect
+
+Stáhněte [Music Connect 0.4.73](packages/ZMRD-HAUS-Music-Connect-0.4.73.zip). Při aktualizaci rozbalte obsah složky `ZMRD-HAUS-Connect` do původní složky rozšíření a v `chrome://extensions` zvolte Znovu načíst; zachováte tím jeho ID a uložená nastavení. Při nové instalaci zapněte režim pro vývojáře a vyberte tuto rozbalenou složku.
+
+Místní zařízení má název `[ CHROME ] :: ID`. Pro příjem z Androidu použijte stejný účet, otevřete CONNECT a zapněte příjem v Chrome; panel nebo popup musí zůstat otevřený. Pro odeslání hudby na TV otevřete v TIZEN.ER TUBE|HAUS MUSIC, nastavte spárovaný most a v CONNECT použijte TV · SAMSUNG. Funkce příjmu vyžaduje kompatibilní server TubeHaus. Podrobnosti jsou v `README.txt` rozšíření.
+
+Přenosy mezi skutečným Chromem, Androidem, Kodi a TV nebyly v tomto prostředí ověřeny.
+
+<!-- /coderabbit-ai-generated:v1 -->
