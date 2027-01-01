@@ -2114,6 +2114,35 @@ test('a malformed receiver reply backs off without blocking catalog browsing or 
     assert.equal(tv.played.length, 0);
 });
 
+test('an oversized Android reply preserves playback and retries without acknowledging its sequence', () => {
+    const stop = {cmd: {type: 'stop'}};
+    const tv = readyAndroidVideo();
+    const polls = () => tv.requests.filter(r => r.x.url.includes('/cast/wait?'));
+    tv.flush(80);
+    tv.respond({seq: 2, cmds: [stop], padding: 'x'.repeat(160000)}, polls().at(-1));
+    assert.equal(tv.remote.getState().playing, true, 'an oversized reply must not stop the current clip');
+    assert.equal(tv.nodes.get('castStatus').textContent, 'Telefon: příjem nedostupný');
+    tv.flush(5000);
+    assert.match(polls().at(-1).x.url, /since=1&music=1/);
+    tv.respond({seq: 2, cmds: [{cmd: {type: 'pause'}}]}, polls().at(-1));
+    assert.equal(tv.remote.getState().playing, true);
+    assert.equal(tv.remote.getState().paused, true);
+});
+
+test('the Android receiver accepts a large command batch and the maximum music queue', () => {
+    const tv = screen();
+    const queue = Array.from({length: 500}, (_, i) => items[i % 2].id);
+    const cmds = Array.from({length: 128}, () => ({cmd: {type: 'ignored'}}));
+    cmds.push({cmd: {type: 'music', queue, index: 499}});
+    tv.flush(80);
+    tv.respond({seq: 1, cmds}, tv.requests.findLast(r => r.x.url.includes('/cast/wait?')));
+    const stream = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+    assert.match(stream.x.url, /abcdefghi02/);
+    tv.respond({adaptiveFormats: [audio]}, stream);
+    assert.equal(tv.remote.getState().playing, true);
+    assert.equal(tv.remote.getState().mediaType, 'audio');
+});
+
 test('Android receiver retries transient failures quickly with a bounded backoff and resets after recovery', () => {
     const tv = screen();
     const polls = () => tv.requests.filter(r => r.x.url.includes('/cast/wait?'));

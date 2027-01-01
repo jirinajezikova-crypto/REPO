@@ -1757,7 +1757,8 @@
         var base = tubeMedia.bridgeBase(cfg.address, cfg.code);
         if (castRequest || !base || leaving || d.hidden || settings) return;
         var waitMs = 35000, since = castCursor, started = Date.now();
-        var active = xhr('GET', base + '/cast/wait?since=' + since + '&music=1', null, waitMs, completeCastPoll);
+        var active = xhr('GET', base + '/cast/wait?since=' + since + '&music=1', null, waitMs,
+            completeCastPoll, CATALOG_RESPONSE_LIMIT);
         castRequest = active;
         // A stalled WebKit request can outlive its own timeout callback.
         castDeadline = setTimeout(function () {
