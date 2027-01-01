@@ -2154,6 +2154,67 @@ test('starting playback cancels a pending browser thumbnail and restores it afte
     assert.equal(image.children[0].src, 'https://i.ytimg.com/vi/abcdefghi01/mqdefault.jpg');
 });
 
+test('moving to another TubeHaus clip releases the old thumbnail before the next one starts', () => {
+    const tv = screen({launch: {cmd: {kind: 'video'}}});
+    tv.respond({result: {files: [
+        {label: 'První', filetype: 'file', file: 'tizen://tube/video/feed/play/abcdefghi01'},
+        {label: 'Druhý', filetype: 'file', file: 'tizen://tube/video/feed/play/abcdefghi02'},
+    ]}});
+    tv.flush(180);
+    const slot = tv.nodes.get('browseImage'), old = slot.children[0], late = old.onload;
+    tv.press(40);
+    assert.equal(old.src, undefined, 'release the superseded image without waiting for the debounce');
+    late();
+    assert.equal(old.style.display, 'none');
+    tv.flush(180);
+    assert.equal(slot.children[0].src, 'https://i.ytimg.com/vi/abcdefghi02/mqdefault.jpg');
+});
+
+test('TubeHaus pauses browser artwork when the page or list is hidden and resumes on return', () => {
+    for (const [hide, restore] of [[tv => tv.hide(), tv => tv.foreground()],
+        [tv => tv.pageHide(), tv => tv.pageShow()],
+        [tv => tv.press(404), tv => tv.press(10009)],
+        [tv => tv.press(406), tv => tv.press(10009)]]) {
+        for (const started of [false, true]) {
+            const tv = screen({launch: {cmd: {kind: 'video'}}});
+            tv.respond({result: {files: [{label: 'Klip', filetype: 'file',
+                file: 'tizen://tube/video/feed/play/abcdefghi01'}]}});
+            if (started) tv.flush(180);
+            const slot = tv.nodes.get('browseImage'), old = slot.children[0];
+            hide(tv);
+            tv.flush(180);
+            if (started) assert.equal(old.src, undefined, 'release the pending image when hidden');
+            assert.ok(!slot.children.some(image => image.src), 'a hidden list must not download artwork');
+            restore(tv);
+            tv.flush(180);
+            assert.equal(slot.children[0].src, 'https://i.ytimg.com/vi/abcdefghi01/mqdefault.jpg');
+        }
+    }
+});
+
+test('TubeHaus loads artwork for the detail only and restores the selected list image on Back', () => {
+    const tv = screen({launch: {cmd: {kind: 'video'}}});
+    tv.respond({result: {files: [
+        {label: 'První', filetype: 'file', file: 'tizen://tube/video/feed/play/abcdefghi01'},
+        {label: 'Druhý', filetype: 'file', file: 'tizen://tube/video/feed/play/abcdefghi02'},
+    ]}});
+    tv.flush(180);
+    const browse = tv.nodes.get('browseImage'), old = browse.children[0];
+    tv.press(457);
+    assert.equal(old.src, undefined);
+    const detail = tv.nodes.get('detailArtImage');
+    assert.equal(detail.children[0].src, 'https://i.ytimg.com/vi/abcdefghi01/mqdefault.jpg');
+    tv.press(40);
+    tv.flush(180);
+    assert.ok(!browse.children.some(image => image.src), 'do not download a second image behind the detail');
+    const pending = detail.children[0];
+    assert.equal(pending.src, 'https://i.ytimg.com/vi/abcdefghi02/mqdefault.jpg');
+    tv.press(10009);
+    assert.equal(pending.src, undefined, 'closing detail releases the unfinished thumbnail');
+    tv.flush(180);
+    assert.equal(browse.children[0].src, 'https://i.ytimg.com/vi/abcdefghi02/mqdefault.jpg');
+});
+
 test('TubeHaus loads only the requested detail artwork and keeps a local fallback for missing art', () => {
     const tv = screen({launch: {cmd: {kind: 'video'}}});
     tv.respond({result: {files: [

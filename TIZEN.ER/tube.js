@@ -254,6 +254,21 @@
         put('listPosition', rows.length ? String(pointer + 1) + ' / ' + String(rowTotal) : '');
     }
 
+    function browseArtworkVisible() {
+        return !leaving && !playing && !settings && !searching && !detailOpen && !d.hidden && !castPageHidden;
+    }
+
+    function suspendBrowseArtwork() {
+        clearTimeout(previewTimer);
+        previewTimer = 0;
+        cancelArtwork('browseImage');
+    }
+
+    function restoreVisibleArtwork() {
+        if (detailOpen) paintDetail();
+        else if (browseArtworkVisible()) updateBrowsePreview(rowAt(pointer));
+    }
+
     function updateBrowsePreview(row) {
         clearTimeout(previewTimer);
         cancelTitleLookup();
@@ -273,13 +288,16 @@
         image.style.display = 'none';
         if (!row) return paintArtwork('browseImage', '');
         var id = row.filetype === 'directory' ? row.coverId : media && media[3];
-        // Load only the settled selection, not every thumbnail while scrolling.
-        previewTimer = setTimeout(function () {
-            previewTimer = 0;
-            if (row !== rowAt(pointer) || leaving) return;
-            paintArtwork('browseImage', id);
-            image.style.display = 'block';
-        }, 180);
+        if (browseArtworkVisible()) {
+            cancelArtwork('browseImage', id);
+            // Load only the settled selection, not every thumbnail while scrolling.
+            previewTimer = setTimeout(function () {
+                previewTimer = 0;
+                if (row !== rowAt(pointer) || !browseArtworkVisible()) return;
+                paintArtwork('browseImage', id);
+                image.style.display = 'block';
+            }, 180);
+        } else suspendBrowseArtwork();
         if (missingTitle) scheduleBrowseTitle(row, media[3]);
     }
 
@@ -785,9 +803,11 @@
         }
     }
 
-    function closeDetail() {
+    function closeDetail(restorePreview) {
+        if (detailOpen) cancelArtwork('detailArtImage');
         detailOpen = false;
         show('itemDetail', false);
+        if (restorePreview) restoreVisibleArtwork();
     }
 
     function paintDetail() {
@@ -795,7 +815,8 @@
         if (!row) return closeDetail();
         var media = mediaParts(row);
         put('detailArtLabel', row.filetype === 'directory' ? 'SLOŽKA' : kind === 'video' ? 'VIDEO' : 'HUDBA');
-        paintArtwork('detailArtImage', row.filetype === 'directory' ? row.coverId : media && media[3]);
+        if (!d.hidden && !castPageHidden && !leaving)
+            paintArtwork('detailArtImage', row.filetype === 'directory' ? row.coverId : media && media[3]);
         if (Array.isArray(artist)) artist = artist.filter(Boolean).join(' / ');
         if (typeof artist === 'string' && artist) meta.push(artist);
         if (row.filetype !== 'directory' && row.duration > 0) meta.push(clock(row.duration));
@@ -819,6 +840,7 @@
         discardInitialLaunch();
         cancelEpgRecovery();
         cancelTitleLookup();
+        suspendBrowseArtwork();
         if (openOnBridge) cancelLocalOpen();
         settings = true;
         pauseCastPoll();
@@ -834,6 +856,7 @@
         discardInitialLaunch();
         cancelEpgRecovery();
         cancelTitleLookup();
+        suspendBrowseArtwork();
         if (openOnBridge) cancelLocalOpen();
         searching = true;
         show('browser', false);
@@ -1034,8 +1057,7 @@
     function clearPlayer() {
         cancelTitleLookup();
         serial++;
-        clearTimeout(previewTimer);
-        previewTimer = 0;
+        suspendBrowseArtwork();
         cancelPlaybackPrefetch();
         stopBufferWatch();
         stopClockWatch();
@@ -1076,6 +1098,7 @@
     function stop(message, ended, skipCatalog) {
         endCast(ended === true);
         clearPlayer();
+        cancelArtwork('cover');
         playing = false;
         paintTheme(kind);
         paused = false;
@@ -1196,6 +1219,11 @@
         return 'https://i.ytimg.com/vi/' + id + '/mqdefault.jpg';
     }
 
+    function cancelArtwork(name, keep) {
+        var slot = el(name);
+        if (slot && slot.artworkCancel && slot.artworkId !== keep) slot.artworkCancel();
+    }
+
     function paintArtwork(name, id) {
         var slot = el(name), key = typeof id === 'string' && idPattern.test(id) ? id : '';
         var failedAge = slot.artworkFailedAt == null ? null : Date.now() - slot.artworkFailedAt;
@@ -1209,19 +1237,26 @@
         var image = d.createElement('img'), active = true, deadline;
         image.alt = '';
         image.style.display = 'none';
-        function cancel() {
+        function finish(clearSource) {
             active = false;
             clearTimeout(deadline);
+            slot.artworkCancel = null;
+            image.onload = image.onerror = null;
+            if (clearSource) image.removeAttribute('src');
         }
         function fail() {
             if (!active || slot.artworkId !== key) return;
-            cancel();
+            finish(true);
             slot.artworkFailedAt = Date.now();
         }
-        slot.artworkCancel = cancel;
+        slot.artworkCancel = function () {
+            if (!active) return;
+            finish(true);
+            slot.artworkId = null;
+        };
         image.onload = function () {
             if (!active || slot.artworkId !== key) return;
-            cancel();
+            finish(false);
             image.style.display = 'block';
         };
         image.onerror = fail;
@@ -2044,6 +2079,7 @@
         cancelBrowse();
         remote.stopRemote();
         clearPlayer();
+        cancelArtwork('cover');
         var dest = page === 'play' ? 'play.html' : 'index.html';
         if (cmd && (cmd.action === 'tune' || cmd.action === 'search' || cmd.action === 'play_url')) {
             var key = cmd.action === 'tune' ? 'remoteTune' : 'remoteLaunch';
@@ -2345,7 +2381,7 @@
                 applyInitialLaunch();
                 resumeCatalog();
                 startCastPoll();
-                if (!playing && !settings && !searching) updateBrowsePreview(rowAt(pointer));
+                restoreVisibleArtwork();
             }
         });
     }
@@ -2367,7 +2403,7 @@
         }
         if (detailOpen) {
             if (code === 413) { closeDetail(); return key(code); }
-            if (back || code === 457) return closeDetail();
+            if (back || code === 457) return closeDetail(true);
             if (code === 13 || playKey) { closeDetail(); return select(playKey); }
             if (code === 38 || code === 40) return movePointer(code === 38 ? -1 : 1, true);
             return;
@@ -2409,7 +2445,9 @@
         if (code === 403 || code === 37 || code === 39) return switchKind(kind === 'music' ? 'video' : 'music');
         if (code === 404) return openSetup();
         if (code === 406) return openSearch();
-        if (code === 457 && rowAt(pointer)) { cancelEpgRecovery(); detailOpen = true; paintDetail(); return show('itemDetail', true); }
+        if (code === 457 && rowAt(pointer)) {
+            cancelEpgRecovery(); suspendBrowseArtwork(); detailOpen = true; paintDetail(); return show('itemDetail', true);
+        }
         if (code === 13 || playKey) return select(playKey);
         if (code === 38 || code === 40 || code === 427 || code === 428) {
             return movePointer(code === 38 ? -1 : code === 40 ? 1 : code === 427 ? PAGE_ROWS : -PAGE_ROWS, false);
@@ -2492,6 +2530,8 @@
     function suspendTube() {
         cancelEpgRecovery();
         cancelTitleLookup();
+        suspendBrowseArtwork();
+        if (detailOpen) cancelArtwork('detailArtImage');
         cancelRemoteVerification();
         // Suspend the request without discarding the last acknowledged command.
         pauseCastPoll();
@@ -2503,7 +2543,7 @@
     }
     d.addEventListener('visibilitychange', function () {
         if (d.hidden) suspendTube();
-        else { applyInitialLaunch(); resumeCatalog(); startCastPoll(); if (!playing && !settings && !searching) updateBrowsePreview(rowAt(pointer)); }
+        else { applyInitialLaunch(); resumeCatalog(); startCastPoll(); restoreVisibleArtwork(); }
     });
     el('music').onclick = function () { switchKind('music'); };
     el('video').onclick = function () { switchKind('video'); };

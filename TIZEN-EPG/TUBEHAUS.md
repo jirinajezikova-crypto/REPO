@@ -444,7 +444,15 @@ Nespouští přehrávání. Pokud server odpovídá příliš pomalu, kontrola o
 
    Při dostupném serveru EPG se hlavní položky Music feedu na obrazovce TV zobrazují přímo před uloženými hudebními playlisty. Při procházení se vedle seznamu zobrazí náhled vybrané položky, pokud je její obrázek dostupný. Pro rozbalený feed aktualizujte server EPG i aplikaci. Pokud má přehrávaná položka místo názvu pouze ID, TV může po načtení streamu doplnit název a interpreta z jeho metadat; vyplněné názvy z playlistu zachová.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:438bf8ae3915cea0f81fdd744ec125f98957a9897a331ee7e6d7e6a687deb96d -->
+
    Od verze 1.0.319 TV při chybě nebo příliš dlouhém načítání náhledu ponechá náhradní grafiku. Po 30 sekundách může obrázek znovu načíst při návratu na stejnou položku.
+
+   Od verze 1.0.353 TV omezí stahování náhledů při rychlém procházení, otevřeném detailu a skryté obrazovce. Po návratu znovu načte potřebný obrázek.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
