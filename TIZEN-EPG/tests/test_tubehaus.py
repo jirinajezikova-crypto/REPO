@@ -1150,6 +1150,15 @@ class TubeHausTest(unittest.TestCase):
             folder = bridge.tv_cmds[-1]
             last = self.rpc("TubeHaus.GetQueueBlock", queueId=folder["queueId"], position=2)["result"]
             self.assertEqual(last["items"], opened["items"])
+            invalid = self.rpc("TubeHaus.GetQueueBlock", queueId=folder["queueId"], position=3)["error"]
+            self.assertNotIn("data", invalid)
+            bridge.tube_queue_sessions.clear()
+            expired = self.rpc("TubeHaus.GetQueueBlock", queueId=folder["queueId"], position=2)["error"]
+            self.assertEqual(expired["code"], -32602)
+            self.assertEqual(expired["data"], {"reason": "queue_expired"})
+            for queue_id, position in (("expired", 2), (folder["queueId"], -1), (folder["queueId"], True)):
+                malformed = self.rpc("TubeHaus.GetQueueBlock", queueId=queue_id, position=position)["error"]
+                self.assertNotIn("data", malformed)
             self.assertEqual(self.requests, [("/api/p/yt/pl?id=my-music", True)])
 
     def test_compact_directory_keeps_playback_data_and_yatse_still_gets_art(self):

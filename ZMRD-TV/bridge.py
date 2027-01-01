@@ -69,6 +69,7 @@ def check_tubehaus():
     finally:conn.close()
 
 TV_CATALOG_ROOT='tizen://dir/tube-bridge/'
+TV_SAVED_PLAYLIST_VIEW=re.compile(re.escape(TV_CATALOG_ROOT)+r'(music|video)/playlist/[A-Za-z0-9_-]{1,128}')
 TV_CATALOG_PAGE=28
 TV_CATALOG_LIMIT=10000
 TV_CATALOG_TTL=15
@@ -236,15 +237,18 @@ def tv_queue_block(token,kind,items,position,continuation):
 def tv_queue_open(view,file,fetch):
     kind,rows=tv_catalog.rows(view,fetch,tracks_only=True)
     position=next((i for i,row in enumerate(rows) if row['file']==file),-1) if file else 0
-    return tv_queue_snapshot(kind,rows,position)
+    result=tv_queue_snapshot(kind,rows,position)
+    if result and result['queueId'] and TV_SAVED_PLAYLIST_VIEW.fullmatch(view):
+        result.update(queueOrigin=view,queueOrder=tv_queue_order(rows))
+    return result
+
+def tv_queue_order(rows):
+    return hashlib.sha256('\n'.join(row['file'] for row in rows).encode('utf-8')).hexdigest()
 
 def tv_queue_resume(view,position,order,fetch):
-    if not re.fullmatch(re.escape(TV_CATALOG_ROOT)+r'(music|video)/playlist/[A-Za-z0-9_-]{1,128}',view):
-        raise CatalogRequestError()
+    if not TV_SAVED_PLAYLIST_VIEW.fullmatch(view):raise CatalogRequestError()
     kind,rows=tv_catalog.rows(view,fetch,tracks_only=True)
-    if not 0<=position<len(rows):return None
-    actual=hashlib.sha256('\n'.join(row['file'] for row in rows).encode('utf-8')).hexdigest()
-    if actual!=order:return None
+    if not 0<=position<len(rows) or tv_queue_order(rows)!=order:return None
     return tv_queue_snapshot(kind,rows,position)
 
 def tv_queue_snapshot(kind,rows,position):

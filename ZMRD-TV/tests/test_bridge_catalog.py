@@ -104,9 +104,17 @@ class TvCatalogTest(unittest.TestCase):
                     third = browse(music[2]["file"], 56)
                     files = [row["file"] for page in (first, last, third) for row in page["files"]]
                     digest = hashlib.sha256("\n".join(files).encode("utf-8")).hexdigest()
-                    resumed = get("queue/resume", view=music[2]["file"], position=50, order=digest)
-                    self.assertEqual((resumed["queueStart"], resumed["position"], resumed["items"]),
-                                     (opened["queueStart"], opened["position"], opened["items"]))
+                    self.assertEqual(opened["queueOrigin"], music[2]["file"])
+                    self.assertEqual(opened["queueOrder"], digest)
+                    with (patch.object(bridge, "tv_queues", {}),
+                          patch.object(bridge, "tv_catalog", bridge.TvCatalog())):
+                        with self.assertRaises(HTTPError) as failure:
+                            get("queue", token=token, position=50)
+                        with failure.exception as response:
+                            self.assertEqual(response.code, 410)
+                        resumed = get("queue/resume", view=opened["queueOrigin"], position=50, order=opened["queueOrder"])
+                        self.assertEqual((resumed["queueStart"], resumed["position"], resumed["items"]),
+                                         (opened["queueStart"], opened["position"], opened["items"]))
                     reordered = hashlib.sha256("\n".join(reversed(files)).encode("utf-8")).hexdigest()
                     with self.assertRaises(HTTPError) as failure:
                         get("queue/resume", view=music[2]["file"], position=50, order=reordered)
@@ -154,6 +162,7 @@ class TvCatalogTest(unittest.TestCase):
 
                     single = get("queue", view=root + "music/search?q=A%26B", file="")
                     self.assertEqual((single["queueId"], single["position"]), ("", 0))
+                    self.assertNotIn("queueOrder", single)
                     kind, tracks, _ = bridge.tv_queues[token]
                     bridge.tv_queues[token] = kind, tracks, -1
                     with self.assertRaises(HTTPError) as failure:

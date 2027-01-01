@@ -611,6 +611,56 @@ test('mid-queue failover respects EPG errors, changed playlists and Stop', () =>
     }
 });
 
+test('a saved playlist resumes after either catalog server forgets its active queue', () => {
+    for (const source of ['epg', 'bridge']) {
+        const tv = source === 'bridge' ? screen({lan: ''}) : screen();
+        const kind = 'music', name = 'music/playlist/saved';
+        const origin = 'tizen://dir/tube' + (source === 'bridge' ? '-bridge' : '') + '/' + name;
+        const order = 'a'.repeat(64);
+        const queue = Array.from({length: 50}, (_, i) => ({id: String(i).padStart(11,'0'), title: 'Song ' + i}));
+        const epg = source === 'epg';
+        const nextPosition = epg ? 500 : 50;
+        const begun = {kind, queueId: epg ? '1000-1' : 'b'.repeat(24), queueStart: epg ? 450 : 0,
+            queueSize: nextPosition + 2, position: 49, queueBlockSize: epg ? 500 : 50, items: queue,
+            queueOrigin: origin, queueOrder: order};
+        if (epg) tv.remote.onCmd({...begun, action: 'tube_play'});
+        else {
+            const page = (start, end) => ({files: queue.slice(start, end).map(track =>
+                ({file: 'tizen://tube/' + name + '/play/' + track.id, filetype: 'file', label: track.title})),
+                limits: {start, end, total: nextPosition + 2}});
+            tv.respond({files: [{file: origin, filetype: 'directory', label: 'Playlist'}]});
+            tv.press(13);
+            tv.respond(page(0, 28));
+            for (let n = 0; n < 4; n++) tv.press(427);
+            tv.respond(page(28, 50));
+            for (let n = 0; n < 3; n++) tv.press(427);
+            tv.press(13);
+            tv.respond({...begun, continuation: false});
+        }
+        tv.respond({adaptiveFormats: [audio]});
+        const session = tv.remote.getState().tubeQueueSession;
+        tv.complete();
+        const lost = tv.requests.at(-1);
+        if (epg) tv.respond({error: {code: -32602, data: {reason: 'queue_expired'}}}, lost);
+        else {
+            lost.x.status = 410;
+            lost.x.onload();
+        }
+        const request = tv.requests.at(-1);
+        const url = new URL(request.x.url);
+        assert.equal(url.pathname, '/fictional-code/tv/queue/resume');
+        assert.equal(url.searchParams.get('view'), 'tizen://dir/tube-bridge/' + name);
+        assert.equal(url.searchParams.get('position'), String(nextPosition));
+        assert.equal(url.searchParams.get('order'), order);
+        tv.respond({...begun, queueId: 'c'.repeat(24), position: 0, queueBlockSize: 50,
+            queueStart: nextPosition, items, continuation: false}, request);
+        tv.respond({adaptiveFormats: [audio]});
+        assert.equal(tv.remote.getState().position, nextPosition);
+        assert.equal(tv.remote.getState().item.title, 'One');
+        assert.equal(tv.remote.getState().tubeQueueSession, session);
+    }
+});
+
 test('unsupported music continues across queue blocks and preserves pause', () => {
     const tv = screen();
     const cmd = {action: 'tube_play', kind: 'music', queueId: 'current', queueStart: 499,

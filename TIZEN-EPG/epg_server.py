@@ -3493,8 +3493,11 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
     def ok(result):
         return {"jsonrpc": "2.0", "id": rid, "result": result}
 
-    def err(code, msg):
-        return {"jsonrpc": "2.0", "id": rid, "error": {"code": code, "message": msg}}
+    def err(code, msg, data=None):
+        error = {"code": code, "message": msg}
+        if data is not None:
+            error["data"] = data
+        return {"jsonrpc": "2.0", "id": rid, "error": error}
 
     if not isinstance(method, str) or not isinstance(params, dict):
         return err(-32602, "Invalid params")
@@ -3502,9 +3505,13 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
     if method == "JSONRPC.Ping":
         return ok("pong")
     if method == "TubeHaus.GetQueueBlock":
-        queue_id = params.get("queueId")
-        cmd = resolve_tube_queue_block(queue_id, saved_tube_queue(queue_id), params.get("position"),
-                                       cached_only=tube_cached_only)
+        queue_id, position = params.get("queueId"), params.get("position")
+        saved = saved_tube_queue(queue_id)
+        if (saved is None and type(position) is int and position >= 0 and isinstance(queue_id, str)
+                and re.fullmatch(r"[0-9]{1,30}-[0-9]{1,20}", queue_id)):
+            # Keep the existing Kodi error code while distinguishing loss of the saved session.
+            return err(-32602, "Invalid or expired queue position", {"reason": "queue_expired"})
+        cmd = resolve_tube_queue_block(queue_id, saved, position, cached_only=tube_cached_only)
         return ok(cmd) if cmd else err(-32602, "Invalid or expired queue position")
     if method == "JSONRPC.Version":
         return ok({"version": {"major": 13, "minor": 5, "patch": 0}})

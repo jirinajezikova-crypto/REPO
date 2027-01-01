@@ -87,7 +87,7 @@
 
     function rpc(method, params, done, maxChars) {
         return xhr('POST', lan + '/jsonrpc', {jsonrpc: '2.0', id: ++rpcId, method: method, params: params}, 15000,
-            function (res, status) { done(res && !res.error ? res.result : null, status); }, maxChars);
+            function (res, status) { done(res && !res.error ? res.result : null, status, res && res.error); }, maxChars);
     }
 
     function lostCatalogConnection(status) {
@@ -1200,7 +1200,7 @@
             });
             return true;
         }
-        function complete(next, status) {
+        function complete(next, status, error) {
             if (token !== serial) return;
             request = null;
             clearTimeout(timeout);
@@ -1213,9 +1213,11 @@
                     if (playCommand(next, false, wantPause)) return;
                 }
             }
-            if (!base && lostCatalogConnection(status) && fetchFromBridge(blockTarget)) return;
+            var expired = base ? status === 410 :
+                status === 200 && error && error.code === -32602 && error.data && error.data.reason === 'queue_expired';
+            if ((expired || (!base && lostCatalogConnection(status))) && fetchFromBridge(blockTarget)) return;
             if (blockTarget !== target) return loadQueueBlock(blockTarget);
-            stop(base && status === 410 ? 'Platnost fronty vypršela. Vyber položku znovu.' : 'Další část fronty nelze načíst.');
+            stop(expired ? 'Platnost fronty vypršela. Vyber položku znovu.' : 'Další část fronty nelze načíst.');
         }
         if (base) bridgeRequest(base + '/tv/queue?token=' + encodeURIComponent(queueId) + '&position=' + target, complete);
         else {
@@ -1393,8 +1395,10 @@
             queueRepeat = 'off';
             shuffleOrder = null;
             queueBridge = bridge || '';
-            var origin = typeof cmd.queueOrigin === 'string' && cmd.queueOrigin.indexOf(root + cmd.kind + '/playlist/') === 0 ?
-                bridgeCatalogPath(cmd.queueOrigin) : '';
+            var playlistPrefix = (bridge ? bridgeRoot : root) + cmd.kind + '/playlist/';
+            var origin = typeof cmd.queueOrigin === 'string' && cmd.queueOrigin.indexOf(playlistPrefix) === 0 &&
+                /^[A-Za-z0-9_-]{1,128}$/.test(cmd.queueOrigin.slice(playlistPrefix.length)) ?
+                (bridge ? cmd.queueOrigin : bridgeCatalogPath(cmd.queueOrigin)) : '';
             queueOrder = origin && typeof cmd.queueOrder === 'string' && /^[0-9a-f]{64}$/.test(cmd.queueOrder) ? cmd.queueOrder : '';
             queueOrigin = queueOrder ? origin : '';
             queueBlockSize = 0;
