@@ -121,7 +121,15 @@
 
 <!-- coderabbit-ai-generated-section:v1:b5178081c7f55675c8907447f15b9827a18368728ff68851bc1e1d1802ef95d6 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:d1df71cf726565a3883f71adbe625e504214714b0c2c2b6695ec7f4830b7a35e -->
+
 ## Stav přehrávání v Yatse
+
+Po obnovení sítě se TV hned pokusí obnovit příjem příkazů Yatse a odešle svůj aktuální stav. Pokračuje od posledního zpracovaného příkazu. Pokud se odeslání stavu zasekne, TV po několika sekundách zkusí odeslat nejnovější stav znovu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 

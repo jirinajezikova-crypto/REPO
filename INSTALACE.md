@@ -518,7 +518,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:57c9cd1292986a2f7695cfd83eff86efd4b42b5eb7568170e81052de6fc0db18 -->
 
-Tento návod platí pro [TIZEN.ER 1.0.235 a odpovídající servery](packages/TIZEN.ER-1.0.235-server-4053e86692c5.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu. Pro zobrazení údajů v Yatse během přípravy videa nebo hudby aktualizujte WGT i TIZEN-EPG. Most ZMRD-TV je shodný s balíčkem 1.0.230. Pro nový webový ovladač `/remote` stačí aktualizovat a restartovat TIZEN-EPG; WGT 1.0.235 se kvůli ovladači nepřeinstalovává.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:9541d3be7f18090859814ad7deba19849dcf38f39c43b04b50a9c8bbd3c250c5 -->
+
+Tento návod platí pro [TIZEN.ER 1.0.236 a odpovídající servery](packages/TIZEN.ER-1.0.236-server-3ae7e8b3be3b.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu. Pokud již používáte server z balíčku 1.0.235 s označením `4053e86692c5`, pro rychlejší obnovení ovládání Yatse stačí aktualizovat WGT. Most ZMRD-TV je shodný s balíčkem 1.0.230.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -1165,7 +1171,13 @@ Při aktualizaci zazálohujte stávající `docker-compose.yml`, `.env` a adres�
 
 <!-- coderabbit-ai-generated-section:v1:7286e1c355307eafbda74fbf1b5f6e41964af7ab918117cd50abc260a781c700 -->
 
-2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.235-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c67cb54df05363e801966b4338c66f99b682aa3a49a4d2cf2d9f86336f3b7778 -->
+
+2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.236-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

@@ -875,8 +875,9 @@ test('Yatse polling recovers after the TV rejects opening a request', () => {
     loadScript('trakt.js', ctx);
     ctx.trakt.startRemote({getState: () => ({page: 'iptv'}), onCmd: cmd => delivered.push(cmd.action)});
     assert.equal(requests.filter(x => x.url.includes('/tv/poll?')).length, 0);
-    const [id, retry] = [...timers][0];
-    assert.equal(retry.ms, 3000);
+    const scheduledRetry = [...timers].find(([, timer]) => timer.ms === 3000);
+    assert.ok(scheduledRetry);
+    const [id, retry] = scheduledRetry;
     timers.delete(id);
     failOpen = false;
     retry.fn();
@@ -981,6 +982,94 @@ test('Yatse retries failed state reports with a delay and reports the latest sta
     assert.equal([...timers.values()].some(t => t.ms === 500), true);
     ctx.trakt.stopRemote();
     assert.equal(timers.size, 0);
+});
+
+function recoveryFixture() {
+    const requests = [], timers = new Map(), listeners = new Set(), delivered = [];
+    let timerId = 0, title = 'First';
+    const window = {
+        addEventListener(name, fn) { if (name === 'online') listeners.add(fn); },
+        removeEventListener(name, fn) { if (name === 'online') listeners.delete(fn); },
+    };
+    function Xhr() {
+        this.open = (_method, url) => { this.url = new URL(url); };
+        this.setRequestHeader = () => {};
+        this.abort = () => { this.aborted = true; };
+        this.send = body => { this.body = body && JSON.parse(body); requests.push(this); };
+    }
+    const ctx = vm.createContext({window, localStorage: storage(), sessionStorage: storage(), XMLHttpRequest: Xhr,
+        setTimeout(fn, ms) { timers.set(++timerId, {fn, ms}); return timerId; },
+        clearTimeout(id) { timers.delete(id); }, setInterval: () => 1, clearInterval() {}});
+    loadScript('trakt.js', ctx);
+    ctx.trakt.startRemote({syncTrakt: false, getState: () => ({page: 'tube', mediaType: 'audio', title}),
+        onCmd(cmd) { delivered.push(cmd.seq); }});
+    return {
+        trakt: ctx.trakt, timers, delivered, listeners,
+        states: () => requests.filter(x => x.url.pathname === '/tv/state'),
+        polls: () => requests.filter(x => x.url.pathname === '/tv/poll'),
+        setTitle(value) { title = value; },
+        online() { for (const fn of [...listeners]) fn(); },
+        reply(request, body, done = request.onload) {
+            request.status = 200;
+            request.responseText = JSON.stringify(body);
+            done();
+        },
+        fire(ms) {
+            const [id, timer] = [...timers].find(([, t]) => t.ms === ms);
+            timers.delete(id);
+            timer.fn();
+        },
+    };
+}
+
+test('Yatse replaces a silent state POST and retries only the latest TV status', () => {
+    const fx = recoveryFixture();
+    const stalled = fx.states()[0], late = stalled.onload;
+    fx.setTitle('New track');
+    fx.trakt.pushState();
+    assert.equal(fx.states().length, 1);
+    fx.fire(5000);
+    assert.equal(stalled.aborted, true);
+    fx.reply(stalled, {ok: true}, late);
+    assert.equal(fx.states().length, 1);
+    fx.fire(500);
+    const second = fx.states().at(-1);
+    assert.equal(fx.states().length, 2);
+    assert.equal(second.body.title, 'New track');
+    assert.equal(second.body.stateSession, stalled.body.stateSession);
+    assert.equal(second.body.stateSeq, stalled.body.stateSeq + 1);
+    fx.reply(second, {ok: true});
+    assert.equal([...fx.timers.values()].some(timer => timer.ms === 5000), false);
+});
+
+test('Yatse restores polling and state as soon as the TV reconnects without resetting its cursor', () => {
+    const fx = recoveryFixture();
+    const first = fx.states()[0], lateState = first.onload;
+    fx.reply(fx.polls()[0], {seq: 7, epoch: 'fixture-epg', cmds: [{seq: 7, action: 'key', code: 19}]});
+    fx.fire(80);
+    const stalled = fx.polls().at(-1), latePoll = stalled.onload;
+    fx.setTitle('New track');
+    fx.online();
+    assert.equal(stalled.aborted, true);
+    assert.equal(first.aborted, true);
+    const resumed = fx.polls().at(-1);
+    assert.equal(resumed.url.searchParams.get('since'), '7');
+    assert.equal(resumed.url.searchParams.get('epoch'), 'fixture-epg');
+    const state = fx.states().at(-1);
+    assert.equal(state.body.title, 'New track');
+    assert.equal(state.body.stateSession, first.body.stateSession);
+    fx.reply(first, {ok: true}, lateState);
+    fx.reply(stalled, {seq: 99, epoch: 'fixture-epg', cmds: [{seq: 99, action: 'key', code: 413}]}, latePoll);
+    assert.deepEqual(fx.delivered, [7]);
+    fx.reply(resumed, {seq: 8, epoch: 'fixture-epg', cmds: [{seq: 8, action: 'key', code: 415}]});
+    assert.deepEqual(fx.delivered, [7, 8]);
+
+    fx.trakt.stopRemote();
+    assert.equal(fx.listeners.size, 0);
+    assert.equal(fx.timers.size, 0);
+    fx.online();
+    assert.equal(fx.polls().length, 3);
+    assert.equal(fx.states().length, 2);
 });
 
 test('a delayed LAN list from a signed-out account cannot repopulate recommendations', () => {

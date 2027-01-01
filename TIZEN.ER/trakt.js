@@ -994,7 +994,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
     // ---- TV Remote & Yatse Bridge ----
 
     var remRunning = false, remPollXhr = null, remPollDeadline = 0, remNextTimer = 0, remStateTimer = 0, remSeq = -1, remOpts = null;
-    var remStateXhr = null, remStatePending = false;
+    var remStateXhr = null, remStatePending = false, remStateDeadline = 0, remOnline = null;
     var remStateRetry = 0, remStateFailures = 0;
     var remStateSession = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
     var remStateSeq = 0;
@@ -1047,19 +1047,32 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
         return true;
     }
 
-    function stopRemote() {
-        remRunning = false;
+    function releaseRemoteState(request, abort) {
+        if (remStateXhr !== request) return false;
+        remStateXhr = null;
+        clearTimeout(remStateDeadline);
+        remStateDeadline = 0;
+        request.onload = request.onerror = request.ontimeout = null;
+        if (abort) try { request.abort(); } catch (e) {}
+        return true;
+    }
+
+    function resetRemoteTransport() {
         clearTimeout(remNextTimer);
-        clearInterval(remStateTimer);
         clearTimeout(remStateRetry);
-        remStateRetry = remStateFailures = 0;
+        remNextTimer = remStateRetry = remStateFailures = 0;
         if (remPollXhr) releaseRemotePoll(remPollXhr, true);
         remStatePending = false;
-        if (remStateXhr) {
-            remStateXhr.onload = remStateXhr.onerror = remStateXhr.ontimeout = null;
-            try { remStateXhr.abort(); } catch (e) {}
-            remStateXhr = null;
-        }
+        if (remStateXhr) releaseRemoteState(remStateXhr, true);
+    }
+
+    function stopRemote() {
+        remRunning = false;
+        clearInterval(remStateTimer);
+        if (remOnline && typeof window !== 'undefined' && typeof window.removeEventListener === 'function')
+            window.removeEventListener('online', remOnline);
+        remOnline = null;
+        resetRemoteTransport();
     }
 
     function retryRemoteState() {
@@ -1105,9 +1118,8 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
             x.open('POST', base + '/tv/state', true);
             x.setRequestHeader('Content-Type', 'application/json');
             try { x.timeout = 4000; } catch (e) {}
-            var finish = function (ok) {
-                if (remStateXhr !== x) return;
-                remStateXhr = null;
+            var finish = function (ok, abort) {
+                if (!releaseRemoteState(x, abort)) return;
                 if (!ok) return retryRemoteState();
                 remStateFailures = 0;
                 if (!remStatePending) return;
@@ -1115,10 +1127,12 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                 pushState();
             };
             x.onload = function () { finish(x.status >= 200 && x.status < 300); };
-            x.onerror = x.ontimeout = function () { finish(false); };
+            x.onerror = x.ontimeout = function () { finish(false, false); };
+            // The TV's WebKit can leave a POST open even after its XHR timeout.
+            remStateDeadline = setTimeout(function () { finish(false, true); }, 5000);
             x.send(JSON.stringify(st));
         } catch (e) {
-            if (remStateXhr === x) remStateXhr = null;
+            if (x) releaseRemoteState(x, true);
             retryRemoteState();
         }
     }
@@ -1238,6 +1252,18 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
             // Older WebKit may leave an XHR active without firing its timeout callback.
             remPollDeadline = setTimeout(function () { pollFailed(2000, true); }, pollTimeout + 1000);
             try { x.send(); } catch (e) { pollFailed(3000, true); }
+        }
+        function reconnect() {
+            if (!remRunning || remOnline !== reconnect) return;
+            resetRemoteTransport();
+            pollWasDown = false;
+            // Keep the acknowledged command cursor and the monotonic state revision.
+            pushState();
+            poll();
+        }
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+            remOnline = reconnect;
+            window.addEventListener('online', remOnline);
         }
         poll();
     }
