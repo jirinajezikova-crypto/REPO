@@ -13,7 +13,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
                     hasBuffer = true, bufferThrows = false, deferNative = false, monotonicPlayer = false, storageFail = [], nova = playlist('Nova')} = {}) {
     const nodes = new Map();
     const requests = [], opened = [], prepared = [], intervals = [], played = [], listeners = [], htmlPlayed = [], redirects = [];
-    const buffers = [], playerCalls = [];
+    const buffers = [], playerCalls = [], htmlCleanup = [];
     let now = Date.now(), wallOffset = 0;
     const initial = now;
     const timers = new Map(), handlers = {};
@@ -38,7 +38,10 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         set innerHTML(_value) { this.children = []; },
         appendChild(child) { this.children.push(child); },
         removeChild(child) { this.children.splice(this.children.indexOf(child), 1); },
-        pause() {}, load() {}, play() { htmlPlayed.push(this.src); }, removeAttribute() {},
+        pause() { htmlCleanup.push('pause'); },
+        load() { htmlCleanup.push('load'); },
+        play() { htmlPlayed.push(this.src); },
+        removeAttribute(name) { htmlCleanup.push(name); delete this[name]; },
     });
     function XHR() {
         this.open = (method, url) => { this.url = url; };
@@ -88,7 +91,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         trakt: {syncLocalCsfd() {}, isSignedIn() { return false; }, pushState() { reports++; }, startRemote(options) { remote = options; }},
     });
     vm.runInContext(fs.readFileSync(require.resolve('../tv.js'), 'utf8'), ctx);
-    return {ctx, opened, prepared, played, htmlPlayed, listeners, requests, nodes, stored, remote, buffers, playerCalls, redirects,
+    return {ctx, opened, prepared, played, htmlPlayed, htmlCleanup, listeners, requests, nodes, stored, remote, buffers, playerCalls, redirects,
         reports: () => reports, guideSaveSchedules: () => guideSaveSchedules, shiftWallClock(ms) { wallOffset += ms; },
         press: keyCode => handlers.keydown({keyCode, preventDefault() {}}), flush(delay) {
         now += delay;
@@ -1051,6 +1054,20 @@ test('removing the last favourite in the live guide leaves no hidden station to 
     assert.equal(tv.nodes.get('#count').textContent, '0 / 0');
     tv.press(13);
     assert.equal(tv.opened.length, 1);
+});
+
+test('IPTV leaves the unused web player alone and cleans up only an active fallback', () => {
+    const tv = boot('First', {cachedIds: ['First', 'Second']});
+    tv.prepared[0].ready();
+    tv.remote.onCmd({action: 'tune', key: 'Second'});
+    assert.deepEqual(tv.htmlCleanup, []);
+    tv.prepared[1].fail();
+    assert.deepEqual(tv.htmlPlayed, ['https://stream.invalid/Second.m3u8']);
+    assert.deepEqual(tv.htmlCleanup, []);
+    tv.press(413);
+    assert.deepEqual(tv.htmlCleanup, ['pause', 'src', 'load']);
+    assert.equal(tv.nodes.get('video').src, undefined);
+    assert.equal(tv.remote.getState().playing, false);
 });
 
 test('native IPTV starts and falls back only after AVPlay callbacks return', () => {
