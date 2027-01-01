@@ -27,7 +27,7 @@
     var seekTimer = 0, seekTarget = null, activeSeek = null, seekLimit = 0;
     var settings = false, searching = false, pending = null, leaving = false, hudTimer = 0, browserStatus = '';
     var castRequest = null, castTimer = 0, castCursor = -1, castPlaying = false;
-    var castReport = null, castPending = null, castReportedAt = 0;
+    var castReports = Object.create(null), castReportedAt = 0;
     var address = lan.replace(/:\d+\/?$/, '').replace(/\/+$/, '') + ':58081';
 
     function xhr(method, url, body, limit, cb) {
@@ -695,16 +695,16 @@
 
     function sendCastState(base, state) {
         if (!base) return;
-        if (castReport) {
-            castPending = {base: base, state: state};
+        var report = castReports[base];
+        if (report) {
+            report.pending = state;
             return;
         }
-        castReport = xhr('POST', base + '/cast/state', state, 8000, function () {
-            castReport = null;
-            if (!castPending) return;
-            var next = castPending;
-            castPending = null;
-            sendCastState(next.base, next.state);
+        report = castReports[base] = {pending: null};
+        xhr('POST', base + '/cast/state', state, 8000, function () {
+            var next = report.pending;
+            delete castReports[base];
+            if (next !== null) sendCastState(base, next);
         });
     }
 

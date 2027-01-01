@@ -908,6 +908,33 @@ test('saving the same bridge keeps the receiver cursor; changing it resets the c
 });
 
 
+test('changing Android bridge does not wait for the old bridge to acknowledge its state', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[0].id}}]});
+    const old = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    assert.match(old.x.url, /bridge\.invalid/);
+    tv.press(413);
+    tv.press(404);
+    tv.nodes.get('bridgeAddress').value = 'http://different.invalid:58081';
+    tv.nodes.get('apply').onclick();
+    tv.flush(80);
+    const poll = tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[1].id, t: 12}}]}, poll);
+    const report = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    assert.notEqual(report, old);
+    assert.match(report.x.url, /different\.invalid/);
+    assert.equal(report.body.v, items[1].id);
+    assert.equal(report.body.pos, 12000);
+    tv.respond({}, old);
+    const cleared = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    assert.match(cleared.x.url, /bridge\.invalid/);
+    assert.deepEqual(cleared.body, {});
+    tv.respond({}, cleared);
+    tv.respond({}, report);
+    assert.equal(tv.requests.filter(r => r.x.url.endsWith('/cast/state')).length, 3);
+});
+
 test('Yatse receives loading state immediately between TubeHaus tracks and after a new selection', () => {
     const tv = screen();
     tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 0});
