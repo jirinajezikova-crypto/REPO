@@ -80,9 +80,12 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             target=lookup(m[1])
             if not target:return self.send_error(410)
-            if not local and paths[m[1]][2].get('type','').startswith('audio/'):
+            mime=paths[m[1]][2].get('type','')
+            progressive_audio=m[2] and re.match(r'^video/mp4\b',mime,re.I) and re.search(r'mp4a\.40\.2(?:[,\s";]|$)',mime,re.I)
+            if not local and (mime.startswith('audio/') or progressive_audio):
                 start=int(parse_qs(u.query).get('start',['0'])[0])
                 if not 0<=start<604800:return self.send_error(400)
+                if progressive_audio:return self.mux((m[1],),start,trim=True)
                 return self.mux((m[1],),start)
             if m[2]:return self.send_error(404)
             return self.forward(target,True)
@@ -119,7 +122,7 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith('/api/v1/videos/'):
                 d=json.loads(data)
                 if not isinstance(d,dict):raise ValueError('Invalid video metadata')
-                out={'lengthSeconds':d.get('lengthSeconds'),'title':str(d.get('title') or '')[:200],
+                out={'lengthSeconds':d.get('lengthSeconds'),'audioFromVideo':True,'title':str(d.get('title') or '')[:200],
                      'author':str(d.get('author') or '')[:200]}
                 for field in ('adaptiveFormats','formatStreams'):
                     out[field]=[]
@@ -139,7 +142,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             if self.command!='HEAD':self.wfile.write(data)
         finally:conn.close()
-    def mux(self,names,start):
+    def mux(self,names,start,trim=False):
         if not slots.acquire(False):return self.send_error(503)
         try:
             cmd=['ffmpeg','-nostdin','-v','error']
@@ -147,6 +150,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not start:cmd+=['-seekable','0']
                 if start:cmd+=['-ss',str(start)]
                 cmd+=['-probesize','32768','-analyzeduration','100000','-i','http://127.0.0.1:'+str(loopback.server_port)+internal+'media/'+name]
+            # Input seeking can land on an earlier video keyframe. Discard its
+            # audio preroll after seeking so resume starts at the requested time.
+            if trim and start:cmd+=['-ss','0']
             audio=len(names)==1
             cmd+=['-map','0:a:0'] if audio else ['-map','0:v:0','-map','1:a:0']
             cmd+=['-c','copy']

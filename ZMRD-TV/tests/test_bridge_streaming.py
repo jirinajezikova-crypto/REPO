@@ -3,6 +3,7 @@ import io
 import subprocess
 import sys
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -35,6 +36,31 @@ def output_handler(headers=None, command='GET'):
 
 
 class StreamingTest(unittest.TestCase):
+    def test_progressive_aac_audio_route_preserves_direct_video_and_rejects_video_only(self):
+        server = object()
+        entries = {
+            'a' * 24: ('/videoplayback?fixture=1', time.monotonic()+30,
+                       {'type':'video/mp4; codecs="avc1.64001F, mp4a.40.2"'}),
+            'b' * 24: ('/videoplayback?fixture=2', time.monotonic()+30,
+                       {'type':'video/mp4; codecs="avc1.64001F"'}),
+            'c' * 24: ('/videoplayback?fixture=3', time.monotonic()+30,
+                       {'type':'video/mp4; codecs="avc1.64001F, mp4a.40.20"'}),
+        }
+        handler = SimpleNamespace(server=server, client_address=('127.0.0.1', 1), command='GET',
+            headers={}, mux=lambda names,start,**kw:('mux',names,start,kw), forward=lambda path,media:('direct',path,media),
+            send_error=lambda status:('error',status))
+        with patch.object(bridge, 'loopback', object(), create=True), \
+             patch.object(bridge, 'TV', '127.0.0.1', create=True), \
+             patch.object(bridge, 'prefix', '/key/', create=True), patch.object(bridge, 'paths', entries):
+            handler.path = '/key/media/' + 'a' * 24 + '/audio.ts?start=17'
+            self.assertEqual(bridge.Handler.handle_request(handler), ('mux', ('a' * 24,), 17, {'trim':True}))
+            handler.path = '/key/media/' + 'a' * 24
+            self.assertEqual(bridge.Handler.handle_request(handler), ('direct', '/videoplayback?fixture=1', True))
+            handler.path = '/key/media/' + 'b' * 24 + '/audio.ts'
+            self.assertEqual(bridge.Handler.handle_request(handler), ('error',404))
+            handler.path = '/key/media/' + 'c' * 24 + '/audio.ts'
+            self.assertEqual(bridge.Handler.handle_request(handler), ('error',404))
+
     def test_direct_media_forwards_first_bytes_before_upstream_finishes(self):
         for chunked in (False, True):
             with self.subTest(chunked=chunked):

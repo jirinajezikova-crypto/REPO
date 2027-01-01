@@ -36,6 +36,7 @@ class BridgeMetadataTest(unittest.TestCase):
         })
         self.assertEqual((result['title'], result['author'], result['lengthSeconds']),
                          ('Český klip', 'Hudebník', '123'))
+        self.assertIs(result['audioFromVideo'], True)
         self.assertRegex(result['adaptiveFormats'][0]['url'], r'^/media/[\w-]{24}$')
         self.assertRegex(result['formatStreams'][0]['url'], r'^/media/[\w-]{24}$')
 

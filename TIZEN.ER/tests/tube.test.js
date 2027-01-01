@@ -25,6 +25,20 @@ test('music stays audio even when TubeHaus also returns video representations', 
     assert.equal(ctx.tubeMedia.bridgeBase('http://example.test:58081', '../bad'), '');
 });
 
+test('a capable bridge extracts music from the smallest explicitly AAC progressive stream', () => {
+    const ctx = vm.createContext({});
+    load(ctx, 'tube-media.js');
+    const small = {...progressive, itag:18, qualityLabel:'360p', url:'/media/dddddddddddddddddddddddd'};
+    const unknown = {...progressive, type:'video/mp4; codecs="avc1.64001F"', itag:18};
+    const info = {audioFromVideo:true, formatStreams:[progressive, small, unknown]};
+    assert.equal(ctx.tubeMedia.selectFormat(info, 'music').path, small.url + '/audio.ts');
+    assert.equal(ctx.tubeMedia.selectFormat({...info, adaptiveFormats:[audio]}, 'music').path, audio.url + '/audio.ts');
+    assert.equal(ctx.tubeMedia.selectFormat({audioFromVideo:true,formatStreams:[unknown]}, 'music'), null);
+    assert.equal(ctx.tubeMedia.selectFormat({audioFromVideo:true,formatStreams:[{...progressive, type:'video/mp4; codecs="avc1,mp4a.40.20"'}]}, 'music'), null);
+    assert.equal(ctx.tubeMedia.selectFormat({audioFromVideo:true,formatStreams:[{...progressive,bitrate:300000},{...small,bitrate:500000}]}, 'music').path, progressive.url + '/audio.ts');
+    assert.equal(ctx.tubeMedia.selectFormat({formatStreams:[small]}, 'music'), null);
+});
+
 function screen({paired = true, launch = null, deferSeek = false, rejectFirstFormat = false, random} = {}) {
     const nodes = new Map(), requests = [], played = [], seeks = [], seekCallbacks = [], redirects = [], reports = [], listeners = {}, timers = new Map();
     let timerId = 0, now = Date.now(), failRequest = false, failPreparation = false, playerTime = 30000;
@@ -99,6 +113,29 @@ const items = [
     {id: 'abcdefghi01', title: 'One', artist: 'Artist', libraryId: 11, duration: 100},
     {id: 'abcdefghi02', title: 'Two', artist: 'Artist', libraryId: 22, duration: 180},
 ];
+
+test('music with progressive AAC stays on its item and opens audio-only from the bridge', () => {
+    const tv = screen();
+    tv.remote.onCmd({action:'tube_play',kind:'music',items,position:0});
+    tv.respond({audioFromVideo:true,formatStreams:[progressive],lengthSeconds:100});
+    assert.match(tv.played.at(-1), /\/audio\.ts\?start=0$/);
+    assert.equal(tv.remote.getState().item.title, 'One');
+    assert.equal(tv.remote.getState().mediaType, 'audio');
+    assert.equal(tv.nodes.get('avplayer').style.display, 'none');
+    assert.equal(tv.requests.filter(r=>r.x.url.includes('/videos/abcdefghi02?')).length,0);
+});
+
+test('Android music from progressive AAC retains its requested position and pause', () => {
+    const tv = screen();
+    tv.setPlayerTime(0);
+    tv.flush(80);
+    tv.respond({seq:1,cmds:[{cmd:{type:'music',queue:[items[0].id],index:0,t:35,paused:true}}]});
+    const media=tv.requests.findLast(r=>r.x.url.includes('/api/v1/videos/'));
+    tv.respond({audioFromVideo:true,formatStreams:[progressive],lengthSeconds:100},media);
+    assert.match(tv.played.at(-1), /\/audio\.ts\?start=35$/);
+    assert.equal(tv.remote.getState().time,35);
+    assert.equal(tv.remote.getState().paused,true);
+});
 
 test('TubeHaus zero returns directly to the originating section', () => {
     for (const from of ['iptv', 'play']) {

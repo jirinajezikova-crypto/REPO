@@ -1,7 +1,7 @@
 'use strict';
 var tubeMedia = (function () {
     function selectFormat(info, kind) {
-        var audio, video, progressive;
+        var audio, video, progressive, progressiveAudio;
         function height(f) {
             var size = String(f.resolution || '').trim();
             var dimensions = /^\d+\s*[x×]\s*(\d+)$/i.exec(size);
@@ -26,7 +26,19 @@ var tubeMedia = (function () {
                 else video = better(video, f);
             }
         });
-        if (kind === 'music') return audio ? { path: audio.url + '/audio.ts', joined: true } : null;
+        if (kind === 'music') {
+            if (!audio && info.audioFromVideo === true) regular.forEach(function (f) {
+                if (!f || !/^\/media\/[A-Za-z0-9_-]{24}$/.test(f.url || '') ||
+                    !/^video\/mp4/i.test(f.type || '') || !/mp4a\.40\.2(?:[,\s";]|$)/i.test(f.type || '')) return;
+                if (!progressiveAudio) { progressiveAudio = f; return; }
+                var oldRate = Number(progressiveAudio.bitrate), newRate = Number(f.bitrate);
+                if (oldRate > 0 && newRate > 0) {
+                    if (newRate < oldRate) progressiveAudio = f;
+                } else if (height(f) > 0 && height(progressiveAudio) > 0 && height(f) < height(progressiveAudio)) progressiveAudio = f;
+            });
+            var music = audio || progressiveAudio;
+            return music ? { path: music.url + '/audio.ts', joined: true } : null;
+        }
         var joined = audio && video ? {
             path: '/join/' + video.url.slice(7) + '/' + audio.url.slice(7) + '/stream.ts', joined: true
         } : null;

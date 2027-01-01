@@ -2,7 +2,13 @@
 
 # TubeHaus v TIZEN.ER a Yatse
 
-Hudba a videoklipy mají oddělené seznamy i přehrávače. Pro ovládání stačí jeden existující hostitel Kodi v Yatse. Samostatná aplikace ZMRD.TV může na TV zůstat, pro přehrávání přes tento hostitel otevřete aktualizovanou aplikaci TIZEN.ER. Soubory `ZMRD.TV-1.0.5.wgt` a `ZMRD-TV.zip` zůstávají původní.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b857ca70522e8a4f31af3816c613e31fd2b2a821a363ea65c2f5ff84f2b08f20 -->
+
+Hudba a videoklipy mají oddělené seznamy i přehrávače. Pro ovládání stačí jeden existující hostitel Kodi v Yatse. Samostatná aplikace ZMRD.TV může na TV zůstat, pro přehrávání přes tento hostitel otevřete aktualizovanou aplikaci TIZEN.ER. Soubory `ZMRD.TV-1.0.5.wgt` a `ZMRD-TV.zip` zůstávají původní. Pokud má hudební položka pouze kompatibilní MP4 se zvukem AAC, aktualizovaný most z něj do TV předá samotný zvuk. K tomu je nutné aktualizovat aplikaci i most ZMRD-TV; při použití videa jako zdroje může most stáhnout více dat než u samostatné zvukové stopy.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Server
 
