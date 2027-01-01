@@ -790,6 +790,7 @@ setInterval(() => {
   if (!document.hidden) {
     refresh();
     refreshAndroid();
+    maybeScanAndroid();
   }
 }, 2000);
 
@@ -912,7 +913,9 @@ $('deviceRemove').onclick = () =>
       render(await rpc('kodiRemove', { id:choice.id }));
   });
 
-let androidRevision = 0, androidBusy = false, androidBusyOwner = null, androidReading, androidScanned = false;
+let androidRevision = 0, androidBusy = false, androidBusyOwner = null, androidReading;
+let androidScanOwner = null, nextAndroidScan = 0;
+const androidScanInterval = 60000;
 let androidState = null, androidError = '', androidScrub;
 const androidBox = $('androidBox'), androidSelect = $('androidDevices'), androidNotice = $('androidStatus');
 const androidSeek = $('androidSeek'), androidSeekTime = $('androidSeekTime');
@@ -956,7 +959,7 @@ function updateDeviceSelection(refresh = false) {
 function showAndroid() {
   if (!androidBox) return;
   androidSelect.disabled = androidBusy;
-  $('androidScan').disabled = androidBusy;
+  $('androidScan').disabled = androidBusy || !!androidScanOwner;
   const receiver = parseDevice($('devices').value).kind === 'receiver';
   $('attach').disabled = receiver && androidBusy;
   $('transfer').disabled = receiver && androidBusy;
@@ -985,9 +988,10 @@ function resetAndroid() {
   androidRevision++;
   androidState = null;
   androidError = '';
-  androidScanned = false;
   androidBusy = false;
   androidBusyOwner = null;
+  androidScanOwner = null;
+  nextAndroidScan = 0;
   androidScrub = undefined;
   receiverChoices = [];
   androidSelect.replaceChildren(new Option('Vyber Android', ''));
@@ -1024,34 +1028,44 @@ async function refreshAndroid() {
   }
 }
 
+function applyAndroidDevices(devices) {
+  const prior = androidSelect.value;
+  if (prior && !devices.some(d => d.id === prior && d.kind !== 'tv')) {
+    androidRevision++;
+    androidError = '';
+    androidScrub = undefined;
+    displayAndroid(null);
+  }
+  receiverChoices = devices;
+  androidSelect.replaceChildren(new Option('Vyber přijímač', ''),
+    ...devices.filter(d => d.kind !== 'tv').map(d => new Option(d.name, d.id)));
+  androidSelect.value = devices.some(d => d.id === prior && d.kind !== 'tv') ? prior : '';
+  renderDevices(state);
+  $('discoveryStatus').textContent = devices.length ? `Nalezeno zařízení TubeHaus: ${devices.length}` : 'Žádný další přijímač pod tímto účtem.';
+}
+
+function maybeScanAndroid() {
+  if (state?.active && $('connectBox').open && !document.hidden && performance.now() >= nextAndroidScan)
+    scanAndroid();
+}
+
 async function scanAndroid() {
-  if (!state?.active || androidBusy) return;
-  ++androidRevision;
-  const owner = androidBusyOwner = {};
-  androidBusy = true;
-  androidError = '';
-  androidScrub = undefined;
+  if (!state?.active || androidBusy || androidScanOwner) return;
+  const owner = androidScanOwner = {};
+  nextAndroidScan = performance.now() + androidScanInterval;
   $('discoveryStatus').textContent = 'Hledám zařízení TubeHaus…';
   showAndroid();
   try {
     const devices = await rpc('androidDevices');
-    if (androidBusyOwner !== owner) return;
-    const prior = androidSelect.value;
-    receiverChoices = devices;
-    androidSelect.replaceChildren(new Option('Vyber přijímač', ''),
-      ...devices.filter(d => d.kind !== 'tv').map(d => new Option(d.name, d.id)));
-    androidSelect.value = devices.some(d => d.id === prior && d.kind !== 'tv') ? prior : '';
-    renderDevices(state);
-    androidScanned = true;
-    $('discoveryStatus').textContent = devices.length ? `Nalezeno zařízení TubeHaus: ${devices.length}` : 'Žádný další přijímač pod tímto účtem.';
+    if (androidScanOwner !== owner) return;
+    if (androidBusy) owner.devices = devices;
+    else applyAndroidDevices(devices);
   } catch (e) {
-    if (androidBusyOwner === owner) $('discoveryStatus').textContent = e.message;
+    if (androidScanOwner === owner) $('discoveryStatus').textContent = e.message;
   } finally {
-    if (androidBusyOwner === owner) {
-      androidBusy = false;
-      androidBusyOwner = null;
+    if (androidScanOwner === owner && !owner.devices) {
+      androidScanOwner = null;
       showAndroid();
-      refreshAndroid();
     }
   }
 }
@@ -1081,6 +1095,11 @@ async function androidCommand(action, command, payload = {}) {
     if (androidBusyOwner === owner) {
       androidBusy = false;
       androidBusyOwner = null;
+      if (androidScanOwner?.devices) {
+        const devices = androidScanOwner.devices;
+        androidScanOwner = null;
+        applyAndroidDevices(devices);
+      }
       showAndroid();
     }
   }
@@ -1088,12 +1107,11 @@ async function androidCommand(action, command, payload = {}) {
 
 if (androidBox) {
   androidBox.addEventListener('toggle', () => {
-    if (androidBox.open && !androidScanned && !document.hidden) scanAndroid();
-    else if (androidBox.open) refreshAndroid();
+    if (androidBox.open) { maybeScanAndroid(); refreshAndroid(); }
   });
   $('androidScan').onclick = scanAndroid;
   $('connectBox').addEventListener('toggle', () => {
-    if ($('connectBox').open && !androidScanned && !document.hidden) scanAndroid();
+    if ($('connectBox').open) maybeScanAndroid();
   });
   androidSelect.onchange = () => {
     androidRevision++;

@@ -1,3 +1,9 @@
+ZMRD|HAUS – Music Connect 0.4.76
+
+Otevřený CONNECT obnovuje zařízení TubeHaus každou minutu. Ovládání můžeš
+použít i během hledání; změna seznamu při probíhajícím povelu počká na jeho
+dokončení. Při výpadku zůstane poslední seznam a hledání se později opakuje.
+
 ZMRD|HAUS – Music Connect 0.4.75
 
 Když během vyhledávání přepneš zařízení, CONNECT zachová výběr a zobrazí

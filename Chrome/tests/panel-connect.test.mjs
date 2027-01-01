@@ -10,8 +10,9 @@ const common = await import(asModule(await readFile(new URL('common.js', root), 
 const picker = await import(asModule(await readFile(new URL('connect-devices.js', root), 'utf8')));
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-function panel({scan} = {}) {
-  const nodes = new Map(), calls = [];
+function panel({scan, transfer, status} = {}) {
+  const nodes = new Map(), calls = [], intervals = [];
+  let now = 0;
   class Element {
     constructor(id = '') { this.id=id; this.children=[]; this.dataset={}; this.style={}; this.classList={toggle(){},contains(){return false;},add(){},remove(){}};
       this.open = id === 'connectBox'; this.hidden=false; this.disabled=false; this.textContent=''; this._value='';
@@ -21,7 +22,8 @@ function panel({scan} = {}) {
     replaceChildren(...items) { this.children=items; this._value=items[0]?.value || ''; }
     append(...items) { this.children.push(...items); }
     appendChild(item) { this.append(item); return item; }
-    addEventListener(type, fn) { this.listeners[type]=fn; }
+    addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+    dispatch(type) { for (const fn of this.listeners[type] || []) fn(); }
     removeAttribute() {} setAttribute() {} querySelector() { return new Element(); }
     focus() {} blur() {} after() {} remove() {}
   }
@@ -38,21 +40,23 @@ function panel({scan} = {}) {
     async sendMessage(msg) { calls.push(msg); let value;
       if (msg.action==='overview') value=view;
       else if (msg.action==='androidDevices') value=scan ? await scan() : found;
-      else if (msg.action==='androidStatus') value=null;
-      else if (msg.action==='androidTransfer') value={id:'abcdefghij1',index:0,size:1,position:0,duration:100,playing:true,ended:false};
+      else if (msg.action==='androidStatus') value=status ? await status(msg) : null;
+      else if (msg.action==='androidTransfer') value=transfer ? await transfer(msg) : {id:'abcdefghij1',index:0,size:1,position:0,duration:100,playing:true,ended:false};
       else if (msg.action==='tvCommand') value={};
       else if (msg.action==='kodiConnect') value={...view,target:msg.id};
       else if (msg.action==='kodiRemove') value=view;
       else throw Error('Unexpected: '+msg.action);
       return {ok:true,value}; }}, permissions:{request:async()=>true},
     storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener(){}}}};
-  const context = {document,chrome,Option,URL,console,confirm:()=>true,setInterval:()=>1,
+  const context = {document,chrome,Option,URL,console,confirm:()=>true,
+    performance:{now:()=>now},setInterval:fn=>{intervals.push(fn);return intervals.length;},
     setTimeout:()=>1,clearTimeout(){},globalThis:null,...common,...picker,
     deviceURL:x=>x,receiverPort:'receiver'};
   context.globalThis=context;
   context.addEventListener=()=>{};
   vm.runInNewContext(source + '\nglobalThis.__render = render;',context,{filename:'panel.js'});
-  return {nodes,calls,view,found,redraw:(v=view)=>context.__render(v),node:id=>document.getElementById(id)};
+  return {nodes,calls,view,found,document,advance:ms=>{now+=ms;for(const fn of intervals) fn();},
+    redraw:(v=view)=>context.__render(v),node:id=>document.getElementById(id)};
 }
 
 test('Connect picker routes TubeHaus, Samsung and manual Kodi to their correct actions', async () => {
@@ -155,4 +159,116 @@ test('a delayed discovery result from the previous account is discarded', async 
   assert.ok(values.includes('cast:new-device'));
   assert.ok(!values.includes('cast:old-device'));
   assert.equal(p.node('androidScan').disabled,false);
+});
+
+test('visible Connect refreshes devices at a bounded interval and stops while hidden', async () => {
+  let scans=0;
+  const p=panel({scan:async()=>++scans === 1 ? [] : [{id:'new-phone',name:'PHONE'}]});
+  for (let i=0;i<8;i++) await tick();
+  assert.equal(scans,1);
+  p.advance(59000);
+  for (let i=0;i<4;i++) await tick();
+  assert.equal(scans,1);
+  p.advance(1000);
+  for (let i=0;i<4;i++) await tick();
+  assert.equal(scans,2);
+  assert.ok(p.node('devices').children.some(x=>x.value==='cast:new-phone'));
+  p.document.hidden=true;
+  p.advance(60000);
+  for (let i=0;i<4;i++) await tick();
+  assert.equal(scans,2);
+  p.document.hidden=false;
+  p.node('connectBox').open=false;
+  p.advance(2000);
+  for (let i=0;i<4;i++) await tick();
+  assert.equal(scans,2);
+  p.node('connectBox').open=true;
+  p.node('connectBox').dispatch('toggle');
+  for (let i=0;i<4;i++) await tick();
+  assert.equal(scans,3);
+});
+
+test('a refresh does not block transfer and defers device removal until the command finishes', async () => {
+  let scans=0, resolveScan, resolveTransfer;
+  const p=panel({scan:()=>++scans === 1 ? Promise.resolve([{id:'tube-server',name:'SERVER'}]) :
+    new Promise(resolve=>{resolveScan=resolve;}),
+    transfer:()=>new Promise(resolve=>{resolveTransfer=resolve;})});
+  for (let i=0;i<8;i++) await tick();
+  const select=p.node('devices');
+  select.value='cast:tube-server'; select.onchange();
+  p.advance(60000);
+  await tick();
+  assert.equal(p.node('transfer').disabled,false);
+  const transferring=p.node('transfer').onclick();
+  await tick();
+  assert.ok(p.calls.some(x=>x.action==='androidTransfer' && x.id==='tube-server'));
+  resolveScan([{id:'new-phone',name:'PHONE'}]);
+  for (let i=0;i<4;i++) await tick();
+  assert.equal(select.value,'cast:tube-server');
+  resolveTransfer({id:'abcdefghij1',index:0,size:1,position:0,duration:100,playing:true,ended:false});
+  await transferring;
+  for (let i=0;i<4;i++) await tick();
+  assert.ok(select.children.some(x=>x.value==='cast:new-phone'));
+  assert.ok(!select.children.some(x=>x.value==='cast:tube-server'));
+  assert.equal(p.node('androidScan').disabled,false);
+});
+
+test('failed automatic discovery retries at a bounded interval and keeps existing devices', async () => {
+  let scans=0;
+  const p=panel({scan:async()=>{
+    if (++scans === 2) throw Error('TubeHaus nedostupný');
+    return [{id:'tube-server',name:'SERVER'}];
+  }});
+  for (let i=0;i<8;i++) await tick();
+  p.advance(60000);
+  for (let i=0;i<4;i++) await tick();
+  assert.equal(p.node('discoveryStatus').textContent,'TubeHaus nedostupný');
+  assert.ok(p.node('devices').children.some(x=>x.value==='cast:tube-server'));
+  p.advance(59000);
+  for (let i=0;i<4;i++) await tick();
+  assert.equal(scans,2);
+  p.advance(1000);
+  for (let i=0;i<4;i++) await tick();
+  assert.equal(scans,3);
+});
+
+test('a deferred scan and command cannot restore devices from the previous account', async () => {
+  const pending=[];
+  let scans=0, resolveTransfer;
+  const p=panel({scan:()=>++scans === 1 ? Promise.resolve([{id:'tube-server',name:'SERVER'}]) :
+    new Promise(resolve=>pending.push(resolve)),
+    transfer:()=>new Promise(resolve=>{resolveTransfer=resolve;})});
+  for (let i=0;i<8;i++) await tick();
+  p.node('devices').value='cast:tube-server'; p.node('devices').onchange();
+  p.advance(60000);
+  await tick();
+  const transferring=p.node('transfer').onclick();
+  await tick();
+  pending[0]([{id:'old-device',name:'OLD'}]);
+  await tick();
+  p.redraw({...p.view, active:'other', accounts:[{user:'other'}]});
+  for (let i=0;i<3;i++) await tick();
+  pending[1]([{id:'new-device',name:'NEW'}]);
+  resolveTransfer({id:'abcdefghij1',index:0,size:1,position:0,duration:100,playing:true,ended:false});
+  await transferring;
+  for (let i=0;i<4;i++) await tick();
+  const values=p.node('devices').children.map(x=>x.value);
+  assert.ok(values.includes('cast:new-device'));
+  assert.ok(!values.includes('cast:old-device'));
+  assert.equal(p.node('androidScan').disabled,false);
+});
+
+test('a removed device cannot repopulate its status after a late response', async () => {
+  let resolveStatus, scans=0;
+  const p=panel({scan:async()=>++scans === 1 ? [{id:'tube-server',name:'SERVER'}] : [],
+    status:()=>new Promise(resolve=>{resolveStatus=resolve;})});
+  for (let i=0;i<8;i++) await tick();
+  p.node('devices').value='cast:tube-server'; p.node('devices').onchange();
+  await tick();
+  p.advance(60000);
+  for (let i=0;i<4;i++) await tick();
+  resolveStatus({id:'abcdefghij1',title:'OLD',index:0,size:1,position:0,duration:100,playing:true,ended:false});
+  for (let i=0;i<4;i++) await tick();
+  assert.ok(!p.node('androidStatus').textContent.includes('OLD'));
+  assert.equal(p.node('androidBox').hidden,true);
 });
