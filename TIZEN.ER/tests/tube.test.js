@@ -644,6 +644,36 @@ test('repeated OK sends one request per pending TubeHaus item and permits retry 
     assert.equal(tv.requests.at(-1).body.params.item.file, second.body.params.item.file);
 });
 
+test('TubeHaus loading status follows the selected item and clears after failure', () => {
+    const tv = screen();
+    tv.respond({result: {files: [
+        {label: 'One', filetype: 'file', file: 'tizen://tube/music/likes/play/abcdefghi01'},
+        {label: 'Two', filetype: 'file', file: 'tizen://tube/music/likes/play/abcdefghi02'},
+    ]}});
+    const status = () => tv.nodes.get('status').textContent;
+    assert.equal(status(), 'Seznamy TubeHaus');
+    tv.press(13);
+    const pending = tv.requests.at(-1);
+    const ticket = pending.body.params.tizenOpenTicket;
+    assert.equal(status(), 'Načítám přehrávání…');
+    tv.press(40);
+    assert.equal(status(), 'Seznamy TubeHaus');
+    tv.press(38);
+    assert.equal(status(), 'Načítám přehrávání…');
+    tv.press(40);
+    tv.respond({error: {code: -32100}}, pending);
+    tv.press(38);
+    assert.equal(status(), 'Seznamy TubeHaus');
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', position: 0, items, openTicket: ticket});
+    assert.equal(tv.remote.getState().playing, false);
+    tv.press(13);
+    assert.notEqual(tv.requests.at(-1), pending);
+    tv.respond({error: {code: -32100}}, tv.requests.at(-1));
+    assert.equal(status(), 'Položku nelze otevřít.');
+    tv.press(40);
+    assert.equal(status(), 'Seznamy TubeHaus');
+});
+
 test('latest local selection wins over delayed server commands and Stop cancels pending selection', () => {
     const tv = screen();
     tv.respond({result: {files: [

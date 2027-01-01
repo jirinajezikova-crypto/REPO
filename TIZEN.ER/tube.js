@@ -19,7 +19,7 @@
     var folders = [], rows = [], pointer = 0, directory = root + kind, generation = 0, rpcId = 0;
     var listRequest = null, rowsAt = null, slots = [], paintedRows = null, paintedStart = -1, paintedPointer = -1;
     var openingItems = Object.create(null);
-    var openTicket = '', openCounter = 0;
+    var openTicket = '', openFile = '', openCounter = 0;
     var PAGE_ROWS = 7, RETURN_CACHE_MS = 30000;
     var queue = [], position = -1, playing = false, ready = false, paused = false, wantPause = false;
     var queueRepeat = 'off', shuffleOrder = null, queueGeneration = 0;
@@ -70,6 +70,7 @@
         el('music').className = kind === 'music' ? 'active' : '';
         el('video').className = kind === 'video' ? 'active' : '';
         var start = Math.floor(pointer / PAGE_ROWS) * PAGE_ROWS;
+        var selectionChanged = paintedRows !== rows || paintedPointer !== pointer;
         if (!slots.length) {
             for (var i = 0; i < PAGE_ROWS; i++) {
                 var line = d.createElement('div');
@@ -114,6 +115,8 @@
         paintedRows = rows;
         paintedStart = start;
         paintedPointer = pointer;
+        if (selectionChanged) put('status', openTicket && rows[pointer] && rows[pointer].file === openFile ?
+            'Načítám přehrávání…' : browserStatus);
         put('listPosition', rows.length ? String(pointer + 1) + ' / ' + String(rows.length) : '');
     }
 
@@ -191,12 +194,16 @@
             if (typeof file !== 'string' || !file || (openingItems[file] && openingItems[file] === openTicket)) return;
             var ticket = tubeBootAt + '-' + (++openCounter);
             openTicket = ticket;
+            openFile = file;
             openingItems[file] = ticket;
             put('status', 'Načítám přehrávání…');
             rpc('Player.Open', {item: {file: file}, tizenOpenTicket: ticket}, function (ok) {
                 if (openingItems[file] === ticket) delete openingItems[file];
-                if (!ok && openTicket === ticket && token === generation && !playing && rows[pointer] && rows[pointer].file === file)
-                    put('status', 'Položku nelze otevřít.');
+                if (!ok && openTicket === ticket) {
+                    openTicket = openFile = '';
+                    if (token === generation && !playing && rows[pointer] && rows[pointer].file === file)
+                        put('status', 'Položku nelze otevřít.');
+                }
             });
         }
     }
@@ -219,6 +226,7 @@
 
     function cancelLocalOpen() {
         openTicket = '';
+        openFile = '';
         openingItems = Object.create(null);
     }
 
