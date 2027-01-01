@@ -712,7 +712,7 @@
         reveal();
     }
 
-    function playCommand(cmd, fromCast, keepPaused) {
+    function playCommand(cmd, fromCast, keepPaused, stopImmediately) {
         if (!Array.isArray(cmd.items) || cmd.items.length > 500 || !cmd.items[cmd.position] ||
             !cmd.items.every(function (row) { return row && idPattern.test(row.id); }) ||
             (cmd.kind !== 'music' && cmd.kind !== 'video')) return;
@@ -740,6 +740,10 @@
         queueStart = queueId && typeof cmd.queueStart === 'number' ? cmd.queueStart : 0;
         queueSize = queueId && typeof cmd.queueSize === 'number' ? cmd.queueSize : queue.length;
         castPlaying = fromCast === true;
+        if (stopImmediately) {
+            stop('');
+            return true;
+        }
         begin(cmd.position, castPlaying ? cmd.start : 0, castPlaying ? cmd.paused : !!keepPaused);
         return true;
     }
@@ -818,7 +822,12 @@
         for (i = events.length - 1; i >= 0; i--) {
             selection = castSelection(events[i] && events[i].cmd);
             if (selection) {
-                playCommand(selection, true);
+                // No controls can resume this selection after Stop, so avoid opening a stream that would be cancelled.
+                var stopped = events.slice(i + 1).some(function (event) {
+                    return event && event.cmd && event.cmd.type === 'stop';
+                });
+                playCommand(selection, true, false, stopped);
+                if (stopped) return;
                 break;
             }
         }

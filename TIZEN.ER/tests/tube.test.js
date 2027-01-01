@@ -849,6 +849,81 @@ test('one Android receiver reply resolves only the newest valid selection and ke
     assert.equal(tv.remote.getState().mediaType, 'video');
 });
 
+test('Android selection stopped in the same batch does not request its stream', () => {
+    for (const selection of [{type: 'play', id: items[0].id},
+                             {type: 'music', queue: items.map(item => item.id), index: 0}]) {
+        const tv = screen();
+        tv.flush(80);
+        tv.respond({seq: 1, cmds: [
+            {cmd: selection}, {cmd: {type: 'seek', to: 30}},
+            {cmd: {type: 'stop'}}, {cmd: {type: 'pause'}},
+        ]});
+        assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 0);
+        assert.equal(tv.played.length, 0);
+        assert.equal(tv.remote.getState().playing, false);
+        assert.deepEqual(tv.requests.findLast(r => r.x.url.endsWith('/cast/state')).body, {});
+    }
+});
+
+test('Android immediate Stop cancels an earlier stream that is still loading', () => {
+    const tv = screen();
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 0});
+    const previous = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+    const delayed = previous.x.onload;
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[1].id}}, {cmd: {type: 'stop'}}]},
+        tv.requests.findLast(r => r.x.url.includes('/cast/wait?')));
+    assert.equal(previous.x.aborted, true);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 1);
+    previous.x.status = 200;
+    previous.x.responseText = JSON.stringify({adaptiveFormats: [audio]});
+    delayed();
+    assert.equal(tv.remote.getState().playing, false);
+    assert.equal(tv.played.length, 0);
+});
+
+test('Android selection immediately stopped also stops a playing Yatse track', () => {
+    const tv = screen();
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 0});
+    tv.respond({adaptiveFormats: [audio]});
+    assert.equal(tv.remote.getState().playing, true);
+    tv.flush(80);
+    const poll = tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[1].id}}, {cmd: {type: 'stop'}}]}, poll);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 1);
+    assert.equal(tv.remote.getState().playing, false);
+    assert.equal(tv.nodes.get('browser').style.display, 'block');
+    assert.deepEqual(tv.requests.findLast(r => r.x.url.endsWith('/cast/state')).body, {});
+});
+
+test('Android immediate Stop supersedes an older pending cast report', () => {
+    const tv = readyAndroidVideo();
+    tv.press(39);
+    const pending = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    tv.flush(80);
+    const poll = tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+    tv.respond({seq: 2, cmds: [{cmd: {type: 'play', id: items[1].id}}, {cmd: {type: 'stop'}}]}, poll);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 1);
+    assert.equal(tv.remote.getState().playing, false);
+    tv.respond({}, pending);
+    assert.deepEqual(tv.requests.findLast(r => r.x.url.endsWith('/cast/state')).body, {});
+});
+
+test('Android selection after Stop still starts the latest video', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [
+        {cmd: {type: 'play', id: items[0].id}},
+        {cmd: {type: 'stop'}},
+        {cmd: {type: 'play', id: items[1].id}},
+    ]});
+    const media = tv.requests.filter(r => r.x.url.includes('/api/v1/videos/'));
+    assert.equal(media.length, 1);
+    assert.match(media[0].x.url, /videos\/abcdefghi02\?/);
+    tv.respond({formatStreams: [progressive]}, media[0]);
+    assert.equal(tv.remote.getState().playing, true);
+});
+
 test('stopping a video from Android restores the open music folder and selection without reloading', () => {
     const tv = screen();
     tv.respond({result: {files: [
