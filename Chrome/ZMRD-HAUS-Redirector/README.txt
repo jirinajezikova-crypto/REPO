@@ -91,3 +91,7 @@ zůstávají dostupná i při vypnuté automatice.
 1.5.1: Chrome předem ověřuje pravidla pro krátké odkazy a odkazy na
 živé či vložené video. Pravidlo, které prohlížeč neumí zkompilovat, se
 nenainstaluje. Takový odkaz zůstane zpracovatelný po navigaci.
+
+1.5.2: Pokud Chrome zpřístupní přesnou cílovou adresu už při zahájení
+navigace, automatické odeslání převezme odkaz před zobrazením YouTube.
+Pokud adresa ještě není dostupná, použije se odeslání po načtení.

@@ -13,7 +13,7 @@ function workerFixture({regexSupported = () => true} = {}) {
     const captured = {};
     const requests = [];
     const deliveries = [];
-    let tabUrl = domain + page;
+    let tabUrl = domain + page, pendingUrl;
     let allowed = true;
     let healthResult;
     let rpcGate;
@@ -69,12 +69,13 @@ function workerFixture({regexSupported = () => true} = {}) {
             runtime: {getURL: file => extension+file, ...Object.fromEntries(['onInstalled', 'onStartup', 'onMessage'].map(k => [k, {addListener(fn) { captured[k] = fn; }}]))},
             tabs: {
                 onRemoved: {addListener() {}},
-                get: async () => ({url: tabUrl, active: true}),
+                get: async () => ({url: tabUrl, pendingUrl, active: true}),
                 create: async data => { captured.newTab = data.url; },
-                update: async (tabId, data) => { tabUrl = data.url; Object.assign(captured, {tabId, ...data}); }
+                update: async (tabId, data) => { tabUrl = data.url; pendingUrl = undefined; Object.assign(captured, {tabId, ...data}); }
             },
             webNavigation: {
                 onCommitted: {addListener(fn) { captured.committed = fn; }},
+                onBeforeNavigate: {addListener(fn) { captured.before = fn; }},
                 onHistoryStateUpdated: {addListener() {}},
                 onErrorOccurred: {addListener(fn) { captured.errorListener = fn; }}
             }
@@ -90,7 +91,12 @@ function workerFixture({regexSupported = () => true} = {}) {
         setRpcResult: value => { rpcResult = value; },
         holdRpc: value => { rpcGate = value; },
         setHealth: value => { healthResult = value; },
+        beforeNavigate: (url, reportedPending) => {
+            pendingUrl = reportedPending;
+            captured.before({url,tabId:5,frameId:0});
+        },
         navigate: (url, frameId = 0) => {
+            pendingUrl = undefined;
             tabUrl = url;
             captured.committed({url, tabId:5, frameId});
         },
@@ -549,4 +555,32 @@ test('a regex Chrome rejects for size is skipped and the short link still redire
     await flushWorker();
     assert.equal(tv.captured.url,'https://yt.south-fork.uk/watch?t=30s&list=PLsample&index=2&v=abcdefghijk');
     assert.equal(new Set(tv.rules().map(rule=>rule.id)).size,tv.rules().length);
+});
+
+
+test('Kodi can be selected before a page commits and still sends exactly once', async () => {
+    const url='https://youtu.be/abcdefghijk?start=21';
+    for (const canIntercept of [true,false]) {
+        const tv=workerFixture();
+        await tv.message({type:'deviceSettings',mode:'kodi',endpoint:'http://kodi.invalid:8080'},
+            {url:tv.extension+'popup.html'});
+        tv.beforeNavigate(url,canIntercept?url:'https://example.invalid/');
+        await flushWorker();
+        if (canIntercept) assert.match(tv.captured.url,/device-send\.html#/);
+        else {
+            assert.equal(tv.captured.url,undefined,'ignore a stale or unavailable pending URL');
+            tv.navigate(url);
+            await flushWorker();
+        }
+        const landing=new URL(tv.captured.url);
+        tv.captured.committed({frameId:0,tabId:5,url});
+        await flushWorker();
+        assert.equal(tv.captured.url,landing.href);
+        const sender={url:landing.href,tab:{id:5}};
+        const request={type:'deviceDispatch',ticket:landing.hash.slice(1)};
+        assert.match((await tv.message(request,sender)).message,/přijat/);
+        await tv.message(request,sender);
+        assert.equal(tv.deliveries.length,1);
+        assert.equal(tv.deliveries[0].payload.params.item.file,'https://yt.south-fork.uk/watch?start=21&v=abcdefghijk');
+    }
 });

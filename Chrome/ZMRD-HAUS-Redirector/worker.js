@@ -260,15 +260,17 @@ async function sendDeviceNow(message,sender){
  return {message:result};
 }
 
-function handleNavigation(d){
+function handleNavigation(d, early){
  if(d.frameId!==0)return;
  const url=new URL(d.url);
  if((!hosts.includes(url.hostname)&&!destinations.includes(url.origin))||url.searchParams.has('yt'))return;
  (async()=>{
   const state=await readState();
-  if(!state.enabled||(await D.getSessionRules()).some(r=>r.id===100000+d.tabId))return;
+  if(!state.enabled||(early&&state.device.mode==='browser')||
+    (await D.getSessionRules()).some(r=>r.id===100000+d.tabId))return;
   const tab=await chrome.tabs.get(d.tabId);
-  if(tab.url!==d.url||tab.pendingUrl&&tab.pendingUrl!==d.url)return;
+  // Early navigation can be replaced only if Chrome still reports this exact pending URL.
+  if(early?tab.pendingUrl!==d.url:tab.url!==d.url||tab.pendingUrl&&tab.pendingUrl!==d.url)return;
   if(state.device.mode!=='browser'){
    const file=deviceMedia(d.url,state.device.mode);
    if(file){
@@ -281,6 +283,7 @@ function handleNavigation(d){
     catch(error){if(pendingDevice.get(d.tabId)?.ticket===ticket)pendingDevice.delete(d.tabId);throw error;}
     return;
    }
+   if(early)return;
    // Browsing/search links continue to use the normal website redirect.
    if(!state.fallback||state.online){
     const target=convert(d.url,false,0,state.destination);
@@ -296,6 +299,7 @@ function handleNavigation(d){
 chrome.tabs.onRemoved.addListener(id=>pendingDevice.delete(id));
 chrome.webNavigation.onHistoryStateUpdated.addListener(handleNavigation);
 chrome.webNavigation.onCommitted.addListener(handleNavigation);
+chrome.webNavigation.onBeforeNavigate.addListener(d=>handleNavigation(d,true));
 
 // Retry once against the newly selected healthy destination.
 const recentRetries=new Map();
