@@ -707,6 +707,12 @@ trakt_session_revision = 0
 trakt_session_epoch = 0
 trakt_session_order = {}
 trakt_trans_mem = None
+trakt_trans_init_lock = threading.Lock()
+trakt_trans_inflight = {}
+trakt_trans_retry_after = {}
+trakt_trans_outage_until = 0.0
+trakt_trans_clock = time.monotonic
+trakt_trans_slots = threading.BoundedSemaphore(4)
 trakt_img_mem = None
 trakt_list_mem = {}
 trakt_list_inflight = {}
@@ -769,7 +775,9 @@ def sync_trakt_session(sess, sync_id, sequence):
 def get_trakt_trans_cache():
     global trakt_trans_mem
     if trakt_trans_mem is None:
-        trakt_trans_mem = read_json_file("trakt_trans.json", {})
+        with trakt_trans_init_lock:
+            if trakt_trans_mem is None:
+                trakt_trans_mem = read_json_file("trakt_trans.json", {})
     return trakt_trans_mem
 
 
@@ -933,31 +941,100 @@ def extract_img_url(media, key):
     return raw if raw.startswith(("http://", "https://")) else ("https://" + raw.lstrip("/"))
 
 
+def usable_cs_translation(value):
+    return (isinstance(value, dict) and
+            any(isinstance(value.get(field), str) and value[field].strip() for field in ('title', 'overview')))
+
+
+def cs_translation_due(key):
+    with trakt_lock:
+        if usable_cs_translation(get_trakt_trans_cache().get(key)):
+            return False
+        if key in trakt_trans_inflight:
+            return True
+        now = trakt_trans_clock()
+        return now >= trakt_trans_outage_until and now >= trakt_trans_retry_after.get(key, 0)
+
+
+def defer_cs_translation(key, until):
+    # Called with trakt_lock held; bound negative and transient retry state.
+    trakt_trans_retry_after.pop(key, None)
+    trakt_trans_retry_after[key] = until
+    if len(trakt_trans_retry_after) > 512:
+        del trakt_trans_retry_after[next(iter(trakt_trans_retry_after))]
+
+
 def lookup_cs_translation(mtype, ids):
+    global trakt_trans_outage_until
     tid = ids.get("trakt") or ids.get("slug")
     if not tid:
         return None
     key = f"/trakt/{mtype}/{tid}"
     with trakt_lock:
         cache = get_trakt_trans_cache()
-        if key in cache:
-            return cache[key]
+        cached = cache.get(key)
+        if usable_cs_translation(cached):
+            return cached
+        pending = trakt_trans_inflight.get(key)
+        leader = pending is None
+        if leader:
+            now = trakt_trans_clock()
+            if now < trakt_trans_outage_until or now < trakt_trans_retry_after.get(key, 0):
+                return {}
+            if not trakt_trans_slots.acquire(blocking=False):
+                defer_cs_translation(key, now + 5)
+                return {}
+            pending = trakt_trans_inflight[key] = Future()
+    if not leader:
+        try:
+            return pending.result(timeout=9)
+        except TimeoutError:
+            return {}
     ep = f"/{'shows' if mtype == 'show' else 'movies'}/{urllib.parse.quote(str(ids.get('slug') or tid))}/translations/cs"
-    st, data = trakt_api_json(ep, auth=False, timeout=8)
     res = {}
-    if st == 200 and isinstance(data, list) and data:
-        t = data[0]
-        res = {
-            "title": (t.get("title") or "").strip(),
-            "overview": shorten(t.get("overview") or "", 200),
-        }
-    with trakt_lock:
-        cache = get_trakt_trans_cache()
-        cache[key] = res
-        if len(cache) > 500:
-            for k in list(cache.keys())[:150]:
-                del cache[k]
-        write_json_file("trakt_trans.json", cache)
+    try:
+        try:
+            st, data = trakt_api_json(ep, auth=False, timeout=8)
+        except Exception:
+            st, data = 0, None
+        valid = st == 200 and isinstance(data, list)
+        if valid and data:
+            t = data[0]
+            valid = (isinstance(t, dict) and
+                     all(t.get(field) is None or isinstance(t.get(field), str) for field in ('title', 'overview')))
+            if valid:
+                res = {'title': (t.get('title') or '').strip(), 'overview': shorten(t.get('overview') or '', 200)}
+        with trakt_lock:
+            cache = get_trakt_trans_cache()
+            cached = cache.get(key)
+            now = trakt_trans_clock()
+            if usable_cs_translation(cached):
+                res = cached
+            elif valid and usable_cs_translation(res):
+                cache[key] = res
+                trakt_trans_retry_after.pop(key, None)
+                if len(cache) > 500:
+                    for k in list(cache.keys())[:150]:
+                        del cache[k]
+                write_json_file('trakt_trans.json', cache)
+            elif valid:
+                res = {}
+                defer_cs_translation(key, now + 3600)
+            else:
+                res = {}
+                defer_cs_translation(key, now + 30)
+                if st == 0 or st == 429 or (isinstance(st, int) and st >= 500):
+                    trakt_trans_outage_until = max(trakt_trans_outage_until, now + 30)
+    except Exception:
+        res = {}
+        with trakt_lock:
+            defer_cs_translation(key, trakt_trans_clock() + 30)
+    finally:
+        with trakt_lock:
+            if trakt_trans_inflight.get(key) is pending:
+                del trakt_trans_inflight[key]
+        trakt_trans_slots.release()
+        pending.set_result(res)
     return res
 
 
@@ -1044,11 +1121,11 @@ def enrich_cs_titles(items, max_fetch=10):
     cache = get_trakt_trans_cache()
     fetched = 0
     for it in items:
-        if it["u"] not in cache and fetched < max_fetch:
+        if not usable_cs_translation(cache.get(it["u"])) and fetched < max_fetch and cs_translation_due(it["u"]):
             tr = lookup_cs_translation(it["traktType"], it["traktIds"])
             fetched += 1
         else:
-            tr = cache.get(it["u"])
+            tr = cache.get(it["u"]) if usable_cs_translation(cache.get(it["u"])) else None
         if tr:
             if tr.get("title"):
                 it["csTitle"] = tr["title"]

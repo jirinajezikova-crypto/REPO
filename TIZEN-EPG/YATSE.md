@@ -16,7 +16,19 @@
 
 <!-- coderabbit-ai-generated-section:v1:3f3b565706a17581b76bd4205a6b546fba3d0c6c620bb5d796af3445b9b3d55f -->
 
-- Data o řadách a dílech dodává Trakt. U titulů ČSFD je potřeba najít odpovídající záznam v Traktu. Pokud jej server nenajde, seznam dílů může zůstat prázdný. Již známé díly se ukládají do serverové složky `DATA`. Při neúplné odpovědi Traktu server přednostně použije uložený seznam a později se pokusí o aktualizaci znovu; bez uložených dat zobrazí použitelné díly.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:102c1b4e8ad969199a0de429b95926c7e0f2db6f4c59efef365c879d67dd7cb9 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:53745d749163c2c3e115f9959e1d6e1c56d5922db569eba3b48609e21429ca9a -->
+
+- Data o řadách a dílech dodává Trakt. U titulů ČSFD je potřeba najít odpovídající záznam v Traktu. Pokud jej server nenajde, seznam dílů může zůstat prázdný. Již známé díly se ukládají do serverové složky `DATA`. Při neúplné odpovědi Traktu server přednostně použije uložený seznam a později se pokusí o aktualizaci znovu; bez uložených dat zobrazí použitelné díly. Při dalším načtení server znovu zkusí české překlady, které nedostal kvůli dočasné chybě; prázdné překlady také po čase znovu ověří.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 <!-- coderabbit-ai-generated:v1 -->
