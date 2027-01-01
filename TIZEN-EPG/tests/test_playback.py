@@ -35,6 +35,26 @@ class PlaybackTest(unittest.TestCase):
             following = bridge.handle_jsonrpc_one(requests[0])
             self.assertEqual(following["result"]["item"]["title"], "Second")
 
+    def test_iptv_read_batch_keeps_programme_when_guide_is_refreshed_mid_poll(self):
+        state = dict(bridge.tv_state, page="iptv", playing=True, item=None, channelKey="news")
+        channel = {"num": 1, "name": "News", "key": "news", "epg": "news", "logo": ""}
+        before = {"news": [[100, 160, "First"]]}
+        refreshed = {"news": [[125, 200, "Corrected"]]}
+        requests = [
+            {"id": 1, "method": "Player.GetItem", "params": {"playerid": 1}},
+            {"id": 2, "method": "Player.GetProperties", "params": {"properties": ["time", "totaltime"]}},
+        ]
+        with (patch.object(bridge, "tv_state_snapshot", return_value=state),
+              patch.object(bridge, "load_lan_channels", return_value=[channel]),
+              patch.object(bridge, "load_lan_epg", side_effect=[before, refreshed]),
+              patch.object(bridge.time, "time", return_value=150)):
+            item, timing = bridge.handle_jsonrpc_batch(requests)
+            self.assertEqual(item["result"]["item"]["title"], "First")
+            self.assertEqual(timing["result"]["time"], bridge.kodi_time_obj(50))
+            self.assertEqual(timing["result"]["totaltime"], bridge.kodi_time_obj(60))
+            following = bridge.handle_jsonrpc_one(requests[0])
+            self.assertEqual(following["result"]["item"]["title"], "Corrected")
+
     def test_recorder_observes_tv_expiry_and_recovery_over_epg_http(self):
         now = bridge.time.monotonic()
         with (patch.object(bridge, "time", wraps=bridge.time) as clock,

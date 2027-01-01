@@ -3532,8 +3532,21 @@ def handle_jsonrpc_batch(requests):
     # Leave mixed batches on the usual dispatch path so controls see live state.
     if requests and all(isinstance(req, dict) and req.get("method") in PLAYBACK_READS for req in requests):
         state = tv_state_snapshot()
-        programme_time = time.time() if state.get("page") == "iptv" and state.get("playing") else None
-        return [_handle_jsonrpc_one(req, None, playback_state=state, programme_time=programme_time) for req in requests]
+        programme_lookup = None
+        if state.get("page") == "iptv" and state.get("playing"):
+            programme_time = time.time()
+            programme = None
+
+            def programme_lookup(channel):
+                nonlocal programme
+                if programme is None:
+                    # This state snapshot has one active channel. Reuse its guide result
+                    # even if the guide file is replaced while the batch is running.
+                    programme = lan_programme_now(channel, programme_time)
+                return programme
+
+        return [_handle_jsonrpc_one(req, None, playback_state=state, programme_lookup=programme_lookup)
+                for req in requests]
     return [handle_jsonrpc_one(req) for req in requests]
 
 
@@ -3629,7 +3642,7 @@ def resolve_external_share(uri):
 
 
 def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_intent=None,
-                        playback_state=None, programme_time=None):
+                        playback_state=None, programme_lookup=None):
     if not isinstance(req, dict):
         return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}
     rid = req.get("id")
@@ -3771,7 +3784,7 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
                 video_cover = art.get("poster") or art.get("thumb", "")
         channel = active_iptv_channel(state) if requested & {"videoplayer.cover", "player.title", "videoplayer.title"} else None
         if channel and requested & {"player.title", "videoplayer.title"}:
-            programme, _ = lan_programme_now(channel, programme_time)
+            programme, _ = (programme_lookup or lan_programme_now)(channel)
             if programme:
                 t = programme[2]
         if "videoplayer.cover" in requested:
@@ -3900,7 +3913,7 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
         if not props or any(prop in props for prop in ("time", "totaltime", "percentage")):
             channel = active_iptv_channel(state)
             if channel:
-                programme, now = lan_programme_now(channel, programme_time)
+                programme, now = (programme_lookup or lan_programme_now)(channel)
                 if programme:
                     t, d = now - programme[0], programme[1] - programme[0]
         pct = (t * 100.0 / d) if d > 0 else 0.0
@@ -3973,7 +3986,7 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
             channel = active_iptv_channel(state)
             if channel:
                 result["id"] = pvr_channel_id(channel)
-                programme, _ = lan_programme_now(channel, programme_time)
+                programme, _ = (programme_lookup or lan_programme_now)(channel)
                 if programme:
                     result.update(title=programme[2], label=programme[2])
             logo = kodi_channel_art(channel) if channel else kodi_iptv_fallback_art(state)
