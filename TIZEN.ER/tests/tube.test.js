@@ -3115,6 +3115,39 @@ test('an older TubeHaus bridge that lacks title lookup remains usable without re
     assert.ok(tv.requests.some(r => r.x.url.includes('/api/v1/videos/abcdefghi02')));
 });
 
+test('Android duplicate songs show known metadata at every occurrence in the Yatse queue', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'music',
+        queue: [items[0].id, items[1].id, items[0].id], index: 0}}]},
+        tv.requests.findLast(r => r.x.url.includes('/cast/wait?')));
+    const stream = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/abcdefghi01?'));
+    tv.respond({title: 'Skutečná skladba', author: 'Interpret', lengthSeconds: 100, adaptiveFormats: [audio]}, stream);
+    const block = tv.remote.getState().tubeQueueBlock.rows;
+    assert.deepEqual(Array.from(block, row => [row[0], row[1], row[2]]), [
+        [items[0].id, 'Skutečná skladba', 'Interpret'], [items[1].id, '', ''],
+        [items[0].id, 'Skutečná skladba', 'Interpret'],
+    ]);
+    assert.equal(tv.remote.getState().position, 0);
+});
+
+test('repeated local entries keep custom names and get metadata only when missing', () => {
+    const tv = screen();
+    const rows = [
+        {id: items[0].id, title: items[0].id, artist: ''},
+        {id: items[0].id, title: 'Vlastní název', artist: 'Vlastní interpret'},
+        {id: items[0].id, title: '', artist: ''},
+    ];
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', items: rows, position: 0});
+    tv.respond({title: 'Název serveru', author: 'Interpret serveru', lengthSeconds: 100, adaptiveFormats: [audio]},
+        tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/abcdefghi01?')));
+    const block = tv.remote.getState().tubeQueueBlock.rows;
+    assert.deepEqual(Array.from(block, row => [row[1], row[2]]), [
+        ['Název serveru', 'Interpret serveru'], ['Vlastní název', 'Vlastní interpret'],
+        ['Název serveru', 'Interpret serveru'],
+    ]);
+});
+
 test('local TubeHaus metadata preserves a named playlist title and artist', () => {
     for (const artist of ['Vlastní interpret', '']) {
         const tv = screen();

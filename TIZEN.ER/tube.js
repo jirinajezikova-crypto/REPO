@@ -1270,6 +1270,23 @@
                     changed = true;
                 }
             }
+            // Repeated queue occurrences keep their position and any explicit labels.
+            queue.forEach(function (item) {
+                if (item === row || item.id !== row.id) return;
+                var label = streamLabel(item.title), artist = item.artist;
+                if ((!label || label === row.id || label === 'TubeHaus') && meta.title && meta.title !== row.id) {
+                    item.title = meta.title;
+                    if (castPlaying) item.castTitleKnown = true;
+                    changed = true;
+                }
+                var hasArtist = Array.isArray(artist) ? artist.some(function (value) { return !!streamLabel(value); }) :
+                    !!streamLabel(artist);
+                if (!hasArtist && meta.artist) {
+                    item.artist = meta.artist;
+                    changed = true;
+                }
+            });
+            if (changed) reportedQueue = null;
             put('title', row.title);
             put('artist', row.artist);
             return changed;
