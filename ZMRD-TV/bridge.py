@@ -23,9 +23,13 @@ def remember(url,fmt=None):
         while len(paths)>=4096:paths.pop(next(iter(paths)))
         paths[name]=(url,time.monotonic()+3600,fmt or {})
     return '/media/'+name
+def lookup_entry(name):
+    with lock:
+        entry=paths.get(name)
+        return entry if entry and entry[1]>time.monotonic() else None
 def lookup(name):
-    pair=paths.get(name)
-    return pair[0] if pair and pair[1]>time.monotonic() else None
+    entry=lookup_entry(name)
+    return entry[0] if entry else None
 def copy_available(source,target,idle_timeout=None):
     # Deliver the bytes already available instead of waiting for a full 64 KiB block.
     readiness=selectors.DefaultSelector() if idle_timeout is not None else None
@@ -437,9 +441,10 @@ class Handler(BaseHTTPRequestHandler):
                 False,compact_cast=bool(poll[3]))
         m=re.fullmatch(r'/media/([\w-]{24})(/audio\.ts)?',u.path)
         if m:
-            target=lookup(m[1])
-            if not target:return self.send_error(410)
-            mime=paths[m[1]][2].get('type','')
+            entry=lookup_entry(m[1])
+            if not entry:return self.send_error(410)
+            target,_,fmt=entry
+            mime=fmt.get('type','')
             progressive_audio=m[2] and re.match(r'^video/mp4\b',mime,re.I) and re.search(r'mp4a\.40\.2(?:[,\s";]|$)',mime,re.I)
             if not local and (mime.startswith('audio/') or progressive_audio):
                 start=int(parse_qs(u.query).get('start',['0'])[0])

@@ -36,6 +36,24 @@ def output_handler(headers=None, command='GET'):
 
 
 class StreamingTest(unittest.TestCase):
+    def test_stream_start_uses_one_snapshot_if_entry_is_evicted_during_lookup(self):
+        media = 'a' * 24
+        entry = ('/videoplayback?fixture=1', time.monotonic() + 30, {'type': 'video/mp4'})
+        class EvictAfterRead(dict):
+            def get(self, key, default=None):
+                value = super().get(key, default)
+                self.pop(key, None)
+                return value
+        handler = SimpleNamespace(server=object(), client_address=('127.0.0.1', 1), command='GET',
+            path='/key/media/' + media, headers={}, forward=lambda path, direct: (path, direct),
+            send_error=lambda status: ('error', status))
+        with (patch.object(bridge, 'loopback', object(), create=True),
+              patch.object(bridge, 'TV', '127.0.0.1', create=True),
+              patch.object(bridge, 'prefix', '/key/', create=True),
+              patch.object(bridge, 'paths', EvictAfterRead({media: entry}))):
+            self.assertEqual(bridge.Handler.handle_request(handler), ('/videoplayback?fixture=1', True))
+            self.assertEqual(bridge.Handler.handle_request(handler), ('error', 410))
+
     def test_progressive_aac_audio_route_preserves_direct_video_and_rejects_video_only(self):
         server = object()
         entries = {
