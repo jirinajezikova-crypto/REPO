@@ -1667,11 +1667,16 @@ image_fetch_lock = threading.Lock()
 image_fetch_inflight = {}
 image_fetch_retry_until = {}
 image_download_slots = threading.BoundedSemaphore(4)
+image_wait_slots = threading.BoundedSemaphore(8)
 IMAGE_FRESH_AGE = 7 * 86400
 IMAGE_STALE_AGE = 30 * 86400
 IMAGE_RETRY_AGE = 300
 IMAGE_RETRY_DELAY = 30
 IMAGE_RETRY_LIMIT = 512
+
+
+class ImageBusy(Exception):
+    pass
 
 
 def fetch_cached_image(url, *, timeout=10):
@@ -1685,10 +1690,24 @@ def fetch_cached_image(url, *, timeout=10):
         if leader:
             pending = image_fetch_inflight[key] = Future()
     if not leader:
+        if pending.done():
+            return pending.result()
+        if not image_wait_slots.acquire(blocking=False):
+            if pending.done():
+                return pending.result()
+            cached = read_cached_image(*image_cache_paths(cache_dir, url))
+            if cached[0]:
+                return cached
+            raise ImageBusy()
         try:
             return pending.result(timeout=timeout)
         except TimeoutError:
-            return None, "", 0
+            cached = read_cached_image(*image_cache_paths(cache_dir, url))
+            if cached[0]:
+                return cached
+            raise ImageBusy()
+        finally:
+            image_wait_slots.release()
     try:
         result = read_or_download_image(url, cache_dir, timeout)
     except Exception as exc:
@@ -1710,11 +1729,12 @@ def defer_image_retry(key):
             del image_fetch_retry_until[next(iter(image_fetch_retry_until))]
 
 
-def read_or_download_image(url, cache_dir, timeout):
+def image_cache_paths(cache_dir, url):
     h = hashlib.sha1(url.encode("utf-8")).hexdigest()
-    data_path = os.path.join(cache_dir, h + ".bin")
-    meta_path = os.path.join(cache_dir, h + ".meta")
-    stale = (None, "", 0)
+    return os.path.join(cache_dir, h + ".bin"), os.path.join(cache_dir, h + ".meta")
+
+
+def read_cached_image(data_path, meta_path):
     try:
         age = time.time() - os.path.getmtime(data_path)
         if age < IMAGE_STALE_AGE:
@@ -1725,9 +1745,17 @@ def read_or_download_image(url, cache_dir, timeout):
             if data and ctype.lower().startswith("image/") and "svg" not in ctype.lower():
                 if age < IMAGE_FRESH_AGE:
                     return data, ctype, 86400
-                stale = (data, ctype, IMAGE_RETRY_AGE)
+                return data, ctype, IMAGE_RETRY_AGE
     except (OSError, UnicodeError):
         pass
+    return None, "", 0
+
+
+def read_or_download_image(url, cache_dir, timeout):
+    data_path, meta_path = image_cache_paths(cache_dir, url)
+    stale = read_cached_image(data_path, meta_path)
+    if stale[2] == 86400:
+        return stale
     key = (cache_dir, url)
     with image_fetch_lock:
         if image_fetch_retry_until.get(key, 0) > time.monotonic():
@@ -2403,7 +2431,10 @@ def fetch_channel_art(route):
     logo = channel_logo_url(channel, station) if channel else ""
     logo_revision = channel_logo_revision(logo, station_revision)
     if logo and logo_revision == revision:
-        data, ctype, max_age = fetch_cached_image(logo, timeout=3)
+        try:
+            data, ctype, max_age = fetch_cached_image(logo, timeout=3)
+        except ImageBusy:
+            data, ctype, max_age = None, "", 0
         if data and ctype.startswith("image/"):
             return data, ctype, max_age
     group = channel_art_category(channel)
@@ -4566,7 +4597,14 @@ class Handler(BaseHTTPRequestHandler):
             elif category_icon and category_icon[1] in IPTV_ART_GROUPS | {"undefined"}:
                 data, ctype, max_age = load_iptv_category_art(category_icon[1]), "image/png", 86400
             else:
-                data, ctype, max_age = fetch_cached_image(img_url)
+                try:
+                    data, ctype, max_age = fetch_cached_image(img_url)
+                except ImageBusy:
+                    self.send_response(503)
+                    self.send_header("Retry-After", "1")
+                    self.send_cors()
+                    self.end_headers()
+                    return
             if not data:
                 self.send_response(404)
                 self.send_cors()

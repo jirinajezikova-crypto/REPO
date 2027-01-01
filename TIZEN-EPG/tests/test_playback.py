@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
+import urllib.error
 import urllib.request
 from unittest.mock import patch
 
@@ -13,6 +14,128 @@ import epg_server as bridge
 
 
 class PlaybackTest(unittest.TestCase):
+    def test_image_followers_are_bounded_and_leave_http_controls_responsive(self):
+        entered, waiting, release = threading.Event(), threading.Event(), threading.Event()
+        waiter_count = [0]
+        download_count = [0]
+        waiter_lock = threading.Lock()
+        image = b"image-fixture"
+
+        class ObservableFuture(Future):
+            def result(self, timeout=None):
+                with waiter_lock:
+                    waiter_count[0] += 1
+                    if waiter_count[0] == 3:
+                        waiting.set()
+                return super().result(timeout)
+
+        def slow_image(url, cache_dir, timeout):
+            data_path, meta_path = bridge.image_cache_paths(cache_dir, url)
+            cached = bridge.read_cached_image(data_path, meta_path)
+            if cached[2] == 86400:
+                return cached
+            download_count[0] += 1
+            entered.set()
+            if not release.wait(5):
+                raise TimeoutError("image fixture was not released")
+            os.makedirs(cache_dir, exist_ok=True)
+            Path(data_path).write_bytes(image)
+            Path(meta_path).write_text("image/png", encoding="utf-8")
+            return image, "image/png", 86400
+
+        with (tempfile.TemporaryDirectory() as folder, patch.object(bridge, "DATA_DIR", folder),
+              patch.object(bridge, "image_fetch_inflight", {}),
+              patch.object(bridge, "image_wait_slots", threading.BoundedSemaphore(3), create=True),
+              patch.object(bridge, "Future", ObservableFuture),
+              patch.object(bridge, "read_or_download_image", side_effect=slow_image) as upstream,
+              patch.object(bridge, "tv_state", dict(bridge.tv_state)),
+              patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "tv_report_trace", bridge.deque(maxlen=24)),
+              bridge.Server(("127.0.0.1", 0), bridge.Handler) as server,
+              ThreadPoolExecutor(max_workers=8) as workers):
+            runner = threading.Thread(target=server.serve_forever, daemon=True)
+            runner.start()
+            base = "http://127.0.0.1:%d" % server.server_port
+            path = "/image/" + bridge.urllib.parse.quote("https://art.test/slow.png", safe="")
+
+            def get_image():
+                try:
+                    with urllib.request.urlopen(base + path, timeout=2) as response:
+                        return response.status, response.read(), response.headers.get("Cache-Control"), response.headers.get("Retry-After")
+                except urllib.error.HTTPError as error:
+                    with error:
+                        return error.code, error.read(), error.headers.get("Cache-Control"), error.headers.get("Retry-After")
+
+            def post(path, payload):
+                request = urllib.request.Request(base + path, data=json.dumps(payload).encode(),
+                                                 headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(request, timeout=2) as response:
+                    return json.load(response)
+
+            try:
+                leader = workers.submit(get_image)
+                self.assertTrue(entered.wait(2))
+                followers = [workers.submit(get_image) for _ in range(3)]
+                self.assertTrue(waiting.wait(2))
+                overflow = workers.submit(get_image).result(timeout=2)
+                self.assertEqual(overflow[0], 503)
+                self.assertIn("no-store", overflow[2])
+                self.assertEqual(overflow[3], "1")
+                cache_dir = os.path.join(folder, "img_cache")
+                os.makedirs(cache_dir)
+                data_path, meta_path = bridge.image_cache_paths(cache_dir, "https://art.test/slow.png")
+                Path(data_path).write_bytes(b"stale-art")
+                Path(meta_path).write_text("image/png", encoding="utf-8")
+                stale_at = bridge.time.time() - bridge.IMAGE_FRESH_AGE - 1
+                os.utime(data_path, (stale_at, stale_at))
+                cached = workers.submit(get_image).result(timeout=2)
+                self.assertEqual(cached[:2], (200, b"stale-art"))
+                self.assertIn("max-age=300", cached[2])
+                self.assertEqual(post("/jsonrpc", {"id": 1, "method": "JSONRPC.Ping"})["result"], "pong")
+                self.assertTrue(post("/tv/state", {"page": "play", "playing": True, "paused": False,
+                                                  "time": 30, "duration": 90})["ok"])
+                players = post("/jsonrpc", {"id": 2, "method": "Player.GetActivePlayers"})["result"]
+                self.assertEqual(players[0]["playerid"], 1)
+                timing = post("/jsonrpc", {"id": 3, "method": "Player.GetProperties", "params":
+                              {"playerid": 1, "properties": ["time", "canseek"]}})["result"]
+                self.assertTrue(timing["canseek"])
+                self.assertEqual(timing["time"]["seconds"], 30)
+                release.set()
+                self.assertEqual(leader.result(timeout=2)[:2], (200, image))
+                for follower in followers:
+                    self.assertEqual(follower.result(timeout=2)[:2], (200, image))
+                upstream.assert_called_once()
+                self.assertEqual(get_image()[:2], (200, image), "a retry gets the recovered artwork")
+                self.assertEqual(download_count[0], 1)
+            finally:
+                release.set()
+                server.shutdown()
+                runner.join(2)
+
+    def test_iptv_art_uses_local_fallback_when_image_followers_are_saturated(self):
+        channel = {"num": 1, "name": "News", "key": "news", "logo": "https://art.test/slow.png", "group": "News"}
+        with (patch.object(bridge, "load_pvr_channels", return_value=[channel]),
+              patch.object(bridge, "fetch_cached_image", side_effect=bridge.ImageBusy)):
+            route = bridge.CHANNEL_ART.fullmatch(bridge.decode_kodi_image_path(bridge.kodi_channel_art(channel)))
+            self.assertEqual(bridge.fetch_channel_art(route), (bridge.load_iptv_category_art("news"), "image/png", 300))
+
+    def test_image_follower_timeout_releases_its_slot(self):
+        url = "https://art.test/wait.png"
+        with tempfile.TemporaryDirectory() as folder:
+            pending = Future()
+            slots = threading.BoundedSemaphore(1)
+            key = (os.path.join(folder, "img_cache"), url)
+            with (patch.object(bridge, "DATA_DIR", folder),
+                  patch.object(bridge, "image_fetch_inflight", {key: pending}),
+                  patch.object(bridge, "image_wait_slots", slots)):
+                for _ in range(2):
+                    with self.assertRaises(bridge.ImageBusy):
+                        bridge.fetch_cached_image(url, timeout=0.001)
+                    self.assertTrue(slots.acquire(blocking=False))
+                    slots.release()
+                pending.set_result((b"recovered", "image/png", 86400))
+                self.assertEqual(bridge.fetch_cached_image(url), (b"recovered", "image/png", 86400))
+
     def test_health_shows_bounded_tv_report_cadence_without_private_metadata(self):
         with (patch.object(bridge, 'tv_state', {}), patch.object(bridge, 'tv_state_seen', None),
               patch.object(bridge, 'tv_state_order', {}), patch.object(bridge, 'tv_last_report_session', ''),
