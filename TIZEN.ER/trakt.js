@@ -747,8 +747,9 @@ var trakt = (function () {
             year: item.y || '',
             isSeries: !!(item.series || item.traktType === 'show'),
                      traktIds: item.traktIds
-        }, function (resolved) {
+        }, function (resolved, lookupError) {
             if (generation !== authGeneration) return cb({ error: 'Zrušeno' });
+            if (lookupError) return cb(lookupError);
             if (!resolved || !resolved.traktIds) return cb({ error: 'Titul se nepodařilo najít na Trakt.tv' });
             item.traktIds = resolved.traktIds;
             item.traktType = resolved.traktType;
@@ -770,8 +771,9 @@ var trakt = (function () {
             year: item.y || '',
             isSeries: !!(item.series || item.traktType === 'show'),
                      traktIds: item.traktIds
-        }, function (resolved) {
+        }, function (resolved, lookupError) {
             if (generation !== authGeneration) return cb({ error: 'Zrušeno' });
+            if (lookupError) return cb(lookupError);
             if (!resolved || !resolved.traktIds) return cb({ error: 'Titul se nepodařilo najít na Trakt.tv' });
             if (!knownIds && (resolved.traktType !== expectedType ||
                 (expectedYear && resolved.year && Math.abs(expectedYear - resolved.year) > 1)))
@@ -857,7 +859,9 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
         function doSearch(q, allowFallback) {
             var url = '/search/' + kindParam + '?query=' + encodeURIComponent(q) + '&limit=8';
             api('GET', url, null, { auth: false }, function (err, data) {
-                if (err || !data || !data.length) {
+                if (err) return cb(null, err);
+                if (!Array.isArray(data)) return cb(null, { status: 0, error: 'Neplatná odpověď Trakt.tv' });
+                if (!data.length) {
                     if (allowFallback && info.title && info.altTitle && q === info.altTitle) {
                         return doSearch(info.title, false);
                     }

@@ -865,8 +865,9 @@ function tickIptvScrobble(){
     if(watchedSec < 120 || iptvScrobble.scrobbled || iptvScrobble.resolving) return;
 
     var snap = iptvScrobble;
+    if(Date.now() < (snap.retryAt || 0)) return;
     if(snap.resolved){
-        if(snap.media && Date.now() >= (snap.retryAt || 0)) startIptvScrobble(snap);
+        if(snap.media) startIptvScrobble(snap);
         return;
     }
     snap.resolving = true;
@@ -879,10 +880,12 @@ function tickIptvScrobble(){
         isSeries: parsed.isSeries ? true : undefined,
         season: parsed.season,
         episode: parsed.episode
-    }, function(media){
+    }, function(media, err){
         snap.resolving = false;
+        if(!playing || iptvScrobble !== snap || !trakt.isSignedIn()) return;
+        if(err){ snap.retryAt = Date.now() + 30000; return; }
         snap.resolved = true;
-        if(!playing || iptvScrobble !== snap || !media) return;
+        if(!media) return;
         if(media.traktType === 'show' && !trakt.hasEpisode(media)) return;
         snap.media = media;
         startIptvScrobble(snap);

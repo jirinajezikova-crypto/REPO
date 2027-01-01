@@ -296,6 +296,48 @@ test('a late Trakt match reports Pause when the viewer already paused', () => {
     assert.deepEqual(actions, ['pause']);
 });
 
+test('PLAY.ER retries a temporary Trakt lookup failure without reviving stopped playback', () => {
+    for (const stopped of [false, true]) {
+        const actions = [];
+        let lookups = 0;
+        const tv = openCatalog({remoteEnabled: true, captureWindowTimers: true, traktMock: {
+            isSignedIn: () => true, getAuth: () => ({}),
+            resolveMedia(info, done) {
+                lookups++;
+                if (lookups === 1) done(null, {status: 503});
+                else done({...info, traktType: 'show', traktIds: {trakt: 42}});
+            },
+            scrobble(action) { actions.push(action); },
+        }});
+        tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+        searchResult(tv.requests[0], [{title: 'Series S02E01', href: '/episode'}]);
+        videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/episode.mp4",label:"720p"});');
+        tv.prepared();
+        assert.equal(lookups, 1);
+        assert.ok(tv.timerHandle(30000));
+        if (stopped) tv.remote.onCmd({action: 'key', code: 413});
+        tv.fireTimers(30000);
+        assert.equal(lookups, stopped ? 1 : 2);
+        assert.deepEqual(actions, stopped ? [] : ['start']);
+    }
+});
+
+test('a late failed PLAY.ER lookup after Stop cannot schedule another attempt', () => {
+    let finish, calls = 0;
+    const tv = openCatalog({remoteEnabled: true, captureWindowTimers: true, traktMock: {
+        isSignedIn: () => true, getAuth: () => ({}),
+        resolveMedia(_info, done) { calls++; finish = done; },
+    }});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+    searchResult(tv.requests[0], [{title: 'Series S02E01', href: '/episode'}]);
+    videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/episode.mp4",label:"720p"});');
+    tv.prepared();
+    tv.remote.onCmd({action: 'key', code: 413});
+    finish(null, {status: 503});
+    tv.fireTimers(30000);
+    assert.equal(calls, 1);
+});
+
 test('a Yatse episode without a season does not autoplay a guessed special', () => {
     const tv = openCatalog({remoteEnabled: true});
     tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, episode: 1, allowAutoplay: true});

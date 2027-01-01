@@ -557,7 +557,7 @@
         function digits(n){return n<10?'0'+n:String(n)}
         return (t>=3600?Math.floor(t/3600)+':':'')+digits(Math.floor(t/60)%60)+':'+digits(t%60)
     }
-    var lastTime=0,lastLen=0,scrobbleMedia=null,scrobbleBeat=0,pendingResumePct=0,resumeTimer=0,scheduledResumePct=0;
+    var lastTime=0,lastLen=0,scrobbleMedia=null,scrobbleBeat=0,scrobbleRetry=0,pendingResumePct=0,resumeTimer=0,scheduledResumePct=0;
     var deferredSeeks=[], deferredSeekTimer=0;
     function values(){
         var t=0,len=0,paused=false;
@@ -948,6 +948,7 @@
     function startScrobbling(id){
         scrobbleMedia=null;
         clearInterval(scrobbleBeat);
+        clearTimeout(scrobbleRetry);scrobbleRetry=0;
         if(typeof trakt==='undefined'||!trakt.isSignedIn())return;
         var info=null, row=rows[pos], verify=!!(fromCat&&selected&&!nowPlayingSource);
         var rowEpisode=row&&yatse.episodeInfo(row.title);
@@ -970,22 +971,28 @@
         }
         if(!info || (info.isSeries && !info.episode))return;
         if(verify && (!row || (selected && series(selected) && !yatse.episodeInfo(row.title))))return;
-        trakt.resolveMedia(info,function(resolved){
-            if(id!==serial||!playing||!resolved)return;
-            if(resolved.traktType==='show'&&!trakt.hasEpisode(resolved))return;
-            if(verify && !yatse.canAutoplay({title:resolved.title, year:resolved.year,
-                isSeries:resolved.traktType==='show', season:Number(info.season), episode:Number(info.episode)}, row))return;
-            scrobbleMedia=resolved;
-            // AVPlay can still report PLAYING just after accepting Pause.
-            var paused=lastPauseRequest&&Date.now()-lastPauseRequest.at<1500
-                ?lastPauseRequest.paused:values().paused;
-            trakt.scrobble(paused?'pause':'start',scrobbleMedia,currentPct());
-            scrobbleBeat=w.setInterval(function(){
-                if(!playing||id!==serial||!scrobbleMedia)return;
-                var a=values();
-                if(!a.paused&&a.len>0)trakt.scrobble('start',scrobbleMedia,a.t*100/a.len);
-            },300000);
-        });
+        function lookup(){
+            if(id!==serial||!playing||!trakt.isSignedIn())return;
+            trakt.resolveMedia(info,function(resolved,err){
+                if(id!==serial||!playing||!trakt.isSignedIn())return;
+                if(err){scrobbleRetry=w.setTimeout(function(){scrobbleRetry=0;lookup();},30000);return;}
+                if(!resolved)return;
+                if(resolved.traktType==='show'&&!trakt.hasEpisode(resolved))return;
+                if(verify && !yatse.canAutoplay({title:resolved.title, year:resolved.year,
+                    isSeries:resolved.traktType==='show', season:Number(info.season), episode:Number(info.episode)}, row))return;
+                scrobbleMedia=resolved;
+                // AVPlay can still report PLAYING just after accepting Pause.
+                var paused=lastPauseRequest&&Date.now()-lastPauseRequest.at<1500
+                    ?lastPauseRequest.paused:values().paused;
+                trakt.scrobble(paused?'pause':'start',scrobbleMedia,currentPct());
+                scrobbleBeat=w.setInterval(function(){
+                    if(!playing||id!==serial||!scrobbleMedia)return;
+                    var a=values();
+                    if(!a.paused&&a.len>0)trakt.scrobble('start',scrobbleMedia,a.t*100/a.len);
+                },300000);
+            });
+        }
+        lookup();
     }
 
     function beginPanel(id, automatic){
@@ -1021,6 +1028,7 @@
     function stop(reason, completed, keepLoading) {
         var finalPct=completed?100:currentPct();
         clearInterval(scrobbleBeat);scrobbleBeat=0;
+        clearTimeout(scrobbleRetry);scrobbleRetry=0;
         if(scrobbleMedia&&typeof trakt!=='undefined'){
             trakt.scrobble('stop',scrobbleMedia,finalPct);
             scrobbleMedia=null;

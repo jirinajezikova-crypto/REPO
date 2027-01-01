@@ -571,6 +571,54 @@ test('IPTV retries a failed Trakt start after a delay without repeating the look
     assert.equal(lookups, 1);
 });
 
+test('IPTV retries a temporary title lookup failure while the same programme plays', () => {
+    const now = Date.now() / 1000, calls = [];
+    const tv = boot('First', {cachedIds: ['First'], saved: {iptvScrobble:true}, programs: () => [[now - 300, now + 3000, 'Series', 'S00E01']]});
+    tv.prepared[0].ready();
+    Object.assign(tv.ctx.trakt, {
+        isSignedIn: () => true,
+        parseTitle: () => ({title: 'Series', season: 0, episode: 1, isSeries: true}),
+        hasEpisode: () => true,
+        resolveMedia(info, done) {
+            calls.push('lookup');
+            if (calls.length === 1) done(null, {status: 503});
+            else done({...info, traktType: 'show', traktIds: {trakt: 42}});
+        },
+        scrobble(action, _media, _pct, done) { calls.push(action); done(true); },
+    });
+    tv.ctx.tickIptvScrobble();
+    tv.ctx.iptvScrobble.startedAt -= 121000;
+    tv.ctx.tickIptvScrobble();
+    tv.flush(29999);
+    tv.ctx.tickIptvScrobble();
+    assert.deepEqual(calls, ['lookup']);
+    tv.flush(1);
+    tv.ctx.tickIptvScrobble();
+    assert.deepEqual(calls, ['lookup', 'lookup', 'start']);
+});
+
+test('a late failed IPTV lookup after scrobbling is disabled cannot retry', () => {
+    const now = Date.now() / 1000;
+    const tv = boot('First', {cachedIds: ['First'], saved: {iptvScrobble:true}, programs: () => [[now - 300, now + 3000, 'Series', 'S00E01']]});
+    let finish, calls = 0;
+    Object.assign(tv.ctx.trakt, {
+        isSignedIn: () => true,
+        getAuth: () => ({}),
+        parseTitle: () => ({title: 'Series', season: 0, episode: 1, isSeries: true}),
+        resolveMedia(_info, done) { calls++; finish = done; },
+    });
+    tv.prepared[0].ready();
+    tv.ctx.iptvScrobble.startedAt -= 121000;
+    tv.ctx.tickIptvScrobble();
+    tv.ctx.sources();
+    tv.nodes.get('#dialog').children.find(el => el.textContent.startsWith('Trakt.tv scrobbling v IPTV:')).onclick();
+    finish(null, {status: 503});
+    tv.flush(31000);
+    tv.ctx.tickIptvScrobble();
+    assert.equal(calls, 1);
+    assert.equal(tv.ctx.iptvScrobble, null);
+});
+
 test('a late Trakt response after IPTV stops does not revive scrobbling', () => {
     const now = Date.now() / 1000;
     const tv = boot('First', {cachedIds: ['First'], saved: {iptvScrobble:true}, programs: () => [[now - 300, now + 3000, 'Series', 'S00E01']]});

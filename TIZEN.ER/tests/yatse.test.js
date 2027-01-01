@@ -151,6 +151,54 @@ function scrobbleFixture(timers = {clearTimeout() {}}) {
     }};
 }
 
+test('a failed or malformed Trakt search can be retried while empty results remain cached', () => {
+    for (const [status, data] of [[503, {}], [200, {unexpected: true}]]) {
+        const fx = scrobbleFixture(), info = {title: 'Fixture', isSeries: false};
+        let first, error, second;
+        fx.trakt.resolveMedia(info, (result, err) => { first = result; error = err; });
+        fx.finish(fx.requests[0], status, data);
+        assert.equal(first, null);
+        assert.ok(error);
+        fx.trakt.resolveMedia(info, result => { second = result; });
+        assert.equal(fx.requests.length, 2);
+        fx.finish(fx.requests[1], 200, [{type: 'movie', movie: {title: 'Fixture', ids: {trakt: 42}}}]);
+        assert.equal(second.traktIds.trakt, 42);
+    }
+    const fx = scrobbleFixture(), info = {title: 'Missing', isSeries: false};
+    let result = 'pending', error = 'pending';
+    fx.trakt.resolveMedia(info, (value, err) => { result = value; error = err; });
+    fx.finish(fx.requests[0], 200, []);
+    assert.equal(result, null);
+    assert.equal(error, undefined);
+    fx.trakt.resolveMedia(info, () => {});
+    assert.equal(fx.requests.length, 1);
+});
+
+test('an alternate-title miss still falls back to the original title', () => {
+    const fx = scrobbleFixture();
+    let result;
+    fx.trakt.resolveMedia({title: 'Original', altTitle: 'Alternate', isSeries: false}, value => { result = value; });
+    assert.match(fx.requests[0].url, /query=Alternate/);
+    fx.finish(fx.requests[0], 200, []);
+    assert.match(fx.requests[1].url, /query=Original/);
+    fx.finish(fx.requests[1], 200, [{type: 'movie', movie: {title: 'Original', ids: {trakt: 42}}}]);
+    assert.equal(result.traktIds.trakt, 42);
+});
+
+test('watchlist and favorite report a Trakt outage and allow the next attempt', () => {
+    for (const method of ['toggleWatchlist', 'toggleFavorite']) {
+        const fx = scrobbleFixture(), item = {n: 'Fixture', y: '2020'};
+        let error = null;
+        fx.trakt[method](item, true, result => { error = result; });
+        fx.finish(fx.requests[0], 503);
+        assert.equal(error.status, 503);
+        assert.equal(fx.requests.length, 1);
+        fx.trakt[method](item, true, () => {});
+        fx.finish(fx.requests[1], 200, [{type: 'movie', movie: {title: 'Fixture', year: 2020, ids: {trakt: 42}}}]);
+        assert.match(fx.requests[2].url, /\/sync\/(watchlist|favorites)$/);
+    }
+});
+
 test('a delayed title lookup cannot write a watchlist or favorite after sign out', () => {
     for (const method of ['toggleWatchlist','toggleFavorite']) {
         const fx=scrobbleFixture(); let result;
