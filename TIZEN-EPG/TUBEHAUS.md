@@ -552,7 +552,15 @@ Při procházení katalogu TV načítá po 28 položkách. Při rychlém návrat
 
 Od verze 1.0.56 server předá skok TV bez čekání na katalog. Pokud část fronty není dostupná, TV zobrazí chybu při načítání. Starší verze TV nadále ověřují blok na serveru před předáním skoku.
 
-Od verze 1.0.285 TV u sousedních přímých skoků ve stejné frontě, které dorazí v jedné odpovědi, načte jen poslední zvolenou položku. Další, Předchozí, pauza a Stop se dál zpracují v doručeném pořadí.
+Od verze 1.0.285 TV u sousedních přímých skoků ve stejné frontě, které dorazí v jedné odpovědi, načte jen poslední zvolenou položku. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:6a24e2c80d667fceadfcc24b5d6bd217f5014c738bd56d98390bb4033a8c87bd -->
+
+Další, Předchozí, pauza a Stop se dál zpracují v doručeném pořadí.
+
+Od verze 1.0.297 lze ve frontě TubeHaus použít i klávesy **Další / Předchozí**, pokud je TV aplikaci zpřístupní. Na některých ovladačích Samsung se tyto povely vyvolají podržením tlačítek pro přetáčení. Krátký stisk dál posouvá čas a šipky nahoru a dolů dál přepínají položky. Podrobnosti o klávesách uvádí [návod Samsungu](https://developer.samsung.com/smarttv/develop/guides/user-interaction/remote-control.html).
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

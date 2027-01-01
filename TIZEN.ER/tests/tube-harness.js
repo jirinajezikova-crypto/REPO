@@ -8,7 +8,7 @@ function load(context, file) {
 
 function screen({paired = true, launch = null, deferSeek = false, rejectFirstFormat = false, random,
     avAvailable = true, deferPrepare = false, lan = 'http://epg.invalid:58082', failRemote = false, missingRemote = false,
-    loadPage = false, registerKey} = {}) {
+    loadPage = false, registerKey, getKey} = {}) {
     const nodes = new Map(), requests = [], played = [], seeks = [], seekCallbacks = [], redirects = [], reports = [], listeners = {}, timers = new Map();
     const nativeScripts = [], prepareCallbacks = [], playCalls = [], seekFailures = [];
     const html = loadPage ? fs.readFileSync(require.resolve('../tube.html'), 'utf8') : '';
@@ -80,7 +80,7 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
         Date: class extends Date { static now() { return now; } },
         document: d, window: {addEventListener: d.addEventListener,
             removeEventListener: d.removeEventListener, get webapis() { avAccesses++; return avAvailable ? {avplay: av} : undefined; },
-            tizen: {tvinputdevice: {registerKey: registerKey || (() => {})}}},
+            tizen: {tvinputdevice: {registerKey: registerKey || (() => {}), getKey}}},
         trakt: {getLanBase: () => lan,
             startRemote(opts) { if (failRemote) throw Error('TV remote unavailable'); remote = opts; },
             stopRemote() {}, pushState() { if (remote) reports.push(remote.getState()); }},
@@ -115,7 +115,7 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
         bufferingStart() { playerListener.onbufferingstart?.(); this.flush(0); },
         bufferingComplete() { playerListener.onbufferingcomplete?.(); this.flush(0); },
         failPlayback() { playerListener.onerror('PLAYER_ERROR'); this.flush(0); },
-        press(code) { dispatch('keydown', {keyCode: code, preventDefault() {}}); }, flush(delay) {
+        press(code, repeat = false) { dispatch('keydown', {keyCode: code, repeat, preventDefault() {}}); }, flush(delay) {
         for (const [id, timer] of Array.from(timers)) if (timer.delay === delay && timers.delete(id)) timer.fn();
     }, respond(data, request = requests.at(-1)) {
         request.x.status = 200;

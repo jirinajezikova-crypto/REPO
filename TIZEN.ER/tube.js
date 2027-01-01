@@ -2148,11 +2148,16 @@
         if (cmd.action === 'notice' && !playing) put('status', cmd.text);
     }
 
+    var trackKeys = Object.create(null);
     d.addEventListener('keydown', function (e) {
         var code = e.keyCode;
         if (settings && d.activeElement && d.activeElement.tagName === 'INPUT' && [27,38,40,461,10009].indexOf(code) === -1) return;
         if (searching && [13,27,461,10009,65376].indexOf(code) === -1) return;
         e.preventDefault();
+        if (trackKeys[code]) {
+            if (playing && !settings && !searching && !detailOpen && !e.repeat) step(trackKeys[code], false);
+            return;
+        }
         if (!e.repeat || [37,38,39,40,427,428].indexOf(code) !== -1) key(code);
     });
     function suspendTube() {
@@ -2220,6 +2225,18 @@
         ['0','ColorF0Red','ColorF1Green','ColorF2Yellow','ColorF3Blue','ChannelUp','ChannelDown','MediaPlay','MediaPause',
             'MediaPlayPause','MediaStop','MediaRewind','MediaFastForward','Info'].forEach(function (name) {
             try { w.tizen.tvinputdevice.registerKey(name); } catch (e) {}
+        });
+        // These keys vary by model; use the codes reported by the TV.
+        ['MediaTrackNext', 'MediaTrackPrevious'].forEach(function (name, index) {
+            try {
+                var input = w.tizen.tvinputdevice, supported = input.getKey(name);
+                var code = supported && supported.code;
+                if (typeof code !== 'number' || !(code > 0) || code % 1 !== 0 ||
+                    [19,27,13,37,38,39,40,48,403,404,405,406,412,413,415,417,427,428,457,461,10009,10252,65376].indexOf(code) !== -1 ||
+                    trackKeys[code]) return;
+                input.registerKey(name);
+                trackKeys[code] = index ? -1 : 1;
+            } catch (e) {}
         });
     }, 40);
     try { remote.startRemote(remoteOptions); } catch (e) {}

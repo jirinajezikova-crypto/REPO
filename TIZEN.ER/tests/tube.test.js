@@ -2704,6 +2704,53 @@ test('playback panel keeps the clip title visible while loading and reopens on I
     assert.equal(tv.nodes.get('hudStatus').textContent, 'Videoklip · Pozastaveno');
 });
 
+test('Samsung track keys move through music and video queues without repeating held presses', () => {
+    for (const kind of ['music', 'video']) {
+        const codes = {MediaTrackNext: 301, MediaTrackPrevious: 302};
+        const registered = [];
+        const tv = screen({getKey: name => ({code: codes[name]}), registerKey: name => registered.push(name)});
+        tv.flush(40);
+        assert.ok(registered.includes('MediaTrackNext'));
+        assert.ok(registered.includes('MediaTrackPrevious'));
+        const formats = kind === 'music' ? {adaptiveFormats: [audio]} : {formatStreams: [progressive]};
+        tv.remote.onCmd({action: 'tube_play', kind, items, position: 0});
+        tv.respond({...formats, lengthSeconds: 100});
+        tv.press(19);
+        tv.press(codes.MediaTrackNext);
+        tv.respond({...formats, lengthSeconds: 100});
+        assert.equal(tv.remote.getState().item.title, 'Two');
+        assert.equal(tv.remote.getState().paused, true);
+        tv.press(codes.MediaTrackPrevious, true);
+        assert.equal(tv.remote.getState().item.title, 'Two');
+        tv.press(codes.MediaTrackPrevious);
+        assert.equal(tv.remote.getState().item.title, 'One');
+        assert.equal(tv.remote.getState().paused, true);
+        tv.press(413);
+        tv.press(codes.MediaTrackNext);
+        assert.equal(tv.remote.getState().playing, false);
+    }
+});
+
+test('unsupported or conflicting Samsung track keys leave arrow navigation and seeking intact', () => {
+    for (const previousCode of [302, 412]) {
+        const tv = screen({
+            getKey: name => name === 'MediaTrackNext' ? null : {code: previousCode},
+            registerKey: name => { if (name === 'MediaTrackPrevious' && previousCode === 302) throw Error('unsupported key'); },
+        });
+        tv.flush(40);
+        tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 1});
+        tv.respond({formatStreams: [progressive], lengthSeconds: 100});
+        tv.press(302);
+        tv.press(412);
+        tv.flush(250);
+        assert.deepEqual(tv.seeks, [15000]);
+        assert.equal(tv.remote.getState().item.title, 'Two');
+        tv.press(38);
+        tv.respond({formatStreams: [progressive], lengthSeconds: 100});
+        assert.equal(tv.remote.getState().item.title, 'One');
+    }
+});
+
 test('recent music streams survive a track change and expire after 90 seconds', () => {
     const tv = screen();
     tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 0});
