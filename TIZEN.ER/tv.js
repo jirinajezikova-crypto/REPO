@@ -856,7 +856,7 @@ function cleanup(keepScrobble){
     vid.style.display=obj.style.display=$('#osd').style.display='none'
 }
 function reportIptvState(){if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState()}
-function stop(error){cancelNumberTune();cleanup();playing=false;$('main').style.display='block';flush();draw();reportIptvState();if(error)notice(error)}
+function stop(error){cancelNumberTune();cleanup();playing=false;if(typeof scheduleGuideSave==='function')scheduleGuideSave();$('main').style.display='block';flush();draw();reportIptvState();if(error)notice(error)}
 function play(html,retries){
     if(!current())return;
     var continuing=typeof retries==='number';

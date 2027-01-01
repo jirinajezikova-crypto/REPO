@@ -138,6 +138,12 @@ function getGuideUrls(){
     ?['https://iptv-epg.org/files/epg-sk.xml.gz','https://epgshare01.online/epgshare01/epg_ripper_SK1.xml.gz','https://epgshare01.online/epgshare01/epg_ripper_CZ1.xml.gz']
     :['https://iptv-epg.org/files/epg-cz.xml.gz','https://epgshare01.online/epgshare01/epg_ripper_CZ1.xml.gz'];
     if(LAN_EPG_BASE)list.unshift(LAN_EPG_BASE+(isSk?'/epg-sk.json':'/epg.json'));
+    var custom=load('epgCustom','');
+    if(typeof custom==='string'&&/^https?:\/\//i.test(custom.trim())){
+        custom=custom.trim();
+        var existing=list.indexOf(custom);if(existing>=0)list.splice(existing,1);
+        list.unshift(custom)
+    }
     return list;
 }
 function trimDb(db,maxEnd){
@@ -149,9 +155,42 @@ function trimDb(db,maxEnd){
     }
     return out;
 }
+var pendingGuideSave=null,guideSaveTimer=0,guideRamChecked=0,guideRamUrl='';
+function persistGuide(snapshot){
+    var data=snapshot.data,now=snapshot.at/1000;
+    var saved=save('epg',data)||save('epg',trimDb(data,now+64800))||save('epg',trimDb(data,now+28800))||save('epg',trimDb(data,now+14400))||save('epg',trimDb(data,now+7200));
+    if(!saved){
+        try{localStorage.removeItem('epg');}catch(e){}
+        saved=save('epg',trimDb(data,now+28800))||save('epg',trimDb(data,now+14400));
+    }
+    if(saved){save('checked',snapshot.at);save('epgUrl',snapshot.url);save('epgAliases',snapshot.aliases)}
+    return saved
+}
+function acceptGuide(data,aliases,url){
+    guide=data;epgAliases=aliases;rebuildIndex();
+    var snapshot={data:data,aliases:aliases,url:url,at:Date.now()};
+    guideRamChecked=snapshot.at;guideRamUrl=url;
+    clearTimeout(guideSaveTimer);guideSaveTimer=0;
+    if(typeof playing!=='undefined'&&playing){pendingGuideSave=snapshot;return false}
+    pendingGuideSave=null;
+    return persistGuide(snapshot)
+}
+function scheduleGuideSave(){
+    if(!pendingGuideSave||guideSaveTimer)return;
+    guideSaveTimer=setTimeout(function(){
+        guideSaveTimer=0;
+        if(!pendingGuideSave||(typeof playing!=='undefined'&&playing))return;
+        var snapshot=pendingGuideSave;pendingGuideSave=null;
+        if(persistGuide(snapshot)&&guide===snapshot.data){
+            epgStatus=epgStatus.replace(', jen RAM','');
+            if(typeof statusBar==='function')statusBar()
+        }
+    },2000)
+}
 function updateGuide(force){
     var urls=getGuideUrls();
-    var checked=Number(load('checked',0))||0,age=Date.now()-checked,lastUrl=load('epgUrl',''),knownSrc=urls.indexOf(lastUrl)>=0;
+    var checked=guideRamChecked||Number(load('checked',0))||0,lastUrl=guideRamUrl||load('epgUrl','');
+    var age=Date.now()-checked,knownSrc=urls.indexOf(lastUrl)>=0;
     if(busy)return;
     if(!force&&Date.now()<retryAfter)return;
     if(!force&&knownSrc&&age>=0&&age<14400000&&hasFuturePrograms())return;
@@ -197,7 +236,7 @@ function updateGuide(force){
         x.ontimeout=function(){failUrl('\u010dasov\u00fd limit')};
         x.onload=function(){
             if(ended||activeReq!==x)return;
-            cleanupReq(x);
+            x.onload=x.onerror=x.ontimeout=null;
             if(isJson){
                 if(x.status!==200||!x.responseText)return failUrl(x.status?'HTTP '+x.status:'pr\u00e1zdn\u00e1 odpov\u011b\u010f');
                 var data;
@@ -205,15 +244,8 @@ function updateGuide(force){
                 if(!data||typeof data!=='object')return failUrl('pr\u00e1zdn\u00fd JSON');
                 var jk=Object.keys(data);
                 if(jk.length<3)return failUrl('pr\u00e1zdn\u00e9 EPG ('+jk.length+' stanic)');
-                guide=data;epgAliases={};rebuildIndex();
-                var jNow=Date.now()/1000;
-                var jSaved=save('epg',data)||save('epg',trimDb(data,jNow+64800))||save('epg',trimDb(data,jNow+28800))||save('epg',trimDb(data,jNow+14400))||save('epg',trimDb(data,jNow+7200));
-                if(!jSaved){
-                    try{localStorage.removeItem('epg');}catch(jre){}
-                    jSaved=save('epg',trimDb(data,jNow+28800))||save('epg',trimDb(data,jNow+14400));
-                }
-                if(jSaved){save('checked',Date.now());save('epgUrl',url);save('epgAliases',{});}
-                ended=true;
+                var jSaved=acceptGuide(data,{},url);
+                ended=true;cleanupReq(x);
                 return finish(true,'',srcTag,!jSaved);
             }
             if(x.status!==200||!x.response)return failUrl(x.status?'HTTP '+x.status:'pr\u00e1zdn\u00e1 odpov\u011b\u010f');
@@ -350,14 +382,8 @@ function updateGuide(force){
                         }
                         db[k]=clean;
                     });
-                    guide=db;epgAliases=aliases;rebuildIndex();
-                    var saved=save('epg',db)||save('epg',trimDb(db,now+64800))||save('epg',trimDb(db,now+28800))||save('epg',trimDb(db,now+14400))||save('epg',trimDb(db,now+7200));
-                    if(!saved){
-                        try{localStorage.removeItem('epg');}catch(re){}
-                        saved=save('epg',trimDb(db,now+28800))||save('epg',trimDb(db,now+14400));
-                    }
-                    if(saved){save('checked',Date.now());save('epgUrl',url);save('epgAliases',aliases);}
-                    ended=true;
+                    var saved=acceptGuide(db,aliases,url);
+                    ended=true;cleanupReq(x);
                     finish(true,'',srcTag,!saved);
                 }catch(e){
                     failUrl(e&&e.message==='limit'?'limit velikosti':'chyba: '+(e&&e.message?e.message:e));

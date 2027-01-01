@@ -118,7 +118,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:c8b46a0a688ef3d9dfcfd90454dea9023bb0cff816d9061df728a069f5142b27 -->
 
-Tento návod platí pro [TIZEN.ER 1.0.135 a odpovídající servery](packages/TIZEN.ER-1.0.135-server-6d4cb3c4548d.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:6d26cfcb25aa093ce6492e2f045b9dbdf91beb41555af98ee1d773932e1c5dfd -->
+
+Tento návod platí pro [TIZEN.ER 1.0.136 a odpovídající servery](packages/TIZEN.ER-1.0.136-server-fdb95f58f5e1.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -289,7 +295,13 @@ Při aktualizaci zazálohujte stávající `docker-compose.yml`, `.env` a adres�
 
 <!-- coderabbit-ai-generated-section:v1:84282c58f4afe1be134a42a06762ea43a5ab2adc53b3533b65b0d1abc2d3c82f -->
 
-2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.135-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:2dd027ae50e71cf76568902d90d4743df15096751a2d0308adc774e2ed775285 -->
+
+2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.136-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -396,7 +408,15 @@ Pokud zařízení server nevidí, ověřte adresu, porty a dostupnost mezi zař�
 
 <!-- coderabbit-ai-generated-section:v1:f5f12a36f924036ff2a12c09ab5abc9283ba18efc42b562623d6d48e3723e025 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0dab324adc7ffb5ae231abec175df88b1b6f5fde86ced2d29319559705083a2a -->
+
 Při opakovaném načítání IPTV lze v nastavení IPTV.ER změnit **Buffer při obnovení**. Výchozích 6 s určuje množství načteného média před obnovením, nikoli přesnou délku čekání. Volby 4 s, 10 s a Dle TV se projeví při dalším spuštění kanálu; nepodporované televizory použijí své výchozí nastavení. Nižší hodnota může urychlit obnovení, ale při pomalé síti způsobit častější načítání. Při delším načítání se zobrazí „Načítání streamu…“, pokud ho přehrávač nahlásí.
+
+Vlastní URL programu zadané v nastavení IPTV.ER se zkouší jako první; při chybě následují ostatní zdroje. Program načtený při sledování je ihned dostupný v paměti a uloží se po zastavení IPTV. Při vypnutí TV před uložením zůstane v úložišti předchozí program.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

@@ -16,7 +16,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
     const buffers = [], playerCalls = [];
     let now = Date.now();
     const timers = new Map(), handlers = {};
-    let reports = 0;
+    let reports = 0, guideSaveSchedules = 0;
     let timerId = 0;
     const stored = Object.assign({}, saved, key ? {remoteTune: {key}} : {});
     if (cachedIds) {
@@ -64,7 +64,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         window: {webapis: {avplay}}, location: {hash: (key || saved.remoteTune) ? '#remote=1' : ''},
         LAN_EPG_BASE: 'http://epg.invalid', builtin: playlist('First'),
         load: guide.load, save: guide.save,
-        epgStatus: '', mapping: {}, epgPrograms: programs, updateGuide() {}, novaPlaylist: nova,
+        epgStatus: '', mapping: {}, epgPrograms: programs, updateGuide() {}, scheduleGuideSave() { guideSaveSchedules++; }, novaPlaylist: nova,
         iptvStationArt: {'DisneyJunior.cz': 'iptv-art/stations/DisneyJunior.cz.png'},
         XMLHttpRequest: XHR,
         setTimeout(fn, delay) { timers.set(++timerId, {fn, at: now + delay}); return timerId; },
@@ -72,7 +72,8 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         trakt: {syncLocalCsfd() {}, isSignedIn() { return false; }, pushState() { reports++; }, startRemote(options) { remote = options; }},
     });
     vm.runInContext(fs.readFileSync(require.resolve('../tv.js'), 'utf8'), ctx);
-    return {ctx, opened, prepared, played, htmlPlayed, listeners, requests, nodes, stored, remote, buffers, playerCalls, reports: () => reports,
+    return {ctx, opened, prepared, played, htmlPlayed, listeners, requests, nodes, stored, remote, buffers, playerCalls,
+        reports: () => reports, guideSaveSchedules: () => guideSaveSchedules,
         press: keyCode => handlers.keydown({keyCode, preventDefault() {}}), flush(delay) {
         now += delay;
         for (const [id, timer] of [...timers].sort(([, a], [, b]) => a.at - b.at)) {
@@ -85,6 +86,16 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         request.onload();
     }};
 }
+
+test('stopping IPTV schedules guide persistence without doing so on channel change', () => {
+    const tv = boot('First', {cachedIds: ['First', 'Second']});
+    tv.prepared[0].ready();
+    tv.remote.onCmd({action: 'tune', key: 'Second'});
+    assert.equal(tv.guideSaveSchedules(), 0);
+    tv.prepared[1].ready();
+    tv.press(413);
+    assert.equal(tv.guideSaveSchedules(), 1);
+});
 
 test('enabled NOVA channels are included in all stations and their normal categories', () => {
     const tv = boot(null, {cachedIds: ['First'], nova: playlist({id: 'Nova', group: 'News'})});
