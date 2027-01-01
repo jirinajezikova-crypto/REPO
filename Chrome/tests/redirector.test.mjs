@@ -21,6 +21,8 @@ function workerFixture({regexSupported = () => true} = {}) {
     const credentials = {};
     const extension = 'chrome-extension://fixture/';
     let publishedRules = [];
+    let available = [domain,fallback];
+    let rulesWriteCount = 0;
     let now = 1000;
     const alarms = new Map();
     class Clock extends Date { static now() { return now; } }
@@ -36,7 +38,7 @@ function workerFixture({regexSupported = () => true} = {}) {
                 return {ok: true, json: async () => rpcResult};
             }
             requests.push(url);
-            return {ok: url.startsWith(fallback)||url.startsWith(domain), json: async () => ({ok: true})};
+            return {ok: available.some(base=>url.startsWith(base)), json: async () => ({ok: true})};
         },
         chrome: {
             storage: {local: {
@@ -54,7 +56,7 @@ function workerFixture({regexSupported = () => true} = {}) {
                     (captured.checkedRegex ||= []).push(options);
                     return {isSupported:regexSupported(options.regex),reason:'memoryLimitExceeded'};
                 },
-                updateDynamicRules: async ({addRules}) => { publishedRules = addRules; }
+                updateDynamicRules: async ({addRules}) => { rulesWriteCount++; publishedRules = addRules; }
             },
             action: {setBadgeText: async () => {}},
             alarms: {
@@ -86,6 +88,8 @@ function workerFixture({regexSupported = () => true} = {}) {
     return {
         domain, fallback, page, state, captured, requests, alarms, deliveries, extension,
         rules: () => publishedRules,
+        ruleWrites: () => rulesWriteCount,
+        setAvailable: values => { available = values; },
         setNow: value => { now = value; },
         setAllowed: value => { allowed = value; },
         setRpcResult: value => { rpcResult = value; },
@@ -614,4 +618,24 @@ test('automatic device mode can process Google video redirect links, while leavi
     assert.equal(tv.deliveries.length,1);
     assert.equal(tv.deliveries[0].payload.params.item.file,'tizen://share/tube/music/abcdefghijk?start=42');
     assert.equal(reply.fallbackLink,media+'&yt=1');
+});
+
+
+test('health checks keep existing Chrome rules until their destination or enabled state changes', async () => {
+    const tv=workerFixture();
+    await tv.message({type:'probe'});
+    assert.equal(tv.ruleWrites(),1);
+    await tv.message({type:'probe'});
+    assert.equal(tv.ruleWrites(),1,'healthy rechecks do not reinstall unchanged rules');
+    tv.setAvailable([tv.fallback]);
+    await tv.message({type:'probe'});
+    assert.equal(tv.ruleWrites(),2);
+    assert.ok(tv.rules().some(rule=>rule.action.redirect?.transform?.host==='tube.haus'));
+    await tv.message({type:'mode',until:-1});
+    assert.equal(tv.ruleWrites(),3);
+    assert.equal(tv.rules().length,0);
+    await tv.message({type:'probe'});
+    assert.equal(tv.ruleWrites(),3,'polling while disabled does not reinstall rules');
+    await tv.message({type:'mode',until:0});
+    assert.equal(tv.ruleWrites(),4);
 });

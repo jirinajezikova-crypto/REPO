@@ -99,3 +99,6 @@ Pokud adresa ještě není dostupná, použije se odeslání po načtení.
 1.5.3: Automatický cíl umí převzít podporovaný odkaz z přesměrování
 ve výsledcích Google na google.com, google.cz nebo google.sk. Běžné
 odkazy na jiné weby ani vyhledávání se do zařízení neposílají.
+
+1.5.4: Kontrola dostupnosti nepřepisuje pravidla Chrome, pokud se
+aktivní server a stav přesměrování nezměnily.

@@ -56,9 +56,33 @@ async function rulesFor(destination){
 }
 let queue=Promise.resolve();function serial(fn){const p=queue.then(fn);queue=p.catch(console.error);return p;}
 async function probe(base){try{const r=await fetch(base+'/api/p/health',{cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(1800)});const d=await r.json();return r.ok&&d&&typeof d==='object'&&!Array.isArray(d)&&d.ok!==false&&!['error','unhealthy','down','fail'].includes(String(d.status).toLowerCase());}catch{return false;}}
-async function sync(check=false, failedOrigin=null){const s=await chrome.storage.local.get(stateDefaults);if(check||!s.checked){const candidates=(s.fallback?destinations:[BASE]).filter(base=>base!==failedOrigin);
- const results=await Promise.all(candidates.map(probe));
- s.destination=candidates[results.indexOf(true)]||BASE;s.online=results.includes(true);s.checked=Date.now();await chrome.storage.local.set({online:s.online,checked:s.checked,destination:s.destination});}const enabled=isEnabled(s);const existing=await D.getDynamicRules();await D.updateDynamicRules({removeRuleIds:existing.map(r=>r.id),addRules:enabled&&s.device.mode==='browser'?await rulesFor(s.destination):[]});await chrome.action.setBadgeText({text:enabled?'ON':s.until===-1||s.until>Date.now()?'OFF':'ERR'});return {...s,enabled};}
+// Unknown after a worker restart: reconcile persistent Chrome rules once.
+let appliedDestination;
+async function applyRoutingRules(destination){
+ if(appliedDestination===destination)return;
+ const existing=await D.getDynamicRules();
+ if(existing.length||destination!==null){
+  const addRules=destination===null?[]:await rulesFor(destination);
+  await D.updateDynamicRules({removeRuleIds:existing.map(rule=>rule.id),addRules});
+ }
+ appliedDestination=destination;
+}
+async function sync(check=false, failedOrigin=null){
+ const s=await chrome.storage.local.get(stateDefaults);
+ const checkNeeded=check||!s.checked;
+ if(checkNeeded){
+  const candidates=(s.fallback?destinations:[BASE]).filter(base=>base!==failedOrigin);
+  const results=await Promise.all(candidates.map(probe));
+  s.destination=candidates[results.indexOf(true)]||BASE;
+  s.online=results.includes(true);
+  s.checked=Date.now();
+ }
+ const enabled=isEnabled(s);
+ await applyRoutingRules(enabled&&s.device.mode==='browser'?s.destination:null);
+ if(checkNeeded)await chrome.storage.local.set({online:s.online,checked:s.checked,destination:s.destination});
+ await chrome.action.setBadgeText({text:enabled?'ON':s.until===-1||s.until>Date.now()?'OFF':'ERR'});
+ return {...s,enabled};
+}
 async function readState(){
  const s=await chrome.storage.local.get(stateDefaults);
  const deviceProfiles={...s.deviceProfiles};
