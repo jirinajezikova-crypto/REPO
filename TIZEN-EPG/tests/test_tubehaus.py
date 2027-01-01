@@ -1219,6 +1219,36 @@ class TubeHausTest(unittest.TestCase):
             self.assertEqual(self.rpc("AudioLibrary.GetSongDetails", songid=song_id)["error"]["message"], "TubeHaus catalog busy")
         self.assertEqual(len(self.requests), request_count)
 
+    def test_malformed_playlist_index_reuses_last_valid_albums_and_recovers(self):
+        path = "/api/p/yt/lib"
+        now = [1000]
+        with patch.object(tubehaus, "time", SimpleNamespace(monotonic=lambda: now[0])):
+            first = self.rpc("AudioLibrary.GetAlbums")["result"]
+            now[0] += 61
+            self.payloads[path] = {"playlists": "invalid"}
+            self.assertEqual(self.rpc("AudioLibrary.GetAlbums")["result"], first)
+            now[0] += 600
+            self.assertEqual(self.rpc("AudioLibrary.GetAlbums")["error"]["code"], -32100)
+            self.assertEqual(self.catalog.music_health(), {"state": "unavailable", "reason": "response"})
+            now[0] += tubehaus.RETRY_DELAY + 1
+            self.payloads[path] = {"playlists": {}}
+            self.payloads["/api/p/yt/mstate"] = {"recent": [], "likes": None}
+            self.assertEqual(self.rpc("AudioLibrary.GetAlbums")["result"]["albums"], [])
+            self.assertEqual(self.catalog.music_health(), {"state": "empty", "albums": 0})
+
+    def test_malformed_playlist_tracks_and_music_state_are_not_empty_results(self):
+        path = "/api/p/yt/pl?id=my-music"
+        self.payloads[path] = {"items": {}}
+        self.assertEqual(self.rpc("AudioLibrary.GetSongs")["error"]["code"], -32100)
+        self.assertNotIn(path, self.catalog.cache)
+        del self.payloads["/api/p/yt/lib"]["playlists"]["my-music"]
+        with self.catalog.lock:
+            self.catalog.cache.clear()
+            self.catalog.retry_after = 0
+        self.payloads["/api/p/yt/mstate"] = {"likes": [], "recent": {}}
+        self.assertEqual(self.rpc("AudioLibrary.GetAlbums")["error"]["code"], -32100)
+        self.assertEqual(self.catalog.music_health(), {"state": "unavailable", "reason": "response"})
+
     def test_search_error_payload_keeps_last_valid_results_and_recovers(self):
         path = "/api/v1/search?type=video&q=A%26B"
         directory = "tizen://dir/tube/video/search?q=A%26B"

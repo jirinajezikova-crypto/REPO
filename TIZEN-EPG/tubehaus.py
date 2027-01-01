@@ -25,6 +25,11 @@ CATALOG_MAX_BYTES = 4_000_000
 CATALOG_CACHE_LIMIT = 256
 SEARCH_CACHE_LIMIT = 32
 SEARCH_PATHS = ("/api/p/yt/music/search", "/api/v1/search")
+CATALOG_FIELDS = {
+    "/api/p/yt/lib": {"playlists": dict},
+    "/api/p/yt/pl": {"items": list},
+    "/api/p/yt/mstate": {"likes": list, "recent": list},
+}
 MUSIC_STATE_COLLECTIONS = (("likes", "Oblíbené"), ("recent", "Nedávné"))
 
 
@@ -214,8 +219,15 @@ class Catalog:
             result = json.loads(raw)
             if not isinstance(result, (dict, list)) or (isinstance(result, dict) and result.get("error")):
                 raise ValueError("Invalid TubeHaus response")
-            if endpoint.partition("?")[0] in SEARCH_PATHS and search_rows(result) is None:
+            path = endpoint.partition("?")[0]
+            if path in SEARCH_PATHS and search_rows(result) is None:
                 raise ValueError("Invalid TubeHaus search response")
+            fields = CATALOG_FIELDS.get(path)
+            # Omitted or null fields are accepted as empty by the original clients.
+            if fields and (not isinstance(result, dict) or any(
+                    result.get(key) is not None and not isinstance(result[key], expected)
+                    for key, expected in fields.items())):
+                raise ValueError("Invalid TubeHaus catalog response")
         except (OSError, ValueError, KeyError, TypeError) as exc:
             if isinstance(exc, urllib.error.HTTPError):
                 exc.close()
