@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Soukromý most pro TV. Nastav TV_IP. Jen pro důvěryhodnou LAN."""
-import os, argparse, base64, http.client, ipaddress, json, re, secrets, shutil, subprocess, threading, time
+import os, argparse, base64, http.client, ipaddress, json, re, secrets, selectors, shutil, subprocess, threading, time
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit,parse_qs
@@ -13,6 +13,7 @@ paths={}
 internal='/'+secrets.token_urlsafe(27)+'/'
 lock=threading.Lock()
 slots=threading.BoundedSemaphore(2)
+MUX_IDLE_TIMEOUT=45
 def remember(url,fmt=None):
     if not re.fullmatch(r'/(?:companion/(?:videoplayback|sabr)|videoplayback)\?[^\s#]+',url):return ''
     name=secrets.token_urlsafe(18)
@@ -23,12 +24,18 @@ def remember(url,fmt=None):
 def lookup(name):
     pair=paths.get(name)
     return pair[0] if pair and pair[1]>time.monotonic() else None
-def copy_available(source,target):
+def copy_available(source,target,idle_timeout=None):
     # Deliver the bytes already available instead of waiting for a full 64 KiB block.
-    while True:
-        data=source.read1(65536)
-        if not data:return
-        target.write(data)
+    readiness=selectors.DefaultSelector() if idle_timeout is not None else None
+    try:
+        if readiness:readiness.register(source,selectors.EVENT_READ)
+        while True:
+            if readiness and not readiness.select(idle_timeout):return
+            data=source.read1(65536)
+            if not data:return
+            target.write(data)
+    finally:
+        if readiness:readiness.close()
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*a):pass
     def end_headers(self):
@@ -152,7 +159,7 @@ class Handler(BaseHTTPRequestHandler):
             self.started=True
             if self.command=='HEAD':return
             with subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL) as p:
-                try:copy_available(p.stdout,self.wfile)
+                try:copy_available(p.stdout,self.wfile,MUX_IDLE_TIMEOUT)
                 finally:
                     if p.poll() is None:p.kill()
         finally:slots.release()

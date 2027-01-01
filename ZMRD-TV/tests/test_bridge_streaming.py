@@ -140,6 +140,79 @@ class StreamingTest(unittest.TestCase):
         bridge.slots.release()
         bridge.slots.release()
 
+    def test_stalled_transcoder_is_stopped_and_releases_capacity(self):
+        for first in (b'', b'abc'):
+            with self.subTest(first=first):
+                handler = output_handler()
+                original_popen = subprocess.Popen
+                processes, failures = [], []
+                started = threading.Event()
+                def start_fake_transcoder(*_args, **_kwargs):
+                    proc = original_popen([sys.executable, '-u', '-c',
+                        'import os; os.write(1,%r); os.read(0,1)' % first],
+                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                    processes.append(proc)
+                    started.set()
+                    return proc
+                def mux():
+                    try: bridge.Handler.mux(handler, ('a' * 24,), 0)
+                    except Exception as exc: failures.append(exc)
+                with patch.object(bridge, 'MUX_IDLE_TIMEOUT', 0.2, create=True), \
+                     patch.object(bridge, 'loopback', SimpleNamespace(server_port=12345), create=True), \
+                     patch.object(bridge.subprocess, 'Popen', side_effect=start_fake_transcoder):
+                    worker = threading.Thread(target=mux, daemon=True)
+                    worker.start()
+                    try:
+                        did_start = started.wait(2)
+                        did_write = not first or handler.wfile.first_write.wait(2)
+                        worker.join(1)
+                        expired = not worker.is_alive()
+                    finally:
+                        if processes and worker.is_alive(): processes[0].kill()
+                        worker.join(3)
+                self.assertFalse(worker.is_alive())
+                self.assertFalse(failures)
+                self.assertTrue(did_start)
+                self.assertTrue(did_write)
+                self.assertTrue(expired, 'a stalled transcoder must not hold a slot indefinitely')
+                self.assertEqual(handler.wfile.getvalue(), first)
+                self.assertIsNotNone(processes[0].poll())
+                self.assertTrue(bridge.slots.acquire(False))
+                self.assertTrue(bridge.slots.acquire(False))
+                bridge.slots.release()
+                bridge.slots.release()
+
+    def test_regular_output_resets_mux_idle_timeout(self):
+        handler = output_handler()
+        original_popen = subprocess.Popen
+        def start_fake_transcoder(*_args, **_kwargs):
+            return original_popen([sys.executable, '-u', '-c',
+                "import os,time; [(os.write(1,b'x'),time.sleep(0.08)) for _ in range(6)]"],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        with patch.object(bridge, 'MUX_IDLE_TIMEOUT', 0.25, create=True), \
+             patch.object(bridge, 'loopback', SimpleNamespace(server_port=12345), create=True), \
+             patch.object(bridge.subprocess, 'Popen', side_effect=start_fake_transcoder):
+            bridge.Handler.mux(handler, ('a' * 24,), 0)
+        self.assertEqual(handler.wfile.getvalue(), b'xxxxxx')
+
+    def test_slow_tv_write_does_not_count_as_transcoder_idle_time(self):
+        handler = output_handler()
+        class SlowWriter(io.BytesIO):
+            def write(self, data):
+                if not self.tell(): threading.Event().wait(0.35)
+                return super().write(data)
+        handler.wfile = SlowWriter()
+        original_popen = subprocess.Popen
+        def start_fake_transcoder(*_args, **_kwargs):
+            return original_popen([sys.executable, '-u', '-c',
+                "import os,time; os.write(1,b'abc'); time.sleep(0.08); os.write(1,b'def')"],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        with patch.object(bridge, 'MUX_IDLE_TIMEOUT', 0.2, create=True), \
+             patch.object(bridge, 'loopback', SimpleNamespace(server_port=12345), create=True), \
+             patch.object(bridge.subprocess, 'Popen', side_effect=start_fake_transcoder):
+            bridge.Handler.mux(handler, ('a' * 24,), 0)
+        self.assertEqual(handler.wfile.getvalue(), b'abcdef')
+
     def test_head_does_not_start_or_read_media(self):
         handler = output_handler(command='HEAD')
         with patch.object(bridge, 'loopback', SimpleNamespace(server_port=12345), create=True), \
