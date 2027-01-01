@@ -4261,6 +4261,20 @@ test('Yatse receives loading state immediately between TubeHaus tracks and after
     assert.equal(tv.reports.at(-1).playing, true);
 });
 
+test('Yatse receives the resolved duration before AVPlay starts even when the title is unchanged', () => {
+    const tv = screen({deferPrepare: true});
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', position: 0,
+        items: [{...items[0], duration: 30}, {...items[0], title: 'Repeat'}, items[1]]});
+    assert.equal(tv.reports.at(-1).tubeLoadingItem.duration, 30);
+    tv.respond({adaptiveFormats: [audio], title: 'One', lengthSeconds: 140});
+    const loading = tv.reports.at(-1);
+    assert.equal(loading.playing, false);
+    assert.equal(loading.tubeLoadingItem.duration, 140);
+    assert.deepEqual(Array.from(loading.tubeQueueBlock.rows, row => [row[1], row[4]]),
+        [['One', 140], ['Repeat', 140], ['Two', 180]]);
+    assert.equal(tv.playCalls.length, 0);
+});
+
 test('Yatse sees the new Android title and artwork before AVPlay starts, then clears them on Stop', () => {
     const tv = screen({deferPrepare: true});
     tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 0});

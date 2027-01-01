@@ -1250,7 +1250,7 @@
         var format = status === 200 && info ? tubeMedia.selectFormat(info, mode) : null;
         if (!format) return null;
         return {id: row.id, kind: mode, at: Date.now(), format: format,
-            length: mediaDuration(info.lengthSeconds) || mediaDuration(row.duration),
+            length: mediaDuration(info.lengthSeconds),
             title: streamLabel(info.title), artist: streamLabel(info.author)};
     }
 
@@ -1277,10 +1277,7 @@
         loadingStatus = 'Načítám stream';
         show('browser', false);
         show('stage', true);
-        if (entry) {
-            duration = entry.length || duration;
-            applyMetadata(entry);
-        }
+        if (entry) applyMetadata(entry);
         else {
             put('title', row.title);
             put('artist', row.artist);
@@ -1290,7 +1287,8 @@
         remote.pushState();
         reportCast(false, true);
         function applyMetadata(meta) {
-            var changed = false;
+            var changed = !!meta.length && meta.length !== duration;
+            if (meta.length) duration = meta.length;
             if (kind === streamKind) rows.forEach(function (item) {
                 var media = mediaParts(item), label = item && streamLabel(item.label || item.title);
                 if (!media || media[2] !== streamKind || media[3] !== row.id) return;
@@ -1306,7 +1304,7 @@
                 }
             });
             if (castPlaying) {
-                changed = !!(meta.title && row.title !== meta.title || meta.artist && row.artist !== meta.artist);
+                changed = changed || !!(meta.title && row.title !== meta.title || meta.artist && row.artist !== meta.artist);
                 row.title = meta.title || row.title;
                 row.artist = meta.artist || row.artist;
                 row.castTitleKnown = row.castTitleKnown || !!meta.title;
@@ -1325,7 +1323,12 @@
             }
             // Repeated queue occurrences keep their position and any explicit labels.
             queue.forEach(function (item) {
-                if (item === row || item.id !== row.id) return;
+                if (item.id !== row.id) return;
+                if (meta.length && mediaDuration(item.duration) !== meta.length) {
+                    item.duration = meta.length;
+                    changed = true;
+                }
+                if (item === row) return;
                 var label = streamLabel(item.title), artist = item.artist;
                 if ((!label || label === row.id || label === 'TubeHaus') && meta.title && meta.title !== row.id) {
                     item.title = meta.title;
@@ -1567,7 +1570,6 @@
             rememberStream(entry);
             var metadataChanged = applyMetadata(entry);
             if (metadataChanged || (castPlaying && row.castTitleKnown)) {
-                duration = entry.length || duration;
                 paintPlayer();
                 remote.pushState();
             }
