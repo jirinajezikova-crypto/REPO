@@ -7,6 +7,13 @@ var urls=lanPl?[lanPl,root+'languages/ces.m3u',root+'languages/slk.m3u',root+'co
 var names=lanPl?['Vše CZ (LAN)','Čeština','Slovenština','Česko','Slovensko']:['Čeština','Slovenština','Česko','Slovensko'];
 var novaEnabled=!load('iptv.nova.disabled',false);
 var source=load('source',urls[0]),cached=load('cache',null),favorites=load('iptv.fav',[]),all=[],groups=[],group=0,rows=[],pos=0,playing=false,dialog=$('#dialog'),menu='',request=null,refresh='',playlistRetry=0,nt,ot,jump='',jt;
+if(!Array.isArray(favorites))favorites=[];
+var favoriteCounts=Object.create(null);
+function indexFavorites(){
+    favoriteCounts=Object.create(null);
+    favorites.forEach(function(key){if(typeof key==='string')favoriteCounts[key]=(favoriteCounts[key]||0)+1})
+}
+indexFavorites();
 var baseRows=[],mergeDirty=false,pendingNovaGroup=false,novaFavMigrated=load('iptv.nova.favMigrated',false)===true;
 var iptvScrobbleEnabled=load('iptvScrobble',false)===true;
 var rebufferOptions=[6,10,'tv',4],iptvRebuffer=load('iptv.rebuffer.seconds',6);
@@ -55,7 +62,7 @@ function parsePlaylistResponse(text,x,done){
 function showLabel(x){return x?x[2]+(x[3]?' '+x[3]:''):''}
 function notice(s){clearTimeout(nt);$('#notice').textContent=s;$('#notice').style.display='block';nt=setTimeout(function(){$('#notice').style.display='none'},3500)}
 function current(){return rows[pos]}
-function fav(v){return favorites.indexOf(v.key)>=0}
+function fav(v){return !!favoriteCounts[v.key]}
 function statusBar(){$('#clock').textContent=time(Date.now()/1000);$('#state').textContent=(names[urls.indexOf(source)]||'Vlastní playlist')+'   ·   '+all.length+' stanic   ·   '+refresh+'   ·   '+(epgStatus||'EPG z paměti')}
 function panel(){
     var p=$('article'),v=current(),now=Date.now()/1000;p.innerHTML='';
@@ -177,7 +184,7 @@ function novaChannels(offset){
         if(!novaFavMigrated&&updated.indexOf(v.tuneKey)>=0&&updated.indexOf(v.key)<0){updated.push(v.key);changed=true}
     });
     if(!novaFavMigrated&&result.length&&(!changed||save('iptv.fav',updated))){
-        favorites=updated;if(save('iptv.nova.favMigrated',true))novaFavMigrated=true
+        favorites=updated;indexFavorites();if(save('iptv.nova.favMigrated',true))novaFavMigrated=true
     }
     return result
 }
@@ -1108,7 +1115,13 @@ function move(n){
     if(paintChannelRows(false))statusBar();
     panel()
 }
-function setFavorite(v){if(!v)return;var i=favorites.indexOf(v.key);if(i>=0)favorites.splice(i,1);else favorites.push(v.key);save('iptv.fav',favorites);notice(i<0?'Přidáno do oblíbených':'Odebráno z oblíbených')}
+function setFavorite(v){
+    if(!v)return;
+    var i=favorites.indexOf(v.key);
+    if(i>=0){favorites.splice(i,1);if(!--favoriteCounts[v.key])delete favoriteCounts[v.key]}
+    else{favorites.push(v.key);favoriteCounts[v.key]=(favoriteCounts[v.key]||0)+1}
+    save('iptv.fav',favorites);notice(i<0?'Přidáno do oblíbených':'Odebráno z oblíbených')
+}
 function refreshFavoriteSelection(){
     if(group!==1)return;
     var selected=current();rows=groupRows(1);

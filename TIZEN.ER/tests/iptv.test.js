@@ -476,6 +476,30 @@ test('legacy NOVA-only source and favourites migrate to the combined list once',
     assert.equal(reload.ctx.fav(reload.ctx.current()), false);
 });
 
+test('invalid saved IPTV favourites cannot prevent startup and are only replaced on a user change', () => {
+    for (const invalid of [{bad:true}, 'not-an-array']) {
+        const tv = boot(null, {cachedIds:['First'], saved:{'iptv.fav':invalid}});
+        assert.equal(tv.ctx.fav(tv.ctx.current()), false);
+        assert.deepEqual(tv.stored['iptv.fav'], invalid);
+        tv.ctx.toggle();
+        assert.deepEqual(tv.stored['iptv.fav'], ['First']);
+        assert.equal(tv.ctx.fav(tv.ctx.current()), true);
+    }
+});
+
+test('favourite membership stays accurate after removing duplicate saved keys', () => {
+    const tv = boot(null, {cachedIds:['First', '__proto__'], saved:{'iptv.fav':['First','First','__proto__']}});
+    assert.equal(tv.ctx.fav(tv.ctx.current()), true);
+    tv.ctx.toggle();
+    assert.equal(tv.ctx.fav(tv.ctx.current()), true);
+    tv.ctx.toggle();
+    assert.equal(tv.ctx.fav(tv.ctx.current()), false);
+    tv.ctx.toggle();
+    assert.equal(tv.ctx.fav(tv.ctx.current()), true);
+    tv.ctx.select(1);
+    assert.deepEqual(Array.from(tv.ctx.rows, row => row.key), ['First', '__proto__']);
+});
+
 test('a refreshed normal playlist keeps NOVA channels after playback stops', () => {
     const tv = boot('First', {cachedIds: ['First']});
     tv.prepared[0].ready();
