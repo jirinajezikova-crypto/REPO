@@ -399,6 +399,28 @@ class PlaybackTest(unittest.TestCase):
                 server.shutdown()
                 runner.join(2)
 
+    def test_reconnect_poll_skips_expired_commands_without_waiting_for_new_input(self):
+        expired = {"seq": 7, "ts": bridge.time.time() - bridge.TV_COMMAND_TTL - 1, "action": "key", "code": 413}
+        with (patch.object(bridge, "tv_cmds", [expired]), patch.object(bridge, "tv_cmd_seq", 7),
+              patch.object(bridge.tv_cond, "wait", return_value=False) as wait,
+              bridge.Server(("127.0.0.1", 0), bridge.Handler) as server):
+            runner = threading.Thread(target=server.serve_forever, daemon=True)
+            runner.start()
+            base = f"http://127.0.0.1:{server.server_port}/tv/poll"
+
+            def poll(since):
+                with urllib.request.urlopen(f"{base}?since={since}&epoch={bridge.tv_epoch}", timeout=2) as response:
+                    return json.load(response)
+
+            try:
+                self.assertEqual(poll(6), {"seq": 7, "epoch": bridge.tv_epoch, "cmds": []})
+                wait.assert_not_called()
+                fresh = bridge.push_tv_cmd({"action": "key", "code": 415})
+                self.assertEqual(poll(7)["cmds"], [fresh])
+            finally:
+                server.shutdown()
+                runner.join(2)
+
     def test_poll_reset_response_does_not_hold_the_command_queue_lock(self):
         sending = threading.Event()
         release = threading.Event()

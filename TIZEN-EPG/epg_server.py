@@ -4690,7 +4690,8 @@ class Handler(BaseHTTPRequestHandler):
                         since = baseline
                     cutoff = time.time() - TV_COMMAND_TTL
                     pending = [c for c in tv_cmds if c["seq"] > since and c["ts"] > cutoff]
-                    if not pending and not reconnecting:
+                    # A client behind only expired commands can catch up immediately.
+                    if not pending and not reconnecting and since == tv_cmd_seq:
                         tv_cond.wait(timeout=TV_COMMAND_TTL)
                         cutoff = time.time() - TV_COMMAND_TTL
                         pending = [c for c in tv_cmds if c["seq"] > since and c["ts"] > cutoff]
