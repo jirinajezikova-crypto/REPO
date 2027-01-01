@@ -317,9 +317,9 @@ Pokud je aktivní přehrávač, `jsonRpc.timeline` zaznamená také polohu a dé
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:4940e6abf399258625e08fecabe33826c203b5f44146aab85af19c8ad5610f0c -->
+<!-- coderabbit-ai-generated-section:v1:c917fbc0e4c27b4a3454d5dee6a64f8138db07c0a0c2d2520114925f5085c4d9 -->
 
-Aplikace posílá stav průběžně ze všech tří obrazovek. Opožděná zpráva ze stejné relace nepřepíše novější obrazovku. Pokud TV 20 sekund nic neohlásí, server přestane zobrazovat poslední přehrávanou položku. Po návratu aplikace se přehrávání znovu zobrazí podle čerstvého stavu. Detail přehrávané položky a obal přehrávače používají stejný výběr grafiky. Po přepnutí mezi hudbou a videem se opožděný dotaz na předchozí přehrávač nespojí s novou položkou. Při startu server drží povely od prvního dotazu TV na příkazy nebo od prvního hlášení stavu, podle toho, co dorazí dřív. Pokud se odpověď ztratí, TV při opakování dotazu dostane i mezitím odeslané povely, které ještě nevypršely.
+Aplikace posílá stav průběžně ze všech tří obrazovek. Server odmítá opožděné zprávy z téže relace i z předchozí relace, kterou již nahradila novější. Pokud TV 20 sekund nic neohlásí, server přestane zobrazovat poslední přehrávanou položku. Po návratu aplikace se přehrávání znovu zobrazí podle čerstvého stavu. Detail přehrávané položky a obal přehrávače používají stejný výběr grafiky. Po přepnutí mezi hudbou a videem se opožděný dotaz na předchozí přehrávač nespojí s novou položkou. Při startu server drží povely od prvního dotazu TV na příkazy nebo od prvního hlášení stavu, podle toho, co dorazí dřív. Pokud se odpověď ztratí, TV při opakování dotazu dostane i mezitím odeslané povely, které ještě nevypršely.
 
 <!-- /coderabbit-ai-generated:v1 -->
 

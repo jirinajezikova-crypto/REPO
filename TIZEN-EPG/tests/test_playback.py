@@ -463,6 +463,53 @@ class PlaybackTest(unittest.TestCase):
                 server.shutdown()
                 runner.join(2)
 
+    def test_an_old_tv_session_cannot_replace_a_newer_yatse_player(self):
+        with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_order", {}),
+              patch.object(bridge, "tv_poll_start", {}), patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "tv_last_report_session", ""), patch.object(bridge, "tv_last_state_gap", None),
+              patch.object(bridge, "tv_report_trace", bridge.deque(maxlen=24)),
+              bridge.Server(("127.0.0.1", 0), bridge.Handler) as server):
+            runner = threading.Thread(target=server.serve_forever, daemon=True)
+            runner.start()
+            self.addCleanup(runner.join, 2)
+            self.addCleanup(server.shutdown)
+            url = f"http://127.0.0.1:{server.server_port}"
+
+            def request(path, body=None):
+                data = json.dumps(body).encode() if body is not None else None
+                req = urllib.request.Request(url + path, data=data, headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=2) as response:
+                    return json.load(response)
+
+            def report(session, seq, **state):
+                self.assertTrue(request("/tv/state", dict(state, stateSession=session, stateSeq=seq))["ok"])
+
+            def rpc(method):
+                return request("/jsonrpc", {"id": 1, "method": method})["result"]
+
+            channel = {"page": "iptv", "playing": True, "channel": "Old station"}
+            song = {"page": "tube", "playing": True, "mediaType": "audio",
+                    "item": {"type": "song", "title": "New song"}}
+            report("old-tv", 1, **channel)
+            self.assertIn("baseline", request("/tv/poll?since=-1&stateSession=slow-tv"))
+            report("current-tv", 1, **song)
+            report("old-tv", 2, **channel)
+            self.assertEqual(rpc("Player.GetActivePlayers")[0]["playerid"], 0)
+            report("slow-tv", 1, **channel)
+            report("slow-tv", 2, **channel)
+            self.assertEqual(rpc("Player.GetItem")["item"]["title"], "New song")
+            self.assertEqual([row["accepted"] for row in request("/health")["tvBridge"]["recentReports"]],
+                             [True, True, False, False, False])
+
+            with bridge.tv_cond:
+                bridge.tv_state_seen = bridge.time.monotonic() - bridge.TV_STATE_TTL - 1
+            report("old-tv", 3, **channel)
+            self.assertEqual(rpc("Player.GetActivePlayers"), [], "old reports cannot revive expired playback")
+            report("current-tv", 2, **song)
+            self.assertEqual(rpc("Player.GetItem")["item"]["title"], "New song")
+            report("reopened-tv", 1, **channel)
+            self.assertEqual(rpc("Player.GetItem")["item"]["type"], "channel")
+
     def test_first_poll_retry_keeps_commands_before_a_delayed_tv_state_report(self):
         with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_order", {}),
               patch.object(bridge, "tv_poll_start", {}),

@@ -2250,13 +2250,20 @@ def update_tv_state(state):
         valid_session = isinstance(session, str) and TV_STATE_SESSION_ID.fullmatch(session) and type(revision) is int and revision > 0
         if valid_session:
             now = time.monotonic()
-            start = tv_poll_start.pop(session, None)
-            if start is None or now - start[1] >= TV_COMMAND_TTL:
-                start = (tv_cmd_seq, now)
-            previous, initial_cursor, first_seen = tv_state_order.get(session, (0, *start))
-            if revision <= previous:
+            start = tv_poll_start.get(session)
+            known = tv_state_order.get(session)
+            active = tv_state_order.get(tv_last_report_session)
+            # After a handoff, a larger revision from the old page is still stale.
+            # Also reject an older initial poll's delayed first report.
+            superseded = (session != tv_last_report_session and active is not None and
+                          (known is not None or (start is not None and start[1] < active[2])))
+            if superseded or (known is not None and revision <= known[0]):
                 trace_tv_report(state, False, False)
                 return
+            tv_poll_start.pop(session, None)
+            if start is None or now - start[1] >= TV_COMMAND_TTL:
+                start = (tv_cmd_seq, now)
+            _, initial_cursor, first_seen = known if known is not None else (0, *start)
             # Keep the first advertised cursor across reports and bound the tracked sessions.
             tv_state_order.pop(session, None)
             tv_state_order[session] = (revision, initial_cursor, first_seen)
