@@ -34,6 +34,7 @@ for (const [mode, button] of Object.entries(sendButtons)) {
             try { time = (await chrome.tabs.sendMessage(current.id,{type:'time'}))?.time; } catch {}
             const reply = await redirectorPopup.send({type:'deviceSendNow',mode,url:current.url,time,tabId:current.id});
             sendStatus.textContent = reply.message;
+            if (mode === 'kodi') document.dispatchEvent(new Event('redirector-kodi-sent'));
         } catch (error) {
             sendStatus.textContent = error.message;
         } finally {

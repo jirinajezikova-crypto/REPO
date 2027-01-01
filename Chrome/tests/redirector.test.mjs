@@ -103,6 +103,7 @@ function workerFixture({regexSupported = () => true, withholdGoogleTabUrl = fals
         rules: () => publishedRules,
         ruleWrites: () => rulesWriteCount,
         setAvailable: values => { available = values; },
+        session: () => ({...credentials}),
         setNow: value => { now = value; },
         setAllowed: value => { allowed = value; },
         setRpcResult: value => { rpcResult = value; },
@@ -550,7 +551,11 @@ test('manual send uses the current playback position without switching automatic
         const body = {type:'deviceSendNow',mode,tabId:5,url,time:27.9};
         assert.match((await tv.message(body,popup)).message,/přijat/);
         assert.equal(tv.deliveries.at(-1).payload.params.item.file,file);
-        if (mode === 'kodi') assert.equal(tv.deliveries.at(-1).payload.params.options.resume.seconds,27);
+        if (mode === 'kodi') {
+            assert.equal(tv.deliveries.at(-1).payload.params.options.resume.seconds,27);
+            assert.equal(tv.session().kodiLastDispatch.endpoint,'http://kodi.invalid:8080/jsonrpc');
+            assert.equal(tv.session().kodiLastDispatch.at,1000);
+        }
     }
     assert.equal(tv.deliveries.length,2);
     assert.equal((await tv.message({type:'state'})).device.mode,'browser');
@@ -661,7 +666,7 @@ test('CONNECT popup saves devices separately, then enables automatic Kodi sends 
         return elements.get(id);
     }
     const context=vm.createContext({
-        URL, document:{getElementById:element}, clearTimeout(){}, setTimeout(){},
+        URL, document:{getElementById:element,addEventListener(){},dispatchEvent(){}}, clearTimeout(){}, setTimeout(){},
         chrome:{
             tabs:{query:async()=>[{id:5}]},
             scripting:{getRegisteredContentScripts:async()=>[]},
@@ -974,7 +979,7 @@ test('Kodi controls read volume and timeline, then seek only if the same item is
     assert.equal((await call('state')).player,null);
 });
 
-test('Kodi popup only polls when controls are open and abandons a drag across an item change', async () => {
+test('Kodi popup stops polling when controls close and abandons a drag across an item change', async () => {
     const controls = new Map(), timers = new Map(), calls = [];
     let id = 0, playback = {token:'first',time:25,duration:120};
     const get = key => {
@@ -985,7 +990,7 @@ test('Kodi popup only polls when controls are open and abandons a drag across an
         return controls.get(key);
     };
     const popup = vm.createContext({
-        document:{getElementById:get},
+        document:{getElementById:get,addEventListener(){}},
         redirectorPopup:{async send(message){
             calls.push(message);
             return message.action==='state'?{volume:30,muted:false,player:playback}:{ok:true};
@@ -995,7 +1000,7 @@ test('Kodi popup only polls when controls are open and abandons a drag across an
     });
     vm.runInContext(source('kodi-controls.js'),popup);
     const section=get('kodi-controls'), slider=get('kodi-seek');
-    assert.equal(calls.length,0);
+    assert.equal(calls.filter(call=>call.action==='state').length,0);
     section.open=true;
     section.toggle();
     await flushWorker();
@@ -1018,6 +1023,79 @@ test('Kodi popup only polls when controls are open and abandons a drag across an
     section.open=false;
     section.toggle();
     assert.equal(timers.size,0,'closing the controls stops playback polling');
+});
+
+test('Kodi popup opens during playback and respects manual closing and a slow start', async () => {
+    async function fixture({profile=true, playing=true, recent=false, deferred=false}={}) {
+        const elements=new Map(), timers=new Map(), events=new Map(), calls=[];
+        let counter=0;
+        const releases=[];
+        const get=id=>{
+            if(!elements.has(id))elements.set(id,{open:false,value:'0',textContent:'',setAttribute(){},
+                addEventListener(name,fn){this[name]=fn;}});
+            return elements.get(id);
+        };
+        const state=()=>({volume:30,muted:false,player:playing?{token:'',time:2,duration:100}:null});
+        const popup=vm.createContext({
+            Date, document:{getElementById:get,addEventListener(name,fn){events.set(name,fn);}},
+            chrome:{storage:{session:{get:async()=>({kodiLastDispatch:recent?
+                {endpoint:'http://kodi.invalid/jsonrpc',at:Date.now()}:null})}}},
+            redirectorPopup:{async send(message){
+                calls.push(message);
+                if(message.type==='state')return {deviceProfiles:profile?{kodi:'http://kodi.invalid/jsonrpc'}:{}};
+                if(deferred)return new Promise(resolve=>{releases.push(()=>resolve(state()));});
+                return state();
+            }},
+            setTimeout(fn){timers.set(++counter,fn);return counter;},
+            clearTimeout(id){timers.delete(id);}
+        });
+        vm.runInContext(source('kodi-controls.js'),popup);
+        await flushWorker();
+        return {get,calls,timers,events,release:()=>releases.forEach(resolve=>resolve()),play:()=>{playing=true;},
+            fire(){const [id,fn]=timers.entries().next().value;timers.delete(id);fn();}};
+    }
+    const active=await fixture();
+    assert.equal(active.get('kodi-controls').open,true,'an active Kodi player opens the controls');
+    assert.equal(active.get('kodi-seek-time').textContent,'0:02 / 1:40');
+    active.get('kodi-controls').toggle();
+    assert.equal(active.calls.filter(call=>call.action==='state').length,1,'initial response is reused');
+    active.events.get('redirector-kodi-sent')();
+    await flushWorker();
+    assert.equal(active.calls.filter(call=>call.action==='state').length,2,'an open control refreshes after sending');
+    assert.equal(active.timers.size,1,'refresh continues polling');
+    active.get('kodi-controls').open=false;
+    active.get('kodi-controls').toggle();
+    assert.equal(active.timers.size,0);
+    active.events.get('redirector-kodi-sent')();
+    await flushWorker();
+    assert.equal(active.get('kodi-controls').open,false,'manual close is respected');
+
+    const idle=await fixture({playing:false});
+    assert.equal(idle.get('kodi-controls').open,false);
+    assert.equal(idle.timers.size,0,'idle Kodi is checked once');
+    idle.events.get('redirector-kodi-sent')();
+    await flushWorker();
+    assert.equal(idle.timers.size,1,'a send from the popup starts the short check window');
+    idle.play();
+    idle.fire();
+    await flushWorker();
+    assert.equal(idle.get('kodi-controls').open,true);
+    const delayed=await fixture({playing:false,recent:true});
+    assert.equal(delayed.timers.size,1,'a recently sent item gets a short start window');
+    delayed.play();
+    delayed.fire();
+    await flushWorker();
+    assert.equal(delayed.get('kodi-controls').open,true);
+    const missing=await fixture({profile:false});
+    assert.equal(missing.calls.filter(call=>call.action==='state').length,0);
+    const race=await fixture({deferred:true});
+    race.get('kodi-controls').open=true;
+    race.get('kodi-controls').toggle();
+    race.get('kodi-controls').open=false;
+    race.get('kodi-controls').toggle();
+    race.release();
+    await flushWorker();
+    assert.equal(race.get('kodi-controls').open,false,'a late reply cannot undo a manual close');
 });
 
 test('unrecognized Google previews, ordinary searches, stale events and Back do not redirect', async () => {

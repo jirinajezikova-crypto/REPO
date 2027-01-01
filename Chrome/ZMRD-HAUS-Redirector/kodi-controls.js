@@ -5,7 +5,8 @@
     const controls = $('kodi-controls');
     const volume = $('kodi-volume'), mute = $('kodi-mute'), slider = $('kodi-seek');
     const status = $('kodi-control-status');
-    let poll = 0, revision = 0, busy = false, current = null, editing = null, seekToken = '';
+    let poll = 0, autoPoll = 0, revision = 0, busy = false, current = null, editing = null, seekToken = '';
+    let userToggled = false, autoOpened = false;
     const send = options => redirectorPopup.send({type:'kodiControl',...options});
     function clock(value) {
         const s = Math.max(0,Math.floor(Number(value)||0));
@@ -71,11 +72,55 @@
         editing = null;
         await refresh();
     }
+    async function autoDetect(retries, id) {
+        if (controls.open || userToggled) return;
+        if (id === undefined) id = ++revision;
+        if (id !== revision) return;
+        try {
+            const result = await send({action:'state'});
+            if (id !== revision || controls.open || userToggled) return;
+            if (result.player) {
+                current = result;
+                autoOpened = true;
+                controls.open = true;
+                paint();
+            } else if (retries > 0) {
+                autoPoll = setTimeout(() => autoDetect(retries-1,id),1000);
+            }
+        } catch {
+            if (id === revision && !controls.open && !userToggled && retries > 0)
+                autoPoll = setTimeout(() => autoDetect(retries-1,id),1000);
+        }
+    }
     controls.addEventListener('toggle',() => {
         clearTimeout(poll);
+        clearTimeout(autoPoll);
+        if (autoOpened && controls.open) {
+            autoOpened = false;
+            schedule();
+            return;
+        }
+        autoOpened = false;
+        userToggled = true;
         if (controls.open) refresh();
         else revision++;
     });
+    document.addEventListener('redirector-kodi-sent',() => {
+        clearTimeout(autoPoll);
+        if (controls.open) refresh();
+        else autoDetect(5);
+    });
+    (async () => {
+        try {
+            const state = await redirectorPopup.send({type:'state'});
+            const endpoint = state.deviceProfiles?.kodi;
+            if (!endpoint || userToggled || controls.open) return;
+            const {kodiLastDispatch} = await chrome.storage.session.get({kodiLastDispatch:null});
+            const age = Date.now() - Number(kodiLastDispatch?.at);
+            if (!userToggled && !controls.open)
+                autoDetect(kodiLastDispatch?.endpoint === endpoint && age >= 0 && age < 15000 ? 5 : 0);
+        } catch {}
+    })();
     volume.addEventListener('input',() => {
         editing = 'volume';
         $('kodi-volume-value').textContent = volume.value+' %';

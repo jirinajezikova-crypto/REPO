@@ -239,6 +239,9 @@ function queueDeviceSend(device, playback, validate){
   const credentials=await credentialsFor(device,state.device);
   if(!isLatest())throw Error('Odeslání bylo nahrazeno novějším výběrem.');
   await openOnDevice(device,playback,credentials);
+  if(device.mode==='kodi')await chrome.storage.session.set({
+   kodiLastDispatch:{endpoint:device.endpoint,at:Date.now()}
+  }).catch(()=>{});
   return 'Příkaz byl přijat: '+(device.mode==='kodi'?'Kodi':'Samsung TV')+'.';
  });
  const cleanup=()=>{if(isLatest())deviceSends.delete(key);};
