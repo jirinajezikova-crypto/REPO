@@ -43,6 +43,20 @@ test('auto play requires the title plus the exact episode, including specials', 
     assert.equal(ctx.yatse.canAutoplay({...show, season: 0}, {title: 'Příběh S00E01'}), true);
 });
 
+test('autoplay accepts titles containing trailer or review but rejects actual extras', () => {
+    const ctx = vm.createContext({});
+    loadScript('yatse.js', ctx);
+    const show = {title: 'Trailer Park Boys', isSeries: true, season: 2, episode: 1};
+    assert.equal(ctx.yatse.canAutoplay(show, {title: 'Trailer Park Boys S02E01 CZ 1080p'}), true);
+    assert.equal(ctx.yatse.canAutoplay(show, {title: 'Trailer Park Boys S02E02 CZ 1080p'}), false);
+    assert.equal(ctx.yatse.canAutoplay(show, {title: 'Trailer Park Boys S02E01 Trailer'}), false);
+    assert.equal(ctx.yatse.canAutoplay(show, {title: 'Trailer Park Boys S02E01E02 CZ'}), false);
+    const movie = {title: 'Review', year: '2020', isSeries: false};
+    assert.equal(ctx.yatse.canAutoplay(movie, {title: 'Review 2020 CZ 1080p'}), true);
+    assert.equal(ctx.yatse.canAutoplay(movie, {title: 'Review 2020 trailer'}), false);
+    assert.equal(ctx.yatse.canAutoplay(movie, {title: 'Review 2021 CZ 1080p'}), false);
+});
+
 test('shared episode results put matching titles before other shows with Czech dubbing', () => {
     const ctx = vm.createContext({});
     loadScript('yatse.js', ctx);

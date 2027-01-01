@@ -61,12 +61,13 @@ var yatse = (function () {
 
     function canAutoplay(media, row) {
         var title = normalize(row.title), titles = [normalize(media.title), normalize(media.altTitle)];
-        if (extras.test(title)) return false;
         if (media.isSeries) {
             return !!media.episode && episodeMatch(row.title, media.season, media.episode) &&
                 titles.some(function (name) {
                     if (!name || title.indexOf(name + ' ') !== 0) return false;
-                    var part = /^(?:((?:19|20)\d{2}) )?(?:s\d{1,2} ?e\d{1,3}|\d{1,2}x\d{1,3})(?: |$)/.exec(title.slice(name.length + 1));
+                    var suffix = title.slice(name.length + 1);
+                    if (extras.test(suffix)) return false;
+                    var part = /^(?:((?:19|20)\d{2}) )?(?:s\d{1,2} ?e\d{1,3}|\d{1,2}x\d{1,3})(?: |$)/.exec(suffix);
                     return !!part && (!media.year || !part[1] || String(media.year) === part[1]);
                 });
         }
@@ -74,6 +75,7 @@ var yatse = (function () {
             if (!name || title.indexOf(name) !== 0) return false;
             var rest = title.slice(name.length);
             if (rest && rest.charAt(0) !== ' ') return false;
+            if (extras.test(rest)) return false;
             var tags = rest.trim().replace(/\b(?:cesky|ceske|ceska|czech) (dabing|dab|titulky|tit)\b/g, 'cz $1')
                 .split(' '), listedYear = /^(?:19|20)\d{2}$/.test(tags[0]) ? tags.shift() : '';
             if (media.year && listedYear && String(media.year) !== listedYear) return false;

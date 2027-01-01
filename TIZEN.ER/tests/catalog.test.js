@@ -832,6 +832,20 @@ test('PLAY.ER looks on the next page for the exact episode before changing the s
     }
 });
 
+test('a Yatse episode request can autoplay a show whose title contains Trailer', () => {
+    const tv = openCatalog({remoteEnabled: true, remoteMode: 'auto'});
+    tv.remote.onCmd({action: 'search', title: 'Trailer Park Boys',
+        isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+    searchResult(tv.requests[0], [
+        {title: 'Trailer Park Boys S02E01 Trailer', href: '/teaser'},
+        {title: 'Trailer Park Boys S02E02 CZ', href: '/wrong'},
+        {title: 'Trailer Park Boys S02E01 CZ', href: '/episode'},
+    ]);
+    assert.match(tv.requests[1].url, /\/episode$/);
+    videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/episode.mp4",label:"720p"});');
+    assert.deepEqual(tv.opened, ['https://video.prehrajto.cz/episode.mp4']);
+});
+
 test('autoplay tries the original show title when the localized spelling finds another show', () => {
     const tv = openCatalog({remoteEnabled: true, remoteMode: 'auto'});
     tv.remote.onCmd({action: 'search', title: 'Český název', altTitle: 'Original',
