@@ -2,7 +2,13 @@
 
 # Instalace TIZEN.ER, serveru a Yatse
 
-Tento návod platí pro [TIZEN.ER 1.0.112 a odpovídající server](packages/TIZEN.ER-1.0.112-server-a2ff34f2d72c.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci a `TIZEN-EPG` server.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:9ed7d084406fd3053424a5778799025a0cdfd2473855ee5ab0468f1ad584738e -->
+
+Tento návod platí pro [TIZEN.ER 1.0.113 a odpovídající server](packages/TIZEN.ER-1.0.113-server-b661c785c0a1.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci a `TIZEN-EPG` server.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Server TIZEN-EPG
 
@@ -23,7 +29,13 @@ Při aktualizaci zazálohujte stávající `docker-compose.yml`, `.env` a adres�
 ## Samsung TV a Apps2Samsung
 
 1. Připojte TV a počítač do sítě a postupujte podle [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung#how-it-works).
-2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.112-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:51e9591aaa979ae6e97be8c6cad4b59f9c5a83d39fcbdde51a9abbadc3cb28ef -->
+
+2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.113-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 3. Otevřete TIZEN.ER. Výchozí adresa serveru je `http://192.168.200.100:58082`. Je-li váš server jinde, upravte `TIZEN.ER/lan.js` ve zdrojovém repozitáři a sestavte nový WGT podle [návodu k sestavení](TIZEN.ER/BUILD.md).
 
 ## Yatse

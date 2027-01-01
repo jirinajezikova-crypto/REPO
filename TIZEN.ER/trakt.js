@@ -1124,6 +1124,16 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                         if (res && res.cmds && res.cmds.length && remOpts && remOpts.onCmd) {
                             for (var i = 0; i < res.cmds.length; i++) {
                                 var cmd = res.cmds[i];
+                                // Consecutive station selections supersede each other. Keep other
+                                // commands as barriers, including Stop and screen navigation.
+                                while (cmd && cmd.action === 'tune' && typeof cmd.key === 'string' && cmd.key &&
+                                    !cmd.queueSession && !cmd.playSession && typeof cmd.playerId === 'undefined' &&
+                                    res.cmds[i + 1] && res.cmds[i + 1].action === 'tune' &&
+                                    typeof res.cmds[i + 1].key === 'string' && res.cmds[i + 1].key &&
+                                    !res.cmds[i + 1].queueSession && !res.cmds[i + 1].playSession &&
+                                    typeof res.cmds[i + 1].playerId === 'undefined') {
+                                    cmd = res.cmds[++i];
+                                }
                                 remSeq = cmd.seq;
                                 saveRemoteCursor();
                                 try {

@@ -410,6 +410,73 @@ test('page navigation leaves the next command for the new page', () => {
     assert.deepEqual(delivered, [3, 4]);
 });
 
+test('consecutive station selections use the last one and respect intervening commands', () => {
+    const requests = [], delivered = [];
+    function Xhr() {
+        this.open = (_, url) => { this.url = new URL(url); };
+        this.setRequestHeader = () => {};
+        this.send = () => requests.push(this);
+    }
+    const sessionStorage = storage();
+    const ctx = vm.createContext({sessionStorage, localStorage: storage(), XMLHttpRequest: Xhr,
+        setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {}});
+    loadScript('trakt.js', ctx);
+    ctx.trakt.startRemote({getState: () => ({page: 'iptv'}), onCmd: cmd => delivered.push([cmd.seq, cmd.action, cmd.key])});
+    const poll = requests.find(x => x.url.pathname === '/tv/poll');
+    poll.status = 200;
+    poll.responseText = JSON.stringify({seq: 7, cmds: [
+        {seq: 1, action: 'tune', key: 'First'},
+        {seq: 2, action: 'tune', key: 'Second'},
+        {seq: 3, action: 'key', code: 413},
+        {seq: 4, action: 'tune', key: 'Third'},
+        {seq: 5, action: 'tune', key: 'Fourth', source: 'nova'},
+        {seq: 6, action: 'tune', key: ''},
+        {seq: 7, action: 'tune', key: 'Last'},
+    ]});
+    poll.onload();
+    assert.deepEqual(delivered, [[2, 'tune', 'Second'], [3, 'key', undefined],
+        [5, 'tune', 'Fourth'], [6, 'tune', ''], [7, 'tune', 'Last']]);
+    ctx.trakt.stopRemote();
+    ctx.trakt.startRemote({getState: () => ({page: 'iptv'}), onCmd() {}});
+    assert.equal(requests.filter(x => x.url.pathname === '/tv/poll').at(-1).url.searchParams.get('since'), '7');
+});
+
+test('station batch survives screen handoff and retains the following Stop', () => {
+    const requests = [], delivered = [], sessionStorage = storage(), localStorage = storage();
+    function Xhr() {
+        this.open = (_, url) => { this.url = new URL(url); };
+        this.setRequestHeader = () => {};
+        this.abort = () => {};
+        this.send = () => requests.push(this);
+    }
+    const globals = {sessionStorage, localStorage, XMLHttpRequest: Xhr,
+        setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {}};
+    let ctx = vm.createContext(globals);
+    loadScript('trakt.js', ctx);
+    ctx.trakt.startRemote({getState: () => ({page: 'play'}), onCmd: cmd => {
+        delivered.push([cmd.seq, cmd.key, cmd.source]);
+        ctx.trakt.stopRemote();
+    }});
+    let poll = requests.find(x => x.url.pathname === '/tv/poll');
+    poll.status = 200;
+    poll.responseText = JSON.stringify({seq: 3, cmds: [
+        {seq: 1, action: 'tune', key: 'First', source: 'lan'},
+        {seq: 2, action: 'tune', key: 'Second', source: 'nova'},
+        {seq: 3, action: 'key', code: 413},
+    ]});
+    poll.onload();
+    assert.deepEqual(delivered, [[2, 'Second', 'nova']]);
+    ctx = vm.createContext(globals);
+    loadScript('trakt.js', ctx);
+    ctx.trakt.startRemote({getState: () => ({page: 'iptv'}), onCmd: cmd => delivered.push([cmd.seq, cmd.code])});
+    poll = requests.filter(x => x.url.pathname === '/tv/poll').at(-1);
+    assert.equal(poll.url.searchParams.get('since'), '2');
+    poll.status = 200;
+    poll.responseText = JSON.stringify({seq: 3, cmds: [{seq: 3, action: 'key', code: 413}]});
+    poll.onload();
+    assert.deepEqual(delivered, [[2, 'Second', 'nova'], [3, 413]]);
+});
+
 test('playback reports acknowledge the command cursor independently of Samsung TV audio', () => {
     const requests = [];
     function Xhr() {
