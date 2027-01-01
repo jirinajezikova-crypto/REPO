@@ -1541,6 +1541,25 @@ test('a queued seek waits for duration and accepts a newer target during the wai
     assert.equal(tv.remote.getState().seekPending, false);
 });
 
+test('Yatse seeks during a temporary duration loss are applied when duration returns', () => {
+    for (const cmd of [{action: 'seek_sec', sec: 70}, {action: 'seek_pct', pct: 50},
+                       {action: 'seek_delta', sec: 15}]) {
+        const tv = startingTrackedResume();
+        tv.prepared();
+        tv.setTime(30000);
+        assert.equal(tv.remote.getState().duration, 120);
+        tv.setDuration(0);
+        tv.remote.onCmd({...cmd, playSession: tv.remote.getState().playSession});
+        assert.equal(tv.remote.getState().seekPending, true, cmd.action);
+        tv.fireTimers(240);
+        assert.deepEqual(tv.nativeSeeks, []);
+        tv.setDuration(120000);
+        tv.fireTimers(600);
+        tv.fireTimers(240);
+        assert.deepEqual(tv.nativeSeeks, [{seek_sec: 70000, seek_pct: 60000, seek_delta: 45000}[cmd.action]]);
+    }
+});
+
 test('Stop and replacement discard a queued startup seek', () => {
     const tv = startingTrackedResume();
     const oldSession = tv.remote.getState().playSession;

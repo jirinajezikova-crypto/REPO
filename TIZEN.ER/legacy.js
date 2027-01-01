@@ -2039,24 +2039,19 @@
                     leavePlaybackPage('index.html#remote=1');
                     return;
                 }
-                if (playing && (!ready || deferredSeeks.length) &&
-                    (cmd.action === 'seek_pct' || cmd.action === 'seek_sec' || cmd.action === 'seek_delta')) {
+                if (playing && (cmd.action === 'seek_pct' || cmd.action === 'seek_sec' || cmd.action === 'seek_delta')) {
                     var kind = cmd.action === 'seek_pct' ? 'pct' : (cmd.action === 'seek_sec' ? 'sec' : 'delta');
-                    queueDeferredSeek(kind, kind === 'pct' ? Number(cmd.pct) / 100 : Number(cmd.sec));
-                    if (ready) applyDeferredSeek(serial,0);
-                    return;
-                }
-                if (cmd.action === 'seek_pct' && playing && ready) {
-                    seek(0, Math.max(0, Math.min(1, (Number(cmd.pct) || 0) / 100)));
-                    return;
-                }
-                if (cmd.action === 'seek_sec' && playing && ready) {
-                    var a = values();
-                    if (a.len > 0) scheduleSeek(Number(cmd.sec) || 0, a.len);
-                    return;
-                }
-                if (cmd.action === 'seek_delta' && playing && ready) {
-                    seek(Number(cmd.sec) || 0);
+                    var value = Number(kind === 'pct' ? cmd.pct : cmd.sec);
+                    if (!isFinite(value)) return;
+                    if (kind === 'pct') value = Math.max(0, Math.min(1, value / 100));
+                    var a = ready && !deferredSeeks.length ? values() : null;
+                    if (a && a.len > 0) {
+                        scheduleSeek(kind === 'pct' ? value * a.len :
+                            kind === 'sec' ? value : (goal < 0 ? a.t : goal) + value, a.len);
+                    } else {
+                        queueDeferredSeek(kind, value);
+                        if (ready) applyDeferredSeek(serial,0);
+                    }
                     return;
                 }
                 if (cmd.action === 'play_url' && cmd.url) {
