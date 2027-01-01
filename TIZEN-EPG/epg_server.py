@@ -1980,7 +1980,7 @@ def push_tv_cmd(cmd):
         entry["ts"] = time.time()
         tv_cmds.append(dict(entry, _queued_at=time.monotonic()))
         if len(tv_cmds) > 40:
-            del tv_cmds[:-20]
+            del tv_cmds[:-40]
         tv_cond.notify_all()
         return entry
 

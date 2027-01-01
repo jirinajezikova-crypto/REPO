@@ -534,6 +534,25 @@ class PlaybackTest(unittest.TestCase):
                 server.shutdown()
                 runner.join(2)
 
+    def test_busy_command_queue_keeps_the_last_forty_commands_in_order(self):
+        with (patch.object(bridge, "tv_cmds", []), patch.object(bridge, "tv_cmd_seq", 0),
+              bridge.Server(("127.0.0.1", 0), bridge.Handler) as server):
+            runner = threading.Thread(target=server.serve_forever, daemon=True)
+            runner.start()
+            self.addCleanup(runner.join, 2)
+            self.addCleanup(server.shutdown)
+            for number in range(41):
+                bridge.push_tv_cmd({"action": "key", "code": 413 if number == 1 else 40})
+            with urllib.request.urlopen(
+                f"http://127.0.0.1:{server.server_port}/tv/poll?since=0&epoch={bridge.tv_epoch}",
+                timeout=2,
+            ) as response:
+                result = json.load(response)
+            self.assertEqual(result["seq"], 41)
+            self.assertEqual([cmd["seq"] for cmd in result["cmds"]], list(range(2, 42)))
+            self.assertEqual(result["cmds"][0]["code"], 413, "Stop must survive a single overflow")
+            self.assertEqual(len(bridge.tv_cmds), 40)
+
     def test_reconnect_poll_skips_expired_commands_without_waiting_for_new_input(self):
         expired = {"seq": 7, "ts": bridge.time.time() - bridge.TV_COMMAND_TTL - 1, "action": "key", "code": 413,
                    "_queued_at": bridge.time.monotonic() - bridge.TV_COMMAND_TTL - 1}
