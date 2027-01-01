@@ -58,6 +58,7 @@ class ReleaseArchiveTest(unittest.TestCase):
                     "TIZEN-EPG/docker-compose.yml", "TIZEN-EPG/compose.tubehaus.yml", "TIZEN-EPG/epg_server.py",
                     "TIZEN-EPG/tubehaus.py", "TIZEN-EPG/check_tubehaus.py", "TIZEN-EPG/YATSE.md", "TIZEN-EPG/TUBEHAUS.md",
                     "TIZEN-EPG/iptv-art/nova.m3u",
+                    "TIZEN-EPG/watch_yatse.py",
                     "ZMRD-TV/Dockerfile", "ZMRD-TV/bridge.py", "ZMRD-TV/check.py",
                 } | {"TIZEN-EPG/" + name for name in art_names | {station_manifest}})
                 with ZipFile(BytesIO(archive.read(f"app/{widget_name}"))) as widget:

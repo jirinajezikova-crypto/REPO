@@ -183,7 +183,23 @@ Pokud se TV znovu ohlásí po uplynutí limitu, `lastStateGap` ukáže délku me
 
 <!-- coderabbit-ai-generated-section:v1:c45ca5a51a147791e48012c73fca44b08b72410d15dbf88d55197d00c827332a -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:682088d69eed75b531cc815edaad191d61b0c67074d1473a08220368a2a1321a -->
+
 Pokud si všimnete výpadku pozdě, `lastStateGap` je pořád použitelný do další mezery nebo restartu serveru. Starší záznam s odlišným časem nepřiřazujte novému výpadku. `serverUptimeSeconds` ukazuje, jak dlouho běží aktuální proces EPG. Pokud je nižší než čas od začátku výpadku, proces mezitím nastartoval a předchozí historie už ve výpisu není.
+
+### Záznam opakovaných výpadků
+
+Na počítači ve stejné síti spusťte z rozbaleného balíčku (adresu upravte podle nastavení Yatse):
+
+```sh
+python3 TIZEN-EPG/watch_yatse.py http://192.168.200.100:58082 > yatse-health.jsonl
+```
+
+Záznam končí po 300 vzorcích (přibližně deset minut při rychlé odpovědi), případně klávesami Ctrl+C. Obsahuje čas v UTC, dostupnost serveru a údaje o hlášení TV, bez názvů přehrávaných položek nebo identifikátorů zařízení. Poznamenejte si, kdy výpadek nastal a co běželo na TV. Záznam měří dostupnost z počítače; případný výpadek omezený na telefon bude potřeba ověřit přímo v Yatse.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
