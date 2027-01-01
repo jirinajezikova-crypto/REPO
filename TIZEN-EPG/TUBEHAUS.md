@@ -102,7 +102,13 @@ Na TV otevřete obrazovku **TubeHaus · Hudba a videoklipy** v TIZEN.ER a nastav
 
 <!-- coderabbit-ai-generated-section:v1:e21ec06452143cfb105d8154cd132177e40428f3b96f502e69e1320c3fbebd24 -->
 
-Příchozí klip přejde přímo k načtení streamu a nečeká na katalog. Hudební fronta z telefonu se přehrává jako zvuk. Telefon dostává stav přehrávání, může pozastavit, pokračovat, posunout pozici nebo přehrávání ukončit. Pokud se již rozběhnutý stream přeruší, TV jednou obnoví adresu a zkusí navázat na poslední potvrzenou pozici. Stop nebo nová volba pokus zruší. Po aktualizaci TV aplikace i serveru se nová volba z Androidu oznamuje serveru souběžně s načítáním streamu. Opožděné příkazy z Yatse TV před použitím ověří, aby nepřepsaly novější výběr. Pokud po Androidu ihned zvolíte položku dálkovým ovladačem TV, odešle se po dokončení předchozího oznámení; čekání lze zrušit tlačítkem Stop.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:2640aa84ef9b59318a56354c727019188a6c676b444564fe75dd074c50064b7f -->
+
+Příchozí klip přejde přímo k načtení streamu a nečeká na katalog. Hudební fronta z telefonu se přehrává jako zvuk. Když most doručí několik přeskoků najednou, TV načte jen výslednou skladbu. Telefon dostává stav přehrávání, může pozastavit, pokračovat, posunout pozici nebo přehrávání ukončit. Pokud se již rozběhnutý stream přeruší, TV jednou obnoví adresu a zkusí navázat na poslední potvrzenou pozici. Stop nebo nová volba pokus zruší. Po aktualizaci TV aplikace i serveru se nová volba z Androidu oznamuje serveru souběžně s načítáním streamu. Opožděné příkazy z Yatse TV před použitím ověří, aby nepřepsaly novější výběr. Pokud po Androidu ihned zvolíte položku dálkovým ovladačem TV, odešle se po dokončení předchozího oznámení; čekání lze zrušit tlačítkem Stop.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

@@ -1349,20 +1349,41 @@ test('an Android or TV remote jump uses the target of an unfinished AVPlay seek'
 });
 
 
-test('Android pause survives next while the first music item is still resolving', () => {
+test('Android pause survives skipping the first music item before resolving a stream', () => {
     const tv = screen();
     tv.flush(80);
     tv.respond({seq: 10, cmds: [
-        {cmd: {type: 'music', queue: items.map(row => row.id), index: 0}},
+        {cmd: {type: 'music', queue: items.map(row => row.id), index: 0, t: 42}},
         {cmd: {type: 'pause'}},
         {cmd: {type: 'next'}},
     ]});
     const first = tv.requests.find(req => req.x.url.includes('/videos/abcdefghi01?'));
     const second = tv.requests.find(req => req.x.url.includes('/videos/abcdefghi02?'));
-    assert.equal(first.x.onload, null);
+    assert.equal(first, undefined);
+    assert.equal(tv.remote.getState().time, 0, 'a track change clears the previous start time');
     tv.respond({adaptiveFormats: [audio]}, second);
     assert.equal(tv.remote.getState().paused, true);
     assert.equal(tv.remote.getState().item.title, 'TubeHaus');
+});
+
+test('a burst of Android track steps resolves only the final item without wrapping the queue', () => {
+    const tv = screen();
+    const third = 'abcdefghi03';
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'music', queue: [...items.map(row => row.id), third], index: 0, paused: true}}]});
+    const streams = () => tv.requests.filter(req => req.x.url.includes('/api/v1/videos/'));
+    const first = streams()[0];
+    tv.flush(80);
+    const poll = tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+    tv.respond({seq: 2, cmds: ['previous', 'next', 'next', 'next', 'previous', 'next', 'seek']
+        .map(type => ({cmd: {type, to: 30}}))}, poll);
+    assert.equal(first.x.aborted, true);
+    assert.equal(streams().length, 2);
+    assert.match(streams()[1].x.url, /\/videos\/abcdefghi03\?/);
+    tv.flush(250);
+    tv.respond({audioFromVideo: true, formatStreams: [progressive], lengthSeconds: 100}, streams()[1]);
+    assert.match(tv.played.at(-1), /\/audio\.ts\?start=30$/);
+    assert.equal(tv.remote.getState().paused, true);
 });
 
 test('Yatse and the Samsung remote keep pause through track changes and a queue block', () => {

@@ -871,9 +871,18 @@
             items: ids.map(function (id) { return {id: id, title: 'TubeHaus'}; })};
     }
 
+    function isCastStep(type) { return type === 'next' || type === 'previous'; }
+
+    function castStep(index, length, type) {
+        var next = index + (type === 'next' ? 1 : -1);
+        return next >= 0 && next < length ? next : index;
+    }
+
+    function castType(event) { return event && event.cmd && event.cmd.type; }
+
     function applyCastBatch(events) {
         if (settings) return;
-        var i, selection;
+        var i, selection, type, next;
         // A new selection replaces the player, so only controls after the final selection apply to it.
         for (i = events.length - 1; i >= 0; i--) {
             selection = castSelection(events[i] && events[i].cmd);
@@ -882,20 +891,41 @@
                 var stopped = events.slice(i + 1).some(function (event) {
                     return event && event.cmd && event.cmd.type === 'stop';
                 });
-                playCommand(selection, true, false, stopped);
-                if (stopped) return;
+                if (stopped) return playCommand(selection, true, false, true);
+                // Fold controls before opening a stream. The player still handles seeks in order.
+                while ((type = castType(events[i + 1]))) {
+                    if (isCastStep(type)) {
+                        next = castStep(selection.position, selection.items.length, type);
+                        if (next !== selection.position) selection.start = 0;
+                        selection.position = next;
+                    } else if (type === 'pause' || type === 'resume' || type === 'toggle') {
+                        selection.paused = type === 'pause' || (type === 'toggle' && !selection.paused);
+                    } else break;
+                    i++;
+                }
+                playCommand(selection, true);
                 break;
             }
         }
         for (i++; i < events.length; i++) {
-            if (events[i] && events[i].cmd) castControl(events[i].cmd);
+            if (!castPlaying) return;
+            type = castType(events[i]);
+            if (isCastStep(type)) {
+                var target = position, moved = false;
+                do {
+                    next = castStep(target, queue.length, type);
+                    moved = moved || next !== target;
+                    target = next;
+                    type = castType(events[++i]);
+                } while (isCastStep(type));
+                i--;
+                if (moved) begin(target, 0, wantPause);
+            } else if (type) castControl(events[i].cmd);
         }
     }
 
     function castControl(cmd) {
-        if (!castPlaying) return;
         if (cmd.type === 'stop') return stop('');
-        if (cmd.type === 'next' || cmd.type === 'previous') return step(cmd.type === 'next' ? 1 : -1, false);
         if (cmd.type === 'seek') return queueSeek(cmd.to == null ? cmd.d : cmd.to, cmd.to == null);
         if (cmd.type === 'pause' || cmd.type === 'resume' || cmd.type === 'toggle')
             setPaused(cmd.type === 'pause' || (cmd.type === 'toggle' && !wantPause));
