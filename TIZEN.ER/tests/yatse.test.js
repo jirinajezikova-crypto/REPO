@@ -1141,6 +1141,26 @@ test('Yatse ignores repeated commands, preserves new ones, and accepts a restart
     fx.trakt.stopRemote();
 });
 
+test('Yatse refreshes a pending TV report when a new server epoch appears without a network error', () => {
+    const fx = recoveryFixture();
+    fx.reply(fx.polls()[0], {seq: 7, epoch: 'a', cmds: []});
+    fx.fire(80);
+    const old = fx.states().at(-1), late = old.onload;
+    fx.setTitle('Still playing after server restart');
+    fx.reply(fx.polls().at(-1), {seq: 0, epoch: 'b', cmds: []});
+    assert.equal(old.aborted, true);
+    const current = fx.states().at(-1);
+    assert.equal(current.body.title, 'Still playing after server restart');
+    assert.equal(current.body.stateSession, old.body.stateSession);
+    assert.ok(current.body.stateSeq > old.body.stateSeq);
+    fx.reply(old, {ok: true}, late);
+    assert.equal(fx.states().length, 2);
+    fx.fire(80);
+    assert.equal(fx.polls().at(-1).url.searchParams.get('epoch'), 'b');
+    assert.equal(fx.polls().at(-1).url.searchParams.get('since'), '0');
+    fx.trakt.stopRemote();
+});
+
 test('Yatse slows down after malformed replies and keeps its acknowledged cursor', () => {
     const fx = recoveryFixture();
     fx.reply(fx.polls()[0], {seq: 7, epoch: 'a', cmds: [{seq: 7, action: 'key', code: 19}]});

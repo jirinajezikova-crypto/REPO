@@ -1237,7 +1237,9 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                             }
                         }
                         res.cmds = fresh;
-                        if (res && res.epoch && res.epoch !== remEpoch) {
+                        var epochChanged = res.epoch && res.epoch !== remEpoch;
+                        var serverRestarted = remEpoch && epochChanged;
+                        if (epochChanged) {
                             remEpoch = res.epoch;
                             remAudioSeq = 0;
                         }
@@ -1246,7 +1248,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                         if (typeof audioBaseline === 'number' && audioBaseline >= 0 && audioBaseline <= res.seq &&
                             Math.floor(audioBaseline) === audioBaseline) remAudioSeq = audioBaseline;
                         else audioBaseline = null;
-                        var recovered = pollWasDown;
+                        var recovered = pollWasDown || serverRestarted;
                         if (recovered) {
                             pollWasDown = false;
                             // Drop a pre-recovery report before a command can publish fresh state.
