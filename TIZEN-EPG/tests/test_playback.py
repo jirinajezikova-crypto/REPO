@@ -212,6 +212,12 @@ class PlaybackTest(unittest.TestCase):
                 self.assertEqual([row['durationKnown'] for row in reports], [True, False, False])
                 self.assertNotIn('private-title', json.dumps(health))
                 self.assertNotIn('private-session', json.dumps(health))
+                bridge.update_tv_state({'stateSession':'private-session-b', 'stateSeq':1, 'page':'tube',
+                                        'playing':True, 'title':'private-title'})
+                stale = bridge.tv_bridge_health()
+                self.assertFalse(stale['connected'], 'a delayed duplicate does not revive expired playback')
+                self.assertIsNone(stale['lastStateGap'], 'the gap is still open until a fresh report arrives')
+                self.assertFalse(stale['recentReports'][-1]['accepted'])
                 for i in range(30):
                     bridge.update_tv_state({'stateSession':'private-session-b', 'stateSeq':i+2,
                                             'page':'tube', 'playing':True})
