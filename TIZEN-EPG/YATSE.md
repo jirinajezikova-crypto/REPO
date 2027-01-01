@@ -481,9 +481,11 @@ V IPTV.ER otevřete zeleným tlačítkem nastavení playlistů a zapněte **NOVA
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:ec65bb488da60abf97a8b507cb3bcdccd3e545530d5c2023a2132b82f0cb4f8b -->
+<!-- coderabbit-ai-generated-section:v1:71063d7b9cb5786ac69d8adaf6fd2482ee31f9b8064f970a3fa57f7064bdc6f7 -->
 
 Playlist NOVA TV je součástí aplikace i odpovídajícího serverového ZIPu. Po zapnutí jsou jeho stanice v IPTV.ER mezi ostatními ve skupině **Vše** a v příslušných kategoriích. Skupina **NOVA TV** zobrazí pouze tyto stanice. Stejnojmenné stanice z různých playlistů zůstávají samostatné; položky z tohoto playlistu mají označení NOVA TV.
+
+TIZEN-EPG při obnově českého programu vyhledá pořady i pro stanice dostupné jen v NOVA TV, pokud je zdroj XMLTV obsahuje. Program načítá i při vypnutém playlistu, aby byl připravený po zapnutí. Běžný LAN playlist zůstává samostatný. Po aktualizaci serveru počkejte na další obnovu programu nebo ji spusťte přes `/refresh`. Potom v Yatse obnovte TV program.
 
 <!-- /coderabbit-ai-generated:v1 -->
 

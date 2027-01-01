@@ -139,6 +139,59 @@ class PVRGuideTest(unittest.TestCase):
 
 
 class EPGSnapshotTest(unittest.TestCase):
+    def test_czech_refresh_imports_programme_for_a_nova_only_station(self):
+        now = 1800000000
+        regular = ("One", "Two", "Three")
+        nova_id = "NovaOnlyFixture.cz@HD"
+        playlist = ("#EXTM3U\n" + "".join(f'#EXTINF:-1 tvg-id="{key}",{key}\nhttps://tv.test/{key}\n'
+                                           for key in regular)).encode()
+        nova_playlist = f'#EXTM3U\n#EXTINF:-1 tvg-id="{nova_id}",NOVA Only\nhttps://tv.test/nova\n'
+
+        def xmltv(rows, channels=""):
+            programmes = "".join(f'<programme channel="{key}" start="{start}" stop="{end}">'
+                                 f'<title>{title}</title></programme>'
+                                 for key, start, end, title in rows)
+            return f"<tv>{channels}{programmes}</tv>".encode()
+
+        start, change, end = ("20270115075820 +0000", "20270115080140 +0000", "20270115080500 +0000")
+        primary = xmltv([(key, start, change, f"Regular {key}") for key in regular])
+        # Some XMLTV sources identify a NOVA-only station by its display name rather than its playlist ID.
+        secondary = xmltv([("provider-nova", start, change, "NOVA now"),
+                           ("provider-nova", change, end, "NOVA next")],
+                          '<channel id="provider-nova"><display-name>NOVA Only</display-name></channel>')
+        cfg = {"cz": {"m3u": ["playlist"], "epg": ["primary", "secondary"], "m3u_out": "ces.m3u",
+                      "epg_out": "epg.json", "missing_out": "missing.json", "skip": set()}}
+        with (tempfile.TemporaryDirectory() as directory, patch.object(bridge, "DATA_DIR", directory),
+              patch.object(bridge, "SOURCES", cfg), patch.object(bridge, "status", {}),
+              patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "tv_cmds", []), patch.object(bridge.time, "time", return_value=now),
+              patch.object(bridge, "fetch_bytes", side_effect=[
+                  playlist, primary, secondary, playlist, primary, OSError("secondary offline")])):
+            nova_file = Path(directory, "nova.m3u")
+            nova_file.write_text(nova_playlist, encoding="utf-8")
+            with patch.object(bridge, "NOVA_PLAYLIST_FILE", str(nova_file)):
+                bridge.update_tv_state({"page": "iptv", "playing": False, "novaEnabled": False})
+                self.assertTrue(bridge.update_lang("cz"))
+                initial_guide = bridge.load_lan_epg()
+                self.assertEqual(initial_guide["NovaOnlyFixture.cz"][0][2], "NOVA now")
+                self.assertNotIn(nova_id, Path(directory, "ces.m3u").read_text())
+                self.assertEqual(len(rpc("PVR.GetChannels")["result"]["channels"]), 3)
+                self.assertTrue(bridge.update_lang("cz"))
+                self.assertEqual(bridge.load_lan_epg()["NovaOnlyFixture.cz"], initial_guide["NovaOnlyFixture.cz"])
+                self.assertEqual(bridge.status["cz"]["epg_cached_channels"], 1)
+
+                bridge.update_tv_state({"page": "iptv", "playing": True, "novaEnabled": True,
+                                        "channelKey": nova_id, "channelSource": "nova"})
+                nova = rpc("PVR.GetChannels")["result"]["channels"][3]
+                self.assertEqual((nova["broadcastnow"]["title"], nova["broadcastnext"]["title"]), ("NOVA now", "NOVA next"))
+                item = rpc("Player.GetItem", playerid=1)["result"]["item"]
+                timer = rpc("Player.GetProperties", playerid=1, properties=["time", "totaltime"])["result"]
+                self.assertEqual((item["id"], item["title"]), (nova["channelid"], "NOVA now"))
+                self.assertEqual(timer, {"time": bridge.kodi_time_obj(nova["broadcastnow"]["progress"]),
+                                         "totaltime": bridge.kodi_time_obj(200)})
+                self.assertEqual(rpc("Player.Open", item={"broadcastid": nova["broadcastnow"]["broadcastid"]})["result"], "OK")
+                self.assertEqual((bridge.tv_cmds[-1]["source"], bridge.tv_cmds[-1]["key"]), ("nova", nova_id))
+
     def test_current_next_and_listing_preserve_gaps_and_overlapping_programmes(self):
         past = [[i * 20, (i + 1) * 20, "Past"] for i in range(20)]
         ordered = past + [[600, 800, "First"], [750, 850, "Overlap"], [900, 1000, "Later"]]

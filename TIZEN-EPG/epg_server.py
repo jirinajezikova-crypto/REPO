@@ -566,13 +566,12 @@ def refresh_iptv_playlist(cfg, info, persist_ids):
     return channels, previous_logos, texts, payload, errors
 
 
-def retain_missing_epg(merged, channels, cfg, use_mapping, now):
+def retain_missing_epg(merged, stations, cfg, use_mapping, now):
     path = os.path.join(DATA_DIR, cfg["epg_out"])
     try:
         previous = read_lan_epg(path, file_fingerprint(path))
     except (OSError, ValueError):
         return 0
-    stations = channels + load_nova_channels() if use_mapping else channels
     targets = {(MAPPING.get(ch["base"]) if use_mapping else None) or ch["base"] or ch["name"]
                for ch in stations}
     cached = 0
@@ -646,7 +645,10 @@ def update_lang(lang, read_guide=download_guide):
     info["m3u_channels"] = len(channels)
     errors = [f"M3U: {error}" for error in playlist_errors]
 
-    wanted = build_wanted(channels, use_mapping=(lang == "cz"))
+    use_mapping = lang == "cz"
+    # Prepare the guide before NOVA is enabled on the TV, without adding its streams to the LAN M3U.
+    guide_stations = channels + load_nova_channels() if use_mapping else channels
+    wanted = build_wanted(guide_stations, use_mapping=use_mapping)
     merged = {}
     epg_logos = {}
     total_eps = 0
@@ -688,7 +690,7 @@ def update_lang(lang, read_guide=download_guide):
 
     fresh_enough = len(merged) >= 3
     if fresh_enough and epg_failed:
-        info["epg_cached_channels"] = retain_missing_epg(merged, channels, cfg, lang == "cz", now)
+        info["epg_cached_channels"] = retain_missing_epg(merged, guide_stations, cfg, use_mapping, now)
 
     merged_norm = set()
     for k in merged.keys():
