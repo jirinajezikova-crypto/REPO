@@ -1030,7 +1030,7 @@ function play(html,retries){
     if(!v)return;
     if(!continuing){pendingTune='';pendingLiveReturn=null;pendingNovaGroup=false;retries=0}
     cleanup(continuing);
-    var token=seq,lastPosition=-1,firstAdvance=null,lastAdvance=null,announced=false,buffering=false,bufferGrace=true;
+    var token=seq,lastPosition=-1,stableSince=null,lastAdvance=null,announced=false,buffering=false,bufferGrace=true;
     if(!continuing)activeIptvTune={station:v,source:source,fallback:sourceFallback,session:'iptv-'+iptvBootAt+'-'+token};
     playing=true;$('main').style.display='none';
     if(document.body)document.body.style.background='transparent';
@@ -1078,6 +1078,7 @@ function play(html,retries){
     function bufferStart(){
         if(token!==seq)return;
         buffering=true;
+        stableSince=null;
         iptvBuffering=true;
         suspendIptvScrobble();
         if(!announced)return;
@@ -1109,12 +1110,12 @@ function play(html,retries){
     function progress(position){
         if(token!==seq||!(position>0)||!isFinite(position)||position===lastPosition)return;
         if(buffering)bufferEnd();
-        lastPosition=position;lastAdvance=liveElapsedClock();bufferGrace=true;
-        if(firstAdvance===null){
-            firstAdvance=lastAdvance;
-            clearTimeout(watch);watch=setTimeout(checkProgress,LIVE_STALL_MS)
-        }
-        if(retries&&lastAdvance-firstAdvance>=LIVE_STABLE_MS)retries=0
+        var firstAdvance=lastAdvance===null,now=liveElapsedClock();
+        if(stableSince===null||position<lastPosition||now<lastAdvance)stableSince=now;
+        lastPosition=position;lastAdvance=now;bufferGrace=true;
+        if(firstAdvance){clearTimeout(watch);watch=setTimeout(checkProgress,LIVE_STALL_MS)}
+        // Buffer completions alone do not make an interrupted run stable.
+        if(retries&&lastAdvance-stableSince>=LIVE_STABLE_MS)retries=0
     }
     function ready(){
         if(token!==seq||announced)return;

@@ -1835,6 +1835,37 @@ test('an AVPlay stall after real playback reconnects once, then falls back to th
     assert.deepEqual(tv.opened, [url, url]);
 });
 
+test('IPTV only resets the reconnect allowance after a minute without buffering interruptions', () => {
+    for (const interrupted of [true, false]) {
+        const tv = boot('First', {cachedIds: ['First'], monotonicPlayer: true});
+        tv.prepared[0].ready();
+        tv.listeners[0].oncurrentplaytime(1000);
+        tv.listeners[0].onerror();
+        tv.flush(0);
+        tv.flush(1000);
+        tv.prepared[1].ready();
+        const retry = tv.listeners[1];
+        retry.oncurrentplaytime(1000);
+        for (let i = 1; i <= 4; i++) {
+            tv.flush(15000);
+            if (interrupted) {
+                retry.onbufferingstart();
+                retry.onbufferingcomplete();
+            }
+            retry.oncurrentplaytime(1000 + i * 15000);
+        }
+        retry.onerror();
+        tv.flush(0);
+        if (interrupted) {
+            assert.equal(tv.htmlPlayed.length, 1, 'a flapping stream falls back instead of retrying native endlessly');
+        } else {
+            assert.equal(tv.htmlPlayed.length, 0);
+            tv.flush(1000);
+            assert.equal(tv.opened.length, 3, 'stable playback earns a fresh reconnect');
+        }
+    }
+});
+
 test('Stop and a direct tune cancel reconnects and discard late callbacks', () => {
     const tv = boot('First', {cachedIds: ['First', 'Second']});
     const url = 'https://stream.invalid/First.m3u8';
