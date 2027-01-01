@@ -1,5 +1,6 @@
 """Read-only TubeHaus catalog. Stream resolution stays on the paired TV bridge."""
 import base64
+import hashlib
 import json
 import os
 import re
@@ -874,7 +875,11 @@ def source_queue(kind, source, pid, query, rows, index, capture_queue):
            "items": [track_command(row, kind, source, pid) for row in rows[start:start + MAX_QUEUE]]}
     if capture_queue and len(rows) > MAX_QUEUE:
         cmd["queueStart"] = start
-        cmd["_queueFiles"] = tuple(path_for(kind, source, pid, row["id"], row["occurrence"], query) for row in rows)
+        files = tuple(path_for(kind, source, pid, row["id"], row["occurrence"], query) for row in rows)
+        cmd["_queueFiles"] = files
+        if source == "playlist":
+            cmd["queueOrigin"] = path_for(kind, source, pid)
+            cmd["queueOrder"] = hashlib.sha256("\n".join(files).encode("utf-8")).hexdigest()
     return cmd
 
 

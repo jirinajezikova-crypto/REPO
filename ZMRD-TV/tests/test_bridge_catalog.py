@@ -1,3 +1,4 @@
+import hashlib
 import importlib.util
 import json
 import threading
@@ -100,6 +101,17 @@ class TvCatalogTest(unittest.TestCase):
                                       opened["position"], opened["continuation"]), ("music", 50, 65, 0, False))
                     self.assertEqual(opened["items"][0]["title"], "Výskyt 50")
                     self.assertEqual(requests[before_paging:], ["/api/p/yt/lib", "/api/p/yt/pl?id=audio"])
+                    third = browse(music[2]["file"], 56)
+                    files = [row["file"] for page in (first, last, third) for row in page["files"]]
+                    digest = hashlib.sha256("\n".join(files).encode("utf-8")).hexdigest()
+                    resumed = get("queue/resume", view=music[2]["file"], position=50, order=digest)
+                    self.assertEqual((resumed["queueStart"], resumed["position"], resumed["items"]),
+                                     (opened["queueStart"], opened["position"], opened["items"]))
+                    reordered = hashlib.sha256("\n".join(reversed(files)).encode("utf-8")).hexdigest()
+                    with self.assertRaises(HTTPError) as failure:
+                        get("queue/resume", view=music[2]["file"], position=50, order=reordered)
+                    with failure.exception as response:
+                        self.assertEqual(response.code, 409)
                     found, = browse(root + "music/search?q=A%26B")["files"]
                     self.assertTrue(found["file"].endswith("/abcdefghi01?q=A%26B"))
 

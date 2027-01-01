@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Soukromý most pro TV. Nastav TV_IP. Jen pro důvěryhodnou LAN."""
-import os, argparse, base64, http.client, ipaddress, json, re, secrets, selectors, shutil, subprocess, threading, time
+import os, argparse, base64, hashlib, http.client, ipaddress, json, re, secrets, selectors, shutil, subprocess, threading, time
 from concurrent.futures import Future,wait
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
@@ -236,6 +236,18 @@ def tv_queue_block(token,kind,items,position,continuation):
 def tv_queue_open(view,file,fetch):
     kind,rows=tv_catalog.rows(view,fetch,tracks_only=True)
     position=next((i for i,row in enumerate(rows) if row['file']==file),-1) if file else 0
+    return tv_queue_snapshot(kind,rows,position)
+
+def tv_queue_resume(view,position,order,fetch):
+    if not re.fullmatch(re.escape(TV_CATALOG_ROOT)+r'(music|video)/playlist/[A-Za-z0-9_-]{1,128}',view):
+        raise CatalogRequestError()
+    kind,rows=tv_catalog.rows(view,fetch,tracks_only=True)
+    if not 0<=position<len(rows):return None
+    actual=hashlib.sha256('\n'.join(row['file'] for row in rows).encode('utf-8')).hexdigest()
+    if actual!=order:return None
+    return tv_queue_snapshot(kind,rows,position)
+
+def tv_queue_snapshot(kind,rows,position):
     if not 0<=position<len(rows):return None
     items=[{'id':row['file'].split('/play/',1)[1][:11],'title':row['label'],
             'artist':' / '.join(row['artist']),'duration':row['duration']} for row in rows]
@@ -318,12 +330,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(400)
             state['id']=SCREEN
             return self.forward('/api/p/yt/cast/state',False,json.dumps(state).encode())
-        if not local and self.command=='GET' and u.path in ('/tv/catalog','/tv/queue'):
+        if not local and self.command=='GET' and u.path in ('/tv/catalog','/tv/queue','/tv/queue/resume'):
             try:
-                params=parse_qs(u.query,keep_blank_values=True,max_num_fields=2)
+                resume=u.path=='/tv/queue/resume'
+                params=parse_qs(u.query,keep_blank_values=True,max_num_fields=3 if resume else 2)
                 if any(len(values)!=1 for values in params.values()):raise ValueError()
                 args={key:values[0] for key,values in params.items()}
-                expected={'view','start'} if u.path=='/tv/catalog' else {'view','file'}
+                expected=({'view','position','order'} if resume else
+                          {'view','start'} if u.path=='/tv/catalog' else {'view','file'})
                 if u.path=='/tv/queue' and set(args)=={'token','position'}:
                     if not re.fullmatch(r'[A-Za-z0-9_-]{24}',args['token']) or not re.fullmatch(r'[0-9]{1,5}',args['position']):
                         raise ValueError()
@@ -331,10 +345,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(result) if result is not None else self.send_error(status)
                 if set(args)!=expected or ('start' in args and not re.fullmatch(r'[0-9]{1,5}',args['start'])):
                     raise ValueError()
+                if resume and (not re.fullmatch(r'[0-9]{1,5}',args['position']) or
+                               not re.fullmatch(r'[0-9a-f]{64}',args['order'])):
+                    raise ValueError()
             except ValueError:return self.send_error(400)
             try:
-                result=(tv_catalog_page(args['view'],int(args['start']),fetch_catalog) if u.path=='/tv/catalog'
-                        else tv_queue_open(args['view'],args['file'],fetch_catalog))
+                if resume:result=tv_queue_resume(args['view'],int(args['position']),args['order'],fetch_catalog)
+                elif u.path=='/tv/catalog':result=tv_catalog_page(args['view'],int(args['start']),fetch_catalog)
+                else:result=tv_queue_open(args['view'],args['file'],fetch_catalog)
             except CatalogRequestError:return self.send_error(400)
             except CatalogBusy:return self.send_error(503)
             return self.send_json(result) if result is not None else self.send_error(409)

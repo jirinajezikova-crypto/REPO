@@ -36,6 +36,7 @@
     var queue = [], position = -1, playing = false, ready = false, paused = false, wantPause = false;
     var queueRepeat = 'off', shuffleOrder = null, queueGeneration = 0;
     var queueId = '', queueStart = 0, queueSize = 0, queueBlockSize = 0, queueBridge = '';
+    var queueOrigin = '', queueOrder = '';
     var blockPending = false, blockTarget = -1, blockRequested = -1;
     var tubeBootAt = Date.now();
     var serial = 0, request = null, timeout = 0, prepareLimit = 0, source = null, offset = 0, duration = 0, streamCache = [];
@@ -1158,10 +1159,51 @@
         remote.pushState();
         reveal();
         var base = queueBridge;
+        function bridgeRequest(url, done) {
+            request = xhr('GET', url, null, 8000, done, CATALOG_RESPONSE_LIMIT);
+            retryDeadline(done, 9000);
+        }
+        function retryDeadline(done, ms) {
+            timeout = setTimeout(function () {
+                if (token !== serial) return;
+                abortRequest(request);
+                done(null, 0);
+            }, ms);
+        }
+        function fetchFromBridge(at) {
+            var paired = tubeMedia.bridgeBase(cfg.address, cfg.code);
+            if (!queueOrigin || !queueOrder || !paired) return false;
+            blockRequested = at;
+            var url = paired + '/tv/queue/resume?view=' + encodeURIComponent(queueOrigin) +
+                '&position=' + at + '&order=' + queueOrder;
+            bridgeRequest(url, function (next, status) {
+                if (token !== serial) return;
+                request = null;
+                clearTimeout(timeout);
+                if (status === 200 && bridgeQueueReply(next, playbackKind) && next.queueId &&
+                    next.continuation === false && next.queueSize === queueSize && next.queueStart + next.position === at) {
+                    var desired = blockTarget, index = desired - next.queueStart;
+                    if (next.items[index]) {
+                        next.position = index;
+                        next.continuation = true;
+                        if (playCommand(next, false, wantPause, false, paired)) return;
+                    } else {
+                        // A newer jump crossed a bridge block while the verified snapshot was opening.
+                        queueBridge = paired;
+                        queueId = next.queueId;
+                        queueBlockSize = next.queueBlockSize;
+                        return loadQueueBlock(desired);
+                    }
+                }
+                stop(status === 409 ? 'Playlist se změnil. Otevři ho znovu.' :
+                    'Další část fronty z mostu TubeHaus nelze načíst.');
+            });
+            return true;
+        }
         function complete(next, status) {
             if (token !== serial) return;
             request = null;
-            if (base) clearTimeout(timeout);
+            clearTimeout(timeout);
             if ((!base || (status === 200 && bridgeQueueReply(next, playbackKind) && next.queueSize === queueSize)) &&
                 next && next.continuation === true && next.queueId === queueId &&
                 next.queueStart + next.position === target && Array.isArray(next.items) && next.items[next.position]) {
@@ -1171,18 +1213,15 @@
                     if (playCommand(next, false, wantPause)) return;
                 }
             }
+            if (!base && lostCatalogConnection(status) && fetchFromBridge(blockTarget)) return;
             if (blockTarget !== target) return loadQueueBlock(blockTarget);
             stop(base && status === 410 ? 'Platnost fronty vypršela. Vyber položku znovu.' : 'Další část fronty nelze načíst.');
         }
-        if (base) {
-            request = xhr('GET', base + '/tv/queue?token=' + encodeURIComponent(queueId) + '&position=' + target,
-                null, 8000, complete, CATALOG_RESPONSE_LIMIT);
-            timeout = setTimeout(function () {
-                if (token !== serial) return;
-                abortRequest(request);
-                complete(null, 0);
-            }, 9000);
-        } else request = rpc('TubeHaus.GetQueueBlock', {queueId: queueId, position: target}, complete);
+        if (base) bridgeRequest(base + '/tv/queue?token=' + encodeURIComponent(queueId) + '&position=' + target, complete);
+        else {
+            request = rpc('TubeHaus.GetQueueBlock', {queueId: queueId, position: target}, complete);
+            retryDeadline(complete, 15500);
+        }
     }
 
     function canShuffle() {
@@ -1335,7 +1374,7 @@
         if (!Array.isArray(cmd.items) || cmd.items.length > 500 || !cmd.items[cmd.position] ||
             !cmd.items.every(function (row) { return row && idPattern.test(row.id); }) ||
             (cmd.kind !== 'music' && cmd.kind !== 'video')) return;
-        if (cmd.continuation && (!playing || cmd.queueId !== queueId)) return;
+        if (cmd.continuation && (!playing || (cmd.queueId !== queueId && !bridge))) return;
         closeDetail();
         if (fromCast === true) { cancelLocalOpen(); markLocalIntent(); }
         if (cmd.continuation && typeof keepPaused !== 'boolean') keepPaused = wantPause;
@@ -1354,8 +1393,13 @@
             queueRepeat = 'off';
             shuffleOrder = null;
             queueBridge = bridge || '';
+            var origin = typeof cmd.queueOrigin === 'string' && cmd.queueOrigin.indexOf(root + cmd.kind + '/playlist/') === 0 ?
+                bridgeCatalogPath(cmd.queueOrigin) : '';
+            queueOrder = origin && typeof cmd.queueOrder === 'string' && /^[0-9a-f]{64}$/.test(cmd.queueOrder) ? cmd.queueOrder : '';
+            queueOrigin = queueOrder ? origin : '';
             queueBlockSize = 0;
         }
+        if (bridge) queueBridge = bridge;
         queue = cmd.items;
         queueId = typeof cmd.queueId === 'string' ? cmd.queueId : '';
         queueStart = queueId && typeof cmd.queueStart === 'number' ? cmd.queueStart : 0;

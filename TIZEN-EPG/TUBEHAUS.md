@@ -510,7 +510,13 @@ Od verze 1.0.56 server předá skok TV bez čekání na katalog. Pokud část fr
 
 <!-- coderabbit-ai-generated-section:v1:ae22ba40d6b5cf50b72a2267710e55a5f09027d4f14485b51b69b83eb86b306f -->
 
-Po dohrání se načte další blok automaticky, ať jste spustili vlastní frontu Yatse, nebo položku přímo ze seznamu TubeHaus. Mezi bloky fungují i příkazy Další a Předchozí. Při ručním přechodu na další nebo předchozí položku zůstane zachována pauza. Po běžném dohrání pokračuje fronta v přehrávání.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:159efcace6fc0deab5ff23ded90381e24e3e559199d48357e852179c091284a4 -->
+
+Po dohrání se načte další blok automaticky, ať jste spustili vlastní frontu Yatse, nebo položku přímo ze seznamu TubeHaus. Mezi bloky fungují i příkazy Další a Předchozí. Při ručním přechodu na další nebo předchozí položku zůstane zachována pauza. Po běžném dohrání pokračuje fronta v přehrávání. Pokud při přechodu mezi bloky uloženého playlistu přestane EPG odpovídat, může TV převzít zbytek fronty ze spárovaného mostu. Most musí mít stejné položky ve stejném pořadí, včetně opakovaných skladeb či klipů. Při rozdílu TV požádá o nové otevření playlistu. Funkce vyžaduje aktualizovanou TV aplikaci, EPG i most ZMRD-TV.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

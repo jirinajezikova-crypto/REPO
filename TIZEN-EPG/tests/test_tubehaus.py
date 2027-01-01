@@ -1,4 +1,5 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import hashlib
 from concurrent.futures import ThreadPoolExecutor
 import io
 import json
@@ -1136,6 +1137,9 @@ class TubeHausTest(unittest.TestCase):
             self.assertEqual(self.rpc("Player.Open", item={"file": files[2]["file"]})["result"], "OK")
             opened = bridge.tv_cmds[-1]
             self.assertNotIn("_queueFiles", opened)
+            self.assertEqual(opened["queueOrigin"], path)
+            order = "\n".join(row["file"] for row in files).encode("utf-8")
+            self.assertEqual(opened["queueOrder"], hashlib.sha256(order).hexdigest())
             self.assertEqual((opened["queueStart"], opened["position"], opened["queueSize"]), (2, 0, 3))
             self.assertEqual(opened["queueBlockSize"], 2)
             first = self.rpc("TubeHaus.GetQueueBlock", queueId=opened["queueId"], position=0)["result"]

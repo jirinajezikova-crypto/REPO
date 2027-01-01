@@ -533,6 +533,84 @@ test('TubeHaus requests the next queue block when the current one finishes', () 
     assert.equal(tv.remote.getState().playing, false);
 });
 
+test('a saved playlist can continue through its paired bridge when EPG stops responding mid-queue', () => {
+    const tv = screen();
+    const token = 'b'.repeat(24), order = 'a'.repeat(64);
+    const original = {action: 'tube_play', kind: 'music', queueId: 'epg-queue', queueStart: 499, queueSize: 552,
+        queueBlockSize: 500, queueOrigin: 'tizen://dir/tube/music/playlist/saved', queueOrder: order,
+        position: 0, items: [items[0]]};
+    tv.remote.onCmd(original);
+    tv.respond({adaptiveFormats: [audio]});
+    const session = tv.remote.getState().tubeQueueSession;
+    tv.press(19);
+    tv.press(40);
+    const epg = tv.requests.at(-1);
+    assert.deepEqual(epg.body.params, {queueId: 'epg-queue', position: 500});
+    tv.flush(15500);
+    assert.equal(epg.x.aborted, true);
+    const bridge = tv.requests.at(-1);
+    const resume = new URL(bridge.x.url);
+    assert.equal(resume.pathname, '/fictional-code/tv/queue/resume');
+    assert.equal(resume.searchParams.get('view'), 'tizen://dir/tube-bridge/music/playlist/saved');
+    assert.equal(resume.searchParams.get('position'), '500');
+    assert.equal(resume.searchParams.get('order'), order);
+    tv.press(40);
+    tv.press(40);
+    const block = Array.from({length: 50}, (_, i) => ({id: String(i).padStart(11, '0'), title: 'Track ' + i}));
+    const next = {kind: 'music', queueId: token, queueStart: 500, queueSize: 552, queueBlockSize: 50,
+        position: 0, continuation: false, items: block};
+    tv.respond(next, bridge);
+    tv.respond({adaptiveFormats: [audio]});
+    assert.equal(tv.remote.getState().position, 502);
+    assert.equal(tv.remote.getState().item.title, 'Track 2');
+    assert.equal(tv.remote.getState().paused, true);
+    assert.equal(tv.remote.getState().tubeQueueSession, session);
+    tv.remote.onCmd({action: 'tube_step', position: 550, queueSession: session});
+    const follow = tv.requests.at(-1);
+    assert.match(follow.x.url, new RegExp('/tv/queue\\?token=' + token + '&position=550$'));
+    tv.respond({...next, queueStart: 550, items: [items[1], items[0]], continuation: true}, follow);
+    tv.respond({adaptiveFormats: [audio]});
+    assert.equal(tv.remote.getState().position, 550);
+});
+
+test('mid-queue failover respects EPG errors, changed playlists and Stop', () => {
+    for (const scenario of ['epg-refusal', 'changed', 'stopped', 'custom']) {
+        const tv = screen();
+        const original = {action: 'tube_play', kind: 'video', queueId: 'epg-queue', queueStart: 499, queueSize: 501,
+            queueBlockSize: 500, queueOrigin: 'tizen://dir/tube/video/playlist/saved', queueOrder: 'a'.repeat(64),
+            position: 0, items: [items[0]]};
+        if (scenario === 'custom') delete original.queueOrigin;
+        tv.remote.onCmd(original);
+        tv.respond({formatStreams: [progressive]});
+        tv.complete();
+        const epg = tv.requests.at(-1);
+        if (scenario === 'epg-refusal') tv.respond({error: {code: -32602}}, epg);
+        else {
+            epg.x.status = 502;
+            epg.x.onload();
+        }
+        if (scenario === 'epg-refusal' || scenario === 'custom') assert.equal(tv.requests.at(-1), epg);
+        else {
+            const bridge = tv.requests.at(-1);
+            assert.match(bridge.x.url, /tv\/queue\/resume/);
+            if (scenario === 'stopped') {
+                const late = bridge.x.onload;
+                tv.press(413);
+                assert.equal(bridge.x.aborted, true);
+                bridge.x.status = 200;
+                bridge.x.responseText = JSON.stringify({kind: 'video', queueId: 'x'.repeat(24), queueStart: 500,
+                    queueSize: 501, queueBlockSize: 50, position: 0, continuation: false, items: [items[1]]});
+                late();
+            } else {
+                bridge.x.status = 409;
+                bridge.x.onload();
+                assert.match(tv.nodes.get('status').textContent, /Playlist se změnil/);
+            }
+        }
+        assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 1);
+    }
+});
+
 test('unsupported music continues across queue blocks and preserves pause', () => {
     const tv = screen();
     const cmd = {action: 'tube_play', kind: 'music', queueId: 'current', queueStart: 499,
