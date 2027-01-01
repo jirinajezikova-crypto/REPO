@@ -1556,6 +1556,25 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(self.rpc("Player.Open", item={"playlistid": 1, "position": 0})["error"]["code"], -32602)
         self.assertEqual(bridge.tv_cmds, [])
 
+    @unittest.skipUnless(shutil.which("node"), "Node is required for the Redirector HTTP contract test")
+    def test_chrome_redirector_opens_media_on_tv_and_reports_it_to_yatse_over_http(self):
+        script = Path(bridge.__file__).resolve().parents[1] / "TIZEN.ER/tests/redirector-wire-check.js"
+        self.catalog.base = ""
+        state = dict(tv_state=bridge.tv_state.copy(), tv_state_seen=None, tv_state_order={},
+                     tv_last_report_session="", tv_poll_start={}, tv_report_trace=bridge.deque(maxlen=24),
+                     tv_last_state_gap=None, pending_audio={}, pending_pause=None, pending_seek=None,
+                     tv_cmd_seq=0, playback_intent=0, tv_local_intent="")
+        with (patch.multiple(bridge, **state), bridge.Server(("127.0.0.1", 0), bridge.Handler) as server):
+            runner = threading.Thread(target=server.serve_forever, daemon=True)
+            runner.start()
+            try:
+                subprocess.run(["node", str(script), f"http://127.0.0.1:{server.server_port}"],
+                               check=True, text=True, timeout=10)
+                self.assertEqual(self.requests, [], "direct links do not query the server catalog")
+            finally:
+                server.shutdown()
+                runner.join(2)
+
     def test_direct_chrome_share_queues_exact_media_without_querying_the_catalog(self):
         self.catalog.base = ""
         for kind in ("video", "music"):
