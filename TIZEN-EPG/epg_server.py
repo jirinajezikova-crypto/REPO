@@ -23,6 +23,7 @@ import zlib
 
 from bisect import bisect_right
 from concurrent.futures import Future
+from email.utils import parsedate_to_datetime
 from functools import lru_cache
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -194,6 +195,8 @@ ONSCREEN_EP_RE = re.compile(r"\bS(\d{1,2})\s*E(\d{1,3})\b|\b(\d{1,2})x(\d{1,3})\
 status = {"cz": {}, "sk": {}}
 lock = threading.Lock()
 last_manual_refresh = 0.0
+epg_retry_after = {}
+EPG_RATE_LIMIT_FALLBACK = 300
 
 
 def norm_key(s):
@@ -574,9 +577,40 @@ def retain_missing_epg(merged, channels, cfg, use_mapping, now):
     return cached
 
 
+def epg_retry_delay(header):
+    if not header:
+        return EPG_RATE_LIMIT_FALLBACK
+    raw = header.strip()
+    try:
+        if re.fullmatch(r"[0-9]+", raw):
+            seconds = float(raw)
+        else:
+            retry_date = parsedate_to_datetime(raw)
+            if retry_date.tzinfo is None:
+                return EPG_RATE_LIMIT_FALLBACK
+            seconds = retry_date.timestamp() - time.time()
+        if math.isfinite(seconds):
+            return max(1, math.ceil(seconds))
+    except (ValueError, TypeError, OverflowError, OSError):
+        pass
+    return EPG_RATE_LIMIT_FALLBACK
+
+
 def download_guide(lang, url):
+    remaining = epg_retry_after.get(url, 0) - time.monotonic()
+    if remaining > 0:
+        raise OSError(f"HTTP 429: retry in {math.ceil(remaining)} s")
+    epg_retry_after.pop(url, None)
     print(f"[{lang}] Fetching EPG: {url}")
-    return fetch_bytes(url, timeout=90)
+    try:
+        return fetch_bytes(url, timeout=90)
+    except urllib.error.HTTPError as exc:
+        if exc.code != 429:
+            raise
+        delay = epg_retry_delay(exc.headers.get("Retry-After") if exc.headers else None)
+        epg_retry_after[url] = time.monotonic() + delay
+        exc.close()
+        raise OSError(f"HTTP 429: retry in {delay} s") from None
 
 
 def update_lang(lang, read_guide=download_guide):

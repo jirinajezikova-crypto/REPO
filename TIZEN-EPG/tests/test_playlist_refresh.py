@@ -1,6 +1,8 @@
 import json
 import tempfile
 import unittest
+import urllib.error
+from email.utils import formatdate
 from pathlib import Path
 from unittest.mock import patch
 
@@ -58,6 +60,29 @@ class PlaylistRefreshTest(unittest.TestCase):
             self.assertTrue(bridge.update_all())
             self.assertEqual(calls.count("limited"), 2, "the next refresh retries the source")
             self.assertEqual(calls.count("guide-sk"), 2)
+
+    def test_epg_rate_limit_defers_only_the_affected_source_until_retry_after(self):
+        clock = [1000]
+        url = "https://guide.invalid/limited.xml.gz"
+        peer = "https://guide.invalid/working.xml.gz"
+        for retry_after, delay in (("120", 120), (formatdate(1120, usegmt=True), 120), (None, 300)):
+            with self.subTest(retry_after=retry_after):
+                clock[0] = 1000
+                headers = {"Retry-After": retry_after} if retry_after else {}
+                limited = urllib.error.HTTPError(url, 429, "Too Many Requests", headers, None)
+                with (patch.object(bridge, "epg_retry_after", {}),
+                      patch.object(bridge.time, "monotonic", side_effect=lambda: clock[0]),
+                      patch.object(bridge.time, "time", side_effect=lambda: clock[0]),
+                      patch.object(bridge, "fetch_bytes", side_effect=[limited, b"working", b"recovered"]) as fetch):
+                    with self.assertRaisesRegex(OSError, f"retry in {delay} s"):
+                        bridge.download_guide("cz", url)
+                    clock[0] += delay - 1
+                    with self.assertRaisesRegex(OSError, "retry in 1 s"):
+                        bridge.download_guide("sk", url)
+                    self.assertEqual(bridge.download_guide("sk", peer), b"working")
+                    clock[0] += 1
+                    self.assertEqual(bridge.download_guide("sk", url), b"recovered")
+                    self.assertEqual([call.args[0] for call in fetch.call_args_list], [url, peer, url])
 
     def test_partial_failure_and_bad_http_payload_preserve_previous_published_playlist(self):
         full = stations("First", "Second")
