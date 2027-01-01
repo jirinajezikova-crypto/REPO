@@ -184,6 +184,24 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(detail["artistdetails"], artist)
         self.assertEqual(len(self.requests), 2)
 
+    def test_artist_sort_uses_the_performer_and_does_not_reorder_playback(self):
+        self.payloads["/api/p/yt/pl?id=my-music"]["items"] = [
+            {"id": "abcdefghi01", "title": "A skladba", "artist": "Zpěvák"},
+            {"id": "abcdefghi02", "title": "Z skladba", "artist": "Alena"},
+            {"id": "abcdefghi03", "title": "B skladba", "artist": "alena"},
+        ]
+        first = self.rpc("AudioLibrary.GetSongs", sort={"method": "artist", "order": "ascending"},
+                         limits={"end": 2})["result"]
+        self.assertEqual([(song["title"], song["track"]) for song in first["songs"]],
+                         [("Z skladba", 2), ("B skladba", 3)])
+        self.assertEqual(first["limits"]["total"], 3)
+        result = self.rpc("AudioLibrary.GetSongs", sort={"method": "artist", "order": "descending"})["result"]
+        self.assertEqual(result["songs"][0]["title"], "A skladba")
+        self.assertEqual(self.rpc("Player.Open", item={"songid": first["songs"][0]["songid"]})["result"], "OK")
+        self.assertEqual(bridge.tv_cmds[-1]["position"], 1)
+        self.assertEqual([item["id"] for item in bridge.tv_cmds[-1]["items"]],
+                         ["abcdefghi01", "abcdefghi02", "abcdefghi03"])
+
     def test_song_pages_render_only_selected_artwork_and_keep_original_track_numbers(self):
         self.payloads["/api/p/yt/pl?id=my-music"]["items"] = [
             {"id": f"sample{n:05}", "title": f"Skladba {n:03}", "artist": "První" if n % 2 == 0 else "Druhý"}

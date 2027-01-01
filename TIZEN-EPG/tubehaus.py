@@ -449,6 +449,8 @@ def track_value(track, key):
         return number
     if key == "label":
         return row["title"]
+    if key == "artist":
+        return row["artist"] or "TubeHaus"
     return row.get(key, 0)
 
 
@@ -518,12 +520,14 @@ def pick_albums(params, albums):
 
 def ordered(items, params, value=None):
     sort = params.get("sort") or {}
-    key = {"title": "title", "label": "label", "album": "album", "artist": "label",
+    key = {"title": "title", "label": "label", "album": "album", "artist": "artist",
            "track": "track", "duration": "duration"}.get(sort.get("method"))
     if not key:
         return items
     def sort_key(item):
         field = value(item, key) if value else item.get(key, 0)
+        if key == "artist" and isinstance(field, list):
+            field = ", ".join(field)
         return field.casefold() if isinstance(field, str) else field
     return sorted(items, key=sort_key, reverse=sort.get("order") == "descending")
 
