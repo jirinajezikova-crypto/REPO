@@ -2683,8 +2683,10 @@ def resolve_share_uri(uri, *, capture_tube_queue=False, tube_cached_only=False):
                 if path_part.group(2) and int(path_part.group(2)) > 0:
                     episode = int(path_part.group(2))
             else:
-                episodes = list(re.finditer(r"(?<![A-Za-z0-9])S(\d{1,2})[ ._-]*E(\d{1,3})(?![A-Za-z0-9])", uri, re.I))
-                seasons = list(re.finditer(r"(?<![A-Za-z0-9])S(\d{1,2})(?![A-Za-z0-9])", uri, re.I))
+                # Share captions may contain season/episode text, but URLs are not captions.
+                caption = re.sub(r"https?://[^\s<>]+", " ", uri, flags=re.I)
+                episodes = list(re.finditer(r"(?<![A-Za-z0-9])S(\d{1,2})[ ._-]*E(\d{1,3})(?![A-Za-z0-9])", caption, re.I))
+                seasons = list(re.finditer(r"(?<![A-Za-z0-9])S(\d{1,2})(?![A-Za-z0-9])", caption, re.I))
                 if len(episodes) == 1 and int(episodes[0].group(2)) > 0:
                     season, episode = int(episodes[0].group(1)), int(episodes[0].group(2))
                 elif not episodes and len(seasons) == 1:

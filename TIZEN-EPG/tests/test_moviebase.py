@@ -210,6 +210,20 @@ class MoviebaseShareTest(unittest.TestCase):
                 self.assertIsNone(command['episode'])
                 self.assertTrue(command['chooseEpisode'])
 
+    def test_moviebase_caption_numbers_are_never_taken_from_query_strings_or_other_urls(self):
+        self.api.return_value = (200, [{'type': 'show', 'show': {'title': 'Original', 'ids': {'tmdb': 1396}}}])
+        for message, expected in [
+            ('https://moviebase.app/show/1396?campaign=S02E03', (None, None)),
+            ('https://moviebase.app/show/1396 https://example.test/series/S03E04', (None, None)),
+            ('Original S01E02 https://moviebase.app/show/1396?campaign=S02E03', (1, 2)),
+            ('https://moviebase.app/show/1396/s0e3?campaign=S02E03', (0, 3)),
+        ]:
+            with self.subTest(message=message):
+                self.assertEqual(self.open(message)['result'], 'OK')
+                cmd = bridge.tv_cmds[-1]
+                self.assertEqual((cmd['season'], cmd['episode']), expected)
+                self.assertEqual(cmd['chooseEpisode'], expected[1] is None)
+
     def test_shared_tmdb_and_trakt_links_keep_season_and_episode(self):
         show = {'title': 'Original', 'year': 2020, 'ids': {'trakt': 42, 'tmdb': 1396}}
         for url, response, season, episode in [
