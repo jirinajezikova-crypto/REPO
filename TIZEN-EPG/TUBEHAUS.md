@@ -564,7 +564,13 @@ Když TV nemůže kontaktovat EPG nebo na EPG TubeHaus není nastavený, může 
 
 <!-- coderabbit-ai-generated-section:v1:bdbf1ef25717d485be7a6ed424ba13c456de7bb0f963a47271c7311fcbc4543b -->
 
-Po uplynutí této doby načte změny při dalším požadavku. Pokud TubeHaus odpovídá příliš pomalu, most ukončí načítání těla katalogu po vypršení limitu a uvolní místo pro další pokus. Limit je pět sekund plus doba již zahájeného čtení, které má vlastní síťový timeout.
+Po uplynutí této doby načte změny při dalším požadavku. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c2269de976b055d5f84496d86f83b1e6da490e79c77d9fa82eaba650f6789df2 -->
+
+Most ukončí příliš pomalé načítání dat katalogu po pěti sekundách a odpovědí pro přehrávání po deseti sekundách. Při čekání na příkaz z telefonu se limit měří až od přijetí hlaviček odpovědi.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 --> Pokud EPG vypadne až po načtení katalogu, TV ještě až pět minut zachová poslední zobrazenou stránku. Při spuštění položky z uloženého playlistu zkusí načíst jeho celou frontu přes most. Most musí ve svém účtu najít stejný playlist i vybraný výskyt skladby nebo klipu; pořadí fronty pak vychází z playlistu tohoto účtu. Pokud skladbu nebo playlist nenajde, most tuto funkci ještě nepodporuje nebo katalog neodpoví do pěti sekund, TV zkusí přehrát položky ze zobrazené stránky. Výslovné odmítnutí otevření položky ze serveru EPG se náhradní cestou neobchází. Pro celé fronty přes most aktualizujte WGT i most. Katalog a fronty otevřené přímo v Yatse dál obsluhuje EPG.
 

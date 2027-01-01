@@ -14,7 +14,8 @@ spec.loader.exec_module(bridge)
 
 class BridgeMetadataTest(unittest.TestCase):
     def transformed(self, data):
-        response = SimpleNamespace(status=200, read=lambda _limit: json.dumps(data).encode())
+        body = io.BytesIO(json.dumps(data).encode())
+        response = SimpleNamespace(status=200, read=body.read)
         connection = SimpleNamespace(request=lambda *args, **kwargs: None,
                                      getresponse=lambda: response, close=lambda: None)
         output = io.BytesIO()

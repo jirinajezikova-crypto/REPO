@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Soukromý most pro TV. Nastav TV_IP. Jen pro důvěryhodnou LAN."""
-import os, argparse, base64, hashlib, http.client, ipaddress, json, re, secrets, selectors, shutil, subprocess, threading, time
+import os, argparse, base64, hashlib, http.client, ipaddress, json, re, secrets, selectors, shutil, socket, subprocess, threading, time
 from concurrent.futures import Future,wait
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
@@ -80,6 +80,8 @@ TV_CATALOG_TTL=15
 TV_CATALOG_VIEWS=4
 CATALOG_BODY_TIMEOUT=5
 CATALOG_MAX_BYTES=4000000
+RESPONSE_BODY_TIMEOUT=10
+RESPONSE_MAX_BYTES=12000000
 TV_QUEUE_BLOCK=50
 TV_QUEUE_LIMIT=4
 TV_QUEUE_TTL=3600
@@ -283,28 +285,47 @@ def tv_queue_continue(token,position):
         tv_queues[token]=(kind,items,now+TV_QUEUE_TTL)
     return 200,tv_queue_block(token,kind,items,position,True)
 
-def read_catalog_body(response):
+def read_bounded_body(response,limit,timeout,sock=None):
     # A socket timeout alone does not stop a response that trickles bytes forever.
-    deadline=time.monotonic()+CATALOG_BODY_TIMEOUT
+    deadline=time.monotonic()+timeout
     read=getattr(response,'read1',None) or response.read
     chunks=[]
     size=0
-    while True:
-        if time.monotonic()>=deadline:raise TimeoutError('TubeHaus catalog response timed out')
-        chunk=read(min(65536,CATALOG_MAX_BYTES+1-size))
-        if time.monotonic()>=deadline:raise TimeoutError('TubeHaus catalog response timed out')
-        if not chunk:return b''.join(chunks)
-        chunks.append(chunk)
-        size+=len(chunk)
-        if size>CATALOG_MAX_BYTES:raise ValueError('TubeHaus catalog too large')
+    timer=None
+    if sock is not None and getattr(response,'chunked',False):
+        # HTTPResponse can block inside a slowly delivered chunk-size line.
+        def interrupt():
+            try:sock.shutdown(socket.SHUT_RDWR)
+            except OSError:pass
+        timer=threading.Timer(timeout,interrupt)
+        timer.daemon=True
+        timer.start()
+    try:
+        while True:
+            remaining=deadline-time.monotonic()
+            if remaining<=0:raise TimeoutError('TubeHaus response timed out')
+            # HTTPResponse may close a connection after its last Content-Length byte.
+            if sock is not None and sock.fileno()>=0:sock.settimeout(remaining)
+            chunk=read(min(65536,limit+1-size))
+            if time.monotonic()>=deadline:raise TimeoutError('TubeHaus response timed out')
+            if not chunk:return b''.join(chunks)
+            chunks.append(chunk)
+            size+=len(chunk)
+            if size>limit:raise ValueError('TubeHaus response too large')
+    finally:
+        if timer:timer.cancel()
+
+def read_catalog_body(response,sock=None):
+    return read_bounded_body(response,CATALOG_MAX_BYTES,CATALOG_BODY_TIMEOUT,sock)
 
 def fetch_catalog(path):
     conn=http.client.HTTPConnection(*UPSTREAM,timeout=5)
     try:
         conn.request('GET',path,headers={'Authorization':auth,'Accept-Encoding':'identity'})
+        upstream_socket=getattr(conn,'sock',None)
         response=conn.getresponse()
         if response.status!=200:raise OSError('TubeHaus catalog unavailable')
-        data=read_catalog_body(response)
+        data=read_catalog_body(response,upstream_socket)
         result=json.loads(data)
         if isinstance(result,dict) and result.get('error'):raise ValueError('Invalid TubeHaus catalog response')
         return result
@@ -492,10 +513,12 @@ class Handler(BaseHTTPRequestHandler):
             if media and self.command=='HEAD' and 'Range' not in headers:method='HEAD'
             if body is not None:headers['Content-Type']='application/json'
             conn.request(method,path,body=body,headers=headers)
+            upstream_socket=getattr(conn,'sock',None)
             r=conn.getresponse()
             if method=='HEAD' and r.status in (405,501):
                 conn.close()
                 conn.request('GET',path,headers=headers)
+                upstream_socket=getattr(conn,'sock',None)
                 r=conn.getresponse()
             if media and r.status==416:
                 self.send_response(416)
@@ -514,8 +537,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.started=True
                 if self.command!='HEAD':copy_available(r,self.wfile)
                 return
-            data=r.read(12000001)
-            if len(data)>12000000:return self.send_error(502)
+            try:data=read_bounded_body(r,RESPONSE_MAX_BYTES,RESPONSE_BODY_TIMEOUT,upstream_socket)
+            except ValueError:return self.send_error(502)
             if compact_cast:data=compact_cast_reply(data)
             if path.startswith('/api/v1/videos/'):
                 d=json.loads(data)
