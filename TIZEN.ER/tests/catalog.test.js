@@ -459,6 +459,18 @@ test('autoplay tries the original show title when the localized spelling finds a
     assert.match(tv.requests[3].url, /\/correct$/);
 });
 
+test('an exhausted alternate episode search restores the previous manual results', () => {
+    const tv = openCatalog({remoteEnabled: true, remoteMode: 'auto'});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+    searchResult(tv.requests[0], [{title: 'Alternate wording S02E01', href: '/manual'}]);
+    assert.match(tv.requests[1].url, /Series%202x01$/);
+    searchResult(tv.requests[1], []);
+    assert.equal(tv.remote.getState().playLoadingSession, '');
+    assert.equal(tv.nodes.get('#list').children.length, 1);
+    tv.nodes.get('#list').children[0].onclick();
+    assert.match(tv.requests[2].url, /\/manual$/);
+});
+
 test('manual back paging does not automatically skip forward and search mode does not autoplay', () => {
     const tv = openCatalog({remoteEnabled: true, remoteMode: 'search'});
     tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});

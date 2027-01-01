@@ -106,6 +106,26 @@
             tabs[1].focus();
     }
     var episodeSearchPageLimit = 2;
+    function rememberEpisodeResults(remote) {
+        if (remote && remote.episode && remote.autoplay && rows.length && !remote.manualResults) {
+            remote.manualResults = { rows: rows, query: query, page: page, next: next };
+        }
+    }
+
+    function restoreEpisodeResults(remote) {
+        var saved = remote && remote.manualResults;
+        if (!saved) return false;
+        remote.manualResults = null;
+        rows = saved.rows;
+        input.value = query = saved.query;
+        page = saved.page;
+        next = saved.next;
+        pos = 0;
+        endAutoLoading(remote,false);
+        draw();
+        return true;
+    }
+
     function search(n, auto, scanEpisode) {
         var q = input.value.trim();
         if (!q) {
@@ -132,6 +152,7 @@
                     search(1, true, scanEpisode);
                     return;
                 }
+                if (restoreEpisodeResults(remote)) return;
                 endAutoLoading(remote,false);
                 msg.textContent = 'Web nevrátil seznam videí. Zkus to později.';
                 return;
@@ -153,14 +174,18 @@
                 });
             }
             if (!hasCandidate && remote && remote.episode && scanEpisode && next && n < episodeSearchPageLimit) {
+                rememberEpisodeResults(remote);
                 search(n + 1, true, scanEpisode);
                 return;
             }
             if (!hasCandidate && tryOtherTitle && fallbacks.length) {
+                rememberEpisodeResults(remote);
                 input.value = fallbacks.shift();
                 search(1, true, scanEpisode);
                 return;
             }
+            if (!rows.length && restoreEpisodeResults(remote)) return;
+            if (remote) remote.manualResults = null;
             if (auto && selected && n === 1) {
                 var hits = read('recentMatches').filter(function (x) { return x.u !== selected.u; });
                 hits.unshift({ u: selected.u, q: q, count: rows.length, when: Date.now() });
