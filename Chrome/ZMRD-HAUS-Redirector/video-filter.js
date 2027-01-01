@@ -3,7 +3,7 @@
 (() => {
     if (window.__zmrdTikTokFilter) return;
     const marker = 'zmrd-redirector-hidden-tiktok';
-    const cardSelector = '.MjjYud, .g, .Gx5Zad, .Ww4FFb';
+    const cardSelector = '.MjjYud, .g, .Gx5Zad, .Ww4FFb, article, [role="listitem"]';
     const headings = 'h3, [role="heading"][aria-level="3"]';
 
     function resultUrl(anchor) {
@@ -27,12 +27,12 @@
     function isTikTokResult(card, heading) {
         const anchor = heading.closest('a[href]') || heading.querySelector('a[href]');
         const target = resultUrl(anchor);
-        if (target) return isTikTok(target);
-        // Some cards keep the title and its link next to one another.
+        if (target && !isTikTok(target)) return false;
+        // Cards can also contain links to other sites or keep the title and link separate.
         const links = card.querySelectorAll('a[href]');
         if (links.length > 20) return false;
         const targets = Array.from(links, resultUrl).filter(Boolean);
-        return targets.length > 0 && targets.every(isTikTok);
+        return Boolean(target || targets.length) && targets.every(isTikTok);
     }
 
     function isStandaloneTikTokCard(card) {
@@ -48,7 +48,8 @@
         const next = new Set();
         if (location.pathname === '/search' &&
             (params.get('tbm') === 'vid' || ['7', 'vids'].includes(params.get('udm')))) {
-            const search = document.querySelector('#search, #rso, #res');
+            const search = document.querySelector('#search, #rso, #res') ||
+                document.querySelector('main, [role="main"]');
             for (const heading of search?.querySelectorAll(headings) || []) {
                 const card = heading.closest(cardSelector);
                 // Keep grouped results intact if we cannot isolate one result.

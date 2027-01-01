@@ -202,13 +202,13 @@ test('video filtering recognizes TikTok links without hiding mixed cards or non-
     const hidden = new Set();
     const frameCallbacks = [];
     let observer;
-    function addResult(href, headingCount = 1, siblingLinks = null) {
+    function addResult(href, headingCount = 1, siblingLinks = null, linkedHeading = false) {
         const card = {
             classList: {add: () => hidden.add(card), remove: () => hidden.delete(card)},
             querySelectorAll: selector => selector.startsWith('a')
                 ? (siblingLinks || []).map(href => ({href})) : Array(headingCount)
         };
-        const heading = {closest: selector => selector.startsWith('a') ? (siblingLinks ? null : {href}) : card,
+        const heading = {closest: selector => selector.startsWith('a') ? (siblingLinks && !linkedHeading ? null : {href}) : card,
             querySelector: () => null};
         cards.push(heading);
         return card;
@@ -217,6 +217,8 @@ test('video filtering recognizes TikTok links without hiding mixed cards or non-
     const wrapped = addResult(origin + '/url?q=https%3A%2F%2Fvm.tiktok.com%2Ftest');
     const sibling = addResult('',1,[origin+'/search?q=fixture','https://www.tiktok.com/@test/video/456']);
     addResult('',1,['https://www.tiktok.com/@test/video/789','https://youtu.be/abcdefghijk']);
+    addResult('https://www.tiktok.com/@test/video/999',1,
+        ['https://www.tiktok.com/@test/video/999','https://youtube.com/watch?v=abcdefghijk'],true);
     addResult('https://www.tiktok.com.example.invalid/');
     addResult('https://www.tiktok.com/', 2);
     addResult('https://youtu.be/abcdefghijk');
@@ -247,6 +249,39 @@ test('video filtering recognizes TikTok links without hiding mixed cards or non-
     observer();
     frameCallbacks.shift()();
     assert.equal(hidden.size, 0);
+});
+
+test('video filter handles semantic result cards without hiding a mixed result', () => {
+    const hidden=new Set(), frames=[];
+    const matches=(node,selectors)=>selectors.split(',').some(raw=>{
+        const selector=raw.trim();
+        return selector==='main' && node.tag==='main' || selector==='article' && node.tag==='article' ||
+            selector==='[role="listitem"]' && node.role==='listitem' || selector==='h3' && node.tag==='h3' ||
+            selector==='a[href]' && node.tag==='a' && !!node.href;
+    });
+    function node(tag,attrs={},children=[]) {
+        const n={tag,...attrs,children,classList:{add(){hidden.add(n);},remove(){hidden.delete(n);}},
+            closest(selectors){for(let p=this;p;p=p.parent)if(matches(p,selectors))return p;return null;},
+            contains(other){for(let p=other;p;p=p.parent)if(p===this)return true;return false;},
+            querySelectorAll(selectors){return this.children.flatMap(child=>
+                [...(matches(child,selectors)?[child]:[]),...child.querySelectorAll(selectors)]);},
+            querySelector(selectors){return this.querySelectorAll(selectors)[0]||null;}};
+        for(const child of children)child.parent=n;
+        return n;
+    }
+    const item=(href,extra=[])=>node('article',{},[
+        node('a',{href},[node('h3')]),...extra.map(url=>node('a',{href:url}))]);
+    const tiktok=item('https://www.tiktok.com/@test/video/123');
+    const mixed=item('https://www.tiktok.com/@test/video/456',['https://youtube.com/watch?v=abcdefghijk']);
+    const youtube=item('https://youtube.com/watch?v=abcdefghijk');
+    const listItem=node('div',{role:'listitem'},[node('a',{href:'https://vm.tiktok.com/example'})]);
+    const main=node('main',{},[tiktok,mixed,youtube,listItem]);
+    const context={URL,URLSearchParams,location:{origin:'https://www.google.com',pathname:'/search',search:'?udm=vids'},
+        document:{body:{},querySelector:selector=>matches(main,selector)?main:null},
+        window:{addEventListener(){}},MutationObserver:class{observe(){}},requestAnimationFrame:fn=>frames.push(fn)};
+    vm.runInNewContext(source('video-filter.js'),context);
+    frames.shift()();
+    assert.deepEqual(hidden,new Set([tiktok,listItem]));
 });
 
 test('video filtering hides standalone TikTok cards even without a heading and retains mixed cards', () => {

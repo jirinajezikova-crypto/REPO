@@ -1,4 +1,4 @@
-ZMRD|HAUS :: REDIRECTOR 1.5.15
+ZMRD|HAUS :: REDIRECTOR 1.5.16
 SOUTH-FORK NETWORK | https://yt.south-fork.uk
 
 INSTALACE:
@@ -153,3 +153,7 @@ nedostupný čas nebo přetáčení se zobrazí v ovládání.
 1.5.15: Ovládání Kodi obsahuje přehrání/pauzu a předchozí/další
 položku. Příkazy se odešlou aktivnímu přehrávači Kodi; přechod mezi
 položkami závisí na jeho aktuální frontě.
+
+1.5.16: Filtr TikToku podporuje také sémantické karty article a listitem
+a oblast main. Karty obsahující odkazy na jiný web zůstávají viditelné.
+Rozpoznání závisí na konkrétní podobě výsledků Google.
