@@ -504,10 +504,18 @@ class TubeHausTest(unittest.TestCase):
         first, empty, queue = self.catalog.music_trace_health()
         self.assertEqual((first["view"], first["albumFilter"], first["returned"]), ("library", True, 3))
         self.assertEqual((first["duplicateIds"], first["duplicateFiles"], first["repeatedRecordings"]), (0, 0, 1))
+        self.assertEqual((first["repeatedWithinPlaylists"], first["sortMethod"]), (1, "default"))
         self.assertEqual((empty["view"], empty["total"], empty["returned"]), ("library", 0, 0))
         self.assertEqual((queue["view"], queue["returned"]), ("queue", 0))
+        self.payloads["/api/p/yt/lib"]["playlists"]["other"] = {"title": "ExampleAlbumTitle_938", "music": True}
+        self.payloads["/api/p/yt/pl?id=other"] = {"items": ["abcdefghi01"]}
+        self.catalog.cache.pop("/api/p/yt/lib")
+        self.rpc("AudioLibrary.GetSongs", sort={"method": "Private order"})
+        across_albums = self.catalog.music_trace_health()[-1]
+        self.assertEqual((across_albums["repeatedRecordings"], across_albums["repeatedWithinPlaylists"]), (2, 1))
+        self.assertEqual(across_albums["sortMethod"], "other")
         encoded = json.dumps(self.catalog.music_trace_health())
-        for value in ("Hudba", "Private", "abcdefghi", "tizen://"):
+        for value in ("Hudba", "Private", "ExampleAlbumTitle_938", "abcdefghi", "tizen://"):
             self.assertNotIn(value, encoded)
         for _ in range(17):
             self.rpc("Playlist.GetItems", playlistid=0)
@@ -626,7 +634,12 @@ class TubeHausTest(unittest.TestCase):
 
             try:
                 with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/health", timeout=2) as response:
-                    self.assertEqual(json.load(response)["tubehausMusic"], {"state": "unchecked"})
+                    health = json.load(response)
+                    self.assertEqual(health["tubehausMusic"], {"state": "unchecked"})
+                    self.assertFalse(health["tubehausMusicOptions"]["uniqueMusicPlaylists"])
+                with patch.object(self.catalog, "unique_music_playlists", True):
+                    with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/health", timeout=2) as response:
+                        self.assertTrue(json.load(response)["tubehausMusicOptions"]["uniqueMusicPlaylists"])
                 self.assertEqual(self.requests, [], "the health check must not contact TubeHaus")
                 self.assertEqual(rpc("Player.GetActivePlayers"), [])
                 self.assertEqual(rpc("XBMC.GetInfoBooleans", booleans=["Library.HasContent(Music)"]),

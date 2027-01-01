@@ -4313,6 +4313,9 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/health":
             return self.send_json(200, status | {"tubehausMusic": tubehaus.catalog.music_health(),
+                                                 "tubehausMusicOptions": {
+                                                     "uniqueMusicPlaylists": (tubehaus.catalog.enabled and
+                                                                              tubehaus.catalog.unique_music_playlists)},
                                                  "tubehausMusicRequests": tubehaus.catalog.music_rpc_health(),
                                                  "tubehausMusicTrace": tubehaus.catalog.music_trace_health()})
 

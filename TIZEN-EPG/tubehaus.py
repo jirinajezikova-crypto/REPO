@@ -170,7 +170,12 @@ class Catalog:
     def trace_music_page(self, kind, params, response):
         filters = params.get("filter")
         scope = filters if isinstance(filters, dict) else {}
+        sort = params.get("sort")
+        sort_method = sort.get("method") if isinstance(sort, dict) else None
+        sort_name = sort_method if sort_method in ("none", "title", "label", "album", "artist", "track", "duration") else (
+            "default" if sort_method is None else "other")
         sample = {"view": kind, "filtered": bool(filters),
+                  "sortMethod": sort_name,
                   "albumFilter": bool(params.get("albumid") or scope.get("albumid") or scope.get("album")),
                   "artistFilter": bool(scope.get("artistid") or scope.get("artist"))}
         result = response.get("result")
@@ -179,13 +184,23 @@ class Catalog:
             if isinstance(rows, list):
                 ids = [row["songid"] for row in rows if type(row.get("songid")) is int]
                 files = [row["file"] for row in rows if isinstance(row.get("file"), str)]
-                recordings = [file.split("/play/", 1)[1].split("/", 1)[0].split("?", 1)[0]
-                              for file in files if file.startswith(PLAY_ROOT + "/music/") and "/play/" in file]
+                recordings, playlist_recordings = [], []
+                for file in files:
+                    if not file.startswith(PLAY_ROOT + "/music/"):
+                        continue
+                    collection, separator, path = file.partition("/play/")
+                    if not separator:
+                        continue
+                    recording = path.partition("/")[0].partition("?")[0]
+                    recordings.append(recording)
+                    if collection.startswith(PLAY_ROOT + "/music/playlist/"):
+                        playlist_recordings.append((collection, recording))
                 limits = result.get("limits") or {}
                 sample.update({key: limits[key] for key in ("start", "end", "total") if key in limits})
                 sample.update(returned=len(rows), duplicateIds=len(ids) - len(set(ids)),
                               duplicateFiles=len(files) - len(set(files)),
-                              repeatedRecordings=len(recordings) - len(set(recordings)))
+                              repeatedRecordings=len(recordings) - len(set(recordings)),
+                              repeatedWithinPlaylists=len(playlist_recordings) - len(set(playlist_recordings)))
         elif isinstance(response.get("error"), dict):
             sample["errorCode"] = response["error"]["code"]
         with self.lock:

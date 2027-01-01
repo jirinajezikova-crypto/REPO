@@ -150,9 +150,12 @@ Samotné otevření `/health` TubeHaus nekontaktuje. Kontrola neukazuje adresu k
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:6dd4d75646c2cdf35629b517037d6494e5d014c9d9b212046adb960e0ffce5d5 -->
+<!-- coderabbit-ai-generated-section:v1:0a31fc47220e020c9cb4423b853f4b8cb18f2675f96c9720de2865c7f931f556 -->
 
 Položka `tubehausMusicRequests` ukazuje poslední dokončený dotaz na seznam alb, interpretů a skladeb: počet vrácených položek (`returned`), celkový počet po filtrování (`total`) nebo kód chyby (`errorCode`). `ageSeconds` udává stáří odpovědi. Pokud po obnově v Yatse žádný čerstvý výsledek nepřibude, EPG požadovaný seznam v tu dobu neobsloužil. Údaje zahrnují všechny klienty EPG a po restartu se vynulují. Čerstvé `availability` bez čerstvých výsledků seznamů znamená, že klient ověřil dostupnost hudby, ale server v té době nedokončil dotaz na seznam. `enabled` v tomto záznamu odráží nastavení EPG, ne výsledek spojení s TubeHaus.
+
+`tubehausMusicOptions.uniqueMusicPlaylists` potvrzuje, jestli aktuální kontejner používá filtr opakovaných skladeb. `tubehausMusicTrace` obsahuje posledních 16 odpovědí. `sortMethod` ukazuje použitý způsob řazení z podporované množiny. `repeatedWithinPlaylists` počítá opakované nahrávky uvnitř téhož uloženého playlistu na vrácené stránce; `repeatedRecordings` zahrnuje také shodné nahrávky napříč playlisty. Pro srovnání napříč všemi stránkami použijte `check_tubehaus.py --audit`. Výpis neobsahuje názvy, cesty ani ID jednotlivých skladeb.
+
 
 <!-- /coderabbit-ai-generated:v1 -->
 
