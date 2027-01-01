@@ -2688,6 +2688,70 @@ test('Yatse pause during automatic search or source loading follows the selected
     assert.deepEqual(tv.transport, ['play', 'pause', 'play']);
 });
 
+test('PLAY.ER auto-search keeps remote jumps and the Trakt resume position', () => {
+    for (const progress of [0, 40]) for (const origin of ['tv', 'yatse']) {
+        const tv = openCatalog({remoteEnabled: true, captureWindowTimers: true});
+        tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1,
+            allowAutoplay: true, progress});
+        const loading = tv.remote.getState().playLoadingSession;
+        tv.remote.onCmd({action: 'key', code: 417, playLoadingSession: 'older-session'});
+        tv.remote.onCmd({action: 'key', code: 417}); // An older server cannot identify the intended search.
+        if (origin === 'tv') tv.key(417);
+        else tv.remote.onCmd({action: 'key', code: 417, playLoadingSession: loading});
+        tv.key(19);
+        searchResult(tv.requests[0], [resultRow('02'), resultRow('01')]);
+        videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/episode.mp4",label:"720p"});');
+        tv.prepared();
+        tv.fireTimers(240);
+        tv.fireTimers(1000);
+        assert.deepEqual(tv.nativeSeeks, [progress ? 108000 : 60000]);
+        assert.deepEqual(tv.transport, ['play', 'pause']);
+    }
+    const tv = openCatalog({remoteEnabled: true, captureWindowTimers: true});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1,
+        allowAutoplay: true, progress: 40});
+    tv.key(427);
+    searchResult(tv.requests[0], [resultRow('01')]);
+    tv.key(412);
+    videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/episode.mp4",label:"720p"});');
+    tv.prepared();
+    tv.fireTimers(240);
+    assert.deepEqual(tv.nativeSeeks, [59000]);
+});
+
+test('PLAY.ER auto-search clears queued jumps on Stop and a newer selection', () => {
+    for (const replacement of ['stop', 'new']) {
+        const tv = openCatalog({remoteEnabled: true, captureWindowTimers: true});
+        tv.remote.onCmd({action: 'search', title: 'Old', allowAutoplay: true});
+        const old = tv.requests[0];
+        tv.key(417);
+        if (replacement === 'stop') tv.remote.onCmd({action: 'key', code: 413});
+        tv.remote.onCmd({action: 'search', title: 'New', allowAutoplay: true});
+        searchResult(old, [{title: 'Old', href: '/old'}]);
+        searchResult(tv.requests[1], [{title: 'New', href: '/new'}]);
+        videoDetail(tv.requests[2], 'videos.push({src:"https://video.prehrajto.cz/new.mp4",label:"720p"});');
+        tv.prepared();
+        tv.fireTimers(240);
+        assert.deepEqual(tv.nativeSeeks, []);
+    }
+});
+
+test('PLAY.ER auto-search jumps survive retry of a failed video version', () => {
+    const tv = openCatalog({remoteEnabled: true, captureWindowTimers: true});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+    tv.key(417);
+    searchResult(tv.requests[0], [resultRow('01'), {...resultRow('01'), href: '/next'}]);
+    videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/first.mp4",label:"720p"});');
+    tv.failPrepare();
+    tv.nodes.get('video').onerror();
+    assert.match(tv.requests[2].url, /\/next$/);
+    tv.key(417);
+    videoDetail(tv.requests[2], 'videos.push({src:"https://video.prehrajto.cz/next.mp4",label:"720p"});');
+    tv.prepared();
+    tv.fireTimers(240);
+    assert.deepEqual(tv.nativeSeeks, [119000]);
+});
+
 test('an old loading session cannot pause or stop a newer search', () => {
     const tv = openCatalog({remoteEnabled: true});
     tv.remote.onCmd({action: 'search', title: 'First', allowAutoplay: true});

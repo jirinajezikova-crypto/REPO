@@ -2154,6 +2154,8 @@ def dispatch_kodi_action_or_button(name):
                 state = tv_state_snapshot()
                 session = state.get("tubeQueueSession") if state.get("page") == "tube" else ""
                 scope = stop_scope(state) if code == 413 else ({"queueSession": session} if session else {})
+                if code in (412, 417) and state.get("page") == "play" and state.get("playLoadingSession"):
+                    scope = {"playLoadingSession": state["playLoadingSession"]}
                 push_tv_cmd({"action": "key", "code": code, **scope})
         else:
             push_tv_cmd({"action": "key", "code": code})

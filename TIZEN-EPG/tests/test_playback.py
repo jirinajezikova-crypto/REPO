@@ -1619,6 +1619,22 @@ class PlaybackTest(unittest.TestCase):
             self.assertEqual(rpc("Player.PlayPause"), {"speed": 0})
             self.assertEqual(bridge.tv_cmds[-1]["code"], 10252)
 
+    def test_yatse_loading_fastforward_is_scoped(self):
+        with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "tv_cmds", []), patch.object(bridge, "tv_cmd_seq", 0),
+              patch.object(bridge, "pending_pause", None), patch.object(bridge, "pending_seek", None)):
+            bridge.update_tv_state({"page": "play", "playing": False, "playLoadingSession": "load-100-1",
+                                    "playLoadingPaused": False})
+            for method, field, value, code in (("Input.ExecuteAction", "action", "fastforward", 417),
+                                                ("Input.ButtonEvent", "button", "rewind", 412)):
+                result = bridge.handle_jsonrpc_one({"id": 1, "method": method, "params": {field: value}})
+                self.assertEqual(result["result"], "OK")
+                self.assertEqual((bridge.tv_cmds[-1]["code"], bridge.tv_cmds[-1]["playLoadingSession"]),
+                                 (code, "load-100-1"))
+            bridge.update_tv_state({"page": "play", "playing": True, "playSession": "play-100-2"})
+            bridge.handle_jsonrpc_one({"id": 1, "method": "Input.ExecuteAction", "params": {"action": "fastforward"}})
+            self.assertNotIn("playLoadingSession", bridge.tv_cmds[-1])
+
     def test_yatse_controls_follow_automatic_search_session(self):
         with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
               patch.object(bridge, "tv_cmds", []), patch.object(bridge, "pending_pause", None)):

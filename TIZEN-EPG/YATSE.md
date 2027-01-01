@@ -51,7 +51,14 @@ Při souběžném načítání stejného seznamu Trakt může server při vyšš
 
 <!-- coderabbit-ai-generated-section:v1:ba4e416c4193a798284ba293d8d40cd79d5512959f016ad4ca2e0fe8df6f01b4 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:6f9aa5f4e69dbee076a75bc3e2a29df51aed4ded37f165e74a454e99844402e3 -->
+
 - V aplikaci **PLAY.ER → Nastavení** najdete volbu **Yatse: Zobrazit výsledky hledání / Spustit první shodu**. Výchozí režim otevře výsledky. Automatické spuštění vyžaduje odpovídající název a u epizody také řadu a číslo dílu; bez bezpečné shody zůstane hledání otevřené. V režimu automatického spuštění lze během hledání použít Pauza, Přehrát a Stop; příkazy platí pro vybraný titul. Tlačítko Zpět po procházení výsledků z Yatse nebo po zavření výběru epizody z Moviebase vrátí původní seznam a výběr v PLAY.ER.
+- Tlačítka přetáčení na TV a povely Yatse `fastforward` a `rewind` lze zadat už během automatického hledání; provedou se po načtení správného titulu. Při navazování z Traktu se přidají k uložené pozici. Pro povely Yatse aktualizujte také server. Posuvník Yatse je dostupný po zjištění délky videa.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 <!-- coderabbit-ai-generated:v1 -->

@@ -25,6 +25,7 @@
         if(!remote)return false;
         var wasPending=remote.autoPending;
         remote.autoPending=false;
+        remote.startupSeeks=null;
         if(!keepToken){remote.autoplay=false;remote.loadSession='';}
         return wasPending;
     }
@@ -33,6 +34,18 @@
     }
     function autoPaused(fallback){
         return remoteSearch&&remoteSearch.autoPending?!!remoteSearch.paused:fallback;
+    }
+    function queueAutoSearchJump(delta){
+        var steps=remoteSearch.startupSeeks;
+        if(!steps){
+            steps=[];
+            var pct=Number(remoteSearch.progress);
+            if(pct>2&&pct<95)steps.push({kind:'pct',value:pct/100});
+            remoteSearch.startupSeeks=steps;
+        }
+        var last=steps[steps.length-1];
+        if(last&&last.kind==='delta'&&last.value*delta>=0)last.value+=delta;
+        else steps.push({kind:'delta',value:delta});
     }
     function cancel(){
         netId++;clearTimeout(netTimer);var x=pending;pending=null;pendingPlayDetail=false;
@@ -611,7 +624,8 @@
                 }
                 if (!matches) pendingResumePct = 0;
             }
-            play(urls[best], automatic, onUnavailable, autoPaused(initialPaused), initialSeeks);
+            var seeks=automatic&&remoteSearch&&remoteSearch.autoPending&&remoteSearch.startupSeeks || initialSeeks;
+            play(urls[best], automatic, onUnavailable, autoPaused(initialPaused), seeks);
         }, onUnavailable ? function () { onUnavailable(autoPaused(initialPaused), initialSeeks); } : null, null, true);
     }
     function hint(s) { hud.textContent = s; hud.style.display = 'block'; clearTimeout(timer); timer = w.setTimeout(function () { hud.style.display = 'none'; }, 2700); }
@@ -1294,7 +1308,10 @@
                     if (id !== serial) return;
                     var next = !startedOnce && onStartupFailure;
                     var resume = pendingResumePct, paused = startupPaused, seeks = deferredSeeks;
-                    if(next&&remoteSearch&&remoteSearch.autoPending)remoteSearch.paused=paused;
+                    if(next&&remoteSearch&&remoteSearch.autoPending){
+                        remoteSearch.paused=paused;
+                        remoteSearch.startupSeeks=seeks.length?seeks:null;
+                    }
                     stop(message,false,!!next,finalPosition);
                     if (next) {
                         pendingResumePct = resume;
@@ -1467,7 +1484,7 @@
         }
     }
 
-    function handleKey(k, repeat, e) {
+    function handleKey(k, repeat, e, loadingScope) {
         var f = d.activeElement, i = Array.prototype.indexOf.call(tabs, f);
         var ev = e || { keyCode: k, repeat: !!repeat, preventDefault: function () {} };
         if(leaving){ev.preventDefault();return;}
@@ -1480,6 +1497,11 @@
             ev.preventDefault();
             remoteSearch.paused=k===19?true:k===415?false:!remoteSearch.paused;
             if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
+            return;
+        }
+        if(!playing&&remoteSearch&&remoteSearch.autoPending&&(e||loadingScope)&&(k===412||k===417||k===427||k===428)){
+            ev.preventDefault();
+            queueAutoSearchJump(k===427?300:k===428?-300:k===412?-60:60);
             return;
         }
         if(!playing&&pending&&k===413){
@@ -2210,7 +2232,7 @@
                 if (cmd.action === 'key') {
                     var wasPlaying = playing;
                     if (playing && (cmd.playSession || cmd.playLoadingSession) && (cmd.code === 19 || cmd.code === 415)) transportKey(cmd.code, true);
-                    else handleKey(cmd.code, false, null);
+                    else handleKey(cmd.code, false, null, !!cmd.playLoadingSession);
                     // Stop already reported the transition, or navigation is closing the bridge.
                     if (wasPlaying && !playing) return;
                     if (typeof trakt !== 'undefined' && trakt.pushState) trakt.pushState();
