@@ -628,7 +628,7 @@
     function playFromLoadedPage(file) {
         // The full queue normally comes from EPG. During a transport failure,
         // only play known tracks from the current page of the same collection.
-        if (leaving || playing || settings || d.hidden || !tubeMedia.bridgeBase(cfg.address, cfg.code)) return false;
+        if (leaving || playing || settings || d.hidden || castPageHidden || !tubeMedia.bridgeBase(cfg.address, cfg.code)) return false;
         var selected = rowAt(pointer), group = mediaParts(selected), items = [], start = -1;
         if (!group || group[2] !== kind || selected.file !== file) return false;
         rows.forEach(function (row, index) {
@@ -671,7 +671,7 @@
         function complete(cmd, status) {
             if (openTicket !== ticket || token !== generation) return;
             cancelLocalOpen();
-            if (playing || settings || searching || d.hidden || leaving) return;
+            if (playing || settings || searching || d.hidden || castPageHidden || leaving) return;
             if (status === 200 && bridgeQueueReply(cmd, kind) && cmd.continuation === false &&
                 (isFolder ? cmd.queueStart === 0 && cmd.position === 0 :
                     cmd.items[cmd.position].id === mediaParts({file: file})[3])) {
@@ -691,6 +691,7 @@
     }
 
     function openWithoutEpg(file) {
+        if (leaving || d.hidden || castPageHidden) return false;
         var selected = rowAt(pointer), track = mediaParts(selected);
         // Saved playlist IDs and track occurrences match between both catalog formats.
         // Other collections can differ by account or catalog source.
@@ -2423,7 +2424,7 @@
         // Suspend the request without discarding the last acknowledged command.
         pauseCastPoll();
         if (playing) stop('');
-        else if (openOnBridge) {
+        else if (openTicket) {
             cancelLocalOpen();
             put('status', browserStatus);
         }

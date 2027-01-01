@@ -3557,6 +3557,61 @@ test('TubeHaus stops active playback on pagehide even without a visibility event
     assert.equal(tv.remote.getState().playing, false);
 });
 
+test('hiding TubeHaus cancels pending EPG opens and ignores their delayed commands', () => {
+    for (const kind of ['music', 'video']) for (const event of ['hide', 'pageHide']) for (const acknowledged of [false, true]) {
+        const tv = screen();
+        if (kind === 'video') tv.press(403);
+        tv.respond({result: {files: [{label: 'První', filetype: 'file',
+            file: 'tizen://tube/' + kind + '/' + (kind === 'video' ? 'feed' : 'likes') + '/play/abcdefghi01'}]}});
+        tv.press(13);
+        const open = tv.requests.at(-1), ticket = open.body.params.tizenOpenTicket, late = open.x.onload;
+        if (acknowledged) tv.respond({result: 'OK'}, open);
+        tv[event]();
+        if (!acknowledged) {
+            assert.equal(open.x.aborted, true);
+            open.x.status = 503;
+            open.x.responseText = '{}';
+            late();
+        }
+        tv.flush(20000);
+        assert.equal(tv.requests.some(r => r.x.url.includes('/api/v1/videos/') || r.x.url.includes('/tv/queue')), false);
+        if (event === 'hide') tv.foreground(); else tv.pageShow();
+        tv.remote.onCmd({action: 'tube_play', kind, items, position: 0, openTicket: ticket});
+        assert.equal(tv.requests.some(r => r.x.url.includes('/api/v1/videos/')), false);
+        assert.equal(tv.nodes.get('status').textContent, 'Seznamy TubeHaus');
+        tv.press(13);
+        const retry = tv.requests.at(-1);
+        assert.notEqual(retry.body.params.tizenOpenTicket, ticket);
+        tv.remote.onCmd({action: 'tube_play', kind, items, position: 0, openTicket: retry.body.params.tizenOpenTicket});
+        const media = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+        tv.respond(kind === 'music' ? {adaptiveFormats: [audio]} : {formatStreams: [progressive]}, media);
+        assert.equal(tv.remote.getState().playing, true);
+    }
+});
+
+test('hiding TubeHaus cancels direct bridge opens and permits a new selection', () => {
+    for (const event of ['hide', 'pageHide']) {
+        const tv = screen({lan: ''});
+        tv.respond({files: [{label: 'První', filetype: 'file', file: 'tizen://tube/music/likes/play/abcdefghi01'}]});
+        tv.press(13);
+        const open = tv.requests.at(-1), late = open.x.onload;
+        assert.match(open.x.url, /\/tv\/queue\?/);
+        tv[event]();
+        assert.equal(open.x.aborted, true);
+        open.x.status = 200;
+        open.x.responseText = JSON.stringify({kind: 'music', items: [items[0]], queueId: '', queueStart: 0,
+            queueSize: 1, queueBlockSize: 50, position: 0, continuation: false});
+        late();
+        assert.equal(tv.requests.some(r => r.x.url.includes('/api/v1/videos/')), false);
+        if (event === 'hide') tv.foreground(); else tv.pageShow();
+        tv.press(13);
+        tv.respond(JSON.parse(open.x.responseText), tv.requests.at(-1));
+        const media = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+        tv.respond({adaptiveFormats: [audio]}, media);
+        assert.equal(tv.remote.getState().playing, true);
+    }
+});
+
 test('a deferred catalog waits for both page visibility and pageshow before loading', () => {
     const tv = screen({launch:{cmd:{action:'tube_play', kind:'video', items:[items[0]], position:0}}});
     assert.equal(tv.requests.some(r => r.body && r.body.method === 'Files.GetDirectory'), false);
