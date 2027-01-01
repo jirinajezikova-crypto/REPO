@@ -1030,7 +1030,9 @@ test('the latest tune wins while the playlist loads, and Stop cancels a pending 
     tv.respond('First', 'Target', 'Newer');
     assert.deepEqual(tv.opened, ['https://stream.invalid/First.m3u8', 'https://stream.invalid/Newer.m3u8']);
     tv.remote.onCmd({action: 'tune', key: 'Cancelled'});
+    assert.equal(tv.remote.getState().iptvTunePending, true);
     tv.remote.onCmd({action: 'key', code: 413});
+    assert.equal(tv.remote.getState().iptvTunePending, false);
     tv.respond('First', 'Cancelled');
     assert.equal(tv.opened.length, 2);
 });
@@ -1731,6 +1733,33 @@ test('Stop and a direct tune cancel reconnects and discard late callbacks', () =
     assert.deepEqual(tv.opened, [url, url, 'https://stream.invalid/Second.m3u8']);
     assert.equal(tv.remote.getState().channelKey, 'Second');
     assert.deepEqual(tv.htmlPlayed, []);
+});
+
+test('Yatse Stop follows the same IPTV tune through reconnect and ignores a replacement', () => {
+    const tv = boot('First', {cachedIds: ['First', 'Second']});
+    const state = () => tv.remote.getState();
+    const first = state().playSession;
+    assert.match(first, /^iptv-\d+-\d+$/);
+    tv.prepared[0].ready();
+    assert.equal(state().playSession, first);
+    tv.listeners[0].oncurrentplaytime(1000);
+    tv.listeners[0].onerror();
+    assert.equal(state().playSession, first);
+    tv.flush(1300);
+    assert.equal(state().playSession, first);
+    tv.prepared[1].fail();
+    assert.equal(state().playSession, first, 'HTML fallback still opens the same station');
+
+    tv.press(427);
+    tv.flush(180);
+    const second = state().playSession;
+    assert.notEqual(second, first);
+    assert.equal(state().channelKey, 'Second');
+    tv.remote.onCmd({action: 'key', code: 413, playSession: first});
+    assert.equal(state().iptvConnecting, true);
+    tv.remote.onCmd({action: 'key', code: 413, playSession: second});
+    tv.prepared[2].ready();
+    assert.deepEqual([state().iptvConnecting, state().playing, state().playSession], [false, false, '']);
 });
 
 test('Yatse and Trakt only see an IPTV station playing after the latest stream starts', () => {

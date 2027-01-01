@@ -2163,6 +2163,13 @@ def stop_scope(state):
     for reported, command in (("tubeQueueSession", "queueSession"), ("playLoadingSession", "playLoadingSession")):
         if state.get(reported):
             return {command: state[reported]}
+    if has_iptv_item(state) and state.get("playSession"):
+        # A previous remote tune may be queued but not reported by the TV yet.
+        # Keep Stop in command order so it can still cancel that selection.
+        if state.get("iptvTunePending") or any(
+                cmd["action"] == "tune" for cmd in pending_tv_commands(state.get("iptvCommandSeq", 0))):
+            return {}
+        return {"playSession": state["playSession"]}
     if state.get("page") in ("play", "tube") and state.get("playing") and state.get("playSession"):
         return {"playSession": state["playSession"]}
     return {}
@@ -2171,7 +2178,7 @@ def stop_scope(state):
 def pause_session(state):
     if state.get("tubeQueueSession") and type(state.get("tubeQueuePaused")) is bool:
         return ("queueSession", state["tubeQueueSession"])
-    if state.get("playing") and state.get("playSession"):
+    if state.get("page") in ("play", "tube") and state.get("playing") and state.get("playSession"):
         return ("playSession", state["playSession"])
     if state.get("playLoadingSession") and type(state.get("playLoadingPaused")) is bool:
         return ("playLoadingSession", state["playLoadingSession"])
@@ -2313,6 +2320,9 @@ def update_tv_state(state):
         state["iptvConnecting"] = (state.get("page") == "iptv" and not state.get("playing")
                                    and state.get("iptvConnecting") is True
                                    and isinstance(state.get("channel"), str) and bool(state["channel"].strip()))
+        state["iptvTunePending"] = state.get("page") == "iptv" and state.get("iptvTunePending") is True
+        state["iptvCommandSeq"] = (command_seq if state.get("page") == "iptv" and
+                                   type(command_seq) is int and 0 <= command_seq <= tv_cmd_seq else 0)
         if pending_pause:
             expected_session, expected_seq, _, _ = pending_pause
             if (pause_session(state) != expected_session or
@@ -2392,7 +2402,8 @@ def tv_state_snapshot():
     snapshot["connected"] = seen is not None and now - seen < TV_STATE_TTL
     if seen is not None and not snapshot["connected"]:
         snapshot.update(playing=False, paused=False, title="", show="", item=None, tracks={},
-                        channel="", channelKey="", iptvConnecting=False, time=0, duration=0, position=0, playSession="", queueId="",
+                        channel="", channelKey="", iptvConnecting=False, iptvTunePending=False,
+                        time=0, duration=0, position=0, playSession="", queueId="",
                         tubeQueueSession="", tubeQueueBlock=None, tubeLoadingItem=None, playLoadingSession="", playLoadingPaused=None)
     if waiting and pause_session(snapshot) == waiting[0] and now - waiting[3] < PAUSE_COMMAND_TTL:
         if waiting[0][0] == "queueSession":
@@ -4259,7 +4270,8 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
         return err(-32100, "This player is not active") if speed is None else ok({"speed": speed})
 
     if method == "Player.Stop":
-        push_tv_cmd({"action": "key", "code": 413, **stop_scope(state), **transport_scope})
+        with tv_cond:
+            push_tv_cmd({"action": "key", "code": 413, **stop_scope(state), **transport_scope})
         return ok("OK")
 
     if method == "Player.Seek":

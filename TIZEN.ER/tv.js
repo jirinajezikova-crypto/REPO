@@ -411,7 +411,8 @@ function sources(){
     dialog.querySelectorAll('button')[Math.max(0,urls.indexOf(source))].focus()
 }
 var av=window.webapis&&window.webapis.avplay,vid=$('video'),obj=$('object'),nativeMode=false,webSourceActive=false,iptvReady=false,seq=0,watch,reconnectTimer,bufferTimer=0;
-var activeIptvTune=null;
+var activeIptvTune=null,iptvBootAt=Date.now();
+function iptvPlaySession(){return playing&&activeIptvTune?activeIptvTune.session:''}
 var LIVE_STALL_MS=18000,LIVE_STABLE_MS=60000,LIVE_RETRY_MS=1000;
 var osdPinned=false,osdIndex=0,activeShow='',activeEp='',swapping=false,stopTubeWake=null;
 function leaveIptvPage(url){
@@ -472,8 +473,8 @@ function openTube(cmd,cast){
     leaveIptvPage('tube.html');
     return true;
 }
-function liveData(){
-    var v=current(),now=Date.now()/1000,a=v?epgProgsInWin(v,now,Infinity,2):[];
+function liveData(station){
+    var v=station||current(),now=Date.now()/1000,a=v?epgProgsInWin(v,now,Infinity,2):[];
     var c=a[0]&&a[0][0]<=now&&a[0][1]>now?a.shift():null;
     return {current:c,next:a[0],now:now}
 }
@@ -1024,12 +1025,13 @@ function liveElapsedClock(){
     return perf&&typeof perf.now==='function'?perf.now():Date.now()
 }
 function play(html,retries){
-    if(!current())return;
-    var continuing=typeof retries==='number';
+    var continuing=typeof retries==='number'&&!!activeIptvTune;
+    var v=continuing?activeIptvTune.station:current();
+    if(!v)return;
     if(!continuing){pendingTune='';pendingLiveReturn=null;pendingNovaGroup=false;retries=0}
     cleanup(continuing);
-    var v=current(),token=seq,lastPosition=-1,firstAdvance=null,lastAdvance=null,announced=false,buffering=false,bufferGrace=true;
-    activeIptvTune={station:v,source:source,fallback:sourceFallback};
+    var token=seq,lastPosition=-1,firstAdvance=null,lastAdvance=null,announced=false,buffering=false,bufferGrace=true;
+    if(!continuing)activeIptvTune={station:v,source:source,fallback:sourceFallback,session:'iptv-'+iptvBootAt+'-'+token};
     playing=true;$('main').style.display='none';
     if(document.body)document.body.style.background='transparent';
     if(typeof pauseExternalGuide==='function')pauseExternalGuide();
@@ -1356,12 +1358,16 @@ if(typeof trakt!=='undefined'&&trakt.startRemote){
     setTimeout(trakt.syncLocalCsfd,1200);
     trakt.startRemote({
         getState:function(){
-            var v=current(),a=iptvReady?liveData():{current:null,now:Date.now()/1000},c=a.current;
+            var tune=playing&&activeIptvTune,v=tune?tune.station:current();
+            var a=iptvReady?liveData(v):{current:null,now:Date.now()/1000},c=a.current;
+            var fromLan=tune?tune.source===lanPl&&!tune.fallback:source===lanPl&&!sourceFallback;
             var dur=c?Math.max(0,c[1]-c[0]):0,cur=c?Math.max(0,a.now-c[0]):0;
             return {
                 page:'iptv',
                 playing:iptvReady,
                 iptvConnecting:playing&&!iptvReady,
+                iptvTunePending:!!pendingTune,
+                playSession:iptvPlaySession(),
                 paused:false,
                 title:(c&&c[2])||(v&&v.name)||'',
                       show:(v&&v.name)||'',
@@ -1370,11 +1376,11 @@ if(typeof trakt!=='undefined'&&trakt.startRemote){
                       channel:(v&&v.name)||'',
                       channelKey:(v&&(v.tuneKey||v.key))||'',
                       channelArtGroup:(v&&v.artGroup)||'',
-                      channelSource:v&&v.tuneSource==='nova'?'nova':source===lanPl&&!sourceFallback?'':'external'
+                      channelSource:v&&v.tuneSource==='nova'?'nova':fromLan?'':'external'
             };
         },
         onCmd:function(cmd){
-            if(!cmd||!cmd.action)return;
+            if(!cmd||!cmd.action||(cmd.playSession&&cmd.playSession!==iptvPlaySession()))return;
             if(cmd.action==='nav'&&cmd.target==='toggle_tube')return openTube();
             if(cmd.action==='key'){if(handleKey(cmd.code,false,null)!==true)trakt.pushState();return}
             if(cmd.action==='tune'&&cmd.key){

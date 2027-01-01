@@ -1514,6 +1514,10 @@ class PlaybackTest(unittest.TestCase):
                  {"playLoadingSession": "load-100-3"}),
                 ({"page": "tube", "mediaType": "video", "playing": True, "playSession": "tube-100-4",
                   "tubeQueueSession": "queue-100-1"}, {"queueSession": "queue-100-1"}),
+                ({"page": "iptv", "playing": True, "channel": "First", "playSession": "iptv-100-1"},
+                 {"playSession": "iptv-100-1"}),
+                ({"page": "iptv", "playing": False, "channel": "Second", "iptvConnecting": True,
+                  "playSession": "iptv-100-2"}, {"playSession": "iptv-100-2"}),
                 ({"page": "iptv", "playing": True}, {}),
                 ({"page": "play", "playing": True}, {}),
             )
@@ -1528,6 +1532,28 @@ class PlaybackTest(unittest.TestCase):
                         self.assertEqual({key: command[key] for key in
                                           ("playSession", "queueSession", "playLoadingSession") if key in command},
                                          expected)
+
+    def test_iptv_stop_can_cancel_a_remote_tune_before_the_tv_reports_it(self):
+        with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "tv_cmds", []), patch.object(bridge, "tv_cmd_seq", 0),
+              patch.object(bridge, "pending_pause", None)):
+            def rpc(method, **params):
+                return bridge.handle_jsonrpc_one({"id": 1, "method": method, "params": params})["result"]
+
+            bridge.update_tv_state({"page": "iptv", "playing": True, "playSession": "iptv-100-1", "commandSeq": 0})
+            self.assertEqual(rpc("Player.PlayPause", playerid=1, play=False), {"speed": 0})
+            self.assertIsNone(bridge.pending_pause, "the IPTV session does not add pause support")
+            switch = bridge.push_tv_cmd({"action": "tune", "key": "Second"})
+            self.assertEqual(rpc("Player.Stop", playerid=1), "OK")
+            self.assertNotIn("playSession", bridge.tv_cmds[-1], "a pending remote tune can still be stopped")
+            bridge.update_tv_state({"page": "iptv", "playing": True, "iptvTunePending": True,
+                                    "playSession": "iptv-100-1", "commandSeq": switch["seq"]})
+            self.assertEqual(rpc("Player.Stop", playerid=1), "OK")
+            self.assertNotIn("playSession", bridge.tv_cmds[-1], "the TV may be waiting for a playlist")
+            bridge.update_tv_state({"page": "iptv", "playing": False, "iptvConnecting": True,
+                                    "channel": "Second", "playSession": "iptv-100-2", "commandSeq": switch["seq"]})
+            self.assertEqual(rpc("Player.Stop", playerid=1), "OK")
+            self.assertEqual(bridge.tv_cmds[-1]["playSession"], "iptv-100-2")
 
     def test_queue_navigation_is_scoped_to_the_reported_tube_queue(self):
         with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
