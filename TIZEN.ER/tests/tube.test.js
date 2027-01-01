@@ -1571,7 +1571,7 @@ test('playback panel keeps the clip title visible while loading and reopens on I
     const tv = screen();
     tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 1});
     assert.equal(tv.nodes.get('now').textContent, 'Two');
-    assert.equal(tv.nodes.get('hudStatus').textContent, 'Videoklip · Načítám');
+    assert.equal(tv.nodes.get('hudStatus').textContent, 'Videoklip · Načítám stream');
     assert.equal(tv.nodes.get('hudPosition').textContent, '2 / 2');
     const artwork = tv.nodes.get('cover').children[0];
     assert.equal(artwork.src, 'https://i.ytimg.com/vi/abcdefghi02/mqdefault.jpg');
@@ -2243,16 +2243,21 @@ test('a silent AVPlay preparation tries the next format and disregards late succ
     const tv = screen({deferPrepare: true});
     const lower = {...progressive, url: '/media/dddddddddddddddddddddddd', qualityLabel: '360p', itag: 18};
     tv.remote.onCmd({action: 'tube_play', kind: 'video', position: 0, items});
+    const status = () => tv.nodes.get('hudStatus').textContent;
+    assert.equal(status(), 'Videoklip · Načítám stream');
     tv.respond({formatStreams: [progressive, lower]});
     assert.equal(tv.played.length, 1);
+    assert.equal(status(), 'Videoklip · Připravuji přehrávač TV');
     tv.flush(15000);
     assert.ok(tv.played[1].endsWith(lower.url));
+    assert.equal(status(), 'Videoklip · Zkouším jiný formát');
     tv.prepareCallbacks[0]();
     tv.flush(0);
     assert.deepEqual(tv.playCalls, []);
     tv.prepareCallbacks[1]();
     tv.flush(0);
     assert.deepEqual(tv.playCalls, [{url: tv.played[1], preparing: false}]);
+    assert.equal(status(), 'Videoklip · Přehrává se');
 });
 
 test('Stop cancels the AVPlay fallback deadline during preparation', () => {

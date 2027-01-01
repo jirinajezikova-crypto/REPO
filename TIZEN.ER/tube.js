@@ -33,7 +33,7 @@
     var STREAM_CACHE_LIMIT = 8, STREAM_CACHE_MS = 90000;
     var seekTimer = 0, seekTarget = null, activeSeek = null, seekLimit = 0;
     var settings = false, searching = false, pending = null, leaving = false, hudTimer = 0, browserStatus = '';
-    var detailOpen = false;
+    var detailOpen = false, loadingStatus = '';
     var castRequest = null, castTimer = 0, castDeadline = 0, castCursor = -1, castPlaying = false;
     var castPollFailures = 0;
     var castReports = Object.create(null), castReportedAt = 0;
@@ -523,7 +523,7 @@
         if (!row || !playing) return;
         var mode = playbackKind === 'music' ? 'Hudba' : 'Videoklip';
         var status = blockPending ? 'Načítám další část fronty' :
-            !ready ? 'Načítám' : (seekTarget !== null || activeSeek !== null) ? 'Posun' : paused ? 'Pozastaveno' : 'Přehrává se';
+            !ready ? loadingStatus : (seekTarget !== null || activeSeek !== null) ? 'Posun' : paused ? 'Pozastaveno' : 'Přehrává se';
         put('hudStatus', mode + ' · ' + status);
         var repeatLabel = queueRepeat === 'one' ? 'jedna položka' : queueRepeat === 'all' ? 'celá fronta' : 'vypnuto';
         put('hudQueueModes', castPlaying ? '' : (canShuffle() ?
@@ -536,6 +536,12 @@
         put('time', clock(time) + (duration ? ' / ' + clock(duration) : ''));
         var progress = el('progress'), percent = duration ? Math.min(100, Math.floor(time * 100 / duration)) : 0;
         if (progress.value !== percent) progress.value = percent;
+    }
+
+    function setLoadingStatus(status) {
+        if (loadingStatus === status) return;
+        loadingStatus = status;
+        paintPlayer();
     }
 
     function reveal() {
@@ -630,6 +636,7 @@
         paintTheme(playbackKind);
         paused = false;
         wantPause = pause;
+        loadingStatus = 'Načítám stream';
         trakt.pushState();
         show('browser', false);
         show('stage', true);
@@ -660,6 +667,7 @@
                 if (duration) resume = Math.min(resume, Math.max(0, duration - 1));
                 clearPlayer();
                 offset = resume;
+                loadingStatus = 'Obnovuji přehrávání';
                 var retryToken = serial;
                 show('stage', true);
                 reveal();
@@ -674,7 +682,7 @@
                 'Stream není dostupný nebo nemá podporovaný formát.');
         }
         timeout = setTimeout(fail, 45000);
-        function openStream(format, length) {
+        function openStream(format, length, backup) {
             if (token !== serial) return;
             // Keep the Samsung library out of the catalog until a stream is ready to open.
             if (!av) {
@@ -682,11 +690,13 @@
                 if (!av) {
                     if (!avChecks) loadAvScript();
                     if (++avChecks >= 16) return stop('Samsung AVPlay není dostupný. [ ZPĚT / 0 ] NÁVRAT');
-                    avWait = setTimeout(function () { openStream(format, length); }, 250);
+                    setLoadingStatus('Čekám na přehrávač TV');
+                    avWait = setTimeout(function () { openStream(format, length, backup); }, 250);
                     return;
                 }
             }
             source = format;
+            setLoadingStatus(backup ? 'Zkouším jiný formát' : 'Připravuji přehrávač TV');
             function currentFormat() { return token === serial && source === format; }
             function handleFormatFailure() {
                 if (!currentFormat()) return;
@@ -696,7 +706,7 @@
                 try { av.stop(); } catch (e) {}
                 try { av.close(); } catch (e) {}
                 if (entry) entry.format = format.fallback;
-                openStream(format.fallback, length);
+                openStream(format.fallback, length, true);
             }
             function streamFailed() {
                 // Never close or reopen the native player inside its own callback.
