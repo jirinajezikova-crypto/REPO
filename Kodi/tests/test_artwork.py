@@ -61,10 +61,11 @@ class StationArtworkTest(unittest.TestCase):
 
     def test_existing_catalogue_migrates_and_tries_other_raster_logo_after_a_failure(self):
         import sqlite3
+        from contextlib import closing
         from unittest.mock import patch
 
         old_path = self.path / 'older.sqlite3'
-        with sqlite3.connect(old_path) as db:
+        with closing(sqlite3.connect(old_path)) as db, db:
             db.executescript("""
                 CREATE TABLE channels(id TEXT PRIMARY KEY,name TEXT NOT NULL,search TEXT NOT NULL,
                     country TEXT,network TEXT,logo TEXT,website TEXT,nsfw INTEGER);

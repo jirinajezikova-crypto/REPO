@@ -44,7 +44,17 @@ Ruční obnova PVR aktualizuje playlist i tehdy, když po vypnutí NOVA TV nezů
 
 Pokud nelze IPTV Simple obnovit během přehrávání, doplněk obnovu zaznamená a po skončení přehrávání ji zkusí znovu. Instance sledující místní soubory není nutné restartovat.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:60a310de7a9f58bf550335a8e6866fc58a11c3f928f57e7cd5e2f6b07f7fea51 -->
+
+## Verze 10.10.08
+
+Import XMLTV vynechává pořady bez názvu. Pokud zdroj neobsahuje žádný pojmenovaný pořad, uložený TV program se nepřepíše.
+
 ## Sestavení a ověření
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

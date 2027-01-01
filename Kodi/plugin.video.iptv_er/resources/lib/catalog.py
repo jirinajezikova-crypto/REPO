@@ -739,9 +739,10 @@ class Catalogue:
                 stop = xmltime(p.attrib['stop'])
             except (KeyError, ValueError):
                 continue
-            if p.get('channel') and stop > now - 86400 and start < now + 8 * 86400 and stop > start:
+            title = p.findtext('title') or ''
+            if p.get('channel') and title.strip() and stop > now - 86400 and start < now + 8 * 86400 and stop > start:
                 p_icon = next((x.get('src') for x in p.findall('icon') if web_url(x.get('src'))), '')
-                progs.append((p.get('channel'), start, stop, p.findtext('title') or '', p.findtext('desc') or '', p_icon))
+                progs.append((p.get('channel'), start, stop, title, p.findtext('desc') or '', p_icon))
         if not progs:
             raise ValueError('No current/future programmes in XMLTV')
         with self.connect() as db:

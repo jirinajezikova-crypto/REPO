@@ -86,9 +86,10 @@ def parse_czech(raw, channels, now=None, logos=None):
                 except (KeyError, ValueError):
                     root.clear()
                     continue
-                if stop > now - 86400 and start < now + 8 * 86400 and stop > start:
+                title = e.findtext('title') or ''
+                if title.strip() and stop > now - 86400 and start < now + 8 * 86400 and stop > start:
                     p_icon = next((x.get('src') for x in e.findall('icon') if web_url(x.get('src'))), '')
-                    programs[tvg].append((start, stop, e.findtext('title') or '', e.findtext('desc') or '', p_icon))
+                    programs[tvg].append((start, stop, title, e.findtext('desc') or '', p_icon))
             root.clear()
 
     candidates = defaultdict(list)
