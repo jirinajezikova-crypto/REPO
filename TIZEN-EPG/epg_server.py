@@ -2627,7 +2627,7 @@ def resolve_share_uri(uri, *, capture_tube_queue=False, tube_cached_only=False):
         tmdb_id = int(moviebase.group(2))
         card = f'https://moviebase.app/{kind}/{tmdb_id}/card.jpg'
         status, rows = trakt_api_json(f"/search/tmdb/{tmdb_id}?type={kind}", auth=False, timeout=5)
-        if status != 200:
+        if status != 200 or rows == []:
             fallback = fetch_moviebase_metadata(kind, tmdb_id)
             if not fallback:
                 return None

@@ -88,7 +88,8 @@ class MoviebaseShareTest(unittest.TestCase):
                 self.assertTrue(cmd['chooseEpisode'])
 
     def test_unresolved_or_mismatched_identity_never_becomes_a_generic_search(self):
-        for response in [(503, None), (200, [{'type': 'movie', 'movie': {'title': 'Wrong', 'ids': {'tmdb': 551}}}])]:
+        for response in [(503, None), (200, []),
+                         (200, [{'type': 'movie', 'movie': {'title': 'Wrong', 'ids': {'tmdb': 551}}}])]:
             self.api.return_value = response
             with patch.object(bridge, 'fetch_moviebase_metadata', return_value=None):
                 self.assertIn('error', self.open('https://moviebase.app/movie/550'))
@@ -104,6 +105,17 @@ class MoviebaseShareTest(unittest.TestCase):
         self.assertEqual((cmd['title'], cmd['season'], cmd['episode']), ('Original', 1, 2))
         self.assertEqual(cmd['traktIds'], {'tmdb': 72748})
         self.assertEqual(cmd['poster'], metadata['poster'])
+
+    def test_empty_trakt_index_uses_verified_moviebase_metadata_for_new_series(self):
+        self.api.return_value = (200, [])
+        metadata = {'title': 'New series', 'year': '2026', 'poster': ''}
+        with patch.object(bridge, 'fetch_moviebase_metadata', return_value=metadata) as fetch:
+            self.assertEqual(self.open('https://moviebase.app/show/285322/s1e2')['result'], 'OK')
+        fetch.assert_called_once_with('show', 285322)
+        cmd = bridge.tv_cmds[-1]
+        self.assertEqual((cmd['title'], cmd['season'], cmd['episode']), ('New series', 1, 2))
+        self.assertEqual(cmd['traktIds'], {'tmdb': 285322})
+        self.assertFalse(cmd['chooseEpisode'])
 
     def test_mismatched_trakt_identity_does_not_trigger_fallback(self):
         self.api.return_value = (200, [{'type': 'movie', 'movie': {'title': 'Wrong', 'ids': {'tmdb': 551}}}])
