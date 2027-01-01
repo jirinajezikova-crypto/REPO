@@ -15,6 +15,26 @@ from watch_yatse import sample as sample_yatse
 
 
 class PlaybackTest(unittest.TestCase):
+    def test_iptv_read_batch_keeps_title_and_timeline_on_the_same_programme(self):
+        state = dict(bridge.tv_state, page="iptv", playing=True, item=None, channelKey="news")
+        channel = {"num": 1, "name": "News", "key": "news", "epg": "news", "logo": ""}
+        guide = {"news": [[100, 160, "First"], [160, 250, "Second"]]}
+        requests = [
+            {"id": 1, "method": "Player.GetItem", "params": {"playerid": 1}},
+            {"id": 2, "method": "Player.GetProperties",
+             "params": {"playerid": 1, "properties": ["time", "totaltime"]}},
+        ]
+        with (patch.object(bridge, "tv_state_snapshot", return_value=state),
+              patch.object(bridge, "load_lan_channels", return_value=[channel]),
+              patch.object(bridge, "load_lan_epg", return_value=guide),
+              patch.object(bridge.time, "time", side_effect=[159, 160])):
+            item, timing = bridge.handle_jsonrpc_batch(requests)
+            self.assertEqual(item["result"]["item"]["title"], "First")
+            self.assertEqual(timing["result"]["time"], bridge.kodi_time_obj(59))
+            self.assertEqual(timing["result"]["totaltime"], bridge.kodi_time_obj(60))
+            following = bridge.handle_jsonrpc_one(requests[0])
+            self.assertEqual(following["result"]["item"]["title"], "Second")
+
     def test_recorder_observes_tv_expiry_and_recovery_over_epg_http(self):
         now = bridge.time.monotonic()
         with (patch.object(bridge, "time", wraps=bridge.time) as clock,
