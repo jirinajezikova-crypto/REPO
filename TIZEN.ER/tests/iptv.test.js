@@ -161,6 +161,115 @@ test('a fresh idle playlist replaces an older pending save', () => {
     assert.equal(tv.stored.cache.s, playlist('First', 'Third'));
 });
 
+test('a large playlist yields while playing and tunes the latest requested station after parsing', () => {
+    const tv = boot('First', {cachedIds: ['First'], age: 21600001});
+    tv.prepared[0].ready();
+    const entries = ['First', ...Array.from({length: 1300}, (_, i) => 'Channel' + i)];
+    const request = tv.requests[0];
+    request.status = 200;
+    request.responseText = playlist(...entries);
+    assert.ok(request.responseText.length > 65536);
+    request.onload();
+    assert.equal(tv.ctx.request, request, 'large input remains in progress after the first slice');
+    assert.deepEqual(tv.opened, ['https://stream.invalid/First.m3u8']);
+    tv.remote.onCmd({action: 'tune', source: 'lan', key: 'Channel700'});
+    tv.remote.onCmd({action: 'tune', source: 'lan', key: 'Channel1200'});
+    for (let i = 0; tv.ctx.request && i < 100; i++) tv.flush(8);
+    assert.equal(tv.ctx.request, null);
+    assert.equal(tv.opened.at(-1), 'https://stream.invalid/Channel1200.m3u8');
+    assert.equal(tv.ctx.baseRows.length, entries.length);
+    assert.equal(tv.ctx.baseRows[701].id, 'Channel700');
+});
+
+test('a newer playlist replaces an unfinished large parse without a stale result', () => {
+    const tv = boot(null, {cachedIds: ['First'], age: 21600001});
+    const old = tv.requests[0];
+    old.status = 200;
+    old.responseText = playlist(...Array.from({length: 1300}, (_, i) => 'Old' + i));
+    old.onload();
+    assert.equal(tv.ctx.request, old);
+    tv.ctx.fetchList('https://new.invalid/playlist.m3u', true);
+    assert.equal(old.aborted, true);
+    tv.respond('New');
+    for (let i = 0; i < 100; i++) tv.flush(8);
+    assert.equal(tv.ctx.source, 'https://new.invalid/playlist.m3u');
+    assert.equal(tv.ctx.current().key, 'New');
+    assert.equal(tv.ctx.baseRows.length, 1);
+});
+
+test('Stop cancels a station selection while a large playlist is parsing', () => {
+    const tv = boot('First', {cachedIds: ['First'], age: 21600001});
+    tv.prepared[0].ready();
+    const request = tv.requests[0];
+    request.status = 200;
+    request.responseText = playlist('First', ...Array.from({length: 1300}, (_, i) => 'Station' + i));
+    request.onload();
+    assert.equal(tv.ctx.request, request);
+    tv.remote.onCmd({action: 'tune', source: 'lan', key: 'Station1200'});
+    tv.press(413);
+    for (let i = 0; tv.ctx.request && i < 100; i++) tv.flush(8);
+    assert.deepEqual(tv.opened, ['https://stream.invalid/First.m3u8']);
+    assert.equal(tv.remote.getState().playing, false);
+});
+
+test('large playlist parsing preserves metadata, bare URLs and the 5000-station limit', () => {
+    const tv = boot(null, {cachedIds: ['First'], age: 21600001});
+    const request = tv.requests[0];
+    request.status = 200;
+    request.responseText = '#EXTM3U\r\n' +
+        '#EXTINF:-1 tvg-id="CT1.cz" tvg-logo="https://img.invalid/logo.png" group-title="Sports;News" http-user-agent="Example",CT1 (Czech Republic)\r\n' +
+        'https://stream.invalid/first.m3u8\r\n' +
+        'https://stream.invalid/bare.m3u8\r\n' +
+        playlist(...Array.from({length: 5100}, (_, i) => 'Tail' + i)).replace(/\n/g, '\r\n');
+    request.onload();
+    assert.equal(tv.ctx.request, request);
+    for (let i = 0; tv.ctx.request && i < 100; i++) tv.flush(8);
+    assert.equal(tv.ctx.request, null);
+    const rows = tv.ctx.baseRows;
+    assert.equal(rows.length, 5000);
+    assert.equal(rows[0].id, 'CT1.cz');
+    assert.equal(rows[0].name, 'ČT1');
+    assert.equal(rows[0].g, 'Sport');
+    assert.equal(rows[0].logo, 'https://img.invalid/logo.png');
+    assert.equal(rows[0].ua, 'Example');
+    assert.equal(rows[1].name, 'Stanice 2');
+    assert.equal(rows[1].key, 'https://stream.invalid/bare.m3u8');
+    assert.equal(rows[4999].id, 'Tail4997');
+});
+
+test('a large playlist without stations retains the previous list and fails cleanly', () => {
+    const tv = boot(null, {cachedIds: ['First'], age: 21600001});
+    const request = tv.requests[0];
+    request.status = 200;
+    request.responseText = ('# comment ' + 'x'.repeat(70) + '\n').repeat(1100);
+    request.onload();
+    assert.equal(tv.ctx.request, request);
+    for (let i = 0; tv.ctx.request && i < 100; i++) tv.flush(8);
+    assert.equal(tv.ctx.request, null);
+    assert.equal(tv.ctx.current().key, 'First');
+    assert.match(tv.nodes.get('#notice').textContent, /nepodařilo načíst/);
+});
+
+test('leaving IPTV cancels a large parse while scrobbling finishes', () => {
+    const tv = boot('First', {cachedIds: ['First'], age: 21600001});
+    tv.prepared[0].ready();
+    let finish, destination;
+    tv.ctx.trakt.afterScrobbles = callback => { finish = callback; };
+    tv.ctx.location.replace = url => { destination = url; };
+    const request = tv.requests[0];
+    request.status = 200;
+    request.responseText = playlist(...Array.from({length: 1300}, (_, i) => 'Old' + i));
+    request.onload();
+    assert.equal(tv.ctx.request, request);
+    tv.ctx.openTube();
+    assert.equal(request.aborted, true);
+    assert.equal(tv.ctx.request, null);
+    for (let i = 0; i < 20; i++) tv.flush(8);
+    assert.equal(tv.ctx.current().key, 'First');
+    finish();
+    assert.equal(destination, 'tube.html');
+});
+
 test('enabled NOVA channels are included in all stations and their normal categories', () => {
     const tv = boot(null, {cachedIds: ['First'], nova: playlist({id: 'Nova', group: 'News'})});
     assert.deepEqual(Array.from(tv.ctx.all, row => row.key), ['First', 'nova:Nova']);
