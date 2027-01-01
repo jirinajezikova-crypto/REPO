@@ -20,6 +20,7 @@
     function favorite(v) { return read('fav').some(function (a) { return a.href === v.href; }); }
     var netTimer=0,netId=0,launchTimer=0,remoteSearch=null,nowPlaying=null,nowPlayingSource=null,activePlaySession='',startupPaused=false,loadCounter=0;
     var searchReturn = null, pendingPlayDetail = false;
+    var pendingRemote = null, pendingRemoteAt = 0, pendingRemoteTimer = 0, playbackPageHidden = false;
     function clearAutoLoading(remote,keepToken){
         if(!remote)return false;
         var wasPending=remote.autoPending;
@@ -1472,6 +1473,7 @@
         if(leaving){ev.preventDefault();return;}
         if(ptLogin.key(ev))return;
         if(traktUI.key(ev))return;
+        if(pendingRemote&&[13,27,37,38,39,40,48,403,413,415,427,428,461,10009].indexOf(k)!==-1)discardPendingRemote();
         if(k===48&&!repeat&&!modal&&(playing||!f||f.tagName!=='INPUT')){ev.preventDefault();return openTube();}
         if(!playing&&remoteSearch&&remoteSearch.autoPending&&(k===19||k===415||k===10252)){
             ev.preventDefault();
@@ -1578,8 +1580,11 @@
             msg.textContent = automatic ? 'Automatické přehrávání bylo přerušeno.' : 'Načítání přehrávání bylo přerušeno.';
         }
     }
-    d.addEventListener('visibilitychange', function () { if (d.hidden) suspendPlayback(); });
-    if (w.addEventListener) w.addEventListener('pagehide', suspendPlayback);
+    d.addEventListener('visibilitychange', function () { if (d.hidden) suspendPlayback(); else resumePendingRemote(); });
+    if (w.addEventListener) {
+        w.addEventListener('pagehide', function () { playbackPageHidden = true; suspendPlayback(); });
+        w.addEventListener('pageshow', function () { playbackPageHidden = false; resumePendingRemote(); });
+    }
     var bootAt = Date.now();
     var db = w.libraryData.slice(0, 4).concat([[], [], [], [], []]);
     var ci = 0, cp = 0, inCat = false, fromCat = false, season = 1, episode = 1, part = 0, modal = '', maxP = 1080, extra = null, delay = 0, selected = null, year = '', fallbacks = [], normalFooter = el('footer').innerHTML;
@@ -2165,11 +2170,37 @@
             if (typeof tubeWake !== 'undefined')
                 stopTubeWake = tubeWake.start(function (cast) { return openTube(null, cast); });
 
+            function discardPendingRemote() {
+                pendingRemote = null;
+                clearTimeout(pendingRemoteTimer);
+                pendingRemoteTimer = 0;
+            }
+            function resumePendingRemote() {
+                if (!pendingRemote) return;
+                var age = Date.now() - pendingRemoteAt;
+                if (leaving || age < 0 || age >= 30000) return discardPendingRemote();
+                if (d.hidden || playbackPageHidden) return;
+                var cmd = pendingRemote;
+                discardPendingRemote();
+                runRemoteCmd(cmd);
+            }
+            function watchPendingRemote() {
+                if (!pendingRemote || pendingRemoteTimer) return;
+                pendingRemoteTimer = setTimeout(function () {
+                    pendingRemoteTimer = 0;
+                    resumePendingRemote();
+                    watchPendingRemote();
+                }, 1000);
+            }
+
             function runRemoteCmd(cmd) {
                 if (leaving || !cmd || !cmd.action) return;
                 if (cmd.playSession && cmd.playSession !== playSession()) return;
                 if (cmd.playLoadingSession && (!remoteSearch || cmd.playLoadingSession !== remoteSearch.loadSession ||
                     (!remoteSearch.autoPending && !playing))) return;
+                if (pendingRemote && (cmd.action === 'search' || cmd.action === 'play_url' || cmd.action === 'tune' ||
+                    cmd.action === 'tube_play' || cmd.action === 'nav' || (cmd.action === 'key' && cmd.code === 413)))
+                    discardPendingRemote();
                 if (cmd.action === 'nav' && cmd.target === 'toggle_tube') return openTube();
                 if (cmd.action === 'tube_play' || (cmd.action === 'nav' && cmd.target === 'tube')) return openTube(cmd);
                 if (cmd.action === 'key') {
@@ -2356,7 +2387,6 @@
                 });
             }
 
-            var pendingRemote = null;
             if (incoming && incoming[1] === 'remote') {
                 try {
                     pendingRemote = JSON.parse(localStorage.getItem('remoteLaunch') || 'null');
@@ -2365,7 +2395,9 @@
             }
 
             if (pendingRemote) {
-                runRemoteCmd(pendingRemote);
+                pendingRemoteAt = Date.now();
+                if (d.hidden || playbackPageHidden) { showCat(); watchPendingRemote(); }
+                else resumePendingRemote();
             } else if(incoming&&incoming[1]==='trakt'){
                 showCat();
                 traktUI.open();

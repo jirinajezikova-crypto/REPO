@@ -5,9 +5,10 @@ const test = require('node:test');
 const vm = require('node:vm');
 const {screen} = require('./tube-harness');
 
-function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false, traktMock = {}, series = [], captureWindowTimers = false, delaySeek = false, wakeMock = null, realWake = false, signedIn = false} = {}) {
+function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false, traktMock = {}, series = [], captureWindowTimers = false, delaySeek = false, wakeMock = null, realWake = false, signedIn = false, hidden = false, initialLaunch = null} = {}) {
     const nodes = new Map(), events = {}, requests = [], opened = [], audioSelections = [], subtitleSilence = [], transport = [], nativeSeeks = [], seekCallbacks = [], redirects = [];
     const stored = new Map();
+    if (initialLaunch) stored.set('remoteLaunch', JSON.stringify(initialLaunch));
     const timers = new Map();
     let now = Date.now();
     let timerId = 0, remote, prepared, failed, nativeListener, nativeTime = 0, nativeDuration = 120000, durationSequence = [], currentAudio = tracks[0];
@@ -50,6 +51,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
     nodes.set('section', element('section'));
     for (let i = 0; i < 8; i++) nodes.get('section').appendChild(element(i ? 'button' : 'input'));
     const document = {
+        hidden,
         querySelector(id) {
             if (!nodes.has(id)) nodes.set(id, element(id));
             return nodes.get(id);
@@ -92,8 +94,9 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
             },
         }}},
         XMLHttpRequest: Xhr, signedIn,
-        localStorage: {getItem: name => name === 'yatsePlayback' ? remoteMode : stored.get(name) || null, setItem: (key,value) => stored.set(key,value)},
-        location: {hash: '', replace: url => redirects.push(url)},
+        localStorage: {getItem: name => name === 'yatsePlayback' ? remoteMode : stored.get(name) || null,
+            setItem: (key,value) => stored.set(key,value), removeItem: key => stored.delete(key)},
+        location: {hash: initialLaunch ? '#remote=1' : '', replace: url => redirects.push(url)},
         ptLogin: {start() {}, stop() {}, key: () => false, visible: () => false},
         setTimeout(fn, delay) { timers.set(++timerId, {fn, delay}); return timerId; },
         clearTimeout(id) { timers.delete(id); }, setInterval() {}, clearInterval() {},
@@ -135,6 +138,9 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         finishSeek(flush, failed = false) { emitNative(seekCallbacks.shift()[failed ? 'fail' : 'done'], flush); },
         fireTimers, key(code) { events.keydown({keyCode: code, preventDefault() {}}); },
         pageHide() { if (events['window:pagehide']) events['window:pagehide'](); },
+        pageShow() { if (events['window:pageshow']) events['window:pageshow'](); },
+        setHidden(value) { document.hidden = value; },
+        foreground() { document.hidden = false; events.visibilitychange(); },
         hide() { document.hidden = true; events.visibilitychange(); }};
 }
 
@@ -514,6 +520,70 @@ test('PLAY.ER cancels automatic search on pagehide or visibility loss and ignore
         assert.equal(tv.requests.length, 1);
         assert.deepEqual(tv.opened, []);
     }
+});
+
+test('PLAY.ER hidden startup waits for a visible page before a Yatse handoff', () => {
+    const cmd = {action: 'play_url', title: 'Film', url: 'https://example.test/film.mp4'};
+    const tv = openCatalog({remoteEnabled: true, hidden: true, initialLaunch: cmd});
+    assert.deepEqual(tv.opened, []);
+    assert.equal(tv.stored.has('remoteLaunch'), false);
+    tv.pageHide();
+    tv.foreground();
+    assert.deepEqual(tv.opened, []);
+    tv.pageShow();
+    assert.deepEqual(tv.opened, [cmd.url]);
+    tv.foreground();
+    tv.pageShow();
+    assert.deepEqual(tv.opened, [cmd.url]);
+});
+
+test('PLAY.ER hidden startup handles pageshow without a preceding pagehide', () => {
+    const cmd = {action: 'play_url', title: 'Film', url: 'https://example.test/film.mp4'};
+    const tv = openCatalog({remoteEnabled: true, hidden: true, initialLaunch: cmd});
+    tv.setHidden(false);
+    tv.pageShow();
+    assert.deepEqual(tv.opened, [cmd.url]);
+    tv.fireTimers(1000);
+    assert.deepEqual(tv.opened, [cmd.url]);
+    const visible = openCatalog({remoteEnabled: true, initialLaunch: cmd});
+    assert.deepEqual(visible.opened, [cmd.url]);
+});
+
+test('PLAY.ER hidden startup preserves the exact episode when it becomes visible silently', () => {
+    const cmd = {action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true};
+    const tv = openCatalog({remoteEnabled: true, hidden: true, initialLaunch: cmd});
+    assert.equal(tv.requests.length, 0);
+    tv.setHidden(false);
+    tv.fireTimers(1000);
+    assert.match(tv.requests[0].url, /Series%20S02E01/);
+    searchResult(tv.requests[0], [resultRow('02'), resultRow('01')]);
+    assert.match(tv.requests[1].url, /episode-01$/);
+    videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/episode.mp4",label:"720p"});');
+    assert.deepEqual(tv.opened, ['https://video.prehrajto.cz/episode.mp4']);
+});
+
+test('PLAY.ER hidden startup drops expired or superseded handoffs', () => {
+    const old = {action: 'play_url', title: 'Old', url: 'https://example.test/old.mp4'};
+    const expired = openCatalog({remoteEnabled: true, hidden: true, initialLaunch: old});
+    expired.advanceClock(31000);
+    expired.foreground();
+    assert.deepEqual(expired.opened, []);
+    const newer = openCatalog({remoteEnabled: true, hidden: true, initialLaunch: old});
+    newer.setHidden(false);
+    newer.remote.onCmd({action: 'play_url', title: 'New', url: 'https://example.test/new.mp4'});
+    newer.fireTimers(1000);
+    assert.deepEqual(newer.opened, ['https://example.test/new.mp4']);
+    const stopped = openCatalog({remoteEnabled: true, hidden: true, initialLaunch: old});
+    stopped.setHidden(false);
+    stopped.remote.onCmd({action: 'key', code: 413});
+    stopped.fireTimers(1000);
+    assert.deepEqual(stopped.opened, []);
+    const switched = openCatalog({remoteEnabled: true, hidden: true, initialLaunch: old});
+    switched.setHidden(false);
+    switched.key(48);
+    switched.fireTimers(1000);
+    assert.deepEqual(switched.redirects, ['tube.html']);
+    assert.deepEqual(switched.opened, []);
 });
 
 test('PLAY.ER cancels manual playback loading on hide and allows a new selection', () => {

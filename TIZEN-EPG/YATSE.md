@@ -93,7 +93,14 @@ Při souběžném načítání stejného seznamu Trakt může server při vyšš
 - Od verze 1.0.312 je Stop z Yatse vázaný na ohlášené přehrávání, pokud má identifikátor relace. Opožděný povel z dřívějšího filmu proto nezastaví nový titul ani IPTV. Stop na běžném a webovém ovladači dál působí na aktuální obrazovce.
 - Od verze 1.0.314 platí Stop z Yatse i při ladění IPTV nebo obnově stejného streamu. Opožděný povel pro ohlášenou stanici nezastaví nově naladěnou stanici. Pokud TV ještě zpracovává výběr z Yatse, lze čekající přepnutí dál zrušit.
 - Od verze 1.0.317 zkusí PLAY.ER při nepřerušeném načítání bez pokroku po 20 sekundách záložní přehrávač se stejným videem. Zachová název a relaci v Yatse a naváže na poslední polohu nebo dosud neprovedený posun. Pokud uživatel film pozastaví, pokus o obnovu počká na pokračování.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b38287d3afa17cbffeb3a4f21b0db4feeca23e533e6b049a4a2cb2dcde1d798e -->
+
 - Od verze 1.0.318 se po 20 sekundách bez pokroku pokusí obnovit i už spuštěný záložní přehrávač. Načte stejný stream jednou a naváže na poslední pozici. Pokud se přehrávání znovu zasekne, PLAY.ER ho ukončí, zobrazí hlášku a u přihlášeného Traktu ohlásí skutečně dosaženou pozici.
+- Pokud se PLAY.ER při předání z Yatse otevře skrytý, čerstvý výběr počká na zobrazení obrazovky. Po 30 sekundách čekání vyprší; novější výběr nebo Stop jej zruší.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
