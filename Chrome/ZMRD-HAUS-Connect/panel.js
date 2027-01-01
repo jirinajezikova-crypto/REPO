@@ -1026,7 +1026,7 @@ async function refreshAndroid() {
 
 async function scanAndroid() {
   if (!state?.active || androidBusy) return;
-  const revision = ++androidRevision;
+  ++androidRevision;
   const owner = androidBusyOwner = {};
   androidBusy = true;
   androidError = '';
@@ -1035,7 +1035,7 @@ async function scanAndroid() {
   showAndroid();
   try {
     const devices = await rpc('androidDevices');
-    if (revision !== androidRevision) return;
+    if (androidBusyOwner !== owner) return;
     const prior = androidSelect.value;
     receiverChoices = devices;
     androidSelect.replaceChildren(new Option('Vyber přijímač', ''),
@@ -1045,13 +1045,13 @@ async function scanAndroid() {
     androidScanned = true;
     $('discoveryStatus').textContent = devices.length ? `Nalezeno zařízení TubeHaus: ${devices.length}` : 'Žádný další přijímač pod tímto účtem.';
   } catch (e) {
-    if (revision === androidRevision) $('discoveryStatus').textContent = e.message;
+    if (androidBusyOwner === owner) $('discoveryStatus').textContent = e.message;
   } finally {
     if (androidBusyOwner === owner) {
       androidBusy = false;
       androidBusyOwner = null;
       showAndroid();
-      if (revision === androidRevision) refreshAndroid();
+      refreshAndroid();
     }
   }
 }

@@ -102,11 +102,30 @@ test('changing devices during discovery preserves the choice and releases the sc
   await tick();
   assert.equal(p.node('androidScan').disabled,true);
   select.value='kodi:manual-kodi'; select.onchange();
-  resolveScan(found);
+  resolveScan([...found, {id:'new-phone',name:'NOVÝ TELEFON'}]);
   for (let i=0;i<4;i++) await tick();
   assert.equal(select.value,'kodi:manual-kodi');
+  assert.ok(select.children.some(x=>x.value==='cast:new-phone'));
+  assert.equal(p.node('discoveryStatus').textContent,'Nalezeno zařízení TubeHaus: 2');
   assert.equal(p.node('androidScan').disabled,false);
   assert.equal(p.node('deviceRemove').disabled,false);
+});
+
+test('discovery errors remain visible after switching devices', async () => {
+  let rejectScan, scans=0;
+  const found=[{id:'tube-server',name:'SERVER'}];
+  const p=panel({scan:()=>++scans === 1 ? Promise.resolve(found) : new Promise((_,reject)=>{rejectScan=reject;})});
+  for (let i=0;i<8;i++) await tick();
+  const select=p.node('devices');
+  select.value='cast:tube-server'; select.onchange();
+  p.node('androidScan').onclick();
+  await tick();
+  select.value='kodi:manual-kodi'; select.onchange();
+  rejectScan(Error('Katalog nedostupný'));
+  for (let i=0;i<4;i++) await tick();
+  assert.equal(select.value,'kodi:manual-kodi');
+  assert.equal(p.node('discoveryStatus').textContent,'Katalog nedostupný');
+  assert.equal(p.node('androidScan').disabled,false);
 });
 
 test('a discovery failure leaves Chrome and manually added Kodi usable', async () => {

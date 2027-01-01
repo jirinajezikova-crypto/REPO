@@ -590,7 +590,13 @@ Instalace a přehrávání na skutečné TV s Tizen 2.3, Yatse a Androidem nebyl
 
 <!-- coderabbit-ai-generated-section:v1:edfc07111b0d353d77e437d72cbde5801071fdc4d8888e45e1aa11c4ed2b4020 -->
 
-Stáhněte [Music Connect 0.4.74](packages/ZMRD-HAUS-Music-Connect-0.4.74.zip). Při aktualizaci rozbalte obsah složky `ZMRD-HAUS-Connect` do původní složky rozšíření a v `chrome://extensions` zvolte Znovu načíst; zachováte tím jeho ID a uložená nastavení. Při nové instalaci zapněte režim pro vývojáře a vyberte tuto rozbalenou složku.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a16956b8ae24a67741cf86e83d3b43ec3bd034b5c19ec21b40a3eeaa68e8ceee -->
+
+Stáhněte [Music Connect 0.4.75](packages/ZMRD-HAUS-Music-Connect-0.4.75.zip). Při aktualizaci rozbalte obsah složky `ZMRD-HAUS-Connect` do původní složky rozšíření a v `chrome://extensions` zvolte Znovu načíst; zachováte tím jeho ID a uložená nastavení. Při nové instalaci zapněte režim pro vývojáře a vyberte tuto rozbalenou složku.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 V CONNECT vyberte místní Chrome, ručně přidané Kodi nebo nalezený přijímač TubeHaus z jednoho seznamu. Označení rozlišuje způsob spojení; jedno Kodi dostupné oběma cestami se může zobrazit dvakrát. Vlastní přijímač Chrome se mezi cíli neopakuje. Pro příjem do Chrome použijte stejný účet a zapněte příjem v Chrome; panel nebo popup musí zůstat otevřený. Pro odeslání hudby na TV otevřete v TIZEN.ER TUBE|HAUS MUSIC, nastavte spárovaný most a v CONNECT vyhledejte a vyberte Samsung TV. Odeslání na TV ponechá zdroj hrát. Funkce příjmu vyžaduje kompatibilní server TubeHaus. Podrobnosti jsou v `README.txt` rozšíření.
 

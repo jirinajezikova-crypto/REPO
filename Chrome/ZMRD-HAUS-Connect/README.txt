@@ -1,3 +1,8 @@
+ZMRD|HAUS – Music Connect 0.4.75
+
+Když během vyhledávání přepneš zařízení, CONNECT zachová výběr a zobrazí
+výsledky nebo chybu hledání. Výsledky předchozího účtu nadále zahodí.
+
 ZMRD|HAUS – Music Connect 0.4.74
 
 CONNECT nabízí jeden seznam: místní Chrome, ručně přidané Kodi a nalezené
