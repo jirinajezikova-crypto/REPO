@@ -170,7 +170,13 @@ Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původ
 
 <!-- coderabbit-ai-generated-section:v1:1114c50122e7e0a7efcd4dd5c4d515c82ed584310b1157b70c57e794c5798fdb -->
 
-3. V Yatse znovu načtěte knihovnu existujícího hostitele. V **Hudba → Alba** najdete hudební playlisty jako kolekce skladeb. Pokud účet nemá žádný hudební playlist, server zde nabídne **Oblíbené · TubeHaus** a **Nedávné · TubeHaus**, pokud obsahují skladby. V **Soubory → TUBEHAUS : Hudba** jsou obě kolekce dostupné i při existujících playlistech. **TUBEHAUS : Videa** v Souborech obsahuje video playlisty, odběry a trendy.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:3503ca138e78850ebde271ca05947f54370dec329c5b61f29edc2942cf227503 -->
+
+3. V Yatse znovu načtěte knihovnu existujícího hostitele. V **Hudba → Alba** najdete hudební playlisty jako kolekce skladeb. Pokud účet nemá žádný hudební playlist, server zde nabídne **Oblíbené · TubeHaus** a **Nedávné · TubeHaus**, pokud obsahují skladby. V **Soubory → TUBEHAUS : Hudba** jsou obě kolekce dostupné i při existujících playlistech. **TUBEHAUS : Videa** v Souborech obsahuje video playlisty, odběry a trendy. Oba zdroje v Souborech EPG přidává automaticky, také vedle ČSFD, Traktu a IPTV v seznamu zdrojů videa. Ruční přidání zdroje není podmínkou pro Hudba → Alba.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 K načtení knihovny v Yatse nemusí být TV zapnutá. Pokud v **Soubory** chybí i zdroje TubeHaus, ověřte obě proměnné z části nastavení EPG. Pokud se zdroje zobrazí, ale seznamy se neotevřou, ověřte dostupnost URL z kontejneru EPG a přístup kontejneru k souboru účtu. Nastavení mostu v TV ovlivňuje až samotné přehrávání.
 

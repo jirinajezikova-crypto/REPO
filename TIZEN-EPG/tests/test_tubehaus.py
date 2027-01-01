@@ -662,6 +662,18 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(bad["error"]["code"], -32602)
         self.assertEqual(len(self.requests), 1)
 
+    def test_files_source_list_exposes_separate_tubehaus_music_and_video(self):
+        prefix = "tizen://dir/tube/"
+        for params in ({}, {"media": "video"}, {"media": "files"}):
+            with self.subTest(params=params):
+                sources = self.rpc("Files.GetSources", **params)["result"]["sources"]
+                self.assertIn("tizen://dir/iptv", [row["file"] for row in sources])
+                self.assertEqual([row["file"] for row in sources if row["file"].startswith(prefix)],
+                                 [prefix + "video", prefix + "music"])
+        sources = self.rpc("Files.GetSources", media="music")["result"]["sources"]
+        self.assertEqual(sources, [{"file": prefix + "music", "label": "TUBEHAUS : Hudba"}])
+        self.assertEqual(self.requests, [], "source discovery does not contact TubeHaus")
+
     def test_disabled_catalog_leaves_existing_video_sources(self):
         self.catalog.base = ""
         source = self.rpc("Files.GetSources", media="video")["result"]["sources"][-1]

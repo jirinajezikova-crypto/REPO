@@ -4024,10 +4024,14 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
         ]
         if state.get("novaEnabled") is True:
             srcs.append({"file": "tizen://dir/iptv-nova", "label": "IPTV : NOVA TV"})
-        if params.get("media") == "music":
-            srcs = [{"file": tubehaus.ROOT + "/music", "label": "TUBEHAUS : Hudba"}] if tubehaus.catalog.enabled else []
+        media = params.get("media")
+        music_source = {"file": tubehaus.ROOT + "/music", "label": "TUBEHAUS : Hudba"}
+        if media == "music":
+            srcs = [music_source] if tubehaus.catalog.enabled else []
         elif tubehaus.catalog.enabled:
             srcs.append({"file": tubehaus.ROOT + "/video", "label": "TUBEHAUS : Videa"})
+            if media in (None, "video", "files"):
+                srcs.append(music_source)
         return ok(kodi_page("sources", srcs, params))
 
     if method == "Files.GetDirectory":
