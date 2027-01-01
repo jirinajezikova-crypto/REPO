@@ -1,4 +1,7 @@
+import json
+import threading
 import unittest
+import urllib.request
 from unittest.mock import patch
 
 import epg_server as bridge
@@ -29,6 +32,26 @@ class AudioTest(unittest.TestCase):
                          {"volume": 64, "muted": True})
         self.assertEqual([(c["action"], c.get("volume", c.get("muted"))) for c in bridge.tv_cmds],
                          [("volume", 65), ("volume", 64), ("mute", True)])
+
+    def test_web_remote_audio_actions_reach_the_tv_in_order(self):
+        with bridge.Server(("127.0.0.1", 0), bridge.Handler) as server:
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            base = f"http://127.0.0.1:{server.server_port}"
+            try:
+                for action in ("volumeup", "mute", "volumedown"):
+                    body = {"jsonrpc": "2.0", "id": 1, "method": "Input.ExecuteAction", "params": {"action": action}}
+                    req = urllib.request.Request(base + "/jsonrpc", data=json.dumps(body).encode(),
+                                                 headers={"Content-Type": "application/json"})
+                    with urllib.request.urlopen(req, timeout=2) as response:
+                        self.assertEqual(json.load(response)["result"], "OK")
+                with urllib.request.urlopen(base + "/tv/poll?since=0", timeout=2) as response:
+                    commands = json.load(response)["cmds"]
+                self.assertEqual([(cmd["action"], cmd.get("volume", cmd.get("muted"))) for cmd in commands],
+                                 [("volume", 39), ("mute", True), ("volume", 38)])
+            finally:
+                server.shutdown()
+                worker.join(2)
 
     def test_delayed_state_cannot_undo_a_newer_button_press(self):
         self.rpc("Application.SetVolume", volume="increment")

@@ -107,3 +107,55 @@ test('the visible web zero sends a section switch instead of typing a digit into
     await ui.reply({connected: true, page: 'tube', mediaType: 'audio'});
     assert.equal(ui.node('st').textContent, 'TUBE|HAUS MUSIC');
 });
+
+test('web audio buttons send rapid presses in order and display the reported volume', async () => {
+    const ui = remote();
+    await ui.reply({connected: true, page: 'play', volume: 32, muted: true});
+    assert.equal(ui.node('audioStatus').textContent, 'Hlasitost 32 % · Ztlumeno');
+    for (const action of ['volumeup', 'mute', 'volumedown']) {
+        const click = `audio('${action}')`;
+        assert.ok(html.includes(`onclick="${click}"`));
+        vm.runInContext(click, ui.box);
+    }
+    const commands = () => ui.requests.filter(r => r.url === '/jsonrpc');
+    assert.equal(commands().length, 1);
+    for (const [i, action] of ['volumeup', 'mute', 'volumedown'].entries()) {
+        assert.deepEqual(JSON.parse(commands()[i].options.body),
+            {jsonrpc: '2.0', id: 1, method: 'Input.ExecuteAction', params: {action}});
+        await ui.reply({result: 'OK'}, commands()[i]);
+    }
+    assert.equal(commands().length, 3);
+    await ui.reply({connected: false}, ui.requests.findLast(r => r.url === '/tv/state'));
+    assert.equal(ui.node('audioStatus').textContent, '');
+});
+
+test('a timed out audio command drops waiting presses and accepts new presses after recovery', async () => {
+    const ui = remote();
+    await ui.reply({connected: true, page: 'iptv'});
+    ui.box.audio('volumeup');
+    ui.box.audio('mute');
+    const old = ui.requests.at(-1);
+    ui.timeout();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(old.options.signal.aborted);
+    assert.match(ui.node('feedback').textContent, /nepodařilo odeslat/);
+    assert.equal(ui.requests.filter(r => r.url === '/jsonrpc').length, 1);
+    ui.box.audio('volumedown');
+    const current = ui.requests.at(-1);
+    assert.equal(JSON.parse(current.options.body).params.action, 'volumedown');
+    await ui.reply({result: 'OK'}, old);
+    assert.equal(ui.requests.filter(r => r.url === '/jsonrpc').length, 2);
+    await ui.reply({result: 'OK'}, current);
+});
+
+test('a slow share can finish without the audio command timeout', async () => {
+    const ui = remote();
+    await ui.reply({connected: true, page: 'play'});
+    ui.node('q').value = 'https://moviebase.app/movie/46838';
+    ui.box.sendSearch();
+    const request = ui.requests.at(-1);
+    ui.timeout();
+    assert.equal(ui.node('feedback').textContent, '');
+    await ui.reply({ok: true}, request);
+    assert.equal(ui.node('feedback').textContent, 'Příkaz odeslán');
+});

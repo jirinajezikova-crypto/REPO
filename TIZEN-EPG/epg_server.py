@@ -4624,12 +4624,19 @@ button:active{background:#50e6bf;color:#091c24}.grid{display:grid;grid-template-
 #st[data-mode=iptv]{color:#a6e95f}#st[data-mode=play]{color:#ffb779}
 #st[data-mode=music]{color:#f3a1bf}#st[data-mode=video]{color:#ff9a93}
 #feedback{font-size:14px;color:#ffbf9b;margin-bottom:12px}#feedback:empty{display:none}
+#audioStatus{font-size:14px;color:#9eb3c7;margin-bottom:8px}#audioStatus:empty{display:none}
 </style></head><body>
 <h2>Tizen.ER · Ovladač a sdílení</h2>
 <div id="st" role="status">Čekám na stav TV…</div>
 <button type="button" class="sectionSwitch" onclick="switchSection()" aria-label="0: Přepnout sekci TubeHaus"><strong>0</strong> IPTV.ER / PLAY.ER ↔ TUBE|HAUS</button>
 <form onsubmit="sendSearch();return false"><input id="q" aria-label="Název nebo odkaz" placeholder="Název nebo odkaz"><button class="ok">Odeslat</button></form>
 <div id="feedback" role="status"></div>
+<div id="audioStatus"></div>
+<div class="grid">
+<button type="button" onclick="audio('volumedown')" aria-label="Snížit hlasitost">VOL −</button>
+<button type="button" onclick="audio('mute')" aria-label="Ztlumit nebo zapnout zvuk">MUTE</button>
+<button type="button" onclick="audio('volumeup')" aria-label="Zvýšit hlasitost">VOL +</button>
+</div>
 <div class="grid">
 <button onclick="k(457)">INFO</button><button onclick="k(38)">▲</button><button onclick="k(10009)">ZPĚT</button>
 <button onclick="k(37)">◀</button><button class="ok" onclick="k(13)">OK</button><button onclick="k(39)">▶</button>
@@ -4646,7 +4653,9 @@ button:active{background:#50e6bf;color:#091c24}.grid{display:grid;grid-template-
 <script>
 const statusNode = document.getElementById('st');
 const feedbackNode = document.getElementById('feedback');
+const audioNode = document.getElementById('audioStatus');
 let stateRevision = 0, commandRevision = 0, statePending = false;
+let audioPending = [], audioSending = false;
 function readJson(response) {
     if (!response.ok) throw Error('HTTP ' + response.status);
     return response.json();
@@ -4655,6 +4664,7 @@ function displayState(s) {
     if (!s || s.connected !== true) {
         statusNode.removeAttribute('data-mode');
         statusNode.textContent = 'Čekám na TV';
+        audioNode.textContent = '';
         return;
     }
     const mode = s.page === 'tube' ? (s.mediaType === 'video' ? 'video' : 'music') :
@@ -4666,6 +4676,8 @@ function displayState(s) {
     const title = activity ? (item && item.title || (s.playing ? s.title || s.channel : '')) : '';
     statusNode.setAttribute('data-mode', mode);
     statusNode.textContent = [labels[mode] || 'TIZEN.ER', activity, title].filter(Boolean).join(' · ');
+    audioNode.textContent = typeof s.volume === 'number' && s.volume >= 0 && s.volume <= 100 ?
+        'Hlasitost ' + s.volume + ' %' + (s.muted === true ? ' · Ztlumeno' : '') : '';
 }
 function refresh() {
     if (statePending) return;
@@ -4679,6 +4691,7 @@ function refresh() {
         if (controller) controller.abort();
         statusNode.removeAttribute('data-mode');
         statusNode.textContent = 'Stav TV se nepodařilo načíst';
+        audioNode.textContent = '';
     }, 4000);
     function finish(state) {
         if (revision !== stateRevision) return;
@@ -4688,26 +4701,57 @@ function refresh() {
         else {
             statusNode.removeAttribute('data-mode');
             statusNode.textContent = 'Stav TV se nepodařilo načíst';
+            audioNode.textContent = '';
         }
     }
     fetch('/tv/state', controller ? {cache: 'no-store', signal: controller.signal} : {cache: 'no-store'})
         .then(readJson).then(finish, () => finish(null));
 }
-function post(path, body, showSuccess) {
+function post(path, body, showSuccess, timeoutMs) {
     const revision = ++commandRevision;
     feedbackNode.textContent = '';
-    fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
-        .then(readJson).then(result => {
+    const controller = timeoutMs && typeof AbortController === 'function' ? new AbortController() : null;
+    const options = {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
+    if (controller) options.signal = controller.signal;
+    let timer;
+    const request = fetch(path, options).then(readJson);
+    const timeout = timeoutMs && new Promise((resolve, reject) => {
+        timer = setTimeout(() => {
+            if (controller) controller.abort();
+            reject(Error('Command timed out'));
+        }, timeoutMs);
+    });
+    return (timeout ? Promise.race([request, timeout]) : request).then(result => {
             if (!result || (path === '/jsonrpc' ? result.result !== 'OK' : result.ok !== true))
                 throw Error('Command rejected');
             if (revision === commandRevision && showSuccess) feedbackNode.textContent = 'Příkaz odeslán';
             refresh();
+            return true;
         }).catch(() => {
             if (revision === commandRevision) feedbackNode.textContent = 'Příkaz se nepodařilo odeslat';
-        });
+            return false;
+        }).then(ok => { clearTimeout(timer); return ok; });
 }
 function k(code) { post('/tv/cmd', {action: 'key', code}); }
 function switchSection() { post('/tv/cmd', {action: 'nav', target: 'toggle_tube'}, true); }
+function audio(action) {
+    if (audioPending.length >= 40) {
+        feedbackNode.textContent = 'Příliš mnoho čekajících příkazů';
+        return;
+    }
+    audioPending.push(action);
+    sendAudio();
+}
+function sendAudio() {
+    if (audioSending || !audioPending.length) return;
+    audioSending = true;
+    const action = audioPending.shift();
+    post('/jsonrpc', {jsonrpc: '2.0', id: 1, method: 'Input.ExecuteAction', params: {action}}, false, 4000).then(ok => {
+        audioSending = false;
+        if (!ok) audioPending = [];
+        else sendAudio();
+    });
+}
 function sendSearch() {
     const value = document.getElementById('q').value.trim();
     if (!value) return;
