@@ -262,7 +262,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:a3d0395729756b3a0beb2d2f664f953883cc0b125578f4b84baddf5685589a6e -->
 
-Tento návod platí pro [TIZEN.ER 1.0.157 a odpovídající servery](packages/TIZEN.ER-1.0.157-server-c3615f4ccece.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5f3db9c592c365505dcc6cc24f4ad5f0c2714fd7c3cd3b5a04fb8199de158a65 -->
+
+Tento návod platí pro [TIZEN.ER 1.0.157 a odpovídající servery](packages/TIZEN.ER-1.0.157-server-96ac971151ea.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

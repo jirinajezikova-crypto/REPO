@@ -714,6 +714,12 @@ trakt_trans_outage_until = 0.0
 trakt_trans_clock = time.monotonic
 trakt_trans_slots = threading.BoundedSemaphore(4)
 trakt_img_mem = None
+trakt_img_init_lock = threading.Lock()
+trakt_img_inflight = {}
+trakt_img_retry_after = {}
+trakt_img_outage_until = 0.0
+trakt_img_clock = time.monotonic
+trakt_img_slots = threading.BoundedSemaphore(4)
 trakt_list_mem = {}
 trakt_list_inflight = {}
 trakt_list_revision = 0
@@ -784,7 +790,9 @@ def get_trakt_trans_cache():
 def get_trakt_img_cache():
     global trakt_img_mem
     if trakt_img_mem is None:
-        trakt_img_mem = read_json_file("trakt_images.json", {})
+        with trakt_img_init_lock:
+            if trakt_img_mem is None:
+                trakt_img_mem = read_json_file("trakt_images.json", {})
     return trakt_img_mem
 
 
@@ -1038,32 +1046,113 @@ def lookup_cs_translation(mtype, ids):
     return res
 
 
+def usable_trakt_images(value):
+    return (isinstance(value, dict) and
+            any(isinstance(value.get(field), str) and value[field].strip() for field in ('poster', 'fanart')))
+
+
+def valid_trakt_image_payload(data):
+    if not isinstance(data, dict):
+        return False
+    images = data.get('images')
+    if images is None:
+        return True
+    if not isinstance(images, dict):
+        return False
+    for field in ('poster', 'fanart'):
+        value = images.get(field)
+        if isinstance(value, list):
+            if any(item is not None and not isinstance(item, str) for item in value):
+                return False
+        elif isinstance(value, dict):
+            if any(value.get(key) is not None and not isinstance(value.get(key), str)
+                   for key in ('medium', 'thumb', 'full')):
+                return False
+        elif value is not None and not isinstance(value, str):
+            return False
+    return True
+
+
+def defer_trakt_images(key, until):
+    # Called with trakt_lock held; bound negative and transient retry state.
+    trakt_img_retry_after.pop(key, None)
+    trakt_img_retry_after[key] = until
+    if len(trakt_img_retry_after) > 512:
+        del trakt_img_retry_after[next(iter(trakt_img_retry_after))]
+
+
 def lookup_trakt_images(mtype, ids, fetch_missing=True):
+    global trakt_img_outage_until
     tid = ids.get("trakt") or ids.get("slug")
     if not tid:
         return {}
     key = f"/trakt/{mtype}/{tid}"
     with trakt_lock:
         cache = get_trakt_img_cache()
-        if key in cache:
-            return cache[key]
-    if not fetch_missing:
-        return {}
+        cached = cache.get(key)
+        if usable_trakt_images(cached):
+            return cached
+        if not fetch_missing:
+            return {}
+        pending = trakt_img_inflight.get(key)
+        leader = pending is None
+        if leader:
+            now = trakt_img_clock()
+            if now < trakt_img_outage_until or now < trakt_img_retry_after.get(key, 0):
+                return {}
+            if not trakt_img_slots.acquire(blocking=False):
+                defer_trakt_images(key, now + 5)
+                return {}
+            pending = trakt_img_inflight[key] = Future()
+    if not leader:
+        try:
+            return pending.result(timeout=9)
+        except TimeoutError:
+            return {}
     ep = f"/{'shows' if mtype == 'show' else 'movies'}/{urllib.parse.quote(str(ids.get('slug') or tid))}?extended=images"
-    st, data = trakt_api_json(ep, auth=False, timeout=8)
     res = {}
-    if st == 200 and isinstance(data, dict):
-        p = extract_img_url(data, "poster")
-        f = extract_img_url(data, "fanart")
-        if p or f:
-            res = {"poster": p, "fanart": f or p}
-    with trakt_lock:
-        cache = get_trakt_img_cache()
-        cache[key] = res
-        if len(cache) > 600:
-            for k in list(cache.keys())[:150]:
-                del cache[k]
-        write_json_file("trakt_images.json", cache)
+    try:
+        try:
+            st, data = trakt_api_json(ep, auth=False, timeout=8)
+        except Exception:
+            st, data = 0, None
+        valid = st == 200 and valid_trakt_image_payload(data)
+        if valid:
+            poster = extract_img_url(data, 'poster')
+            fanart = extract_img_url(data, 'fanart')
+            if poster or fanart:
+                res = {'poster': poster, 'fanart': fanart or poster}
+        with trakt_lock:
+            cache = get_trakt_img_cache()
+            cached = cache.get(key)
+            now = trakt_img_clock()
+            if usable_trakt_images(cached):
+                res = cached
+            elif valid and usable_trakt_images(res):
+                cache[key] = res
+                trakt_img_retry_after.pop(key, None)
+                if len(cache) > 600:
+                    for k in list(cache.keys())[:150]:
+                        del cache[k]
+                write_json_file('trakt_images.json', cache)
+            elif valid:
+                res = {}
+                defer_trakt_images(key, now + 3600)
+            else:
+                res = {}
+                defer_trakt_images(key, now + 30)
+                if st == 0 or st == 429 or (isinstance(st, int) and st >= 500):
+                    trakt_img_outage_until = max(trakt_img_outage_until, now + 30)
+    except Exception:
+        res = {}
+        with trakt_lock:
+            defer_trakt_images(key, trakt_img_clock() + 30)
+    finally:
+        with trakt_lock:
+            if trakt_img_inflight.get(key) is pending:
+                del trakt_img_inflight[key]
+        trakt_img_slots.release()
+        pending.set_result(res)
     return res
 
 

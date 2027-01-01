@@ -62,7 +62,13 @@
 <!-- coderabbit-ai-generated-section:v1:972e9ea2bc5304f2fcc8b3d564ad8cd27d17fa261ca1ba9c998d6d2ca6117a53 -->
 
 - U rozkoukaného titulu lze navázat na pozici uloženou v Traktu. Aplikace ji použije jen u odpovídajícího výsledku hledání.
-- Plakát a pozadí se zobrazí podle dostupných obrázků. Stopy lze přepínat, pokud je Samsung AVPlay pro daný soubor a stav přehrávače zpřístupní. Vlastní zobrazení titulků podporuje textové stopy.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:dff680ee0c8114d669fc87e1718d07ba892e55763f24377310d68155412026bb -->
+
+- Plakát a pozadí se zobrazí podle dostupných obrázků. Při dočasném výpadku Traktu server ponechá uložené obrázky a při dalším načtení zkusí chybějící obrázky znovu. Stopy lze přepínat, pokud je Samsung AVPlay pro daný soubor a stav přehrávače zpřístupní. Vlastní zobrazení titulků podporuje textové stopy.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 <!-- coderabbit-ai-generated:v1 -->
