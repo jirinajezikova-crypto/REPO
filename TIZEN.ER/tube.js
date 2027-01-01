@@ -53,7 +53,7 @@
     var detailOpen = false, loadingStatus = '';
     var bridgeProbe = null, probeDeadline = 0;
     var castRequest = null, castTimer = 0, castDeadline = 0, castCursor = -1, castPlaying = false;
-    var castPollFailures = 0, castUiStatus = '', castCompact = true;
+    var castPollFailures = 0, castUiStatus = '', castCompact = true, castLegacySince = 0;
     var castLabels = {unpaired: 'Telefon: nastav most', connecting: 'Telefon: ověřuji příjem',
         ready: 'Telefon: příjem připraven', retry: 'Telefon: obnovuji příjem',
         denied: 'Telefon: přístup odmítnut', unavailable: 'Telefon: příjem nedostupný'};
@@ -1778,7 +1778,9 @@
         castTimer = 0;
         var base = tubeMedia.bridgeBase(cfg.address, cfg.code);
         if (castRequest || !base || leaving || d.hidden || settings) return;
-        var waitMs = 35000, since = castCursor, started = Date.now(), requestedCompact = castCompact;
+        var waitMs = 35000, since = castCursor, started = Date.now();
+        if (!castCompact && (started < castLegacySince || started - castLegacySince >= 60000)) castCompact = true;
+        var requestedCompact = castCompact;
         var active = xhr('GET', base + '/cast/wait?since=' + since + '&music=1' +
             (requestedCompact ? '&compact=1' : ''), null, waitMs,
             completeCastPoll, CATALOG_RESPONSE_LIMIT);
@@ -1797,6 +1799,7 @@
             castRequest = null;
             if (status === 404 && requestedCompact) {
                 castCompact = false;
+                castLegacySince = Date.now();
                 setCastStatus('retry');
                 if (!leaving && !d.hidden && !settings) castTimer = setTimeout(pollCast, 80);
                 return;
@@ -1855,6 +1858,7 @@
         castCursor = -1;
         castPollFailures = 0;
         castCompact = true;
+        castLegacySince = 0;
     }
 
     function startCastPoll() {
@@ -1870,6 +1874,7 @@
             // Replace a long poll on the former connection; keep the last consumed command.
             pauseCastPoll();
             castPollFailures = 0;
+            castCompact = true;
             startCastPoll();
         });
         w.addEventListener('offline', function () {

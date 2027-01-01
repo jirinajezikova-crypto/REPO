@@ -552,9 +552,9 @@
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:c27659aaf8d4d9fe9f04499fe54a2a9c29aeefe9ea261406cc6ec07880d53cbe -->
+<!-- coderabbit-ai-generated-section:v1:7a0116233ee2b5a56f4e83ca4eac40c5775535f61b89109187794953466efe5c -->
 
-Tento návod platí pro [TIZEN.ER 1.0.247 a odpovídající servery](packages/TIZEN.ER-1.0.247-server-f8994cc7b30b.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu. Pro rozbalený Music feed aktualizujte WGT a `TIZEN-EPG/tubehaus.py`. Pro zpracování velkých dávek z telefonu aktualizujte také most ZMRD-TV a znovu sestavte jeho kontejner. Zachovejte vlastní Compose, `.env` a data.
+Tento návod platí pro [TIZEN.ER 1.0.248 a odpovídající servery](packages/TIZEN.ER-1.0.248-server-dcc5c5c9b9c0.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu. Pro rozbalený Music feed aktualizujte WGT a `TIZEN-EPG/tubehaus.py`. Pro zpracování velkých dávek z telefonu aktualizujte také most ZMRD-TV a znovu sestavte jeho kontejner. Zachovejte vlastní Compose, `.env` a data. Pokud již používáte servery z balíčku 1.0.247 s označením `f8994cc7b30b`, stačí aktualizovat WGT.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -1253,9 +1253,9 @@ Při aktualizaci zazálohujte stávající `docker-compose.yml`, `.env` a adres�
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:13cb8e2830f0180ece946716f9f7fcb0467fd95a0be659869968ebbcf98e62e5 -->
+<!-- coderabbit-ai-generated-section:v1:08ba35b4e1329499d2bd9af3c2d9bc047040a04a316d504d41c90fb7d1c6d855 -->
 
-2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.247-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.248-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
 
 <!-- /coderabbit-ai-generated:v1 -->
 

@@ -17,7 +17,7 @@ var tubeWake = (function () {
         var base = tubeMedia.bridgeBase(cfg.address, cfg.code);
         if (!base) return function () {};
         var cursor = -1, timer = 0, deadline = 0, request = null, stopped = false, failures = 0, pageHidden = false;
-        var compact = true;
+        var compact = true, legacySince = 0;
         function pause() {
             clearTimeout(timer);
             clearTimeout(deadline);
@@ -58,12 +58,15 @@ var tubeWake = (function () {
             if (stopped || document.hidden || pageHidden) return;
             pause();
             failures = 0;
+            compact = true;
             schedule(80);
         }
         function poll() {
             timer = 0;
             if (stopped || document.hidden || pageHidden || request) return;
-            var x, started = Date.now(), since = cursor, requestedCompact = compact;
+            var x, started = Date.now(), since = cursor;
+            if (!compact && (started < legacySince || started - legacySince >= 60000)) compact = true;
+            var requestedCompact = compact;
             function done(status) {
                 if (request !== x || stopped) return;
                 clearTimeout(deadline);
@@ -71,6 +74,7 @@ var tubeWake = (function () {
                 request = null;
                 if (status === 404 && requestedCompact) {
                     compact = false;
+                    legacySince = Date.now();
                     return schedule(80);
                 }
                 var response;

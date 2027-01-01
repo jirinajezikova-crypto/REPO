@@ -120,6 +120,46 @@ test('an older bridge falls back to the original wake poll without losing its cu
     assert.equal(wake.handed[0].seq, 5);
 });
 
+test('wake retries compact polling after network recovery or an upgraded bridge', () => {
+    const wake = wakeFixture();
+    const reject = () => { const req = wake.pending.at(-1); req.status = 404; req.onload(); };
+    wake.fire(80);
+    wake.reply({seq: 9, cmds: []});
+    wake.fire(80);
+    reject();
+    wake.fire(80);
+    const legacy = wake.pending.at(-1);
+    assert.match(legacy.url, /since=9&music=1$/);
+    wake.listeners.online();
+    assert.equal(legacy.aborted, true);
+    wake.fire(80);
+    assert.match(wake.pending.at(-1).url, /since=9&music=1&compact=1$/);
+    reject();
+    wake.fire(80);
+    wake.reply({seq: 9, cmds: []});
+    wake.advance(59999);
+    wake.fire(1000);
+    assert.match(wake.pending.at(-1).url, /since=9&music=1$/);
+    wake.reply({seq: 9, cmds: []});
+    wake.advance(1);
+    wake.fire(1000);
+    assert.match(wake.pending.at(-1).url, /since=9&music=1&compact=1$/);
+    wake.reply({seq: 10, cmds: [{cmd: {type: 'play', id: 'abcdefghi01'}}]});
+    assert.equal(wake.handed[0].seq, 10);
+});
+
+test('wake retries compact mode if the TV clock moves backwards', () => {
+    const wake = wakeFixture();
+    wake.fire(80);
+    const first = wake.pending.at(-1);
+    first.status = 404;
+    first.onload();
+    wake.advance(-1);
+    wake.fire(80);
+    assert.match(wake.pending.at(-1).url, /since=-1&music=1&compact=1$/);
+    wake.stop();
+});
+
 test('reconnection and visibility changes do not replay or revive an old request', () => {
     const wake = wakeFixture();
     wake.fire(80);

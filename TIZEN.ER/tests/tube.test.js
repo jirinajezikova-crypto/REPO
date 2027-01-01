@@ -2180,6 +2180,47 @@ test('an older bridge falls back to original Android polling without losing the 
     assert.ok(tv.requests.some(r => r.x.url.includes('/api/v1/videos/abcdefghi01')));
 });
 
+test('Android receiver retries compact polling after network recovery or an upgraded bridge', () => {
+    const tv = screen();
+    const polls = () => tv.requests.filter(r => r.x.url.includes('/cast/wait?'));
+    const reject = () => { const req = polls().at(-1); req.x.status = 404; req.x.onload(); };
+    tv.flush(80);
+    tv.respond({seq: 9, cmds: []}, polls().at(-1));
+    tv.flush(80);
+    reject();
+    tv.flush(80);
+    const legacy = polls().at(-1);
+    assert.match(legacy.x.url, /since=9&music=1$/);
+    tv.reconnect();
+    assert.equal(legacy.x.aborted, true);
+    tv.flush(80);
+    assert.match(polls().at(-1).x.url, /since=9&music=1&compact=1$/);
+    reject();
+    tv.flush(80);
+    tv.respond({seq: 9, cmds: []}, polls().at(-1));
+    tv.advance(59999);
+    tv.flush(1000);
+    assert.match(polls().at(-1).x.url, /since=9&music=1$/);
+    tv.respond({seq: 9, cmds: []}, polls().at(-1));
+    tv.advance(1);
+    tv.flush(1000);
+    assert.match(polls().at(-1).x.url, /since=9&music=1&compact=1$/);
+    tv.respond({seq: 10, cmds: [{cmd: {type: 'play', id: items[1].id}}]}, polls().at(-1));
+    assert.ok(tv.requests.some(r => r.x.url.includes('/api/v1/videos/abcdefghi02')));
+});
+
+test('Android receiver retries compact mode if the TV clock moves backwards', () => {
+    const tv = screen();
+    tv.flush(80);
+    const first = tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+    first.x.status = 404;
+    first.x.onload();
+    tv.advance(-1);
+    tv.flush(80);
+    assert.match(tv.requests.findLast(r => r.x.url.includes('/cast/wait?')).x.url,
+        /since=-1&music=1&compact=1$/);
+});
+
 test('Android receiver retries transient failures quickly with a bounded backoff and resets after recovery', () => {
     const tv = screen();
     const polls = () => tv.requests.filter(r => r.x.url.includes('/cast/wait?'));
