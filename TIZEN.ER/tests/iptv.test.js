@@ -12,7 +12,7 @@ const playlist = (...ids) => '#EXTM3U\n' + ids.map(entry => {
 function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3u", programs = () => [], saved = {},
                     hasBuffer = true, bufferThrows = false, storageFail = [], nova = playlist('Nova')} = {}) {
     const nodes = new Map();
-    const requests = [], opened = [], prepared = [], intervals = [], played = [], listeners = [], htmlPlayed = [];
+    const requests = [], opened = [], prepared = [], intervals = [], played = [], listeners = [], htmlPlayed = [], redirects = [];
     const buffers = [], playerCalls = [];
     let now = Date.now();
     const timers = new Map(), handlers = {};
@@ -61,7 +61,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
             },
             addEventListener(event, handler) { handlers[event] = handler; }, createElement: node, createTextNode: text => ({nodeValue: text}),
         },
-        window: {webapis: {avplay}}, location: {hash: (key || saved.remoteTune) ? '#remote=1' : ''},
+        window: {webapis: {avplay}}, location: {hash: (key || saved.remoteTune) ? '#remote=1' : '', replace: url => redirects.push(url)},
         LAN_EPG_BASE: 'http://epg.invalid', builtin: playlist('First'),
         load: guide.load, save: guide.save,
         epgStatus: '', mapping: {}, epgPrograms: programs, updateGuide() {}, scheduleGuideSave() { guideSaveSchedules++; }, novaPlaylist: nova,
@@ -72,7 +72,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         trakt: {syncLocalCsfd() {}, isSignedIn() { return false; }, pushState() { reports++; }, startRemote(options) { remote = options; }},
     });
     vm.runInContext(fs.readFileSync(require.resolve('../tv.js'), 'utf8'), ctx);
-    return {ctx, opened, prepared, played, htmlPlayed, listeners, requests, nodes, stored, remote, buffers, playerCalls,
+    return {ctx, opened, prepared, played, htmlPlayed, listeners, requests, nodes, stored, remote, buffers, playerCalls, redirects,
         reports: () => reports, guideSaveSchedules: () => guideSaveSchedules,
         press: keyCode => handlers.keydown({keyCode, preventDefault() {}}), flush(delay) {
         now += delay;
@@ -86,6 +86,32 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         request.onload();
     }};
 }
+
+test('IPTV zero opens TubeHaus after the channel entry timeout', () => {
+    const tv = boot('First', {cachedIds: ['First', 'Second']});
+    tv.press(48);
+    tv.flush(1049);
+    assert.deepEqual(tv.redirects, []);
+    tv.flush(1);
+    assert.deepEqual(tv.redirects, ['tube.html']);
+    assert.equal(tv.stored.tubeLaunch.from, 'iptv');
+});
+
+test('IPTV retains zero-prefixed station entry and Back cancels the shortcut', () => {
+    const tv = boot('First', {cachedIds: ['First', 'Second']});
+    tv.press(48); tv.press(50); tv.flush(1050);
+    assert.equal(tv.opened.at(-1), 'https://stream.invalid/Second.m3u8');
+    assert.deepEqual(tv.redirects, []);
+    tv.press(48); tv.press(10009); tv.flush(1050);
+    assert.deepEqual(tv.redirects, []);
+});
+
+test('IPTV zero from Yatse uses the same shortcut', () => {
+    const tv = boot(null, {cachedIds: ['First']});
+    tv.remote.onCmd({action:'key', code:48});
+    tv.flush(1050);
+    assert.deepEqual(tv.redirects, ['tube.html']);
+});
 
 test('stopping IPTV schedules guide persistence without doing so on channel change', () => {
     const tv = boot('First', {cachedIds: ['First', 'Second']});

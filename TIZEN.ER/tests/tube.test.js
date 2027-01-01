@@ -100,6 +100,48 @@ const items = [
     {id: 'abcdefghi02', title: 'Two', artist: 'Artist', libraryId: 22, duration: 180},
 ];
 
+test('TubeHaus zero returns directly to the originating section', () => {
+    for (const from of ['iptv', 'play']) {
+        const tv = screen({launch: {from}});
+        tv.press(48);
+        assert.deepEqual(tv.redirects, [from === 'play' ? 'play.html' : 'index.html']);
+    }
+});
+
+test('TubeHaus red switches music and video while stopping the active stream', () => {
+    for (const kind of ['music', 'video']) {
+        const tv = screen();
+        tv.remote.onCmd({action: 'tube_play', kind, items, position: 0});
+        tv.respond(kind === 'music' ? {adaptiveFormats:[audio]} : {formatStreams:[progressive]});
+        assert.equal(tv.remote.getState().playing, true);
+        tv.press(403);
+        assert.equal(tv.remote.getState().playing, false);
+        assert.equal(tv.body.className, kind === 'music' ? 'tube-video' : 'tube-music');
+        assert.equal(tv.nodes.get('sectionName').textContent, kind === 'music' ? 'TUBE|HAUS VIDEO' : 'TUBE|HAUS MUSIC');
+    }
+});
+
+test('Yatse can switch TubeHaus modes and return to the previous section', () => {
+    const tv = screen({launch:{from:'play'}});
+    tv.remote.onCmd({action:'tube_play',kind:'music',items,position:0});
+    tv.respond({adaptiveFormats:[audio]});
+    tv.remote.onCmd({action:'key',code:403});
+    assert.equal(tv.body.className,'tube-video');
+    tv.remote.onCmd({action:'key',code:48});
+    assert.deepEqual(tv.redirects,['play.html']);
+});
+
+test('TubeHaus zero remains available for typing in search and setup', () => {
+    for (const code of [406,404]) {
+        const tv = screen();
+        tv.press(code);
+        const field = tv.nodes.get(code === 406 ? 'query' : 'bridgeAddress');
+        field.tagName = 'INPUT'; field.focus();
+        tv.press(48);
+        assert.deepEqual(tv.redirects, []);
+    }
+});
+
 test('TubeHaus browsing labels and colors follow the selected music or video section', () => {
     const tv = screen();
     assert.equal(tv.body.className, 'tube-music');

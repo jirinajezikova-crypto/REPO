@@ -440,7 +440,7 @@ function osd(extra,pin){
     }
     node(box,'div','','osdHelp').innerHTML=pin
     ?'<b class="keycap">[ <b class="kwhite">← →</b> ]</b> AKCE　 <b class="kwhite">OK</b> POTVRDIT　 <b class="kwhite">↑ ↓</b> STANICE　 <b class="kwhite">ZPĚT</b> SKRÝT'
-    :'<b class="keycap">[ <b class="kwhite">OK</b> ]</b> MENU PANEL　 <b class="keycap">[ <b class="kwhite">↑ ↓</b> ]</b> STANICE　 <b class="keycap">[ <b class="kblue">PROGRAM</b> ]</b>　 <b class="keycap">[ <b class="kyellow">OBLÍBENÉ</b> ]</b>　 <b class="keycap">[ <b class="kred">PLAY.ER</b> ]</b>　 <b class="keycap">[ <b class="kwhite">ZPĚT</b> ]</b> SEZNAM';
+    :'<b class="keycap">[ OK ]</b> PANEL　 <b class="keycap">[ ↑ ↓ ]</b> STANICE　 <b class="keycap">[ <b class="kblue">PROGRAM</b> ]</b>　 <b class="keycap">[ <b class="kyellow">OBLÍBENÉ</b> ]</b>　 <b class="keycap">[ 0 ]</b> TUBE|HAUS　 <b class="keycap">[ <b class="kred">PLAY.ER</b> ]</b>　 <b class="keycap">[ ZPĚT ]</b> SEZNAM';
     ot=setTimeout(hideOsd,pin?9000:4800)
 }
 
@@ -802,7 +802,7 @@ function schedule(){
 function helpTV(){
     menu='help';dialog.style.display='block';dialog.innerHTML='';
     node(dialog,'h2','IPTV.ER   /   Ovládání');
-    ['<b class="keycap">[ <b class="kwhite">← →</b> ]</b> KATEGORIE     •     <b class="keycap">[ <b class="kwhite">↑ ↓</b> ]</b> STANICE','<b class="keycap">[ <b class="kwhite">OK</b> ]</b>   Spustí stanici. Při sledování připne ovládací panel.','<b class="keycap">[ <b class="kwhite">← → / OK</b> ]</b> v panelu   Hledat v PLAY.ER, program, oblíbené, seznam.','<b class="keycap">[ <b class="kblue">PROGRAM</b> ]</b>   Časová osa TV programu všech stanic','<b class="keycap">[ <b class="kred">PLAY.ER</b> ]</b>   Přepnout na katalog a Trakt.tv seznamy','<b class="keycap">[ <b class="kyellow">OBLÍBENÉ</b> ]</b>   Přidat nebo odebrat stanici (i při sledování)','<b class="keycap">[ <b class="kgreen">MENU</b> ]</b>   Playlisty, vlastní URL, Trakt IPTV scrobbling a nápověda','<b class="keycap">[ <b class="kwhite">ČÍSLA</b> ]</b> VOLBA STANICE     •     <b class="keycap">[ <b class="kwhite">CH ±</b> ]</b> STRÁNKY'].forEach(function(t){node(dialog,'div','','line').innerHTML=t});
+    ['<b class="keycap">[ <b class="kwhite">← →</b> ]</b> KATEGORIE     •     <b class="keycap">[ <b class="kwhite">↑ ↓</b> ]</b> STANICE','<b class="keycap">[ <b class="kwhite">OK</b> ]</b>   Spustí stanici. Při sledování připne ovládací panel.','<b class="keycap">[ <b class="kwhite">← → / OK</b> ]</b> v panelu   Hledat v PLAY.ER, program, oblíbené, seznam.','<b class="keycap">[ <b class="kblue">PROGRAM</b> ]</b>   Časová osa TV programu všech stanic','<b class="keycap">[ <b class="kred">PLAY.ER</b> ]</b>   Přepnout na katalog a Trakt.tv seznamy','<b class="keycap">[ 0 ]</b>   Samostatná nula otevře TUBE|HAUS; další číslice vybere stanici.','<b class="keycap">[ <b class="kyellow">OBLÍBENÉ</b> ]</b>   Přidat nebo odebrat stanici (i při sledování)','<b class="keycap">[ <b class="kgreen">MENU</b> ]</b>   Playlisty, vlastní URL, Trakt IPTV scrobbling a nápověda','<b class="keycap">[ <b class="kwhite">ČÍSLA</b> ]</b> VOLBA STANICE     •     <b class="keycap">[ <b class="kwhite">CH ±</b> ]</b> STRÁNKY'].forEach(function(t){node(dialog,'div','','line').innerHTML=t});
     node(dialog,'label','').innerHTML='<b class="keycap">[ <b class="kwhite">OK</b> ]</b>  / <b class="keycap">[ <b class="kwhite">ZPĚT</b> ]</b> ZAVŘÍT'
 }
 
@@ -1108,7 +1108,7 @@ function handleKey(k, repeat, e){
         if(menu){
             if(back||k===13||k===406)return closeMenu();if(menu==='help')return;return}
             if(back){if(playing){if(osdPinned)return hideOsd();return stop()}if(group)return select(0);try{window.tizen.application.getCurrentApplication().exit()}catch(err){}return}
-            if(k>=48&&k<=57){cancelChannelStep();pendingTune='';clearTimeout(jt);jump+=String(k-48);notice('Stanice '+jump);jt=setTimeout(function(){var n=+jump;jump='';if(n>0&&n<=all.length){select(0);pos=n-1;play()}else flush()},1050);return}
+            if(k>=48&&k<=57){cancelChannelStep();pendingTune='';clearTimeout(jt);jump+=String(k-48);notice(jump==='0'?'0 · TUBE|HAUS / pokračuj číslem stanice':'Stanice '+jump);jt=setTimeout(function(){var digits=jump,n=+digits;jump='';if(digits==='0')return openTube();if(n>0&&n<=all.length){select(0);pos=n-1;play()}else flush()},1050);return}
             if(playing){
                 if(k===406||k===458){return schedule()}
                 if(k===405||k===89){toggle();if(osdPinned)osd('',true);return}

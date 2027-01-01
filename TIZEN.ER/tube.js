@@ -954,6 +954,12 @@
 
     function key(code) {
         var back = code === 27 || code === 10009 || code === 461;
+        if (!settings && !searching && code === 48) return leave(returnTo);
+        if (!settings && !searching && playing && code === 403) {
+            var nextKind = playbackKind === 'music' ? 'video' : 'music';
+            stop('');
+            return switchKind(nextKind);
+        }
         if (detailOpen) {
             if (code === 413) { closeDetail(); return key(code); }
             if (back || code === 457) return closeDetail();

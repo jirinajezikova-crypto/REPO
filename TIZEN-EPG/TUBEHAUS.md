@@ -117,7 +117,15 @@ Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původ
 1. Aktualizujte balíček TIZEN.ER. Na TV otevřete **PLAY.ER → Nastavení → TubeHaus · Hudba a videoklipy** nebo **IPTV.ER → zelené tlačítko → TubeHaus · Hudba a videoklipy**.
 2. Zeleným tlačítkem na obrazovce TubeHaus otevřete nastavení mostu a uložte jeho adresu a existující párovací klíč. Při prvním přehrávání je možné klíč zadat i z výzvy na TV. Klíč se ukládá lokálně na TV a neodesílá se Yatse.
 3. V Yatse znovu načtěte knihovnu existujícího hostitele. V **Hudba → Alba** najdete hudební playlisty jako kolekce skladeb. V **Soubory → TUBEHAUS : Hudba** jsou navíc oblíbené a nedávno přehrávané skladby. **TUBEHAUS : Videa** v Souborech obsahuje video playlisty, odběry a trendy.
-4. Zkuste spustit druhou skladbu playlistu a přeskočit na další. Pak spusťte videoklip a ověřte, že se zobrazí obraz. V obou režimech ověřte hlasitost, pauzu a návrat na seznam. Na TV mezi hudbou a klipy přepínají vlevo/vpravo nebo červené tlačítko.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0deaf18dbc12c444b27284b8015e622b16824c3216f727b097d0a949418f3249 -->
+
+4. Zkuste spustit druhou skladbu playlistu a přeskočit na další. Pak spusťte videoklip a ověřte, že se zobrazí obraz. V obou režimech ověřte hlasitost, pauzu a návrat na seznam. Na TV mezi hudbou a klipy přepínají vlevo/vpravo nebo červené tlačítko. Červené funguje i při přehrávání: stream se ukončí a otevře se druhý režim.
+
+Samostatná **0** otevře TubeHaus z IPTV.ER nebo PLAY.ER; v TubeHaus stejná klávesa vrátí TV do části, ze které byl otevřen. V IPTV počká přibližně sekundu na případné další číslice stanice. V textovém poli zůstává 0 číslicí. Červené dál přepíná IPTV.ER a PLAY.ER.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 

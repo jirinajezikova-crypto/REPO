@@ -544,8 +544,8 @@
         panel.className=focusIndex<0?'timelineFocus':'';
         for(var i=0;i<buttons.length;i++)buttons[i].className=focusIndex===i?'active':'';
         el('#tip').innerHTML=focusIndex<0
-        ?'<b class="keycap">[ <b class="kwhite">← →</b> ]</b> ±60 S　 <b class="keycap">[ <b class="kwhite">OK</b> ]</b> PAUZA　 <b class="keycap">[ <b class="kwhite">↓</b> ]</b> TLAČÍTKA　 <b class="keycap">[ <b class="kyellow">ŽLUTÉ</b> ]</b> STOPY　 <b class="keycap">[ <b class="kwhite">ZPĚT</b> ]</b> UKONČIT'
-        :'<b class="keycap">[ <b class="kwhite">← →</b> ]</b> VÝBĚR　 <b class="keycap">[ <b class="kwhite">OK</b> ]</b> POTVRDIT　 <b class="keycap">[ <b class="kwhite">↑</b> ]</b> ČASOVÁ OSA　 <b class="keycap">[ <b class="kyellow">ŽLUTÉ</b> ]</b> STOPY　 <b class="keycap">[ <b class="kwhite">ZPĚT</b> ]</b> UKONČIT';
+        ?'<b class="keycap">[ ← → ]</b> ±60 S　 <b class="keycap">[ OK ]</b> PAUZA　 <b class="keycap">[ ↓ ]</b> TLAČÍTKA　 <b class="keycap">[ <b class="kyellow">ŽLUTÉ</b> ]</b> STOPY　 <b class="keycap">[ 0 ]</b> TUBE|HAUS　 <b class="keycap">[ ZPĚT ]</b> UKONČIT'
+        :'<b class="keycap">[ ← → ]</b> VÝBĚR　 <b class="keycap">[ OK ]</b> POTVRDIT　 <b class="keycap">[ ↑ ]</b> ČASOVÁ OSA　 <b class="keycap">[ <b class="kyellow">ŽLUTÉ</b> ]</b> STOPY　 <b class="keycap">[ 0 ]</b> TUBE|HAUS　 <b class="keycap">[ ZPĚT ]</b> UKONČIT';
     }
     function hidePanel(){visible=false;focusIndex=-1;panel.className='';clearInterval(clockTimer);clearTimeout(hideTimer);panel.style.display='none'}
     function reveal(){
@@ -1202,6 +1202,7 @@
         if(leaving){ev.preventDefault();return;}
         if(ptLogin.key(ev))return;
         if(traktUI.key(ev))return;
+        if(k===48&&!repeat&&!modal&&(playing||!f||f.tagName!=='INPUT')){ev.preventDefault();return openTube();}
         if(!playing&&remoteSearch&&remoteSearch.autoPending&&(k===19||k===415||k===10252)){
             ev.preventDefault();
             remoteSearch.paused=k===19?true:k===415?false:!remoteSearch.paused;
@@ -1484,7 +1485,7 @@
             choices.innerHTML = '';
             titles.innerHTML = '';
             var favWord = ci === 7 ? 'ODEBRAT Z WATCHLISTU' : '★ OBLÍBENÉ';
-            el('footer').innerHTML='<b class="keycap">[ ← → ]</b> SEZNAM　 <b class="keycap">[ ↑ ↓ ]</b> TITUL　 <b class="keycap">[ OK ]</b> VYBRAT　 <b class="keycap">[ <b class="kyellow">'+favWord+'</b> ]</b>　 <b class="keycap">[ INFO ]</b> ÚČET　 <b class="keycap">[ ZPĚT ]</b> MENU　 <b class="keycap">[ <b class="kred">IPTV.ER</b> ]</b>';
+            el('footer').innerHTML='<b class="keycap">[ ← → ]</b> SEZNAM　 <b class="keycap">[ ↑ ↓ ]</b> TITUL　 <b class="keycap">[ OK ]</b> VYBRAT　 <b class="keycap">[ <b class="kyellow">'+favWord+'</b> ]</b>　 <b class="keycap">[ INFO ]</b> ÚČET　 <b class="keycap">[ ZPĚT ]</b> MENU　 <b class="keycap">[ 0 ]</b> TUBE|HAUS　 <b class="keycap">[ <b class="kred">IPTV.ER</b> ]</b>';
             if(ci!==4||read('fav').length)el('footer').innerHTML+='　<b class="keycap">[ <b class="kgreen">'+(ci===4?'STARÁ VIDEA':'OBNOVIT')+'</b> ]</b>';
             var a = db[ci], nav = el('#types');
             nav.innerHTML = '';

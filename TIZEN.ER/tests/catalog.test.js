@@ -5,7 +5,8 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false, traktMock = {}, series = [], captureWindowTimers = false, delaySeek = false} = {}) {
-    const nodes = new Map(), events = {}, requests = [], opened = [], audioSelections = [], subtitleSilence = [], transport = [], nativeSeeks = [], seekCallbacks = [];
+    const nodes = new Map(), events = {}, requests = [], opened = [], audioSelections = [], subtitleSilence = [], transport = [], nativeSeeks = [], seekCallbacks = [], redirects = [];
+    const stored = new Map();
     const timers = new Map();
     let timerId = 0, remote, prepared, failed, nativeListener, nativeTime = 0, nativeDuration = 120000, durationSequence = [], currentAudio = tracks[0];
     function Xhr() {
@@ -60,8 +61,9 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
             },
         }}},
         XMLHttpRequest: Xhr, signedIn: false,
-        localStorage: {getItem: name => name === 'yatsePlayback' ? remoteMode : null, setItem() {}}, location: {hash: ''},
-        ptLogin: {start() {}, key: () => false, visible: () => false},
+        localStorage: {getItem: name => name === 'yatsePlayback' ? remoteMode : stored.get(name) || null, setItem: (key,value) => stored.set(key,value)},
+        location: {hash: '', replace: url => redirects.push(url)},
+        ptLogin: {start() {}, stop() {}, key: () => false, visible: () => false},
         setTimeout(fn, delay) { timers.set(++timerId, {fn, delay}); return timerId; },
         clearTimeout(id) { timers.delete(id); }, setInterval() {}, clearInterval() {},
     });
@@ -69,12 +71,12 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         scope.trakt = Object.assign({isSignedIn: () => false, hasKeys: () => false, parseTitle: () => ({}),
             hasEpisode: info => info.season != null && info.season !== '' && Number.isInteger(Number(info.season)) &&
                 Number(info.season) >= 0 && Number.isInteger(Number(info.episode)) && Number(info.episode) > 0,
-            startRemote(options) { remote = options; }, pushState() {}}, traktMock);
+            startRemote(options) { remote = options; }, stopRemote() {}, stopDeviceAuth() {}, pushState() {}}, traktMock);
         scope.parseSearchResults = html => JSON.parse(html.slice(html.indexOf('\n') + 1));
         vm.runInContext(fs.readFileSync(require.resolve('../yatse.js'), 'utf8'), scope);
     }
     vm.runInContext(fs.readFileSync(require.resolve('../legacy.js'), 'utf8'), scope);
-    return {nodes, document, requests, opened, remote, audioSelections, subtitleSilence, transport, nativeSeeks, prepared() { prepared(); }, failPrepare() { failed(); }, nativeEnded() { nativeListener.onstreamcompleted(); }, nativeErrorAt(ms) { nativeTime = ms; nativeListener.onerror(); },
+    return {nodes, document, requests, opened, remote, stored, redirects, audioSelections, subtitleSilence, transport, nativeSeeks, prepared() { prepared(); }, failPrepare() { failed(); }, nativeEnded() { nativeListener.onstreamcompleted(); }, nativeErrorAt(ms) { nativeTime = ms; nativeListener.onerror(); },
         preparedHandle() { return prepared; },
         timerHandle(delay) { return [...timers.values()].find(timer => timer.delay === delay)?.fn; },
         setDuration(ms) { nativeDuration = ms; },
@@ -84,6 +86,32 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
             for (const [id, timer] of [...timers]) if (timer.delay === delay && timers.delete(id)) timer.fn();
         }, key(code) { events.keydown({keyCode: code, preventDefault() {}}); }};
 }
+
+test('PLAY.ER zero opens TubeHaus except while typing a search', () => {
+    const typing = openCatalog({remoteEnabled: true});
+    typing.document.activeElement = typing.nodes.get('section').children[0];
+    typing.document.activeElement.tagName = 'INPUT';
+    typing.key(48);
+    assert.deepEqual(typing.redirects, []);
+    const tv = openCatalog({remoteEnabled: true});
+    tv.key(48);
+    assert.deepEqual(tv.redirects, ['tube.html']);
+    assert.equal(JSON.parse(tv.stored.get('tubeLaunch')).from, 'play');
+});
+
+test('PLAY.ER zero leaves active playback for TubeHaus', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action:'play_url', title:'Film', url:'https://example.test/film.mp4'});
+    assert.equal(tv.remote.getState().playing, true);
+    tv.key(48);
+    assert.deepEqual(tv.redirects, ['tube.html']);
+});
+
+test('PLAY.ER zero from Yatse opens TubeHaus', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action:'key', code:48});
+    assert.deepEqual(tv.redirects, ['tube.html']);
+});
 
 test('PLAY.ER arrow navigation reuses each page and still updates the title details and focus', () => {
     const {nodes, document, key} = openCatalog();
