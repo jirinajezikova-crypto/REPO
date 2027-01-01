@@ -33,6 +33,8 @@
     var listRequest = null, listTimer = 0, listStart = 0, rowsAt = null, rowStart = 0, rowTotal = 0;
     var neighborPage = null;
     var slots = [], paintedRows = null, paintedStart = -1, paintedPointer = -1, previewTimer = 0, listMetadataDirty = false;
+    var titleTimer = 0, titleDeadline = 0, titleRequest = null, titleDisabled = false;
+    var titleCache = Object.create(null), titleOrder = [], titleRetries = Object.create(null), titleRetryOrder = [];
     var openTicket = '', openFile = '', openCounter = 0, localOpenRequest = null, localOpenTimer = 0;
     var openOnBridge = false;
     var PAGE_ROWS = 7, CATALOG_PAGE_ROWS = 28, CATALOG_RESPONSE_LIMIT = 160000;
@@ -218,7 +220,15 @@
 
     function updateBrowsePreview(row) {
         clearTimeout(previewTimer);
+        cancelTitleLookup();
         var artist = row && row.artist, media = row && mediaParts(row);
+        var missingTitle = media && (row.label || row.title) === media[3];
+        var title = missingTitle && streamLabel(row.title);
+        if (missingTitle && (!title || title === media[3])) title = titleCache[media[3]];
+        if (title) {
+            applyBrowseTitle(media[3], title);
+            return;
+        }
         if (Array.isArray(artist)) artist = artist.filter(Boolean).join(' / ');
         put('browseTitle', row && (row.label || row.title) || 'Vyber položku');
         put('browseMeta', typeof artist === 'string' && artist ? artist : row && row.filetype === 'directory' ? 'Seznam' : '');
@@ -234,6 +244,68 @@
             paintArtwork('browseImage', id);
             image.style.display = 'block';
         }, 180);
+        if (missingTitle) scheduleBrowseTitle(row, media[3]);
+    }
+
+    function cancelTitleLookup() {
+        clearTimeout(titleTimer);
+        clearTimeout(titleDeadline);
+        titleTimer = titleDeadline = 0;
+        if (titleRequest) abortRequest(titleRequest);
+        titleRequest = null;
+    }
+
+    function applyBrowseTitle(id, title) {
+        var changed = false;
+        rows.forEach(function (item) {
+            var media = mediaParts(item);
+            if (!media || media[3] !== id || (item.label || item.title) !== id) return;
+            var ownTitle = streamLabel(item.title);
+            item.label = ownTitle && ownTitle !== id ? ownTitle : title;
+            if (item.title === id) item.title = title;
+            changed = true;
+        });
+        if (!changed) return;
+        paintedRows = null;
+        draw();
+        if (detailOpen) paintDetail();
+    }
+
+    function scheduleBrowseTitle(row, id) {
+        var base = tubeMedia.bridgeBase(cfg.address, cfg.code);
+        if (!base || titleDisabled || openTicket || Date.now() < (titleRetries[id] || 0)) return;
+        titleTimer = setTimeout(function () {
+            titleTimer = 0;
+            if (row !== rowAt(pointer) || openTicket || leaving || playing || settings || searching || d.hidden || castPageHidden) return;
+            var active = xhr('GET', base + '/tv/title?id=' + encodeURIComponent(id), null, 6000, completeTitle, 2048);
+            titleRequest = active;
+            titleDeadline = setTimeout(function () {
+                if (titleRequest !== active) return;
+                abortRequest(active);
+                completeTitle(null, 0);
+            }, 7000);
+            function completeTitle(data, status) {
+                if (titleRequest !== active) return;
+                clearTimeout(titleDeadline);
+                titleDeadline = 0;
+                titleRequest = null;
+                if (status === 404) { titleDisabled = true; return; }
+                var title = status === 200 && data && data.id === id ? streamLabel(data.title) : '';
+                if (!title || title === id) {
+                    var previous = titleRetryOrder.indexOf(id);
+                    if (previous >= 0) titleRetryOrder.splice(previous, 1);
+                    titleRetryOrder.push(id);
+                    titleRetries[id] = Date.now() + 30000;
+                    if (titleRetryOrder.length > 128) delete titleRetries[titleRetryOrder.shift()];
+                    return;
+                }
+                if (!titleCache[id]) titleOrder.push(id);
+                titleCache[id] = title;
+                if (titleOrder.length > 128) delete titleCache[titleOrder.shift()];
+                if (row === rowAt(pointer) && !leaving && !playing && !settings && !searching && !d.hidden && !castPageHidden)
+                    applyBrowseTitle(id, title);
+            }
+        }, 650);
     }
 
     function cancelBrowse() {
@@ -254,6 +326,7 @@
     function isBridgeCatalog(path) { return path.indexOf(bridgeRoot) === 0; }
 
     function browse(path, selected, saved, paging, reopenDetail) {
+        cancelTitleLookup();
         deferCatalog = false;
         var samePageSource = directory === path, now = Date.now();
         var visible = samePageSource && rowsAt !== null && rows.length ? viewState() : null;
@@ -522,6 +595,7 @@
             if (!listRequest) browse(directory, requestedPointer, {at: null, file: requestedFile});
             return;
         }
+        cancelTitleLookup();
         if (row.filetype === 'directory' && !(playFolder && playableFolder(row))) {
             rememberFolder(row.label);
             browse(row.file, 0);
@@ -598,6 +672,7 @@
     }
 
     function openSetup() {
+        cancelTitleLookup();
         if (openOnBridge) cancelLocalOpen();
         settings = true;
         pauseCastPoll();
@@ -610,6 +685,7 @@
     }
 
     function openSearch() {
+        cancelTitleLookup();
         if (openOnBridge) cancelLocalOpen();
         searching = true;
         show('browser', false);
@@ -623,6 +699,7 @@
         el('query').blur();
         show('searchPanel', false);
         show('browser', !playing && !settings);
+        if (!playing && !settings) updateBrowsePreview(rowAt(pointer));
     }
 
     function search(query) {
@@ -695,6 +772,7 @@
         settings = false;
         show('setup', false);
         show('browser', !playing);
+        if (!playing) updateBrowsePreview(rowAt(pointer));
         startCastPoll();
     }
 
@@ -705,6 +783,8 @@
         catch (e) { return put('setupStatus', 'Nastavení nelze uložit.'); }
         var resetBridgeCatalog = false, bridgeChanged = cfg.address !== next.address || cfg.code !== next.code;
         if (bridgeChanged) {
+            cancelTitleLookup();
+            titleCache = Object.create(null); titleRetries = Object.create(null); titleOrder = []; titleRetryOrder = []; titleDisabled = false;
             neighborPage = null;
             resetBridgeCatalog = isBridgeCatalog(directory);
             Object.keys(modeViews).forEach(function (mode) {
@@ -768,6 +848,7 @@
     }
 
     function clearPlayer() {
+        cancelTitleLookup();
         serial++;
         clearTimeout(previewTimer);
         previewTimer = 0;
@@ -1599,6 +1680,7 @@
             !cmd.items.every(function (row) { return row && idPattern.test(row.id); }) ||
             (cmd.kind !== 'music' && cmd.kind !== 'video')) return;
         if (cmd.continuation && (!playing || (cmd.queueId !== queueId && !bridge))) return;
+        cancelTitleLookup();
         closeDetail();
         if (fromCast === true) { cancelLocalOpen(); markLocalIntent(); }
         if (cmd.continuation && typeof keepPaused !== 'boolean') keepPaused = wantPause;
@@ -1936,6 +2018,7 @@
             if (wasHidden && !leaving && !d.hidden) {
                 resumeCatalog();
                 startCastPoll();
+                if (!playing && !settings && !searching) updateBrowsePreview(rowAt(pointer));
             }
         });
     }
@@ -2052,6 +2135,7 @@
         if (!e.repeat || [37,38,39,40,427,428].indexOf(code) !== -1) key(code);
     });
     function suspendTube() {
+        cancelTitleLookup();
         // Suspend the request without discarding the last acknowledged command.
         pauseCastPoll();
         if (playing) stop('');
@@ -2062,7 +2146,7 @@
     }
     d.addEventListener('visibilitychange', function () {
         if (d.hidden) suspendTube();
-        else { resumeCatalog(); startCastPoll(); }
+        else { resumeCatalog(); startCastPoll(); if (!playing && !settings && !searching) updateBrowsePreview(rowAt(pointer)); }
     });
     el('music').onclick = function () { switchKind('music'); };
     el('video').onclick = function () { switchKind('video'); };

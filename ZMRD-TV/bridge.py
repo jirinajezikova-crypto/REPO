@@ -290,6 +290,38 @@ def fetch_catalog(path):
         return result
     finally:conn.close()
 
+class TvTitles:
+    """Small optional metadata cache; title lookups never consume playback slots."""
+    def __init__(self,now=time.monotonic):
+        self.now=now
+        self.lock=threading.Lock()
+        self.slot=threading.BoundedSemaphore(1)
+        self.cache={}
+
+    def get(self,mid):
+        with self.lock:
+            cached=self.cache.get(mid)
+            if cached and cached[0]>self.now():return {'id':mid,'title':cached[1]}
+        if not self.slot.acquire(False):raise CatalogBusy()
+        try:
+            with self.lock:
+                cached=self.cache.get(mid)
+                if cached and cached[0]>self.now():return {'id':mid,'title':cached[1]}
+            path='/api/v1/videos/'+mid+'?'+urlencode({'fast':1,'fields':'videoId,title'})
+            data=fetch_catalog(path)
+            if not isinstance(data,dict) or data.get('videoId',mid)!=mid:raise ValueError('Invalid title metadata')
+            title=catalog_text(data.get('title'))
+            if title==mid:title=''
+            if title:
+                with self.lock:
+                    self.cache.pop(mid,None)
+                    while len(self.cache)>=128:self.cache.pop(next(iter(self.cache)))
+                    self.cache[mid]=(self.now()+600,title)
+            return {'id':mid,'title':title}
+        finally:self.slot.release()
+
+tv_titles=TvTitles()
+
 def compact_cast_reply(data):
     """Discard only commands superseded by the last valid TIZEN.ER selection."""
     try:reply=json.loads(data)
@@ -362,6 +394,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(400)
             state['id']=SCREEN
             return self.forward('/api/p/yt/cast/state',False,json.dumps(state).encode())
+        if not local and self.command=='GET' and u.path=='/tv/title':
+            try:
+                args=parse_qs(u.query,keep_blank_values=True,max_num_fields=1)
+                if set(args)!={'id'} or len(args['id'])!=1 or not re.fullmatch(r'[A-Za-z0-9_-]{11}',args['id'][0]):
+                    return self.send_error(400)
+            except ValueError:return self.send_error(400)
+            try:return self.send_json(tv_titles.get(args['id'][0]))
+            except CatalogBusy:return self.send_error(503)
         if not local and self.command=='GET' and u.path in ('/tv/catalog','/tv/queue','/tv/queue/resume'):
             try:
                 resume=u.path=='/tv/queue/resume'

@@ -2799,6 +2799,68 @@ test('local TubeHaus playback replaces an ID-only title with stream metadata, in
     }
 });
 
+test('TubeHaus resolves the settled ID-only selection without changing named duplicates', () => {
+    const tv = screen();
+    const file = 'tizen://tube/music/playlist/mix/play/';
+    tv.respond({result:{files:[
+        {label:items[0].id, artist:[], filetype:'file', file:file + items[0].id},
+        {label:'Vlastní název', artist:['Vlastní interpret'], filetype:'file', file:file + items[0].id + '/1'},
+        {label:items[0].id, artist:[], filetype:'file', file:file + items[0].id + '/2'},
+    ]}});
+    assert.equal(tv.requests.some(r => r.x.url.includes('/tv/title?')), false);
+    tv.flush(650);
+    const request = tv.requests.findLast(r => r.x.url.includes('/tv/title?'));
+    assert.ok(request);
+    assert.match(request.x.url, /id=abcdefghi01$/);
+    tv.respond({id:items[0].id, title:'Skutečný název'}, request);
+    const slots = tv.nodes.get('rows').children;
+    assert.equal(slots[0].children[1].textContent, 'Skutečný název');
+    assert.equal(slots[1].children[1].textContent, 'Vlastní název');
+    assert.equal(slots[1].children[2].textContent, 'Vlastní interpret');
+    assert.equal(slots[2].children[1].textContent, 'Skutečný název');
+    assert.equal(tv.nodes.get('browseTitle').textContent, 'Skutečný název');
+    assert.equal(tv.requests.some(r => r.x.url.includes('/api/v1/videos/')), false);
+});
+
+test('TubeHaus cancels title lookup on navigation or playback and ignores late replies', () => {
+    const tv = screen();
+    const file = 'tizen://tube/music/playlist/mix/play/';
+    tv.respond({result:{files:items.slice(0, 2).map(row =>
+        ({label:row.id, artist:[], filetype:'file', file:file + row.id}))}});
+    tv.flush(650);
+    const first = tv.requests.findLast(r => r.x.url.includes('/tv/title?'));
+    const late = first.x.onload;
+    tv.press(40);
+    assert.equal(first.x.aborted, true);
+    first.x.status = 200;
+    first.x.responseText = JSON.stringify({id:items[0].id, title:'Opožděná odpověď'});
+    late();
+    assert.equal(tv.nodes.get('browseTitle').textContent, items[1].id);
+    tv.flush(650);
+    const second = tv.requests.findLast(r => r.x.url.includes('/tv/title?'));
+    assert.match(second.x.url, /id=abcdefghi02$/);
+    tv.remote.onCmd({action:'tube_play', kind:'music', items:[items[1]], position:0});
+    assert.equal(second.x.aborted, true);
+    assert.ok(tv.requests.some(r => r.x.url.includes('/api/v1/videos/abcdefghi02')));
+});
+
+test('an older TubeHaus bridge that lacks title lookup remains usable without repeated requests', () => {
+    const tv = screen();
+    const file = 'tizen://tube/music/playlist/mix/play/';
+    tv.respond({result:{files:items.slice(0, 2).map(row =>
+        ({label:row.id, artist:[], filetype:'file', file:file + row.id}))}});
+    tv.flush(650);
+    const first = tv.requests.findLast(r => r.x.url.includes('/tv/title?'));
+    first.x.status = 404;
+    first.x.responseText = '';
+    first.x.onload();
+    tv.press(40);
+    tv.flush(650);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/tv/title?')).length, 1);
+    tv.remote.onCmd({action:'tube_play', kind:'music', items:[items[1]], position:0});
+    assert.ok(tv.requests.some(r => r.x.url.includes('/api/v1/videos/abcdefghi02')));
+});
+
 test('local TubeHaus metadata preserves a named playlist title and artist', () => {
     for (const artist of ['Vlastní interpret', '']) {
         const tv = screen();
