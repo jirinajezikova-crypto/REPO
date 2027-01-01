@@ -428,6 +428,9 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual([row["id"] for row in cmd["items"]], ["abcdefghi01", "abcdefghi02"])
         self.assertEqual(self.rpc("Player.Open", item={"path": mix["file"]})["result"], "OK")
         self.assertEqual(bridge.tv_cmds[-1]["position"], 0)
+        self.assertEqual(self.rpc("Player.Open", item={"file": mix["file"]}, tizenOpenTicket="1700000000000-1")
+                         ["result"], "OK")
+        self.assertEqual((bridge.tv_cmds[-1]["position"], bridge.tv_cmds[-1]["openTicket"]), (0, "1700000000000-1"))
         self.assertIsNone(tubehaus.play_queue([rows[1]["file"]], 0, kind="video"))
         self.assertEqual(tubehaus.play_queue([rows[1]["file"]], 0)["kind"], "music")
 

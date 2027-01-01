@@ -1094,6 +1094,43 @@ test('Stop cancels a pending TubeHaus item even when its detail is open', () => 
     }
 });
 
+test('PLAY starts a highlighted playlist while OK opens the folder and Stop cancels an outstanding request', () => {
+    const directory = 'tizen://dir/tube/music/mix/RDexample';
+    const folder = {label: 'Mix', filetype: 'directory', file: directory};
+    const browse = screen();
+    browse.respond({result: {files: [folder]}});
+    browse.press(13);
+    assert.equal(browse.requests.at(-1).body.method, 'Files.GetDirectory');
+    assert.equal(browse.requests.at(-1).body.params.directory, directory);
+
+    const tv = screen();
+    tv.respond({result: {files: [folder]}});
+    tv.press(457);
+    assert.equal(tv.nodes.get('detailPlayHint').style.display, 'inline');
+    tv.press(415);
+    const request = tv.requests.at(-1);
+    assert.equal(request.body.method, 'Player.Open');
+    assert.equal(request.body.params.item.file, directory);
+    tv.press(415);
+    assert.equal(tv.requests.at(-1), request);
+    tv.press(413);
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 0, openTicket: request.body.params.tizenOpenTicket});
+    assert.equal(tv.played.length, 0);
+    assert.equal(tv.requests.at(-1), request, 'a late command cannot resolve a stopped folder');
+    tv.press(10252);
+    const retry = tv.requests.at(-1);
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 0, openTicket: retry.body.params.tizenOpenTicket});
+    tv.respond({adaptiveFormats: [audio]});
+    assert.match(tv.played[0], /audio\.ts/);
+
+    const discovery = screen();
+    discovery.respond({result: {files: [{...folder, file: 'tizen://dir/tube/music/discover'}]}});
+    discovery.press(457);
+    assert.equal(discovery.nodes.get('detailPlayHint').style.display, 'none');
+    discovery.press(415);
+    assert.equal(discovery.requests.at(-1).body.method, 'Files.GetDirectory');
+});
+
 test('repeated OK sends one request per pending TubeHaus item and permits retry after failure', () => {
     const tv = screen();
     tv.respond({result: {files: [

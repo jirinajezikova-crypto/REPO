@@ -322,13 +322,18 @@
         browse(saved ? saved.path : root + kind, saved ? saved.pointer : 0, saved);
     }
 
-    function select() {
+    function playableFolder(row) {
+        return row && row.filetype === 'directory' && typeof row.file === 'string' &&
+            /^tizen:\/\/dir\/tube\/(?:music\/(?:playlist\/[\w-]{1,128}|mix\/[\w-]{1,128}|likes|recent|recommended)|video\/(?:playlist\/[\w-]{1,128}|feed|trending))\/?$/.test(row.file);
+    }
+
+    function select(playFolder) {
         var row = rowAt(pointer);
         if (!row) {
             if (!listRequest) browse(directory, requestedPointer, {at: null, file: requestedFile});
             return;
         }
-        if (row.filetype === 'directory') {
+        if (row.filetype === 'directory' && !(playFolder && playableFolder(row))) {
             rememberFolder(row.label);
             browse(row.file, 0);
         } else {
@@ -373,6 +378,7 @@
         put('detailTitle', row.label || row.title || '');
         put('detailMeta', meta.join(' · '));
         put('detailPosition', String(pointer + 1) + ' / ' + String(rowTotal));
+        el('detailPlayHint').style.display = playableFolder(row) ? 'inline' : 'none';
     }
 
     function cancelLocalOpen() {
@@ -1239,6 +1245,7 @@
 
     function key(code) {
         var back = code === 27 || code === 10009 || code === 461;
+        var playKey = code === 415 || code === 10252;
         if (!settings && !searching && code === 48) return leave(returnTo);
         if (!settings && !searching && playing && code === 403) {
             var nextKind = playbackKind === 'music' ? 'video' : 'music';
@@ -1248,7 +1255,7 @@
         if (detailOpen) {
             if (code === 413) { closeDetail(); return key(code); }
             if (back || code === 457) return closeDetail();
-            if (code === 13 || code === 415) { closeDetail(); return select(); }
+            if (code === 13 || playKey) { closeDetail(); return select(playKey); }
             if (code === 38 || code === 40) return movePointer(code === 38 ? -1 : 1, true);
             return;
         }
@@ -1288,7 +1295,7 @@
         if (code === 404) return openSetup();
         if (code === 406) return openSearch();
         if (code === 457 && rowAt(pointer)) { detailOpen = true; paintDetail(); return show('itemDetail', true); }
-        if (code === 13 || code === 415) return select();
+        if (code === 13 || playKey) return select(playKey);
         if (code === 38 || code === 40 || code === 427 || code === 428) {
             return movePointer(code === 38 ? -1 : code === 40 ? 1 : code === 427 ? PAGE_ROWS : -PAGE_ROWS, false);
         }
