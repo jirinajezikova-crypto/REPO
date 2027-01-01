@@ -1636,7 +1636,7 @@
 
     function schedulePlaybackPrefetch(token) {
         // Prepare at most one next item or bridge queue block without opening a second stream.
-        if (!ready || paused || wantPause || castPlaying || shuffleOrder ||
+        if (!ready || paused || wantPause || shuffleOrder ||
             queueRepeat === 'one' || bufferRecovery || activeSeek !== null || seekTarget !== null || !duration ||
             confirmedPosition === null || duration - confirmedPosition > 12 || confirmedPosition > duration ||
             queuePrefetch || streamPrefetch || playbackPrefetchTimer) return;

@@ -1324,6 +1324,43 @@ test('TV reuses one speculative format lookup without opening the next stream ea
     }
 });
 
+test('Android music preloads the next format without opening audio early', () => {
+    for (const outcome of ['finished lookup', 'in flight', 'stop']) {
+        const tv = screen();
+        const lookups = () => tv.requests.filter(r => r.x.url.includes('/api/v1/videos/'));
+        tv.flush(80);
+        tv.respond({seq: 1, cmds: [{cmd: {type: 'music', queue: items.map(r => r.id), index: 0}}]},
+            tv.requests.findLast(r => r.x.url.includes('/cast/wait?')));
+        tv.respond({adaptiveFormats: [audio], lengthSeconds: 100, title: 'One'}, lookups()[0]);
+        tv.progress(85000);
+        tv.flush(0);
+        assert.equal(lookups().length, 1, 'no lookup well before the end');
+        tv.progress(92000);
+        tv.flush(0);
+        tv.progress(95000);
+        tv.flush(0);
+        assert.equal(lookups().length, 2, 'preload at most one next format');
+        const pending = lookups()[1];
+        assert.match(pending.x.url, /abcdefghi02\?/);
+        assert.equal(tv.played.length, 1);
+        assert.equal(tv.remote.getState().item.title, 'One');
+
+        if (outcome === 'stop') {
+            tv.press(413);
+            assert.equal(pending.x.aborted, true);
+            assert.equal(tv.played.length, 1);
+            continue;
+        }
+        const next = {adaptiveFormats: [alternateAudio], lengthSeconds: 100, title: 'Two'};
+        if (outcome === 'finished lookup') tv.respond(next, pending);
+        tv.complete();
+        assert.equal(lookups().length, 2, 'reuse the next format lookup');
+        if (outcome === 'in flight') tv.respond(next, pending);
+        assert.equal(tv.played.length, 2);
+        assert.equal(tv.remote.getState().item.title, 'Two');
+    }
+});
+
 test('an older paired bridge still plays a direct track from the loaded page', () => {
     const tv = screen({lan: ''});
     tv.respond({files: [{label: 'Song', file: 'tizen://tube/music/likes/play/abcdefghi01'}]});
