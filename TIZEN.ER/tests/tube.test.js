@@ -2479,6 +2479,38 @@ test('an interruption preserves an unfinished video seek', () => {
     assert.deepEqual(tv.seeks, [60000, 60000]);
 });
 
+test('recovery starts from the position AVPlay acknowledged even before the next clock event', () => {
+    for (const [from, target] of [[15, 60], [80, 20]]) {
+        const tv = readyAndroidVideo({deferSeek: true});
+        tv.setPlayerTime(from * 1000);
+        tv.progress(from * 1000);
+        tv.remote.onCmd({action: 'seek_sec', sec: target});
+        tv.flush(250);
+        assert.deepEqual(tv.seeks, [target * 1000]);
+        tv.setPlayerTime(target * 1000);
+        tv.seekCallbacks.shift()();
+        tv.failPlayback();
+        assert.equal(tv.remote.getState().time, target);
+        tv.flush(1000);
+        const metadata = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+        assert.match(metadata.x.url, /videos\/abcdefghi01\?/);
+        tv.respond({formatStreams: [progressive], lengthSeconds: 100}, metadata);
+        assert.deepEqual(tv.seeks, [target * 1000, target * 1000]);
+    }
+});
+
+test('invalid native time preserves the last confirmed position in Android and Yatse', () => {
+    const tv = readyAndroidVideo();
+    tv.setPlayerTime(25000);
+    tv.progress(25000);
+    tv.setPlayerTime(NaN);
+    assert.equal(tv.remote.getState().time, 25);
+    tv.press(19);
+    const report = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    assert.equal(report.body.pos, 25000);
+    assert.equal(report.body.playing, false);
+});
+
 test('an interruption preserves the newest queued seek while an earlier video seek is pending', () => {
     const tv = screen({deferSeek: true});
     tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});

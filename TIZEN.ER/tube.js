@@ -38,7 +38,7 @@
     var serial = 0, request = null, timeout = 0, prepareLimit = 0, source = null, offset = 0, duration = 0, streamCache = [];
     var streamLookupTimer = 0;
     var STREAM_CACHE_LIMIT = 8, STREAM_CACHE_MS = 90000;
-    var seekTimer = 0, seekTarget = null, activeSeek = null, seekLimit = 0;
+    var seekTimer = 0, seekTarget = null, activeSeek = null, seekLimit = 0, confirmedPosition = null;
     var settings = false, searching = false, pending = null, leaving = false, hudTimer = 0, browserStatus = '';
     var detailOpen = false, loadingStatus = '';
     var bridgeProbe = null, probeDeadline = 0;
@@ -572,6 +572,7 @@
             try { av.close(); } catch (e) {}
         }
         ready = false;
+        confirmedPosition = null;
         source = null;
         if (avObject) avObject.style.display = 'none';
         show('stage', false);
@@ -592,10 +593,18 @@
         if (!message && !skipCatalog) resumeCatalog();
     }
 
+    function nativePosition() {
+        if (!ready || !av) return null;
+        try {
+            var ms = av.getCurrentTime();
+            return typeof ms === 'number' && isFinite(ms) && ms >= 0 ? offset + ms / 1000 : null;
+        } catch (e) { return null; }
+    }
+
     function currentTime() {
-        if (!ready || !av) return offset;
-        try { return Math.max(0, offset + av.getCurrentTime() / 1000); }
-        catch (e) { return offset; }
+        if (!ready) return offset;
+        var position = nativePosition();
+        return position === null ? (confirmedPosition === null ? offset : confirmedPosition) : position;
     }
 
     function clock(sec) {
@@ -713,7 +722,7 @@
         clearPlayer();
         var row = queue[index], base = tubeMedia.bridgeBase(cfg.address, cfg.code);
         if (!row || !idPattern.test(row.id) || !base) return stop('Přehrávání vyžaduje spárovaný most a platnou položku.');
-        var token = serial, retry = retryCount || 0, lastPosition = null, healthySince = 0;
+        var token = serial, retry = retryCount || 0, healthySince = null;
         var avChecks = 0;
         var streamKind = playbackKind, entry = refreshStream ? null : findStream(row.id, streamKind), cached = !!entry;
         position = index;
@@ -748,9 +757,9 @@
             forgetStream(row.id, streamKind);
             var denied = status === 401 || status === 403;
             if (cached && !ready && !denied) return begin(index, offset, wantPause, true, retry);
-            if (!denied && ready && lastPosition !== null && !retry) {
+            if (!denied && ready && confirmedPosition !== null && !retry) {
                 var resume = Math.max(0, Math.floor(seekTarget !== null || activeSeek !== null ?
-                    requestedTime() : lastPosition));
+                    requestedTime() : confirmedPosition));
                 if (duration) resume = Math.min(resume, Math.max(0, duration - 1));
                 clearPlayer();
                 offset = resume;
@@ -837,12 +846,12 @@
                             if (!currentFormat()) return;
                             // A closed socket can look like EOF to AVPlay. Require progress and
                             // a large gap to the expected end before treating it as a dropout.
-                            if (duration && lastPosition !== null) {
+                            if (duration && confirmedPosition !== null) {
                                 var clockPosition = currentTime();
-                                var confirmed = isFinite(clockPosition) ? Math.max(lastPosition, clockPosition) : lastPosition;
+                                var confirmed = isFinite(clockPosition) ? Math.max(confirmedPosition, clockPosition) : confirmedPosition;
                                 var endTolerance = Math.max(8, Math.min(20, duration / 10));
                                 if (duration - confirmed > endTolerance) {
-                                    lastPosition = confirmed;
+                                    confirmedPosition = confirmed;
                                     return fail(0, 'Přehrávání se přerušilo před koncem.');
                                 }
                             }
@@ -853,9 +862,9 @@
                     oncurrentplaytime: function (ms) {
                         if (!currentFormat() || !ready || !(ms > 0) || !isFinite(ms)) return;
                         var current = offset + ms / 1000, now = Date.now();
-                        if (lastPosition === null || current < lastPosition) healthySince = now;
-                        else if (current > lastPosition && retry && now - healthySince >= 60000) retry = 0;
-                        lastPosition = current;
+                        if (healthySince === null || confirmedPosition === null || current < confirmedPosition) healthySince = now;
+                        else if (current > confirmedPosition && retry && now - healthySince >= 60000) retry = 0;
+                        confirmedPosition = current;
                     }
                 });
                 if (format.fallback) prepareLimit = setTimeout(function () {
@@ -1025,11 +1034,16 @@
         if (ready && source && !source.joined) {
             var token = serial, finished = false;
             activeSeek = target;
-            function done() {
+            function done(applied) {
                 if (finished || token !== serial) return;
                 finished = true;
                 clearTimeout(seekLimit);
                 activeSeek = null;
+                if (applied) {
+                    // An error can arrive before the first clock tick after a successful seek.
+                    var position = nativePosition();
+                    if (position !== null) confirmedPosition = position;
+                }
                 if (seekTarget !== null && !seekTimer) {
                     // A second seek must not call into AVPlay from its native callback.
                     seekTimer = setTimeout(function () {
@@ -1043,9 +1057,10 @@
                 remote.pushState();
                 reportCast(false);
             }
-            seekLimit = setTimeout(done, 7500);
-            try { av.seekTo(target * 1000, done, done); }
-            catch (e) { done(); }
+            function timedOut() { done(false); }
+            seekLimit = setTimeout(timedOut, 7500);
+            try { av.seekTo(target * 1000, function () { done(true); }, timedOut); }
+            catch (e) { timedOut(); }
         } else begin(position, target, wantPause);
     }
 
