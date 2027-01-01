@@ -566,7 +566,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:9e67807eded9ae78c91e268d49c53fa3753cff24ced1ff951053d74b68e653a8 -->
 
-Stáhněte [TIZEN.ER 1.0.346 pro TV a server](packages/TIZEN.ER-1.0.346-server-914368d6cbd0.zip). V ZIPu najdete WGT ve složce `app`, soubory serveru v `TIZEN-EPG` a zdroje mostu v `ZMRD-TV`. Pro přímé odesílání z Chrome na Samsung potřebujete nejméně TIZEN.ER 1.0.342 a odpovídající EPG server. Jestli už máte server z verze 1.0.342 až 1.0.345, pro přechod na 1.0.346 stačí WGT. Zachovejte vlastní Compose, `.env` a data.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c5645089e43f25b9285af470cfa048829fd6319ff9be3d148e22a5af890f0f7d -->
+
+Stáhněte [TIZEN.ER 1.0.347 pro TV a server](packages/TIZEN.ER-1.0.347-server-1a3895c2bbc1.zip). V ZIPu najdete WGT ve složce `app`, soubory serveru v `TIZEN-EPG` a zdroje mostu v `ZMRD-TV`. Pro přímé odesílání z Chrome na Samsung potřebujete nejméně TIZEN.ER 1.0.342 a odpovídající EPG server. Jestli už máte server z verze 1.0.342 až 1.0.346, pro přechod na 1.0.347 stačí WGT. Zachovejte vlastní Compose, `.env` a data.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -1281,7 +1287,13 @@ Při aktualizaci zazálohujte stávající `docker-compose.yml`, `.env` a adres�
 
 <!-- coderabbit-ai-generated-section:v1:a500fbe96554a6a81c94685e7ba53a9d87fe7a2bb23c4d0b3ba5120726ea4bf2 -->
 
-2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.346-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:f89de19d3ab30cfafe6f42b84b766ebe42efbb446c7c4c15f53be86e792613ac -->
+
+2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.347-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

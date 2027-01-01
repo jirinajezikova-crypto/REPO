@@ -698,6 +698,23 @@ test('PLAY.ER cancels the unauthenticated retry of a manual playback request whe
     assert.deepEqual(tv.opened, []);
 });
 
+test('PLAY.ER aborts a timed-out authenticated request before trying anonymously', () => {
+    const tv = openCatalog({remoteEnabled:true, signedIn:true});
+    tv.remote.onCmd({action:'search', title:'Series', isSeries:true, season:2, episode:1, allowAutoplay:true});
+    const first=tv.requests[0];
+    assert.equal(first.withCredentials,true);
+    first.ontimeout();
+    const anonymous=tv.requests[1];
+    assert.equal(first.aborted,true,'release the connection before attempting anonymous access');
+    assert.equal(anonymous.withCredentials,undefined);
+    searchResult(first,[{...resultRow('01'),href:'/late-authenticated'}]);
+    assert.equal(tv.requests.length,2,'the late authenticated response cannot open a stream');
+    searchResult(anonymous,[{...resultRow('01'),href:'/current-anonymous'}]);
+    assert.match(tv.requests[2].url,/current-anonymous$/);
+    videoDetail(tv.requests[2], 'videos.push({src:"https://video.prehrajto.cz/actual.mp4",label:"720p"});');
+    assert.deepEqual(tv.opened,['https://video.prehrajto.cz/actual.mp4']);
+});
+
 test('PLAY.ER starts, ends and falls back after leaving the native Samsung callback', () => {
     const tv = openCatalog({remoteEnabled:true});
     const start = () => tv.remote.onCmd({action:'play_url', title:'Film', url:'https://example.test/film.mp4'});

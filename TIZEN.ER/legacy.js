@@ -68,7 +68,13 @@
             var x;
             function fail(){
                 if(id!==netId||pending!==x)return;
-                if(auth){pending=null;send(false);return;}
+                if(auth){
+                    // Some Tizen engines signal timeout without closing the request.
+                    pending=null;
+                    try{x.abort();}catch(e){}
+                    send(false);
+                    return;
+                }
                 error('Spojení HTTPS selhalo. Zkontroluj síť a datum TV.');
             }
             try{
