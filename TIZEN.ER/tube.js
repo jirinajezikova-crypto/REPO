@@ -1037,8 +1037,20 @@
             }
             clearTimeout(report.retryTimer);
         }
+        var timeoutMs = 8000, completed = false;
         report = castReports[base] = {pending: null, retryTimer: 0};
-        xhr('POST', base + '/cast/state', state, 8000, function (reply, status) {
+        var active = xhr('POST', base + '/cast/state', state, timeoutMs, completeReport);
+        // Older WebKit can keep an XHR open without invoking its timeout handler.
+        var deadline = setTimeout(function () {
+            if (castReports[base] !== report) return;
+            cancelCastRequest(active);
+            completeReport(null, 0);
+        }, timeoutMs + 1000);
+
+        function completeReport(reply, status) {
+            if (completed || castReports[base] !== report) return;
+            completed = true;
+            clearTimeout(deadline);
             var next = report.pending;
             delete castReports[base];
             if (next !== null) return sendCastState(base, next);
@@ -1046,12 +1058,13 @@
             if (!retried && !leaving && (!status || status >= 500) && (!state.v || state.ended)) {
                 castReports[base] = report;
                 report.retryTimer = setTimeout(function () {
+                    if (castReports[base] !== report) return;
                     delete castReports[base];
                     if (!leaving && base === tubeMedia.bridgeBase(cfg.address, cfg.code))
                         sendCastState(base, state, true);
                 }, 500);
             }
-        });
+        }
     }
 
     function reportCast(ended, allowLoading) {

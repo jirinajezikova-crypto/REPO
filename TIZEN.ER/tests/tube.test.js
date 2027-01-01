@@ -2751,6 +2751,32 @@ test('a new Android selection supersedes an outstanding seek report and timer', 
     assert.deepEqual(tv.seeks, [12000]);
 });
 
+test('a silent Android state report yields to the latest clip and a late reply is ignored', () => {
+    const tv = readyAndroidVideo();
+    const reports = () => tv.requests.filter(r => r.x.url.endsWith('/cast/state'));
+    tv.press(39);
+    const stalled = reports().at(-1), late = stalled.x.onload;
+    tv.flush(80);
+    const poll = tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+    tv.respond({seq: 2, cmds: [{cmd: {type: 'play', id: items[1].id, t: 12}}]}, poll);
+    const media = tv.requests.findLast(r => r.x.url.includes('/videos/abcdefghi02?'));
+    tv.respond({title: 'New clip', formatStreams: [progressive], lengthSeconds: 100}, media);
+    assert.equal(reports().at(-1), stalled);
+
+    tv.flush(9000);
+    assert.equal(stalled.x.aborted, true);
+    const newest = reports().at(-1);
+    assert.equal(newest.body.v, items[1].id);
+    assert.equal(newest.body.title, 'New clip');
+    stalled.x.status = 200;
+    stalled.x.responseText = '{}';
+    late();
+    tv.press(19);
+    assert.equal(reports().at(-1), newest, 'the newer report remains in flight');
+    tv.respond({}, newest);
+    assert.equal(reports().at(-1).body.playing, false);
+});
+
 test('TubeHaus retries the last Android state once after a transient bridge failure', () => {
     for (const ended of [false, true]) {
         const tv = readyAndroidVideo();
@@ -2775,6 +2801,24 @@ test('TubeHaus retries the last Android state once after a transient bridge fail
         tv.flush(500);
         assert.equal(reports().length, count + 1);
     }
+});
+
+test('a silent Stop report retries once even if the original callback runs late', () => {
+    const tv = readyAndroidVideo();
+    const reports = () => tv.requests.filter(r => r.x.url.endsWith('/cast/state'));
+    tv.press(413);
+    const final = reports().at(-1), late = final.x.onload, count = reports().length;
+    tv.flush(9000);
+    assert.equal(final.x.aborted, true);
+    final.x.status = 200;
+    final.x.responseText = '{}';
+    late();
+    tv.flush(500);
+    assert.equal(reports().length, count + 1);
+    assert.deepEqual(reports().at(-1).body, {});
+    tv.flush(9000);
+    tv.flush(500);
+    assert.equal(reports().length, count + 1);
 });
 
 test('a replacement Android clip cancels the scheduled retry of the old Stop report', () => {
