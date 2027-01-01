@@ -246,6 +246,51 @@ test('Yatse Stop cancels loading a PLAY.ER episode rather than letting it autopl
     assert.doesNotMatch(tv.nodes.get('#status').textContent, /nevrátil/);
 });
 
+test('Back from a Yatse episode restores the manual search, page and highlighted item', () => {
+    const tv = openCatalog({remoteEnabled: true, remoteMode: 'search'});
+    const input = tv.nodes.get('input');
+    input.value = 'Vlastní hledání';
+    tv.nodes.get('section').children[1].click();
+    searchResult(tv.requests[0], [{title: 'První strana', href: '/one'}], true);
+    tv.key(427);
+    searchResult(tv.requests[1], [{title: 'První volba', href: '/first'}, {title: 'Druhá volba', href: '/second'}]);
+    tv.key(40);
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+    searchResult(tv.requests[2], [resultRow('01')]);
+    tv.key(10009);
+    assert.equal(tv.requests.length, 3);
+    assert.equal(input.value, 'Vlastní hledání');
+    assert.match(tv.nodes.get('#status').textContent, /strana 2.*2 \/ 2/);
+    assert.equal(tv.document.activeElement, tv.nodes.get('#list').children[1]);
+    tv.key(13);
+    assert.match(tv.requests[3].url, /\/second$/);
+});
+
+test('closing a Moviebase episode picker restores the original catalogue selection', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.key(40);
+    tv.remote.onCmd({action: 'search', title: 'Shared show', isSeries: true, season: 2, chooseEpisode: true});
+    assert.equal(tv.nodes.get('#pop').style.display, 'block');
+    tv.key(10009);
+    assert.equal(tv.nodes.get('#catalog').style.display, 'block');
+    assert.equal(tv.document.activeElement, tv.nodes.get('#titles').children[1]);
+    assert.equal(tv.requests.length, 0);
+});
+
+test('Stop during an alternate Yatse search restores manual episode results instead of resuming autoplay', () => {
+    const tv = openCatalog({remoteEnabled: true, remoteMode: 'auto'});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+    searchResult(tv.requests[0], [{title: 'Alternate wording S02E01', href: '/manual'}]);
+    const pending = tv.requests[1];
+    assert.match(pending.url, /Series%202x01$/);
+    tv.remote.onCmd({action: 'key', code: 413});
+    assert.equal(pending.aborted, true);
+    assert.equal(tv.remote.getState().playLoadingSession, '');
+    assert.match(tv.nodes.get('#status').textContent, /S02E01/);
+    tv.nodes.get('#list').children[0].onclick();
+    assert.match(tv.requests[2].url, /\/manual$/);
+});
+
 function searchResult(request, rows, next = false) {
     request.status = 200;
     request.responseText = 'snippet-videoListing-videoListingWrapper' + (next ? ' rel="next"' : '') +

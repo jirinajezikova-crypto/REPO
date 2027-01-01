@@ -39,7 +39,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:70936d68d8cae543e592b6706742f941e896c2693bc4d8f1c814988e663201bb -->
 
-- V aplikaci **PLAY.ER → Nastavení** najdete volbu **Yatse: Zobrazit výsledky hledání / Spustit první shodu**. Výchozí režim otevře výsledky. Automatické spuštění vyžaduje odpovídající název a u epizody také řadu a číslo dílu; bez bezpečné shody zůstane hledání otevřené. V režimu automatického spuštění lze během hledání použít Pauza, Přehrát a Stop; příkazy platí pro vybraný titul.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ba4e416c4193a798284ba293d8d40cd79d5512959f016ad4ca2e0fe8df6f01b4 -->
+
+- V aplikaci **PLAY.ER → Nastavení** najdete volbu **Yatse: Zobrazit výsledky hledání / Spustit první shodu**. Výchozí režim otevře výsledky. Automatické spuštění vyžaduje odpovídající název a u epizody také řadu a číslo dílu; bez bezpečné shody zůstane hledání otevřené. V režimu automatického spuštění lze během hledání použít Pauza, Přehrát a Stop; příkazy platí pro vybraný titul. Tlačítko Zpět po procházení výsledků z Yatse nebo po zavření výběru epizody z Moviebase vrátí původní seznam a výběr v PLAY.ER.
+
+<!-- /coderabbit-ai-generated:v1 -->
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:603c1076f76c42557e18d9d0d5884436332c7a1784b331b0c3937dce036f6962 -->

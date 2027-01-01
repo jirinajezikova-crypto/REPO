@@ -19,6 +19,7 @@
     function without(key, v) { return read(key).filter(function (a) { return a.href !== v.href; }); }
     function favorite(v) { return read('fav').some(function (a) { return a.href === v.href; }); }
     var netTimer=0,netId=0,launchTimer=0,remoteSearch=null,nowPlaying=null,nowPlayingSource=null,activePlaySession='',startupPaused=false,loadCounter=0;
+    var searchReturn = null;
     function endAutoLoading(remote,keepToken){
         if(!remote)return;
         var wasPending=remote.autoPending;
@@ -128,6 +129,29 @@
         return true;
     }
 
+    function rememberSearchReturn() {
+        if (searchReturn) return;
+        searchReturn = {catalog: inCat, rows: rows, pos: pos, mode: mode, query: query, page: page, next: next,
+            input: input.value, fromCat: fromCat, selected: selected, year: year, fallbacks: fallbacks,
+            season: season, episode: episode, tvTitle: tvTitle, resume: pendingResumePct};
+    }
+
+    function restoreSearchReturn() {
+        var saved = searchReturn;
+        if (!saved) return false;
+        searchReturn = null;
+        cancel();
+        endAutoLoading(remoteSearch,false);
+        remoteSearch = null;
+        rows = saved.rows; pos = saved.pos; mode = saved.mode; query = saved.query; page = saved.page; next = saved.next;
+        input.value = saved.input; fromCat = saved.fromCat; selected = saved.selected; year = saved.year;
+        fallbacks = saved.fallbacks; season = saved.season; episode = saved.episode;
+        tvTitle = saved.tvTitle; pendingResumePct = saved.resume;
+        if (saved.catalog) showCat();
+        else draw();
+        return true;
+    }
+
     function search(n, auto, scanEpisode) {
         var q = input.value.trim();
         if (!q) {
@@ -137,6 +161,7 @@
             return;
         }
         if (!auto) {
+            searchReturn=null;
             endAutoLoading(remoteSearch,false);
             remoteSearch=null;tvTitle='';leaveCat();
             fromCat = false;
@@ -205,7 +230,7 @@
                 msg.textContent = 'Na této straně není přesný díl. [ CH + ] DALŠÍ STRANA';
         }, null, function () { return restoreEpisodeResults(remote); });
     }
-    function local(key) { endAutoLoading(remoteSearch,false); remoteSearch = null; leaveCat(); fromCat = false; pendingResumePct = 0; cancel(); rows = read(key); mode = key === 'fav' ? 'Oblíbené' : 'Historie'; pos = 0; draw(); }
+    function local(key) { searchReturn = null; endAutoLoading(remoteSearch,false); remoteSearch = null; leaveCat(); fromCat = false; pendingResumePct = 0; cancel(); rows = read(key); mode = key === 'fav' ? 'Oblíbené' : 'Historie'; pos = 0; draw(); }
     function openAccount(){
         if(playing||modal||traktUI.visible())return;
         if(pending){cancel();endAutoLoading(remoteSearch,false);msg.textContent='Načítání zrušeno. Stiskni Hledat pro nový pokus.';}
@@ -1251,6 +1276,7 @@
             return stop();
         if (pending) {
             cancel();
+            if (restoreEpisodeResults(remoteSearch) || (!rows.length && restoreSearchReturn())) return;
             endAutoLoading(remoteSearch,false);
             if(tvTitle&&fromCat&&!rows.length)return returnTV();
             if (fromCat && !rows.length)
@@ -1259,6 +1285,7 @@
                 draw();
             return;
         }
+        if (searchReturn && !choices.children.length) return restoreSearchReturn();
         if(tvTitle&&fromCat&&!choices.children.length)return returnTV();
         if (fromCat && !choices.children.length) {
             showCat();
@@ -1295,6 +1322,7 @@
         }
         if(!playing&&pending&&k===413){
             ev.preventDefault();cancel();
+            if(restoreEpisodeResults(remoteSearch)||(!rows.length&&restoreSearchReturn()))return;
             if(remoteSearch)remoteSearch.autoplay=false;
             endAutoLoading(remoteSearch,false);
             draw();msg.textContent='Načítání zrušeno.';
@@ -1557,6 +1585,7 @@
         }
 
         function showCat() {
+            searchReturn = null;
             cancel();
             endAutoLoading(remoteSearch,false);
             if (ci >= 5 && !db[ci].length && !traktLoading[ci] && !traktErr[ci] && !traktLoaded[ci]) {
@@ -1771,7 +1800,9 @@
             function catKey(k, f, i) {
                 if (modal) {
                     if (k === 27 || k === 10009 || k === 461) {
+                        var returning = modal === 'episode' && selected && selected.fromShare;
                         closePop();
+                        if (returning) restoreSearchReturn();
                         return true;
                     }
                     if (k === 13) {
@@ -1990,6 +2021,7 @@
                     if (modal) closePop();
                     leaveCat();
                     fromCat = false;
+                    searchReturn = null;
                     remoteSearch = null;
                     rows = [{ title: cmd.title || 'Stream', href: cmd.url, thumb: '' }];
                     pos = 0;
@@ -2000,7 +2032,9 @@
                     if (playing) stop();
                     if (traktUI.visible()) traktUI.close();
                     if (modal) closePop();
+                    rememberSearchReturn();
                     leaveCat();
+                    tvTitle = '';
                     el('#empty').style.display = 'none';
                     fromCat = true;
                     pendingResumePct = 0;
