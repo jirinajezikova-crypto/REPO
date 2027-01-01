@@ -146,16 +146,17 @@
                     return yatse.episodeMatch(row.title, remote.season, remote.episode);
                 });
             }
-            if (remote && remote.episode && scanEpisode && next && n < episodeSearchPageLimit) {
-                var hasCandidate = remote.autoplay ? rows.some(function (row) {
-                    return yatse.canAutoplay(remote, row);
-                }) : rows.length > 0;
-                if (!hasCandidate) {
-                    search(n + 1, true, scanEpisode);
-                    return;
-                }
+            var hasCandidate = rows.length > 0;
+            if (remote && remote.episode && remote.autoplay && scanEpisode) {
+                hasCandidate = rows.some(function (row) {
+                    return isLocalPath(row.href) && yatse.canAutoplay(remote, row);
+                });
             }
-            if (!rows.length && tryOtherTitle && fallbacks.length) {
+            if (!hasCandidate && remote && remote.episode && scanEpisode && next && n < episodeSearchPageLimit) {
+                search(n + 1, true, scanEpisode);
+                return;
+            }
+            if (!hasCandidate && tryOtherTitle && fallbacks.length) {
                 input.value = fallbacks.shift();
                 search(1, true, scanEpisode);
                 return;

@@ -313,7 +313,12 @@ test('a shared-show picker respects search or autoplay mode and requires an exac
             season: 2, chooseEpisode: true, allowAutoplay: true});
         tv.nodes.get('#pop').children[3].onclick();
         searchResult(tv.requests[0], [{title, href: '/candidate'}]);
-        assert.equal(tv.requests.length, shouldPlay ? 2 : 1, `${mode} ${title}`);
+        if (mode === 'auto' && !shouldPlay) {
+            assert.match(tv.requests[1].url, /Series%202x01$/);
+            searchResult(tv.requests[1], [{title, href: '/wrong'}]);
+        }
+        assert.equal(tv.requests.length, mode === 'auto' ? 2 : 1);
+        assert.deepEqual(tv.opened, []);
         if (shouldPlay) assert.match(tv.requests[1].url, /\/candidate$/);
     }
 });
@@ -439,6 +444,19 @@ test('PLAY.ER looks on the next page for the exact episode before changing the s
         assert.match(tv.requests[2].url, /\/episode-01$/);
         assert.equal(tv.nodes.get('#list').children.length, 1);
     }
+});
+
+test('autoplay tries the original show title when the localized spelling finds another show', () => {
+    const tv = openCatalog({remoteEnabled: true, remoteMode: 'auto'});
+    tv.remote.onCmd({action: 'search', title: 'Český název', altTitle: 'Original',
+        isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+    const wrong = [{title: 'Other Show S02E01', href: '/wrong'}];
+    searchResult(tv.requests[0], wrong);
+    assert.match(tv.requests[1].url, /2x01$/);
+    searchResult(tv.requests[1], wrong);
+    assert.match(tv.requests[2].url, /Original%20S02E01$/);
+    searchResult(tv.requests[2], [{title: 'Original S02E01', href: '/correct'}]);
+    assert.match(tv.requests[3].url, /\/correct$/);
 });
 
 test('manual back paging does not automatically skip forward and search mode does not autoplay', () => {
@@ -1464,6 +1482,9 @@ test('manual search and exhausted or failed automatic search have no loading pla
     const noMatch = openCatalog({remoteEnabled: true});
     noMatch.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
     searchResult(noMatch.requests[0], [{title: 'Other S02E01', href: '/other'}]);
+    assert.ok(noMatch.remote.getState().playLoadingSession);
+    assert.match(noMatch.requests[1].url, /Series%202x01$/);
+    searchResult(noMatch.requests[1], [{title: 'Other S02E01', href: '/other'}]);
     assert.equal(noMatch.remote.getState().playLoadingSession, '');
     const failed = openCatalog({remoteEnabled: true});
     failed.remote.onCmd({action: 'search', title: 'Movie', allowAutoplay: true});
