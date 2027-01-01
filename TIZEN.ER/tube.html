@@ -22,6 +22,10 @@ nav .active{background:#ff9b43;color:#0c1622}
 #rows .active{background:#ff9b43;color:#101721}
 #rows .active .rowArtist,#rows .active .rowMark,#rows .active .rowLength{color:#29323e}
 footer{padding-top:14px;color:#b8cada;font-size:17px}
+#itemDetail{display:none;position:absolute;left:0;top:0;width:1280px;height:720px;padding:45px 60px;background:#0c1622}
+#itemDetail h1{font-size:39px;line-height:1.2;max-height:335px;overflow:hidden;word-wrap:break-word;white-space:pre-wrap}
+#detailMeta{font-size:25px;line-height:1.4;color:#c3d2e1;max-height:120px;overflow:hidden;word-wrap:break-word}
+#detailPosition{color:#50e6bf;font-size:23px}
 #setup,#searchPanel,#stage,object,#hud{display:none}object{position:absolute;left:0;top:0;width:100%;height:100%}
 #stage{position:absolute;left:0;top:0;background:#0c1622 url('icon.png') no-repeat 50px 85px;padding-top:240px}
 #stage h1{font-size:38px;line-height:1.2;margin:12px 0;max-width:1050px;max-height:92px;overflow:hidden}
@@ -46,8 +50,15 @@ input{width:690px}input:focus,button:focus{border-color:#ff9b43;outline:0}
   <nav><span id="music">Hudba</span><span id="video">Videoklipy</span></nav>
   <span id="listPosition" aria-label="Pozice v seznamu"></span>
   <div id="status" role="status"></div><div id="rows"></div>
-  <footer>[ ↑ ↓ ] VÝBĚR　 [ ← → / ČERVENÉ ] REŽIM　 [ OK ] OTEVŘÍT　 [ CH ± ] STRÁNKA　 [ MODRÉ ] HLEDAT　 [ ZELENÉ ] MOST　 [ ZPĚT ] NÁVRAT</footer>
+  <footer>[↑↓] VÝBĚR　[INFO] DETAIL　[←→ / ČERVENÉ] REŽIM　[OK] OTEVŘÍT　[CH ±] STRÁNKA　[MODRÉ] HLEDAT　[ZELENÉ] MOST　[ZPĚT] NÁVRAT</footer>
 </main>
+<section id="itemDetail">
+  <header>Detail položky</header>
+  <div id="detailPosition"></div>
+  <h1 id="detailTitle"></h1>
+  <div id="detailMeta"></div>
+  <footer>[ ↑ ↓ ] DALŠÍ / PŘEDCHOZÍ　 [ OK ] OTEVŘÍT　 [ INFO / ZPĚT ] ZAVŘÍT</footer>
+</section>
 <section id="searchPanel">
   <header id="searchTitle">Hledat v TubeHaus</header>
   <form id="find"><input id="query" type="text" maxlength="100" autocomplete="off" aria-label="Název">

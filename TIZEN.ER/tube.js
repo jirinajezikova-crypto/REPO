@@ -28,6 +28,7 @@
     var serial = 0, request = null, timeout = 0, source = null, offset = 0, duration = 0, cachedStream = null;
     var seekTimer = 0, seekTarget = null, activeSeek = null, seekLimit = 0;
     var settings = false, searching = false, pending = null, leaving = false, hudTimer = 0, browserStatus = '';
+    var detailOpen = false;
     var castRequest = null, castTimer = 0, castCursor = -1, castPlaying = false;
     var castPollFailures = 0;
     var castReports = Object.create(null), castReportedAt = 0;
@@ -125,6 +126,7 @@
 
     function browse(path, selected, saved) {
         var token = ++generation;
+        closeDetail();
         cancelLocalOpen();
         cancelBrowse();
         directory = path;
@@ -199,6 +201,22 @@
         }
     }
 
+    function closeDetail() {
+        detailOpen = false;
+        show('itemDetail', false);
+    }
+
+    function paintDetail() {
+        var row = rows[pointer], artist = row && row.artist, meta = [];
+        if (!row) return closeDetail();
+        if (Array.isArray(artist)) artist = artist.filter(Boolean).join(' / ');
+        if (typeof artist === 'string' && artist) meta.push(artist);
+        if (row.filetype !== 'directory' && row.duration > 0) meta.push(clock(row.duration));
+        put('detailTitle', row.label || row.title || '');
+        put('detailMeta', meta.join(' · '));
+        put('detailPosition', String(pointer + 1) + ' / ' + String(rows.length));
+    }
+
     function cancelLocalOpen() {
         openTicket = '';
         openingItems = Object.create(null);
@@ -233,6 +251,7 @@
     function search(query) {
         query = String(query || '').trim().slice(0, 100);
         if (!query) return;
+        closeDetail();
         if (playing) stop('');
         if (settings) closeSetup();
         if (searching) closeSearch();
@@ -664,6 +683,7 @@
             !cmd.items.every(function (row) { return row && idPattern.test(row.id); }) ||
             (cmd.kind !== 'music' && cmd.kind !== 'video')) return;
         if (cmd.continuation && (!playing || cmd.queueId !== queueId)) return;
+        closeDetail();
         if (fromCast === true) cancelLocalOpen();
         if (cmd.continuation && typeof keepPaused !== 'boolean') keepPaused = wantPause;
         if (searching) closeSearch();
@@ -693,6 +713,7 @@
     function leave(page, cmd) {
         if (leaving) return;
         leaving = true;
+        closeDetail();
         cancelLocalOpen();
         stopCastPoll();
         endCast(false);
@@ -834,6 +855,16 @@
 
     function key(code) {
         var back = code === 27 || code === 10009 || code === 461;
+        if (detailOpen) {
+            if (back || code === 457) return closeDetail();
+            if (code === 13 || code === 415) { closeDetail(); return select(); }
+            if (code === 38 || code === 40) {
+                pointer = Math.max(0, Math.min(rows.length - 1, pointer + (code === 38 ? -1 : 1)));
+                draw();
+                return paintDetail();
+            }
+            return;
+        }
         if (searching) {
             if (back) closeSearch();
             else if (code === 13 || code === 65376) search(el('query').value);
@@ -869,6 +900,7 @@
         if (code === 403 || code === 37 || code === 39) return switchKind(kind === 'music' ? 'video' : 'music');
         if (code === 404) return openSetup();
         if (code === 406) return openSearch();
+        if (code === 457 && rows[pointer]) { detailOpen = true; paintDetail(); return show('itemDetail', true); }
         if (code === 13 || code === 415) return select();
         if (code === 38 || code === 40 || code === 427 || code === 428) {
             pointer = Math.max(0, Math.min(rows.length - 1, pointer + (code === 38 ? -1 : code === 40 ? 1 :

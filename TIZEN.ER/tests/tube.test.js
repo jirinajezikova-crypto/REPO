@@ -570,6 +570,36 @@ test('TubeHaus keeps seven row elements while moving through a large list', () =
     assert.equal(tv.requests.length, 1);
 });
 
+test('Info shows the full selected title and navigates without reloading the list', () => {
+    const tv = screen();
+    const longTitle = '<Dlouhý název> ' + 'videoklip '.repeat(20);
+    tv.respond({result: {files: [
+        {label: longTitle, artist: ['První interpret', 'Druhý interpret'], duration: 125, filetype: 'file',
+         file: 'tizen://tube/music/likes/play/abcdefghi01'},
+        {label: 'Složka', filetype: 'directory', file: 'tizen://dir/tube/music/likes'},
+    ]}});
+    tv.press(457);
+    assert.equal(tv.nodes.get('itemDetail').style.display, 'block');
+    assert.equal(tv.nodes.get('detailTitle').textContent, longTitle);
+    assert.equal(tv.nodes.get('detailMeta').textContent, 'První interpret / Druhý interpret · 2:05');
+    assert.equal(tv.nodes.get('detailPosition').textContent, '1 / 2');
+    tv.press(40);
+    assert.equal(tv.nodes.get('detailTitle').textContent, 'Složka');
+    assert.equal(tv.nodes.get('detailMeta').textContent, '');
+    assert.equal(tv.nodes.get('detailPosition').textContent, '2 / 2');
+    assert.equal(tv.requests.length, 1);
+    tv.press(10009);
+    assert.equal(tv.nodes.get('itemDetail').style.display, 'none');
+    assert.equal(tv.nodes.get('listPosition').textContent, '2 / 2');
+    tv.press(457);
+    tv.remote.onCmd({action: 'tube_search', query: 'Nové'});
+    assert.equal(tv.nodes.get('itemDetail').style.display, 'none');
+    tv.respond({result: {files: [{label: 'Výsledek', filetype: 'file'}]}});
+    tv.press(457);
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', position: 0, items});
+    assert.equal(tv.nodes.get('itemDetail').style.display, 'none');
+});
+
 test('repeated OK sends one request per pending TubeHaus item and permits retry after failure', () => {
     const tv = screen();
     tv.respond({result: {files: [
