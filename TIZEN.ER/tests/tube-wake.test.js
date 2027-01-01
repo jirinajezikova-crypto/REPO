@@ -131,3 +131,25 @@ test('reconnection and visibility changes do not replay or revive an old request
     assert.match(wake.pending.at(-1).url, /since=-1/);
     wake.stop();
 });
+
+test('pagehide cancels phone polling even if document.hidden has not changed', () => {
+    const wake = wakeFixture();
+    wake.fire(80);
+    const active = wake.pending.at(-1), late = active.onload;
+    wake.listeners.pagehide();
+    assert.equal(active.aborted, true);
+    active.status = 200;
+    active.responseText = JSON.stringify({seq:1, cmds:[{cmd:{type:'play', id:'abcdefghi01'}}]});
+    late();
+    wake.listeners.online();
+    wake.fire(80);
+    assert.equal(wake.handed.length, 0);
+    assert.equal(wake.pending.length, 1);
+    wake.listeners.pageshow();
+    wake.fire(80);
+    assert.equal(wake.pending.length, 2);
+    wake.reply({seq:1, cmds:[{cmd:{type:'play', id:'abcdefghi01'}}]});
+    assert.equal(wake.handed.length, 1);
+    assert.equal(wake.listeners.pagehide, undefined);
+    assert.equal(wake.listeners.pageshow, undefined);
+});

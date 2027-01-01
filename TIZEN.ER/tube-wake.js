@@ -16,7 +16,7 @@ var tubeWake = (function () {
         if (!cfg || typeof cfg !== 'object') cfg = {};
         var base = tubeMedia.bridgeBase(cfg.address, cfg.code);
         if (!base) return function () {};
-        var cursor = -1, timer = 0, deadline = 0, request = null, stopped = false, failures = 0;
+        var cursor = -1, timer = 0, deadline = 0, request = null, stopped = false, failures = 0, pageHidden = false;
         function pause() {
             clearTimeout(timer);
             clearTimeout(deadline);
@@ -32,24 +32,36 @@ var tubeWake = (function () {
             stopped = true;
             pause();
             document.removeEventListener('visibilitychange', visibility);
-            if (window.removeEventListener) window.removeEventListener('online', online);
+            if (window.removeEventListener) {
+                window.removeEventListener('online', online);
+                window.removeEventListener('pagehide', pagehide);
+                window.removeEventListener('pageshow', pageshow);
+            }
         }
         function schedule(delay) {
-            if (!stopped && !document.hidden) timer = setTimeout(poll, delay);
+            if (!stopped && !document.hidden && !pageHidden) timer = setTimeout(poll, delay);
         }
         function visibility() {
             if (document.hidden) pause();
             else if (!request && !timer) schedule(80);
         }
+        function pagehide() {
+            pageHidden = true;
+            pause();
+        }
+        function pageshow() {
+            pageHidden = false;
+            if (!stopped && !document.hidden && !request && !timer) schedule(80);
+        }
         function online() {
-            if (stopped || document.hidden) return;
+            if (stopped || document.hidden || pageHidden) return;
             pause();
             failures = 0;
             schedule(80);
         }
         function poll() {
             timer = 0;
-            if (stopped || document.hidden || request) return;
+            if (stopped || document.hidden || pageHidden || request) return;
             var x;
             function done(status) {
                 if (request !== x || stopped) return;
@@ -108,7 +120,11 @@ var tubeWake = (function () {
             }
         }
         document.addEventListener('visibilitychange', visibility);
-        if (window.addEventListener) window.addEventListener('online', online);
+        if (window.addEventListener) {
+            window.addEventListener('online', online);
+            window.addEventListener('pagehide', pagehide);
+            window.addEventListener('pageshow', pageshow);
+        }
         schedule(80);
         return stop;
     }
