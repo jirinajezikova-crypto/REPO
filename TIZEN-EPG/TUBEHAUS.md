@@ -590,7 +590,13 @@ Na hlavičky katalogu most čeká nejvýše pět sekund, u přehrávání a př�
 
 <!-- /coderabbit-ai-generated:v1 -->
 
-<!-- /coderabbit-ai-generated:v1 --> Pokud EPG vypadne až po načtení katalogu, TV ještě až pět minut zachová poslední zobrazenou stránku. Při spuštění položky z uloženého playlistu zkusí načíst jeho celou frontu přes most. Most musí ve svém účtu najít stejný playlist i vybraný výskyt skladby nebo klipu; pořadí fronty pak vychází z playlistu tohoto účtu. Pokud skladbu nebo playlist nenajde, most tuto funkci ještě nepodporuje nebo katalog neodpoví do pěti sekund, TV zkusí přehrát položky ze zobrazené stránky. Výslovné odmítnutí otevření položky ze serveru EPG se náhradní cestou neobchází. Pro celé fronty přes most aktualizujte WGT i most. Katalog a fronty otevřené přímo v Yatse dál obsluhuje EPG.
+<!-- /coderabbit-ai-generated:v1 --> Pokud EPG vypadne až po načtení katalogu, TV ještě až pět minut zachová poslední zobrazenou stránku. Při spuštění položky z uloženého playlistu zkusí načíst jeho celou frontu přes most. Most musí ve svém účtu najít stejný playlist i vybraný výskyt skladby nebo klipu; pořadí fronty pak vychází z playlistu tohoto účtu. Pokud skladbu nebo playlist nenajde, most tuto funkci ještě nepodporuje nebo katalog neodpoví do pěti sekund, TV zkusí přehrát položky ze zobrazené stránky. Výslovné odmítnutí otevření položky ze serveru EPG se náhradní cestou neobchází. Pro celé fronty přes most aktualizujte WGT i most. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8dd6faaed8ae482d3c0dbc38c9fd6801a1d17e6c05ece843e561d430cf8062f6 -->
+
+Katalog a fronty otevřené přímo v Yatse dál obsluhuje EPG. Po aktualizaci TV a mostu si přímý katalog při obnově seznamu vyhledá poslední vybranou položku i po změně pořadí. Pokud položka zmizela nebo most tuto funkci nepodporuje, zobrazí původně požadovanou stránku.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Od verze 1.0.316 zkusí TV po návratu do hlavního seznamu hudby nebo videoklipů znovu připojit katalog EPG. Stejnou kontrolu lze v hlavním seznamu spustit opětovnou volbou daného režimu z Yatse nebo z webového ovladače. Během kontroly zůstává seznam z mostu dostupný. Pokud mezitím otevřete položku nebo složku, kontrola se zruší. TV mezi zdroji nepřenáší výběr z playlistu, protože EPG a most mohou používat různé účty.
 

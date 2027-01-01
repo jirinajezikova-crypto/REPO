@@ -403,6 +403,7 @@
             visible || old || (savedHere && savedHere.fallback) || (samePageSource ? listFallback : null);
         neighborPage = samePageSource && paging ? visible || (remembered ? null : old) : null;
         var token = ++generation, usingBridge = isBridgeCatalog(path), base = tubeMedia.bridgeBase(cfg.address, cfg.code);
+        var bridgeEndpoint = '', bridgeFocused = false;
         function browseOnBridge() {
             var alternative = !usingBridge && base && bridgeCatalogPath(path);
             if (!alternative) return false;
@@ -468,6 +469,12 @@
         }
         function showPage(res, status) {
             if (token !== generation) return;
+            if (usingBridge && bridgeFocused && status === 400) {
+                // Older bridges reject the optional focus parameter.
+                bridgeFocused = false;
+                listRequest = xhr('GET', bridgeEndpoint, null, 15000, showPage, CATALOG_RESPONSE_LIMIT);
+                return;
+            }
             clearTimeout(listTimer);
             listTimer = 0;
             listRequest = null;
@@ -494,8 +501,10 @@
             displayPage(files, wanted, Date.now(), start, total);
         }
         if (usingBridge) {
-            var endpoint = base + '/tv/catalog?view=' + encodeURIComponent(path) + '&start=' + listStart;
-            listRequest = xhr('GET', endpoint, null, 15000, showPage, CATALOG_RESPONSE_LIMIT);
+            bridgeEndpoint = base + '/tv/catalog?view=' + encodeURIComponent(path) + '&start=' + listStart;
+            var focusedEndpoint = requestedFile ? bridgeEndpoint + '&focus=' + encodeURIComponent(requestedFile) : '';
+            bridgeFocused = !!focusedEndpoint && focusedEndpoint.length <= 1800;
+            listRequest = xhr('GET', bridgeFocused ? focusedEndpoint : bridgeEndpoint, null, 15000, showPage, CATALOG_RESPONSE_LIMIT);
         } else listRequest = rpc('Files.GetDirectory', params, showPage, CATALOG_RESPONSE_LIMIT);
     }
 

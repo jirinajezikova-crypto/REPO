@@ -20,6 +20,17 @@ spec.loader.exec_module(bridge)
 
 
 class TvCatalogTest(unittest.TestCase):
+    def test_focused_folder_restores_the_page_and_unknown_focus_keeps_the_request(self):
+        view = bridge.TV_CATALOG_ROOT + 'video'
+        rows = [{'file': view + '/playlist/p' + str(i), 'filetype': 'directory', 'label': str(i)}
+                for i in range(65)]
+        with patch.object(bridge.tv_catalog, 'rows', return_value=('video', rows)):
+            page = bridge.tv_catalog_page(view, 0, lambda _: None, rows[50]['file'])
+            self.assertEqual(page['limits'], {'start': 28, 'end': 56, 'total': 65})
+            self.assertEqual(page['files'][22]['file'], rows[50]['file'])
+            page = bridge.tv_catalog_page(view, 28, lambda _: None, 'tizen://unknown')
+            self.assertEqual(page['limits']['start'], 28)
+
     def test_catalog_body_keeps_the_existing_size_limit(self):
         with patch.object(bridge, 'CATALOG_BODY_TIMEOUT', 30):
             limit = bridge.CATALOG_MAX_BYTES
@@ -181,6 +192,11 @@ class TvCatalogTest(unittest.TestCase):
                     self.assertTrue(first["files"][0]["file"].endswith("/abcdefghi01"))
                     self.assertTrue(last["files"][1]["file"].endswith("/abcdefghi01/29"))
                     selected = last["files"][22]["file"]
+                    focused = get("catalog", view=music[2]["file"], start=0, focus=selected)
+                    self.assertEqual(focused["limits"], {"start": 28, "end": 56, "total": 65})
+                    self.assertEqual(focused["files"][22]["file"], selected)
+                    missing = get("catalog", view=music[2]["file"], start=0, focus="tizen://missing")
+                    self.assertEqual(missing["limits"]["start"], 0)
                     opened = get("queue", view=music[2]["file"], file=selected)
                     token = opened["queueId"]
                     self.assertEqual((opened["kind"], opened["queueStart"], opened["queueSize"],

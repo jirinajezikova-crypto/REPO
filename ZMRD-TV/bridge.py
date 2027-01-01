@@ -252,8 +252,11 @@ def tv_catalog_rows(key,fetch):
             if len(rows)>=TV_CATALOG_LIMIT:break
     return kind,rows
 
-def tv_catalog_page(view,start,fetch):
+def tv_catalog_page(view,start,fetch,focus=''):
     _,rows=tv_catalog.rows(view,fetch)
+    if focus:
+        selected=next((i for i,row in enumerate(rows) if row['file']==focus),None)
+        if selected is not None:start=(selected//TV_CATALOG_PAGE)*TV_CATALOG_PAGE
     start=min(start,len(rows))
     end=min(len(rows),start+TV_CATALOG_PAGE)
     return {'files':rows[start:end],'limits':{'start':start,'end':end,'total':len(rows)}}
@@ -484,7 +487,7 @@ class Handler(BaseHTTPRequestHandler):
         if not local and self.command=='GET' and u.path in ('/tv/catalog','/tv/queue','/tv/queue/resume'):
             try:
                 resume=u.path=='/tv/queue/resume'
-                params=parse_qs(u.query,keep_blank_values=True,max_num_fields=3 if resume else 2)
+                params=parse_qs(u.query,keep_blank_values=True,max_num_fields=3 if resume or u.path=='/tv/catalog' else 2)
                 if any(len(values)!=1 for values in params.values()):raise ValueError()
                 args={key:values[0] for key,values in params.items()}
                 expected=({'view','position','order'} if resume else
@@ -494,7 +497,8 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError()
                     status,result=tv_queue_continue(args['token'],int(args['position']))
                     return self.send_json(result) if result is not None else self.send_error(status)
-                if set(args)!=expected or ('start' in args and not re.fullmatch(r'[0-9]{1,5}',args['start'])):
+                focused=(u.path=='/tv/catalog' and set(args)==(expected|{'focus'}) and 0<len(args['focus'])<=2048)
+                if (set(args)!=expected and not focused) or ('start' in args and not re.fullmatch(r'[0-9]{1,5}',args['start'])):
                     raise ValueError()
                 if resume and (not re.fullmatch(r'[0-9]{1,5}',args['position']) or
                                not re.fullmatch(r'[0-9a-f]{64}',args['order'])):
@@ -502,7 +506,7 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:return self.send_error(400)
             try:
                 if resume:result=tv_queue_resume(args['view'],int(args['position']),args['order'],fetch_catalog)
-                elif u.path=='/tv/catalog':result=tv_catalog_page(args['view'],int(args['start']),fetch_catalog)
+                elif u.path=='/tv/catalog':result=tv_catalog_page(args['view'],int(args['start']),fetch_catalog,args.get('focus',''))
                 else:result=tv_queue_open(args['view'],args['file'],fetch_catalog)
             except CatalogRequestError:return self.send_error(400)
             except CatalogBusy:return self.send_error(503)

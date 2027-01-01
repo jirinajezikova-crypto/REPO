@@ -1682,6 +1682,61 @@ test('a relocated remembered item can be restored on a different catalogue page'
     assert.equal(active.children[1].textContent, 'Položka 31');
 });
 
+test('a relocated remembered item is restored in the direct bridge catalogue', () => {
+    const tv = screen({lan: ''});
+    const selected = 'tizen://tube/music/likes/play/abcdefghi01';
+    const page = (start, end, target) => ({limits: {start, end, total: 60},
+        files: Array.from({length: end - start}, (_, i) => ({label: 'Položka ' + (start+i+1),
+            file: start + i === target ? selected : 'placeholder-' + (start+i)}))});
+    tv.respond(page(0, 28, 0));
+    tv.press(403);
+    tv.respond({files: []});
+    tv.advance(31000);
+    tv.press(403);
+    const request = tv.requests.at(-1);
+    assert.equal(new URL(request.x.url).searchParams.get('focus'), selected);
+    tv.respond(page(28, 56, 30), request);
+    assert.equal(tv.nodes.get('listPosition').textContent, '31 / 60');
+    const active = tv.nodes.get('rows').children.find(row => row.className === 'row active');
+    assert.equal(active.children[1].textContent, 'Položka 31');
+});
+
+test('an older bridge still restores the requested page when focus is unsupported', () => {
+    const tv = screen({lan: ''});
+    const selected = 'tizen://tube/music/likes/play/abcdefghi01';
+    const page = {limits: {start: 0, end: 1, total: 1}, files: [{label: 'Skladba', file: selected}]};
+    tv.respond(page);
+    tv.press(403);
+    tv.respond({files: []});
+    tv.advance(31000);
+    tv.press(403);
+    const focus = tv.requests.at(-1);
+    assert.equal(new URL(focus.x.url).searchParams.get('focus'), selected);
+    focus.x.status = 400;
+    focus.x.onload();
+    const retry = tv.requests.at(-1);
+    assert.notEqual(retry, focus);
+    assert.equal(new URL(retry.x.url).searchParams.has('focus'), false);
+    tv.respond(page, retry);
+    assert.equal(tv.nodes.get('listPosition').textContent, '1 / 1');
+    assert.equal(tv.nodes.get('rows').children[0].children[1].textContent, 'Skladba');
+});
+
+test('an excessively long focus does not exceed the bridge request limit', () => {
+    const tv = screen({lan: ''});
+    const page = {files: [{label: 'Dlouhá adresa', file: 'tizen://tube/music/search/play/abcdefghi01?q=' + 'č'.repeat(400)}]};
+    tv.respond(page);
+    tv.press(403);
+    tv.respond({files: []});
+    tv.advance(31000);
+    tv.press(403);
+    const retry = tv.requests.at(-1);
+    assert.equal(new URL(retry.x.url).searchParams.has('focus'), false);
+    assert.ok(retry.x.url.length <= 1800);
+    tv.respond(page, retry);
+    assert.equal(tv.nodes.get('rows').children[0].children[1].textContent, 'Dlouhá adresa');
+});
+
 test('a shortened catalogue reloads its new last page when the requested page disappears', () => {
     const tv = screen();
     const page = (start, end, total) => ({result: {limits: {start, end, total},
