@@ -87,9 +87,11 @@ function paintChannelLogo(slot,v){
     var fallback=v?'iptv-art/'+(Object.prototype.hasOwnProperty.call(iptvArtGroups,genre)?genre:'undefined')+'.png':'';
     if(slot.label.textContent!==label)slot.label.textContent=label;
     slot.label.style.fontSize=label.length>4?'14px':'';
-    if(slot.logoUrl===url&&slot.logoStation===station&&slot.logoFallback===fallback)return;
+    var failedAge=slot.logoFailedAt==null?null:Date.now()-slot.logoFailedAt;
+    if(slot.logoUrl===url&&slot.logoStation===station&&slot.logoFallback===fallback&&
+       (failedAge===null||(failedAge>=0&&failedAge<30000)))return;
     if(slot.image)slot.logo.removeChild(slot.image);
-    slot.image=null;slot.logoUrl=url;slot.logoStation=station;slot.logoFallback=fallback;
+    slot.image=null;slot.logoUrl=url;slot.logoStation=station;slot.logoFallback=fallback;slot.logoFailedAt=null;
     slot.label.style.display='';
 
     function loadLogo(src,spare,category){
@@ -103,6 +105,7 @@ function paintChannelLogo(slot,v){
         };
         image.onerror=function(){
             if(slot.image!==image)return;
+            if(src===url&&url)slot.logoFailedAt=Date.now();
             slot.logo.removeChild(image);slot.image=null;
             if(spare)loadLogo(spare,category,'')
         };

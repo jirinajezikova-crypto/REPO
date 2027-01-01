@@ -992,6 +992,30 @@ test('IPTV uses playlist artwork and keeps the station badge if the logo fails',
     assert.equal(badge.style.display, '');
 });
 
+test('IPTV retries a failed station logo after a cooldown without losing the fallback', () => {
+    const tv = boot(null, {cachedIds:[{id:'News', logo:'https://images.invalid/news.png', group:'News'}]});
+    const logo = tv.nodes.get('#list').children[0].children.find(el => el.className === 'logo');
+    const first = logo.children[1];
+    first.onerror();
+    const fallback = logo.children[1];
+    assert.equal(fallback.src, 'iptv-art/news.png');
+    fallback.onload();
+    tv.ctx.draw();
+    assert.equal(logo.children[1], fallback, 'ordinary redraws must not retry immediately');
+    tv.flush(29999);
+    tv.ctx.draw();
+    assert.equal(logo.children[1], fallback);
+    tv.flush(1);
+    tv.ctx.draw();
+    const retry = logo.children[1];
+    assert.equal(retry.src, 'https://images.invalid/news.png');
+    first.onload();
+    assert.equal(logo.children[1], retry, 'a stale image cannot replace the new attempt');
+    retry.onload();
+    tv.ctx.draw();
+    assert.equal(logo.children[1], retry);
+});
+
 test('the program guide updates artwork for the selected station and the playback panel reuses its logo', () => {
     const tv = boot(null, {cachedIds: [
         {id: 'News', logo: 'https://images.invalid/news.png'},
