@@ -18,7 +18,7 @@
         };
     var lan = typeof LAN_EPG_BASE === 'string' ? LAN_EPG_BASE.replace(/\/+$/, '') :
         typeof remote.getLanBase === 'function' ? remote.getLanBase() : '';
-    var root = 'tizen://dir/tube/', idPattern = /^[A-Za-z0-9_-]{11}$/;
+    var root = 'tizen://dir/tube/', bridgeRoot = 'tizen://dir/tube-bridge/', idPattern = /^[A-Za-z0-9_-]{11}$/;
     var cfg = read('tubeBridge', {}), launch = read('tubeLaunch', {}), returnTo = launch.from === 'play' ? 'play' : 'iptv';
     try { localStorage.removeItem('tubeLaunch'); } catch (e) {}
     var kind = launch.cmd && launch.cmd.kind === 'video' ? 'video' : 'music';
@@ -211,11 +211,25 @@
         listRequest = null;
     }
 
+    function bridgeCatalogPath(path) {
+        if (!/^tizen:\/\/dir\/tube\/(?:music|video)(?:\/(?:playlist\/[\w-]{1,128}|likes|recent|feed|trending|search\?q=[^#]+))?$/.test(path))
+            return '';
+        return bridgeRoot + path.slice(root.length);
+    }
+
+    function isBridgeCatalog(path) { return path.indexOf(bridgeRoot) === 0; }
+
     function browse(path, selected, saved, paging, reopenDetail) {
         deferCatalog = false;
         var lastView = saved && saved.path === path && saved.at !== null ? saved :
             directory === path && rowsAt !== null ? viewState() : null;
-        var token = ++generation;
+        var token = ++generation, usingBridge = isBridgeCatalog(path), base = tubeMedia.bridgeBase(cfg.address, cfg.code);
+        function browseOnBridge() {
+            var alternative = !usingBridge && base && bridgeCatalogPath(path);
+            if (!alternative) return false;
+            browse(alternative, requestedPointer, null, paging, reopenDetail);
+            return true;
+        }
         closeDetail();
         cancelLocalOpen();
         cancelBrowse();
@@ -227,11 +241,12 @@
             showRows(saved.rows, selected, saved.at, saved.start, saved.total);
             return;
         }
-        if (!lan) {
-            showRows([], 0, null);
-            put('status', 'Server TIZEN-EPG není nastaven. [ ZPĚT / 0 ] NÁVRAT');
+        if (!usingBridge && !lan) {
+            if (browseOnBridge()) return;
+            showRows([], 0, null, 0, 0, 'Server TIZEN-EPG není nastaven. [ ZPĚT / 0 ] NÁVRAT');
             return;
         }
+        if (usingBridge && !base) return showRows([], 0, null, 0, 0, 'Nastav spárovaný most TubeHaus.');
         rows = [];
         rowsAt = null;
         if (!paging) rowTotal = 0;
@@ -249,7 +264,7 @@
                 return showRows(lastView.rows, lastView.pointer, lastView.at, lastView.start, lastView.total,
                     'Katalog neodpovídá · poslední načtený seznam');
             }
-            showRows([], requestedPointer, null);
+            if (!browseOnBridge()) showRows([], requestedPointer, null);
         }
         listTimer = setTimeout(function () {
             if (token !== generation) return;
@@ -257,13 +272,17 @@
             cancelBrowse();
             catalogFailure();
         }, 15500);
-        listRequest = rpc('Files.GetDirectory', params, function (res, status) {
+        function showPage(res, status) {
             if (token !== generation) return;
             clearTimeout(listTimer);
             listTimer = 0;
             listRequest = null;
-            if (res && res.tizenCatalog === 'disabled')
+            if (usingBridge && status === 404)
+                return showRows([], 0, null, 0, 0, 'Most nepodporuje přímé procházení. Aktualizuj ZMRD-TV.');
+            if (res && res.tizenCatalog === 'disabled') {
+                if (browseOnBridge()) return;
                 return showRows([], 0, null, 0, 0, 'TubeHaus není nastavený na serveru EPG. [ OK ] ZKUSIT ZNOVU');
+            }
             var files = res && Array.isArray(res.files) ? res.files : null;
             if (!files) return lostCatalogConnection(status) ? catalogFailure() : showRows([], requestedPointer, null);
             var limits = res.limits, start = 0, total = files.length;
@@ -284,7 +303,11 @@
                 paintDetail();
                 show('itemDetail', true);
             }
-        }, CATALOG_RESPONSE_LIMIT);
+        }
+        if (usingBridge) {
+            var endpoint = base + '/tv/catalog?view=' + encodeURIComponent(path) + '&start=' + listStart;
+            listRequest = xhr('GET', endpoint, null, 15000, showPage, CATALOG_RESPONSE_LIMIT);
+        } else listRequest = rpc('Files.GetDirectory', params, showPage, CATALOG_RESPONSE_LIMIT);
     }
 
     function resumeCatalog() {
@@ -301,7 +324,7 @@
         if (message) browserStatus = message;
         else if (rowsAt === null) browserStatus = 'Katalog TubeHaus neodpovídá. [ OK ] ZKUSIT ZNOVU';
         else if (!rows.length) browserStatus = directory.indexOf('/search?') !== -1 ? title + ' · Žádné položky.' : 'Žádné položky.';
-        else browserStatus = title;
+        else browserStatus = isBridgeCatalog(directory) ? title + ' · Most TV' : title;
         put('status', browserStatus);
         draw();
     }
@@ -335,9 +358,10 @@
     }
 
     function switchKind(next) {
+        var sourceRoot = isBridgeCatalog(directory) ? bridgeRoot : root;
         if (next === kind) {
             folders = [];
-            return browse(root + kind, 0);
+            return browse(sourceRoot + kind, 0);
         }
         var view = viewState();
         // Store the inactive mode's current list, not copies of its parent lists.
@@ -348,7 +372,7 @@
         var saved = modeViews[kind];
         delete modeViews[kind];
         folders = saved ? saved.folders : [];
-        browse(saved ? saved.path : root + kind, saved ? saved.pointer : 0, saved);
+        browse(saved ? saved.path : sourceRoot + kind, saved ? saved.pointer : 0, saved);
     }
 
     function playableFolder(row) {
@@ -394,6 +418,10 @@
         } else {
             var token = generation, file = row.file;
             if (typeof file !== 'string' || !file || (openTicket && openFile === file)) return;
+            if (isBridgeCatalog(directory)) {
+                if (!playFromLoadedPage(file)) put('status', 'Položku nelze otevřít.');
+                return;
+            }
             cancelLocalOpen();
             var ticket = tubeBootAt + '-' + (++openCounter);
             openTicket = ticket;
@@ -491,7 +519,7 @@
         if (playing) stop('', false, true);
         if (settings) closeSetup();
         if (searching) closeSearch();
-        var path = root + kind + '/search?q=' + encodeURIComponent(query);
+        var path = (isBridgeCatalog(directory) ? bridgeRoot : root) + kind + '/search?q=' + encodeURIComponent(query);
         if (listRequest && directory === path) return;
         var title = 'Výsledky: ' + query;
         if (directory.indexOf('/search?') !== -1 && folders.length) folders[folders.length - 1].title = title;
@@ -562,7 +590,14 @@
         if (!tubeMedia.bridgeBase(next.address, next.code)) return put('setupStatus', 'Zkontroluj adresu a párovací klíč.');
         try { localStorage.setItem('tubeBridge', JSON.stringify(next)); }
         catch (e) { return put('setupStatus', 'Nastavení nelze uložit.'); }
-        if (cfg.address !== next.address || cfg.code !== next.code) {
+        var resetBridgeCatalog = false, bridgeChanged = cfg.address !== next.address || cfg.code !== next.code;
+        if (bridgeChanged) {
+            resetBridgeCatalog = isBridgeCatalog(directory);
+            Object.keys(modeViews).forEach(function (mode) {
+                var view = modeViews[mode];
+                if (isBridgeCatalog(view.path) || view.folders.some(function (parent) { return isBridgeCatalog(parent.path); }))
+                    delete modeViews[mode];
+            });
             stopCastPoll();
             endCast(false);
             streamCache = [];
@@ -570,10 +605,16 @@
         cfg = next;
         el('bridgeCode').value = '';
         closeSetup();
+        if (resetBridgeCatalog) {
+            folders = [];
+            browse(root + kind, 0);
+        }
         if (pending) {
             var cmd = pending;
             pending = null;
             playCommand(cmd);
+        } else if (bridgeChanged && !resetBridgeCatalog && rowsAt === null && !listRequest) {
+            browse(directory, requestedPointer);
         }
     };
 

@@ -856,7 +856,7 @@ test('TubeHaus search sent by Yatse uses the current media section', () => {
 });
 
 test('TV explains a disabled catalog and retries without changing the selected mode', () => {
-    const tv = screen({launch: {from: 'play'}});
+    const tv = screen({paired: false, launch: {from: 'play'}});
     tv.press(403);
     tv.respond({result: {files: [], tizenCatalog: 'disabled'}});
     assert.match(tv.nodes.get('status').textContent, /není nastavený na serveru EPG/);
@@ -868,6 +868,75 @@ test('TV explains a disabled catalog and retries without changing the selected m
     assert.deepEqual(tv.redirects, ['play.html']);
 });
 
+test('paired TV browses and plays separately typed playlists when the EPG catalogue is disabled', () => {
+    const tv = screen();
+    const source = (kind, suffix = '') => 'tizen://dir/tube-bridge/' + kind + suffix;
+    function expectView(view) {
+        const request = tv.requests.at(-1);
+        assert.equal(request.x.method, 'GET');
+        const url = new URL(request.x.url);
+        assert.equal(url.pathname, '/fictional-code/tv/catalog');
+        assert.equal(url.searchParams.get('view'), view);
+        return request;
+    }
+    tv.respond({result: {files: [], tizenCatalog: 'disabled'}});
+    tv.respond({files: [{label: 'Album', filetype: 'directory', file: source('music', '/playlist/album')}]},
+        expectView(source('music')));
+    assert.match(tv.nodes.get('status').textContent, /Most TV/);
+    tv.press(13);
+    tv.respond({files: [{label: 'Song', filetype: 'file', file: 'tizen://tube/music/playlist/album/play/abcdefghi01'}]},
+        expectView(source('music', '/playlist/album')));
+    tv.press(13);
+    tv.respond({adaptiveFormats: [audio]}, tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/')));
+    assert.equal(tv.remote.getState().mediaType, 'audio');
+    tv.press(413);
+    tv.press(403);
+    tv.respond({files: [{label: 'Clips', filetype: 'directory', file: source('video', '/playlist/clips')}]},
+        expectView(source('video')));
+    tv.press(13);
+    tv.respond({files: [{label: 'Clip', filetype: 'file', file: 'tizen://tube/video/playlist/clips/play/abcdefghi02'}]},
+        expectView(source('video', '/playlist/clips')));
+    tv.press(13);
+    tv.respond({formatStreams: [progressive]}, tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/')));
+    assert.equal(tv.remote.getState().mediaType, 'video');
+    assert.equal(tv.requests.some(r => r.body && r.body.method === 'Player.Open'), false);
+});
+
+test('without configured EPG the paired TV searches through its bridge and ignores a late old-page response', () => {
+    const tv = screen({lan: ''});
+    const initial = tv.requests.at(-1);
+    const late = initial.x.onload;
+    assert.match(initial.x.url, /tv\/catalog\?view=.*music/);
+    tv.press(403);
+    const video = tv.requests.at(-1);
+    assert.equal(initial.x.aborted, true);
+    initial.x.status = 200;
+    initial.x.responseText = JSON.stringify({files: [{label: 'Late music'}]});
+    late();
+    tv.respond({files: []}, video);
+    tv.press(406);
+    tv.nodes.get('query').value = 'A&B';
+    tv.press(13);
+    const search = new URL(tv.requests.at(-1).x.url);
+    assert.equal(search.searchParams.get('view'), 'tizen://dir/tube-bridge/video/search?q=A%26B');
+    assert.equal(tv.requests.some(r => r.body && r.body.method === 'Files.GetDirectory'), false);
+});
+
+test('saving the first TV bridge opens its catalogue without EPG and explains an outdated bridge', () => {
+    const tv = screen({paired: false, lan: ''});
+    assert.equal(tv.requests.length, 0);
+    tv.press(404);
+    tv.nodes.get('bridgeAddress').value = 'http://bridge.invalid:58081';
+    tv.nodes.get('bridgeCode').value = 'fixture';
+    tv.nodes.get('apply').onclick();
+    const browse = tv.requests.at(-1);
+    assert.match(browse.x.url, /fixture\/tv\/catalog\?/);
+    browse.x.status = 404;
+    browse.x.responseText = '';
+    browse.x.onload();
+    assert.match(tv.nodes.get('status').textContent, /Aktualizuj ZMRD-TV/);
+});
+
 test('the TV Back button returns to PLAY.ER while the TubeHaus catalog is stalled', () => {
     const tv = screen({launch: {from: 'play'}});
     assert.equal(tv.requests.length, 1);
@@ -877,7 +946,7 @@ test('the TV Back button returns to PLAY.ER while the TubeHaus catalog is stalle
 });
 
 test('TubeHaus mode switching and Back work without AVPlay, the catalogue server, or Yatse polling', () => {
-    const tv = screen({avAvailable: false, lan: '', failRemote: true, launch: {from: 'play'}});
+    const tv = screen({paired: false, avAvailable: false, lan: '', failRemote: true, launch: {from: 'play'}});
     assert.equal(tv.requests.length, 0);
     assert.match(tv.nodes.get('status').textContent, /není nastaven/);
     assert.equal(tv.nodes.has('avHost'), false, 'opening the catalogue does not create a native player');
@@ -1055,13 +1124,17 @@ test('the TubeHaus catalogue has a separate deadline and ignores responses after
     const late = pending.x.onload;
     tv.flush(15500);
     assert.equal(pending.x.aborted, true);
+    const bridge = tv.requests.at(-1);
+    assert.match(bridge.x.url, /tv\/catalog\?/);
+    tv.flush(15500);
+    assert.equal(bridge.x.aborted, true);
     assert.match(tv.nodes.get('status').textContent, /Katalog TubeHaus neodpovídá/);
     pending.x.status = 200;
     pending.x.responseText = JSON.stringify({result: {files: [{label: 'Late', filetype: 'file'}]}});
     late();
     assert.match(tv.nodes.get('status').textContent, /Katalog TubeHaus neodpovídá/);
     tv.press(13);
-    assert.equal(tv.requests.filter(r => r.body?.method === 'Files.GetDirectory').length, 2);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/tv/catalog?')).length, 2);
     tv.press(10009);
     assert.deepEqual(tv.redirects, ['play.html']);
 });

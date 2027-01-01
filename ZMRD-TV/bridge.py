@@ -3,7 +3,7 @@
 import os, argparse, base64, http.client, ipaddress, json, re, secrets, selectors, shutil, subprocess, threading, time
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit,parse_qs
+from urllib.parse import urlsplit,parse_qs,urlencode
 
 BIND='0.0.0.0'
 UPSTREAM=('zmrd-haus',3010)
@@ -67,6 +67,111 @@ def check_tubehaus():
         return 'unavailable'
     finally:conn.close()
 
+TV_CATALOG_ROOT='tizen://dir/tube-bridge/'
+TV_CATALOG_PAGE=28
+TV_CATALOG_LIMIT=10000
+tv_catalog_slots=threading.BoundedSemaphore(2)
+
+class CatalogRequestError(ValueError):
+    pass
+
+def catalog_text(value,limit=200):
+    return value.strip()[:limit] if isinstance(value,str) else ''
+
+def catalog_int(value):
+    try:return max(0,int(value))
+    except (ValueError,TypeError,OverflowError):return 0
+
+def catalog_folder(path,label):
+    return {'file':path,'filetype':'directory','label':label}
+
+def tv_playlists(data,kind):
+    if not isinstance(data,dict):raise ValueError('Invalid TubeHaus playlist index')
+    stored=data.get('playlists')
+    if stored is not None and not isinstance(stored,dict):raise ValueError('Invalid TubeHaus playlist index')
+    rows=[]
+    for identifier,row in (stored or {}).items():
+        if not re.fullmatch(r'[A-Za-z0-9_-]{1,128}',identifier) or not isinstance(row,dict):continue
+        if (row.get('music') in (True,1,'1','true'))!=(kind=='music'):continue
+        label=catalog_text(row.get('title') or row.get('name')) or 'Playlist TubeHaus'
+        folder=catalog_folder(TV_CATALOG_ROOT+kind+'/playlist/'+identifier,label)
+        cover=catalog_text(row.get('first'))
+        if re.fullmatch(r'[A-Za-z0-9_-]{11}',cover):folder['coverId']=cover
+        rows.append((catalog_int(row.get('updated')),label.casefold(),identifier,folder))
+    rows.sort(key=lambda row:(-row[0],row[1],row[2]))
+    return rows
+
+def tv_catalog_page(view,start,fetch):
+    path,sep,query=view.partition('?')
+    match=re.fullmatch(re.escape(TV_CATALOG_ROOT)+r'(music|video)(?:/(playlist|likes|recent|feed|trending|search)'
+        r'(?:/([A-Za-z0-9_-]{1,128}))?)?',path)
+    if not match:raise CatalogRequestError()
+    kind,source,pid=match.groups()
+    try:params=parse_qs(query,keep_blank_values=True,max_num_fields=1)
+    except ValueError:raise CatalogRequestError() from None
+    q=catalog_text((params.get('q') or [''])[0],100)
+    if (bool(pid)!=(source=='playlist') or bool(sep)!=(source=='search') or
+        (sep and (not q or set(params)!={'q'})) or
+        (kind=='music' and source in ('feed','trending')) or
+        (kind=='video' and source in ('likes','recent'))):
+        raise CatalogRequestError()
+    if not source:
+        extras=(('likes','Oblíbené'),('recent','Poslechnout znovu')) if kind=='music' else (
+            ('feed','Odběry'),('trending','Trendy'))
+        rows=[catalog_folder(path+'/'+name,label) for name,label in extras]
+        rows.extend(row[3] for row in tv_playlists(fetch('/api/p/yt/lib'),kind)[:TV_CATALOG_LIMIT-len(rows)])
+    else:
+        if source=='playlist':
+            if not any(row[2]==pid for row in tv_playlists(fetch('/api/p/yt/lib'),kind)):
+                return {'files':[],'limits':{'start':0,'end':0,'total':0}}
+            data=fetch('/api/p/yt/pl?id='+pid)
+            items=data.get('items') if isinstance(data,dict) else None
+        elif source in ('likes','recent'):
+            data=fetch('/api/p/yt/mstate')
+            items=(data.get(source) if data.get(source) is not None else []) if isinstance(data,dict) else None
+        elif source in ('feed','trending'):
+            data=fetch('/api/p/yt/feed' if source=='feed' else '/api/v1/trending?region=CZ')
+            items=data.get('items') if isinstance(data,dict) else data
+        else:
+            data=fetch('/api/p/yt/music/search?'+urlencode({'q':q,'hl':'cs','region':'CZ'}) if kind=='music'
+                       else '/api/v1/search?'+urlencode({'type':'video','q':q}))
+            items=data.get('songs',data.get('items')) if isinstance(data,dict) else data
+        if not isinstance(items,list):raise ValueError('Invalid TubeHaus track list')
+        base='tizen://tube/'+kind+'/'+source+('/'+pid if pid else '')+'/play/'
+        suffix='?'+urlencode({'q':q}) if q else ''
+        occurrences={}
+        rows=[]
+        for row in items:
+            if isinstance(row,str):row={'id':row}
+            if not isinstance(row,dict) or row.get('kind') or any(row.get(k) for k in ('live','liveNow','isUpcoming')):continue
+            identifier=catalog_text(row.get('id') or row.get('videoId'))
+            if not re.fullmatch(r'[A-Za-z0-9_-]{11}',identifier):continue
+            occurrence=occurrences.get(identifier,0)
+            occurrences[identifier]=occurrence+1
+            artist=row.get('artist') or row.get('author')
+            if isinstance(artist,list):
+                artist=', '.join(catalog_text(name.get('name') if isinstance(name,dict) else name) for name in artist)
+            artist=catalog_text(artist)
+            rows.append({'file':base+identifier+(f'/{occurrence}' if occurrence else '')+suffix,'filetype':'file',
+                'label':catalog_text(row.get('title') or row.get('videoTitle') or row.get('name')) or identifier,
+                'artist':[artist] if artist else [],
+                'duration':min(604800,catalog_int(row.get('len') or row.get('lengthSeconds') or row.get('duration')))})
+            if len(rows)>=TV_CATALOG_LIMIT:break
+    start=min(start,len(rows))
+    end=min(len(rows),start+TV_CATALOG_PAGE)
+    return {'files':rows[start:end],'limits':{'start':start,'end':end,'total':len(rows)}}
+
+def fetch_catalog(path):
+    conn=http.client.HTTPConnection(*UPSTREAM,timeout=5)
+    try:
+        conn.request('GET',path,headers={'Authorization':auth,'Accept-Encoding':'identity'})
+        response=conn.getresponse()
+        if response.status!=200:raise OSError('TubeHaus catalog unavailable')
+        data=response.read(4000001)
+        if len(data)>4000000:raise ValueError('TubeHaus catalog too large')
+        return json.loads(data)
+    finally:conn.close()
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*a):pass
     def end_headers(self):
@@ -103,6 +208,24 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(400)
             state['id']=SCREEN
             return self.forward('/api/p/yt/cast/state',False,json.dumps(state).encode())
+        if not local and self.command=='GET' and u.path=='/tv/catalog':
+            try:
+                params=parse_qs(u.query,keep_blank_values=True,max_num_fields=2)
+                if set(params)!={'view','start'} or any(len(value)!=1 for value in params.values()):raise ValueError()
+                start=params['start'][0]
+                if not re.fullmatch(r'[0-9]{1,5}',start):raise ValueError()
+            except ValueError:return self.send_error(400)
+            if not tv_catalog_slots.acquire(False):return self.send_error(503)
+            try:data=json.dumps(tv_catalog_page(params['view'][0],int(start),fetch_catalog)).encode()
+            except CatalogRequestError:return self.send_error(400)
+            finally:tv_catalog_slots.release()
+            self.send_response(200)
+            self.send_header('Content-Type','application/json')
+            self.send_header('Content-Length',str(len(data)))
+            self.end_headers()
+            self.started=True
+            self.wfile.write(data)
+            return
         if not local and self.command=='GET' and path=='/check':
             data=json.dumps({'tubeBridge':1,'upstream':check_tubehaus()}).encode()
             self.send_response(200)

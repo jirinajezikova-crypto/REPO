@@ -387,7 +387,13 @@ Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původ
 
 <!-- coderabbit-ai-generated-section:v1:f737699422715ea149a4e85546d3bca5410e2023f058c45bf144cd38730c71d6 -->
 
-K načtení knihovny v Yatse nemusí být TV zapnutá. Pokud v **Soubory** chybí i zdroje TubeHaus, ověřte obě proměnné z části nastavení EPG. Pokud se zdroje zobrazí, ale seznamy se neotevřou, ověřte dostupnost URL z kontejneru EPG a přístup kontejneru k souboru účtu. Nastavení mostu v TV ovlivňuje až samotné přehrávání.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:34761cee892a1f4b34579a748f481bcaa7b8f5ef13003d13a3f3953fe79d5e83 -->
+
+K načtení knihovny v Yatse nemusí být TV zapnutá. Pokud v **Soubory** chybí i zdroje TubeHaus, ověřte obě proměnné z části nastavení EPG. Pokud se zdroje zobrazí, ale seznamy se neotevřou, ověřte dostupnost URL z kontejneru EPG a přístup kontejneru k souboru účtu. Katalog Yatse se načítá pouze z EPG. Samotná TV při nedostupnosti EPG může procházet katalog přes spárovaný most.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Hudební knihovna nabízí společný žánr **TubeHaus**. Pokud si Yatse vyžádá jen konkrétního interpreta nebo album, server vrátí odpovídající skladby před rozdělením na stránky.
 
@@ -434,7 +440,13 @@ Samostatná **0** otevře TubeHaus z IPTV.ER nebo PLAY.ER; v TubeHaus stejná kl
 
 Výchozí chování při výběru skladby nebo videoklipu z playlistu je přehrát vybranou položku a pokračovat v seznamu. Fronty Hudby a Videa v Yatse jsou nezávislé. Pokud v Yatse sestavíte vlastní frontu výhradně ze skladeb TubeHaus nebo výhradně z videoklipů TubeHaus, zachová se jejich pořadí i opakované položky. Při načítání různých zdrojů jedné fronty server zpracuje až čtyři zdroje současně; neúplnou frontu nespustí. Při výběru přes Yatse nebo sdílení přes server novější výběr či Stop z Yatse zabrání spuštění staršího, dosud vyřizovaného požadavku.
 
-Když TV nemůže při výběru kontaktovat EPG, přehraje už načtenou skladbu nebo klip přes spárovaný most. Do náhradní fronty zařadí položky stejného seznamu z právě načtené stránky. Při výpadku lze zobrazit poslední načtenou stránku až pět minut; bez načtených dat nový seznam neotevřete.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:bb1a5a8cd6dcafd583ecf3c8c8d3dc612b2c89a6931697fcea5a881bb7ca1e8f -->
+
+Když TV nemůže kontaktovat EPG nebo na EPG TubeHaus není nastavený, může katalog otevřít přes spárovaný most ZMRD-TV. Použije jeho účet. Přímý režim nabízí uložené playlisty, hudební oblíbené a historii, video odběry a trendy i hledání. Když je už načtená stránka k dispozici, TV ji při výpadku zachová až pět minut. Náhradní fronta používá položky stejného seznamu z právě načtené stránky. Přímé procházení vyžaduje aktualizovaný WGT i most; katalog a celé fronty v Yatse se nadále řeší přes EPG.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
