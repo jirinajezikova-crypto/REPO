@@ -394,7 +394,17 @@ Ruční požadavek na serveru (`GET /refresh`) vrací HTTP 202. Hodnota `started
 
 Při prvním spuštění naváže server na stávající ID stanic. Další změny pořadí playlistu mění jen zobrazená čísla stanic, nikoli jejich ID v Yatse. Soubor `DATA/pvr-channel-ids.json` ponechte při aktualizaci i v zálohách. Odstraněná stanice si ponechá rezervované ID, aby stará položka v Yatse nespustila jinou stanici.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:f35e71301ff8cb36e33828707c47f4e9ffa19aad65da3f72e20d20ef26b689e0 -->
+
+### Návrat z PLAY.ER k živé TV
+
+Pokud jste do PLAY.ER přepnuli při sledování živé TV, IPTV.ER po návratu obnoví stejnou stanici. Od verze 1.0.304 na ni podle potřeby počká, než se načte zvolený playlist. Pokud v seznamu už není, zůstane nabídka stanic. Stisk tlačítka při čekání nebo jiná volba z Yatse čekání zruší.
+
 ## NOVA TV v Yatse
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 

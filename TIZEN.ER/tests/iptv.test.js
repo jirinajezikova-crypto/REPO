@@ -11,7 +11,8 @@ const playlist = (...ids) => '#EXTM3U\n' + ids.map(entry => {
 
 function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3u", programs = () => [], saved = {},
                     hasBuffer = true, bufferThrows = false, deferNative = false, monotonicPlayer = false, storageFail = [], nova = playlist('Nova'),
-                    actualGuide = false, failFirstRequest = false, wakeMock = null, realWake = false, tvinputdevice} = {}) {
+                    actualGuide = false, failFirstRequest = false, wakeMock = null, realWake = false, tvinputdevice,
+                    hash = (key || saved.remoteTune) ? '#remote=1' : ''} = {}) {
     const nodes = new Map();
     const requests = [], opened = [], prepared = [], intervals = [], played = [], listeners = [], htmlPlayed = [], redirects = [];
     const buffers = [], playerCalls = [], htmlCleanup = [];
@@ -90,7 +91,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         window: {tizen: {tvinputdevice}, webapis: {avplay}, performance: monotonicPlayer ? {now: () => now - initial} : undefined,
             addEventListener(event, handler) { handlers[event] = handler; },
             removeEventListener(event, handler) { if (handlers[event] === handler) delete handlers[event]; }},
-        location: {hash: (key || saved.remoteTune) ? '#remote=1' : '', replace: url => redirects.push(url)},
+        location: {hash, replace: url => redirects.push(url)},
         LAN_EPG_BASE: 'http://epg.invalid', builtin: playlist('First'),
         load: guide.load, save: guide.save,
         epgStatus: '', mapping: {}, epgPrograms: programs, updateGuide() {}, scheduleGuideSave() { guideSaveSchedules++; }, novaPlaylist: nova,
@@ -1944,6 +1945,36 @@ test('disabling NOVA during playback preserves station identity until Stop witho
     tv.press(413);
     assert.equal(tv.ctx.current().key, 'First');
     assert.equal(tv.stored['iptv.nova.disabled'], true);
+});
+
+test('returning from PLAY.ER resumes the exact live station after the selected playlist loads', () => {
+    const source = 'https://custom.invalid/stations.m3u';
+    for (const cachedIds of [undefined, ['Other']]) {
+        const tv = boot(null, {hash: '#live', cachedIds, cacheUrl: source,
+            saved: {source, tvBookmark: {key: 'News2', group: 'Zprávy'}}});
+        assert.deepEqual(tv.opened, []);
+        assert.equal(tv.requests[0].url, source);
+        tv.respond({id: 'News1', group: 'News'}, {id: 'News2', group: 'News'});
+        assert.deepEqual(tv.opened, ['https://stream.invalid/News2.m3u8']);
+        assert.equal(tv.ctx.groups[tv.ctx.group], 'Zprávy');
+        tv.prepared[0].ready();
+        assert.equal(tv.remote.getState().channelKey, 'News2');
+    }
+});
+
+test('a delayed IPTV playlist does not resume a missing station, a list-only return, or a cancelled return', () => {
+    for (const reason of ['missing', 'list', 'stop', 'browse', 'leave', 'local tune', 'Yatse tune']) {
+        const tv = boot(null, {hash: reason === 'list' ? '#list' : '#live',
+            saved: {tvBookmark: {key: 'Previous', group: 'Vše'}}});
+        if (reason === 'stop') tv.press(413);
+        if (reason === 'browse') tv.press(40);
+        if (reason === 'leave') tv.pageHide();
+        if (reason === 'local tune') tv.press(13);
+        if (reason === 'Yatse tune') tv.remote.onCmd({action: 'tune', source: 'lan', key: 'New'});
+        tv.respond(reason === 'missing' ? 'Unrelated' : 'Previous', 'New');
+        const expected = {'local tune': 'First', 'Yatse tune': 'New'}[reason];
+        assert.deepEqual(tv.opened, expected ? ['https://stream.invalid/' + expected + '.m3u8'] : [], reason);
+    }
 });
 
 test('IPTV retries the selected playlist after showing a fallback on startup', () => {

@@ -18,7 +18,7 @@ var baseRows=[],mergeDirty=false,pendingNovaGroup=false,novaFavMigrated=load('ip
 var iptvScrobbleEnabled=load('iptvScrobble',false)===true;
 var rebufferOptions=[6,10,'tv',4],iptvRebuffer=load('iptv.rebuffer.seconds',6);
 if(rebufferOptions.indexOf(iptvRebuffer)<0)iptvRebuffer=6;
-var pendingTune='',sourceFallback=false,requestUrl='',playlistMaxAge=21600000;
+var pendingTune='',pendingLiveReturn=null,sourceFallback=false,requestUrl='',playlistMaxAge=21600000;
 var playlistRamChecked=Number(load('playlistChecked',0)),pendingPlaylistSave=null,playlistSaveTimer=0;
 var parsedCacheRef=null,parsedCacheRows=null;
 var playlistParseTimer=0,playlistRequestTimer=0;
@@ -220,6 +220,10 @@ function apply(a,url,fallback){
     if(!keep&&!playing)setTimeout(function(){updateGuide(false)},400)
 }
 function hasChannel(list,key){return list.some(function(v){return v.key===key})}
+function selectBookmark(bookmark){
+    var g=Math.max(0,groups.indexOf(bookmark.group));
+    select(hasChannel(groupRows(g),bookmark.key)?g:0,bookmark.key)
+}
 function playRemoteStation(){
     var v=current(),t=activeIptvTune;
     // Repeating a tune must not tear down the identical stream, even while connecting or retrying.
@@ -234,7 +238,7 @@ function tuneKnown(key,next){
 }
 function tuneRemote(key,requestedSource){
     if(typeof key!=='string'||!key)return;
-    cancelChannelStep();cancelNumberTune();pendingTune='';pendingNovaGroup=false;
+    cancelChannelStep();cancelNumberTune();pendingTune='';pendingLiveReturn=null;pendingNovaGroup=false;
     if(requestedSource==='nova'){
         if(!novaEnabled)return notice('Seznam NOVA TV je vypnutý.');
         var novaKey='nova:'+key;
@@ -299,12 +303,12 @@ function cancelListRequest(){
 function fetchList(url,manual){
     if(url==='builtin:nova'){
         if(!novaEnabled)return;
-        cancelListRequest();pendingTune='';
+        cancelListRequest();pendingTune='';pendingLiveReturn=null;
         if(playing||menu)pendingNovaGroup=true;
         else if(groups.indexOf('NOVA TV')>=0)select(groups.indexOf('NOVA TV'));
         return
     }
-    if(manual){pendingTune='';pendingNovaGroup=false}
+    if(manual){pendingTune='';pendingLiveReturn=null;pendingNovaGroup=false}
     cancelListRequest();
     var x=null,timeoutMs=20000;
     requestUrl=url;refresh='Načítám seznam';statusBar();
@@ -312,7 +316,7 @@ function fetchList(url,manual){
         if(request!==x)return;
         var status=x&&x.status;
         cancelListRequest();
-        pendingTune='';playlistRetry=Date.now()+300000;refresh='Uložený seznam';statusBar();
+        pendingTune='';pendingLiveReturn=null;playlistRetry=Date.now()+300000;refresh='Uložený seznam';statusBar();
         notice('Playlist se nepodařilo načíst. '+(status?'HTTP '+status:'Zkontroluj připojení nebo HTTPS.'))
     }
     try{x=request=new XMLHttpRequest()}catch(e){return fail()}
@@ -324,7 +328,7 @@ function fetchList(url,manual){
             if(x!==request)return;
             if(!a.length)return fail();
             request=null;playlistRetry=Date.now()+playlistMaxAge;refresh='Aktuální seznam';save('source',url);rememberPlaylist(url,x.responseText,a);
-            var tune=pendingTune;pendingTune='';
+            var tune=pendingTune,resume=pendingLiveReturn;pendingTune='';pendingLiveReturn=null;
             if(tune&&!swapping){
                 if(hasChannel(a,tune)){
                     tuneKnown(tune,[a,url]);return
@@ -332,6 +336,7 @@ function fetchList(url,manual){
                 notice('Stanice není ve vybraném playlistu.')
             }
             if(playing||menu||jump){deferred=[a,url];if(manual)notice('Playlist aktualizován ('+a.length+' stanic)');return}apply(a,url);
+            if(resume&&!swapping&&!document.hidden&&hasChannel(a,resume.key)){selectBookmark(resume);return play()}
             if(manual)notice('Playlist aktualizován ('+a.length+' stanic)')
         })
     };
@@ -391,6 +396,7 @@ var osdPinned=false,osdIndex=0,activeShow='',activeEp='',swapping=false,stopTube
 function leaveIptvPage(url){
     if(stopTubeWake)stopTubeWake();
     playing=false;
+    pendingLiveReturn=null;
     cancelListRequest();
     function navigate(){location.replace(url)}
     if(typeof trakt!=='undefined'&&trakt.afterScrobbles)trakt.afterScrobbles(navigate);
@@ -999,7 +1005,7 @@ function liveElapsedClock(){
 function play(html,retries){
     if(!current())return;
     var continuing=typeof retries==='number';
-    if(!continuing){pendingTune='';pendingNovaGroup=false;retries=0}
+    if(!continuing){pendingTune='';pendingLiveReturn=null;pendingNovaGroup=false;retries=0}
     cleanup(continuing);
     var v=current(),token=seq,lastPosition=-1,firstAdvance=null,lastAdvance=null,announced=false,buffering=false,bufferGrace=true;
     activeIptvTune={station:v,source:source,fallback:sourceFallback};
@@ -1228,6 +1234,7 @@ function handleEpgKey(k, back, repeat){
 
 function handleKey(k, repeat, e){
     var back=k===10009||k===27||k===461;
+    pendingLiveReturn=null;
     if(jump==='0'&&(k<48||k>57)&&!back&&k!==413){cancelNumberTune();flush()}
     if(back||k===413){pendingTune='';cancelChannelStep();var hadNumber=!!jump;cancelNumberTune();if(hadNumber)flush()}
     if(k===413&&playing){if(e)e.preventDefault();if(menu)closeMenu(true);return stop()}
@@ -1290,8 +1297,9 @@ document.addEventListener('keydown',function(e){
         channelTrackKeys[code]=index?428:427
     }catch(e){}
 });
-document.addEventListener('visibilitychange',function(){if(document.hidden&&playing)stop()});
-if(window.addEventListener)window.addEventListener('pagehide',function(){if(playing)stop()});
+function suspendIptvPage(){pendingLiveReturn=null;if(playing)stop()}
+document.addEventListener('visibilitychange',function(){if(document.hidden)suspendIptvPage()});
+if(window.addEventListener)window.addEventListener('pagehide',suspendIptvPage);
 var legacyNovaSource=source==='builtin:nova';
 if(legacyNovaSource){
     source=cached&&typeof cached.url==='string'&&/^https?:\/\//i.test(cached.url)?cached.url:urls[0];
@@ -1312,15 +1320,16 @@ var savedTV=load('tvBookmark',null);
 if(savedTV&&legacyNovaSource&&novaEnabled&&hasChannel(all,'nova:'+savedTV.key)){
     savedTV.key='nova:'+savedTV.key;save('tvBookmark',savedTV)
 }
-if(savedTV){select(Math.max(0,groups.indexOf(savedTV.group)),savedTV.key);if(!current()||current().key!==savedTV.key)select(0,savedTV.key)}
+if(savedTV)selectBookmark(savedTV);
 var remoteTune=location.hash==='#remote=1'?load('remoteTune',null):null;
+var liveReturn=location.hash==='#live'&&!document.hidden&&savedTV&&typeof savedTV.key==='string'&&savedTV.key;
+var resumeNow=liveReturn&&current()&&current().key===savedTV.key;
+if(liveReturn&&!resumeNow&&savedTV.key.indexOf('nova:')!==0){pendingLiveReturn=savedTV;refreshOnOpen=true}
 if(refreshOnOpen)fetchList(initial,false);
 if(remoteTune){
     save('remoteTune',null);
     tuneRemote(remoteTune.key,remoteTune.source);
-}else{
-    var resume=location.hash==='#live';if(resume&&savedTV&&current()&&current().key===savedTV.key)play();
-}
+}else if(resumeNow)play();
 setTimeout(function(){updateGuide(false)},6000);
 if(typeof trakt!=='undefined'&&trakt.startRemote){
     setTimeout(trakt.syncLocalCsfd,1200);
