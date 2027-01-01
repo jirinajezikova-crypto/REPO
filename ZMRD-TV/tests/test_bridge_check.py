@@ -42,6 +42,7 @@ class CheckTest(unittest.TestCase):
                      patch.object(bridge, 'TV', '127.0.0.1', create=True), \
                      patch.object(bridge, 'prefix', '/fixture/', create=True), \
                      patch.object(bridge, 'auth', 'Basic synthetic', create=True), \
+                     patch.object(bridge, 'account_user', 'fixture-account', create=True), \
                      patch.object(bridge, 'UPSTREAM', upstream.server_address):
                     with self.assertRaises(HTTPError) as denied:
                         urlopen(base + '/others/check', timeout=3)
@@ -50,6 +51,8 @@ class CheckTest(unittest.TestCase):
                     self.assertEqual(requests, [], 'pairing must be verified before contacting TubeHaus')
                     for status, payload, expected in (
                         (200, state[1], 'ready'),
+                        (200, {'user': 'other-account'}, 'account'),
+                        (200, {'user': 'fixture-account '}, 'account'),
                         (200, {}, 'account'),
                         (401, {}, 'account'),
                         (503, {}, 'unavailable'),
@@ -58,7 +61,7 @@ class CheckTest(unittest.TestCase):
                             state[:] = [status, payload]
                             with urlopen(base + '/fixture/check', timeout=3) as response:
                                 self.assertEqual(json.load(response), {'tubeBridge': 1, 'upstream': expected})
-                    self.assertEqual(requests, [('/api/p/auth/me', 'Basic synthetic')] * 4)
+                    self.assertEqual(requests, [('/api/p/auth/me', 'Basic synthetic')] * 6)
             finally:
                 for server, worker in zip(servers, workers):
                     server.shutdown()

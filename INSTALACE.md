@@ -552,9 +552,9 @@
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:f04d682000431852b4b601672f4bfaf38f803a23217ae34d9a7c034a1d863d6e -->
+<!-- coderabbit-ai-generated-section:v1:d8f288936f453311578f0a9f1c18cf038622a7e05def2ab52a9abecfb4a03c69 -->
 
-Tento návod platí pro [TIZEN.ER 1.0.249 a odpovídající servery](packages/TIZEN.ER-1.0.249-server-6cff70051688.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu. Pro rozbalený Music feed aktualizujte WGT a `TIZEN-EPG/tubehaus.py`. Pro zpracování velkých dávek z telefonu aktualizujte také most ZMRD-TV a znovu sestavte jeho kontejner. Zachovejte vlastní Compose, `.env` a data. Pokud již používáte servery z balíčku 1.0.247 s označením `f8994cc7b30b`, stačí aktualizovat WGT.
+Tento návod platí pro [TIZEN.ER 1.0.249 a odpovídající servery](packages/TIZEN.ER-1.0.249-server-2d81e8fcf5ef.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu. Pro rozbalený Music feed aktualizujte `TIZEN-EPG/tubehaus.py`. Pro přesnější ověření účtu aktualizujte most ZMRD-TV a znovu sestavte jeho kontejner. Pokud už máte aplikaci 1.0.249, WGT není třeba znovu instalovat. Zachovejte vlastní Compose, `.env` a data.
 
 <!-- /coderabbit-ai-generated:v1 -->
 

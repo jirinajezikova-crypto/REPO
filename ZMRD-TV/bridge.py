@@ -61,7 +61,7 @@ def check_tubehaus():
         if response.status in (401,403):return 'account'
         if response.status!=200:return 'unavailable'
         data=json.loads(response.read(16385))
-        if isinstance(data,dict) and isinstance(data.get('user'),str) and data['user'].strip():
+        if isinstance(data,dict) and isinstance(data.get('user'),str) and data['user'] and data['user']==account_user:
             return 'ready'
         return 'account'
     except (OSError,http.client.HTTPException,ValueError):
@@ -518,6 +518,7 @@ if __name__=='__main__':
     if not ipaddress.ip_address(TV).is_private:arg.error('Použij LAN adresu TV.')
     if not shutil.which('ffmpeg'):arg.error('Nainstaluj ffmpeg.')
     cfg=json.loads(Path('/run/zmrd-tv.json').read_text())
+    account_user=cfg['account'][0]
     auth='Basic '+base64.b64encode(':'.join(cfg['account']).encode()).decode()
     prefix='/'+cfg['key']+'/'
     loopback=ThreadingHTTPServer(('127.0.0.1',0),Handler)

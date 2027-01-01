@@ -352,11 +352,11 @@ Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původ
 1. Aktualizujte balíček TIZEN.ER. Na TV otevřete **PLAY.ER → Nastavení → TubeHaus · Hudba a videoklipy** nebo **IPTV.ER → zelené tlačítko → TubeHaus · Hudba a videoklipy**.
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:4edc8eaff97cbcc100399184d233185ffc8b48292ea720f2e332757d339686a2 -->
+<!-- coderabbit-ai-generated-section:v1:bbb715293e3ea7e1a66d046e3ff869fab6c98a6be08ed3e8a9f6e1fe9d153e5d -->
 
 2. Zeleným tlačítkem na obrazovce TubeHaus otevřete nastavení mostu a uložte jeho adresu a existující párovací klíč. Při prvním přehrávání je možné klíč zadat i z výzvy na TV. Klíč se ukládá lokálně na TV a neodesílá se Yatse.
 
-   Tlačítkem **Ověřit spojení** zkontrolujete právě zadanou adresu a párovací klíč bez jejich uložení. Kontrola rozliší nedostupný most, odmítnutý přístup, nedostupný server TubeHaus a odmítnutý účet. Vyžaduje aktualizovanou aplikaci i most ZMRD-TV. Nespouští přehrávání.
+   Tlačítkem **Ověřit spojení** zkontrolujete právě zadanou adresu a párovací klíč bez jejich uložení. Kontrola rozliší nedostupný most, odmítnutý přístup, nedostupný server TubeHaus a účet, který server nepotvrdil nebo který se liší od účtu v konfiguraci mostu. Kontroluje účet mostu; nastavení účtu EPG samostatně neověřuje. Vyžaduje aktualizovanou aplikaci i most ZMRD-TV. Nespouští přehrávání.
 
    Klíč je hodnota `key` v hostitelském JSON souboru připojeném do mostu jako `/run/zmrd-tv.json`. Například pokud Compose připojuje `./CONFIG/ZMRD-TV/access.json`, zobrazte klíč ve složce s tímto Compose příkazem:
 
@@ -364,7 +364,7 @@ Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původ
    python3 -c 'import json; print(json.load(open("CONFIG/ZMRD-TV/access.json"))["key"])'
    ```
 
-   Klíč ponechte soukromý. V TV se zadává také síťová adresa mostu, obvykle `http://ADRESA-SERVERU:58081`.
+   Klíč ponechte soukromý. V TV se zadává také síťová adresa mostu, obvykle `http://ADRESA-SERVERU:58081`. Po úpravě souborů účtu restartujte EPG i most, aby načetly aktuální údaje.
 
    Při dostupném serveru EPG se hlavní položky Music feedu na obrazovce TV zobrazují přímo před uloženými hudebními playlisty. Při procházení se vedle seznamu zobrazí náhled vybrané položky, pokud je její obrázek dostupný. Pro rozbalený feed aktualizujte server EPG i aplikaci.
 
