@@ -10,7 +10,7 @@ const playlist = (...ids) => '#EXTM3U\n' + ids.map(entry => {
 }).join('');
 
 function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3u", programs = () => [], saved = {},
-                    hasBuffer = true, bufferThrows = false, storageFail = [], nova = playlist('Nova')} = {}) {
+                    hasBuffer = true, bufferThrows = false, deferNative = false, storageFail = [], nova = playlist('Nova')} = {}) {
     const nodes = new Map();
     const requests = [], opened = [], prepared = [], intervals = [], played = [], listeners = [], htmlPlayed = [], redirects = [];
     const buffers = [], playerCalls = [];
@@ -44,10 +44,25 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         this.abort = () => { this.aborted = true; };
         this.send = () => requests.push(this);
     }
+    function nativeCallback(callback) {
+        return (...args) => {
+            const before = timerId;
+            callback(...args);
+            if (!deferNative) {
+                for (const [id, timer] of [...timers]) {
+                    if (id > before && timer.at === now && timers.delete(id)) timer.fn();
+                }
+            }
+        };
+    }
     const avplay = {
-        open(url) { opened.push(url); playerCalls.push('open'); }, setDisplayRect() {}, setListener(listener) { listeners.push(listener); },
+        open(url) { opened.push(url); playerCalls.push('open'); }, setDisplayRect() {},
+        setListener(listener) {
+            listeners.push({...listener, onerror: nativeCallback(listener.onerror),
+                onstreamcompleted: nativeCallback(listener.onstreamcompleted)});
+        },
         setBufferingParam(...args) { playerCalls.push('buffer'); buffers.push(args); if (bufferThrows) throw Error('unsupported'); },
-        prepareAsync(ready, fail) { playerCalls.push('prepare'); prepared.push({ready, fail}); },
+        prepareAsync(ready, fail) { playerCalls.push('prepare'); prepared.push({ready: nativeCallback(ready), fail: nativeCallback(fail)}); },
         play() { played.push(opened.at(-1)); }, stop() {}, close() {},
     };
     if (!hasBuffer) delete avplay.setBufferingParam;
@@ -1035,6 +1050,27 @@ test('removing the last favourite in the live guide leaves no hidden station to 
     assert.equal(tv.nodes.get('#count').textContent, '0 / 0');
     tv.press(13);
     assert.equal(tv.opened.length, 1);
+});
+
+test('native IPTV starts and falls back only after AVPlay callbacks return', () => {
+    const tv = boot('First', {cachedIds: ['First', 'Second'], deferNative: true});
+    tv.prepared[0].ready();
+    assert.deepEqual(tv.played, []);
+    tv.remote.onCmd({action: 'tune', key: 'Second'});
+    tv.flush(0);
+    assert.deepEqual(tv.played, []);
+    tv.prepared[1].ready();
+    tv.prepared[1].ready();
+    tv.flush(0);
+    assert.deepEqual(tv.played, ['https://stream.invalid/Second.m3u8']);
+    assert.equal(tv.remote.getState().playing, true);
+
+    const failed = boot('First', {cachedIds: ['First'], deferNative: true});
+    failed.prepared[0].fail();
+    assert.deepEqual(failed.htmlPlayed, []);
+    failed.flush(0);
+    assert.deepEqual(failed.htmlPlayed, ['https://stream.invalid/First.m3u8']);
+    assert.equal(failed.remote.getState().playing, false);
 });
 
 test('IPTV shows only sustained AVPlay buffering and clears it on recovery', () => {

@@ -1002,9 +1002,16 @@ function play(html,retries){
             av.open(v.url);av.setDisplayRect(0,0,1920,1080);
             if(v.ua)try{av.setStreamingProperty('USER_AGENT',v.ua)}catch(e){}
             if(iptvRebuffer!=='tv')try{av.setBufferingParam('PLAYER_BUFFER_FOR_RESUME','PLAYER_BUFFER_SIZE_IN_SECOND',iptvRebuffer)}catch(e){}
-            av.setListener({onerror:failed,onstreamcompleted:failed,oncurrentplaytime:progress,
+            // Do not call play, stop or close while AVPlay is delivering its callback.
+            var nativeFailure=function(){setTimeout(failed,0)};
+            av.setListener({onerror:nativeFailure,onstreamcompleted:nativeFailure,oncurrentplaytime:progress,
                 onbufferingstart:bufferStart,onbufferingcomplete:bufferEnd});
-            av.prepareAsync(function(){if(token!==seq)return;try{av.play();ready()}catch(e){failed()}},failed)
+            av.prepareAsync(function(){
+                setTimeout(function(){
+                    if(token!==seq||announced)return;
+                    try{av.play();ready()}catch(e){failed()}
+                },0)
+            },nativeFailure)
         }catch(e){failed()}
     }else{
         vid.style.display='block';
