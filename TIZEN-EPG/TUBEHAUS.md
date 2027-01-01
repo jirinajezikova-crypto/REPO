@@ -80,7 +80,13 @@ Znovu načtěte hudební knihovnu v Yatse a otevřete `/health` na adrese EPG, n
 
 Samotné otevření `/health` TubeHaus nekontaktuje. Kontrola neukazuje adresu katalogu, cestu k souboru účtu ani přihlašovací údaje.
 
-Položka `tubehausMusicRequests` ukazuje poslední dokončený dotaz na seznam alb, interpretů a skladeb: počet vrácených položek (`returned`), celkový počet po filtrování (`total`) nebo kód chyby (`errorCode`). `ageSeconds` udává stáří odpovědi. Pokud po obnově v Yatse žádný čerstvý výsledek nepřibude, EPG požadovaný seznam v tu dobu neobsloužil. Údaje zahrnují všechny klienty EPG a po restartu se vynulují.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:6dd4d75646c2cdf35629b517037d6494e5d014c9d9b212046adb960e0ffce5d5 -->
+
+Položka `tubehausMusicRequests` ukazuje poslední dokončený dotaz na seznam alb, interpretů a skladeb: počet vrácených položek (`returned`), celkový počet po filtrování (`total`) nebo kód chyby (`errorCode`). `ageSeconds` udává stáří odpovědi. Pokud po obnově v Yatse žádný čerstvý výsledek nepřibude, EPG požadovaný seznam v tu dobu neobsloužil. Údaje zahrnují všechny klienty EPG a po restartu se vynulují. Čerstvé `availability` bez čerstvých výsledků seznamů znamená, že klient ověřil dostupnost hudby, ale server v té době nedokončil dotaz na seznam. `enabled` v tomto záznamu odráží nastavení EPG, ne výsledek spojení s TubeHaus.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

@@ -124,6 +124,10 @@ class Catalog:
         with self.lock:
             self.music_rpc[kind] = (time.monotonic(), summary)
 
+    def remember_music_probe(self, enabled):
+        with self.lock:
+            self.music_rpc["availability"] = (time.monotonic(), {"enabled": enabled})
+
     def music_rpc_health(self):
         with self.lock:
             now = time.monotonic()

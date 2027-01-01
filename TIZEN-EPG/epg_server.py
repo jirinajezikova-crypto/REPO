@@ -3440,12 +3440,16 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
             "Player.Playing": ready and not is_pa, "Player.Paused": ready and is_pa,
             "Pvr.IsPlayingTv": ready and state.get("page") == "iptv",
         }
-        if any(str(b).lower().startswith("library.hascontent(") for b in bools):
+        requested = {str(b).lower() for b in bools}
+        if "library.hascontent(music)" in requested:
+            enabled = tubehaus.catalog.enabled
+            vals["Library.HasContent(Music)"] = enabled
+            tubehaus.catalog.remember_music_probe(enabled)
+        if requested & {"library.hascontent(movies)", "library.hascontent(tvshows)"}:
             csfd = get_csfd_cache()
             charts = csfd.get("charts") or []
             known = [it for tab in trakt_list_mem.copy().values() for it in tab.get("items", [])]
             known.extend(csfd.get("favs") or [])
-            vals["Library.HasContent(Music)"] = tubehaus.catalog.enabled
             vals["Library.HasContent(TVShows)"] = any(it.get("series") for it in known) or any(charts[1::2])
             vals["Library.HasContent(Movies)"] = any(not it.get("series") for it in known) or any(charts[::2])
         indexed = {k.lower(): v for k, v in vals.items()}

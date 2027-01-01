@@ -223,6 +223,17 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(bridge.tv_cmds[-1]["items"][29]["id"], "sample00120")
         self.assertEqual(self.requests, [("/api/p/yt/lib", True), ("/api/p/yt/pl?id=my-music", True)])
 
+    def test_music_availability_is_independent_of_video_catalogs_and_upstream(self):
+        flag = "library.hascontent(music)"
+        with patch.object(bridge, "get_csfd_cache", side_effect=AssertionError("video catalog must not be read")):
+            result = self.rpc("XBMC.GetInfoBooleans", booleans=[flag])["result"]
+            self.assertEqual(result, {flag: True})
+            self.assertTrue(self.catalog.music_rpc_health()["availability"]["enabled"])
+            self.catalog.base = ""
+            self.assertEqual(self.rpc("XBMC.GetInfoBooleans", booleans=[flag])["result"], {flag: False})
+            self.assertFalse(self.catalog.music_rpc_health()["availability"]["enabled"])
+        self.assertEqual(self.requests, [])
+
     def test_music_rpc_health_tracks_recent_pages_and_errors_without_request_data(self):
         self.assertEqual(self.catalog.music_rpc_health(), {})
         self.rpc("AudioLibrary.GetAlbums")
