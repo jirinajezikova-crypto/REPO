@@ -151,6 +151,22 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(bridge.tv_cmds[-1]["position"], 2)
         self.assertEqual(len(self.requests), 2)
 
+    def test_music_album_filter_matches_tracks_from_the_selected_artist(self):
+        self.payloads["/api/p/yt/lib"]["playlists"]["other"] = {"title": "Další", "music": True}
+        self.payloads["/api/p/yt/pl?id=other"] = {"items": [
+            {"id": "abcdefghi04", "title": "Jiná", "artist": "Druhý interpret"},
+        ]}
+        albums = self.rpc("AudioLibrary.GetAlbums")["result"]["albums"]
+        self.assertEqual(len(albums), 2)
+        self.assertEqual(self.requests, [("/api/p/yt/lib", True)])
+        artists = self.rpc("AudioLibrary.GetArtists")["result"]["artists"]
+        artist = next(row for row in artists if row["artist"] == "Druhý interpret")
+        for method in ("AudioLibrary.GetAlbums", "AudioLibrary.GetRecentlyAddedAlbums"):
+            result = self.rpc(method, filter={"artistid": artist["artistid"]})["result"]
+            self.assertEqual([row["title"] for row in result["albums"]], ["Další"])
+            self.assertEqual(result["limits"]["total"], 1)
+        self.assertEqual(self.rpc("AudioLibrary.GetAlbums", filter={"artistid": -1})["result"]["albums"], [])
+
     def test_song_pages_render_only_selected_artwork_and_keep_original_track_numbers(self):
         self.payloads["/api/p/yt/pl?id=my-music"]["items"] = [
             {"id": f"sample{n:05}", "title": f"Skladba {n:03}", "artist": "První" if n % 2 == 0 else "Druhý"}

@@ -3147,11 +3147,14 @@ def tube_audio_library(method, params, *, cached_only=False):
     albums = tubehaus.pick_albums(params, tubehaus.catalog.albums(cached_only=cached_only))
     if method == "AudioLibrary.GetAlbumDetails":
         return {"albumdetails": tubehaus.album_object(albums[0], kodi_image_uri)} if albums and params.get("albumid") else None
-    if method in ("AudioLibrary.GetAlbums", "AudioLibrary.GetRecentlyAddedAlbums"):
-        rows = [tubehaus.album_object(a, kodi_image_uri) for a in albums]
-        return kodi_page("albums", tubehaus.ordered(rows, params), params)
     filters = params.get("filter") or {}
     artistid = filters.get("artistid") if isinstance(filters, dict) else None
+    if method in ("AudioLibrary.GetAlbums", "AudioLibrary.GetRecentlyAddedAlbums"):
+        if artistid:
+            albums = [album for album, tracks in tubehaus.catalog.collections(albums, cached_only=cached_only)
+                      if any(tubehaus.track_artist_id(track) == artistid for track in tracks)]
+        rows = [tubehaus.album_object(a, kodi_image_uri) for a in albums]
+        return kodi_page("albums", tubehaus.ordered(rows, params), params)
     if method in ("AudioLibrary.GetSongs", "AudioLibrary.GetRecentlyAddedSongs"):
         tracks = [track for track in tubehaus.music_tracks(albums, cached_only=cached_only)
                   if not artistid or tubehaus.track_artist_id(track[1]) == artistid]
