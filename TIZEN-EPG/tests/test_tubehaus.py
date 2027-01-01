@@ -757,6 +757,11 @@ class TubeHausTest(unittest.TestCase):
         source = self.rpc("Files.GetSources", media="video")["result"]["sources"][-1]
         self.assertEqual(source["label"], "IPTV : TV Stanice")
         self.assertEqual(self.rpc("Files.GetSources", media="music")["result"]["sources"], [])
+        path = "tizen://dir/tube/music"
+        standard = self.rpc("Files.GetDirectory", directory=path)["result"]
+        self.assertEqual(standard, {"files": [], "limits": {"start": 0, "end": 0, "total": 0}})
+        compact = self.rpc("Files.GetDirectory", directory=path, tizenCompact=True)["result"]
+        self.assertEqual(compact, dict(standard, tizenCatalog="disabled"))
         self.assertEqual(self.requests, [])
 
     def test_yatse_shuffle_reports_original_position_and_routes_kodi_toggle(self):

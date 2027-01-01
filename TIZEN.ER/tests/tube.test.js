@@ -857,6 +857,19 @@ test('TubeHaus search sent by Yatse uses the current media section', () => {
     assert.equal(tv.requests.at(-1).body.params.directory, 'tizen://dir/tube/video/search?q=A%26B');
 });
 
+test('TV explains a disabled catalog and retries without changing the selected mode', () => {
+    const tv = screen({launch: {from: 'play'}});
+    tv.press(403);
+    tv.respond({result: {files: [], tizenCatalog: 'disabled'}});
+    assert.match(tv.nodes.get('status').textContent, /není nastavený na serveru EPG/);
+    tv.press(13);
+    assert.equal(tv.requests.at(-1).body.params.directory, 'tizen://dir/tube/video');
+    tv.respond({result: {files: []}});
+    assert.match(tv.nodes.get('status').textContent, /Žádné položky/);
+    tv.press(48);
+    assert.deepEqual(tv.redirects, ['play.html']);
+});
+
 test('the TV Back button returns to PLAY.ER while the TubeHaus catalog is stalled', () => {
     const tv = screen({launch: {from: 'play'}});
     assert.equal(tv.requests.length, 1);

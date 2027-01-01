@@ -4122,6 +4122,8 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
         files = []
         if dpath.startswith(tubehaus.ROOT + "/"):
             compact = params.get("tizenCompact") is True
+            if compact and not tubehaus.catalog.enabled:
+                return ok(kodi_page("files", [], params) | {"tizenCatalog": "disabled"})
             files = tubehaus.directory(dpath, kodi_image_uri, compact=compact,
                                        cached_only=tube_cached_only)
             focus = params.get("tizenFocus")

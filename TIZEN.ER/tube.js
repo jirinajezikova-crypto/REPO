@@ -227,6 +227,8 @@
             clearTimeout(listTimer);
             listTimer = 0;
             listRequest = null;
+            if (res && res.tizenCatalog === 'disabled')
+                return showRows([], 0, null, 0, 0, 'TubeHaus není nastavený na serveru EPG. [ OK ] ZKUSIT ZNOVU');
             var files = res && Array.isArray(res.files) ? res.files : null;
             var limits = res && res.limits, start = 0, total = files ? files.length : 0;
             var wanted = requestedPointer;
@@ -253,14 +255,15 @@
         if (deferCatalog && !playing && !settings && !leaving) browse(directory, 0);
     }
 
-    function showRows(result, selected, loadedAt, start, total) {
+    function showRows(result, selected, loadedAt, start, total, message) {
         rows = result;
         rowsAt = loadedAt;
         rowStart = start || 0;
         rowTotal = total || 0;
         pointer = rows.length ? Math.max(rowStart, Math.min(selected, rowStart + rows.length - 1)) : 0;
         var title = folders.length ? folders[folders.length - 1].title : 'Seznamy TubeHaus';
-        if (rowsAt === null) browserStatus = 'Katalog TubeHaus neodpovídá. [ OK ] ZKUSIT ZNOVU';
+        if (message) browserStatus = message;
+        else if (rowsAt === null) browserStatus = 'Katalog TubeHaus neodpovídá. [ OK ] ZKUSIT ZNOVU';
         else if (!rows.length) browserStatus = directory.indexOf('/search?') !== -1 ? title + ' · Žádné položky.' : 'Žádné položky.';
         else browserStatus = title;
         put('status', browserStatus);
