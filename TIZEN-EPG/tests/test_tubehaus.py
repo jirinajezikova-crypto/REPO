@@ -422,6 +422,23 @@ class TubeHausTest(unittest.TestCase):
         self.assertIn("error", self.rpc("AudioLibrary.GetSongs"))
         self.assertEqual(self.catalog.music_rpc_health()["songs"]["errorCode"], -32100)
 
+    def test_music_trace_distinguishes_album_and_queue_reads_without_exposing_content(self):
+        self.rpc("AudioLibrary.GetSongs", filter={"album": "Hudba"})
+        self.rpc("AudioLibrary.GetSongs", filter={"album": "Private missing album"})
+        self.rpc("Playlist.GetItems", playlistid=0)
+        first, empty, queue = self.catalog.music_trace_health()
+        self.assertEqual((first["view"], first["albumFilter"], first["returned"]), ("library", True, 3))
+        self.assertEqual((first["duplicateIds"], first["duplicateFiles"], first["repeatedRecordings"]), (0, 0, 1))
+        self.assertEqual((empty["view"], empty["total"], empty["returned"]), ("library", 0, 0))
+        self.assertEqual((queue["view"], queue["returned"]), ("queue", 0))
+        encoded = json.dumps(self.catalog.music_trace_health())
+        for value in ("Hudba", "Private", "abcdefghi", "tizen://"):
+            self.assertNotIn(value, encoded)
+        for _ in range(17):
+            self.rpc("Playlist.GetItems", playlistid=0)
+        self.assertEqual({entry["view"] for entry in self.catalog.music_trace_health()}, {"queue"})
+        self.assertEqual(len(self.catalog.music_trace_health()), 16)
+
     def test_music_health_distinguishes_configuration_auth_and_an_empty_account(self):
         self.assertEqual(tubehaus.Catalog().music_health(), {
             "state": "disabled", "missing": ["TUBEHAUS_URL", "TUBEHAUS_AUTH_FILE"]})

@@ -3341,6 +3341,18 @@ def handle_jsonrpc_one(req):
                 "AudioLibrary.GetSongs": "songs"}.get(method)
         if kind:
             tubehaus.catalog.remember_music_rpc(kind, result)
+        params = req.get("params") or {}
+        if tubehaus.catalog.enabled and isinstance(params, dict):
+            if method == "AudioLibrary.GetSongs":
+                tubehaus.catalog.trace_music_page("library", params, result)
+            elif method == "AudioLibrary.GetRecentlyAddedSongs":
+                tubehaus.catalog.trace_music_page("recent", params, result)
+            elif method == "Playlist.GetItems" and type(params.get("playlistid")) is int and params["playlistid"] == 0:
+                tubehaus.catalog.trace_music_page("queue", params, result)
+            elif method == "Files.GetDirectory" and isinstance(params.get("directory"), str) and (
+                    params["directory"] == tubehaus.ROOT + "/music" or
+                    params["directory"].startswith(tubehaus.ROOT + "/music/")):
+                tubehaus.catalog.trace_music_page("files", params, result)
     return result
 
 
@@ -4291,7 +4303,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/health":
             return self.send_json(200, status | {"tubehausMusic": tubehaus.catalog.music_health(),
-                                                 "tubehausMusicRequests": tubehaus.catalog.music_rpc_health()})
+                                                 "tubehausMusicRequests": tubehaus.catalog.music_rpc_health(),
+                                                 "tubehausMusicTrace": tubehaus.catalog.music_trace_health()})
 
         if path == "/refresh":
             now = time.time()

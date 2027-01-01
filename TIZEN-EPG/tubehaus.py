@@ -9,7 +9,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zlib
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 
 PLAYLIST_ID = re.compile(r"[\w-]{1,128}", re.ASCII)
@@ -111,6 +111,7 @@ class Catalog:
         self.response_retry = OrderedDict()
         self.music_state = {"state": "unchecked"}
         self.music_rpc = {}
+        self.music_trace = deque(maxlen=16)
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
     @property
@@ -144,6 +145,35 @@ class Catalog:
             now = time.monotonic()
             return {kind: dict(summary, ageSeconds=int(now - when))
                     for kind, (when, summary) in self.music_rpc.items()}
+
+    def trace_music_page(self, kind, params, response):
+        filters = params.get("filter")
+        scope = filters if isinstance(filters, dict) else {}
+        sample = {"view": kind, "filtered": bool(filters),
+                  "albumFilter": bool(params.get("albumid") or scope.get("albumid") or scope.get("album")),
+                  "artistFilter": bool(scope.get("artistid") or scope.get("artist"))}
+        result = response.get("result")
+        if isinstance(result, dict):
+            rows = result.get({"library": "songs", "recent": "songs", "queue": "items", "files": "files"}[kind])
+            if isinstance(rows, list):
+                ids = [row["songid"] for row in rows if type(row.get("songid")) is int]
+                files = [row["file"] for row in rows if isinstance(row.get("file"), str)]
+                recordings = [file.split("/play/", 1)[1].split("/", 1)[0].split("?", 1)[0]
+                              for file in files if file.startswith(PLAY_ROOT + "/music/") and "/play/" in file]
+                limits = result.get("limits") or {}
+                sample.update({key: limits[key] for key in ("start", "end", "total") if key in limits})
+                sample.update(returned=len(rows), duplicateIds=len(ids) - len(set(ids)),
+                              duplicateFiles=len(files) - len(set(files)),
+                              repeatedRecordings=len(recordings) - len(set(recordings)))
+        elif isinstance(response.get("error"), dict):
+            sample["errorCode"] = response["error"]["code"]
+        with self.lock:
+            self.music_trace.append((time.monotonic(), sample))
+
+    def music_trace_health(self):
+        with self.lock:
+            now = time.monotonic()
+            return [dict(sample, ageSeconds=int(now - when)) for when, sample in self.music_trace]
 
     @staticmethod
     def _read_response(response):
