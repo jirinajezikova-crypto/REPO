@@ -1,0 +1,135 @@
+package uk.south_fork.voicer;
+
+import android.annotation.SuppressLint;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioRecord;
+import android.media.AudioTrack;
+import android.media.MediaRecorder;
+import android.media.audiofx.AcousticEchoCanceler;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+
+final class VoiceAudio implements AutoCloseable {
+    private record Output(byte[] pcm, int turn) {}
+
+    private final ArrayBlockingQueue<Output> output = new ArrayBlockingQueue<>(96);
+    private final AtomicInteger turn = new AtomicInteger();
+    private final Thread input;
+    private final Thread speaker;
+    private volatile boolean running = true;
+
+    VoiceAudio(BiConsumer<byte[], Integer> send, Consumer<String> error) {
+        input = new Thread(() -> capture(send, error), "VOICER microphone");
+        speaker = new Thread(() -> speak(error), "VOICER speaker");
+    }
+
+    void start(boolean microphone) {
+        speaker.start();
+        if (microphone) input.start();
+    }
+
+    void enqueue(byte[] data) {
+        if (running && !output.offer(new Output(data, turn.get()))) {
+            clear();
+            output.offer(new Output(data, turn.get()));
+        }
+    }
+
+    void clear() {
+        turn.incrementAndGet();
+        output.clear();
+    }
+
+    @SuppressLint("MissingPermission") // The activity requests permission before starting the session.
+    private void capture(BiConsumer<byte[], Integer> send, Consumer<String> error) {
+        AudioRecord record = null;
+        AcousticEchoCanceler echo = null;
+        try {
+            int min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT);
+            if (min <= 0) throw new IllegalStateException();
+            record = new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                    16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                    Math.max(min, 3200));
+            if (record.getState() != AudioRecord.STATE_INITIALIZED) throw new IllegalStateException();
+            if (AcousticEchoCanceler.isAvailable()) {
+                try {
+                    echo = AcousticEchoCanceler.create(record.getAudioSessionId());
+                    if (echo != null) echo.setEnabled(true);
+                } catch (RuntimeException ignored) { /* Optional device effect */ }
+            }
+            if (!running) return;
+            record.startRecording();
+            if (record.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING)
+                throw new IllegalStateException();
+            byte[] buffer = new byte[1280];
+            while (running) {
+                int length = record.read(buffer, 0, buffer.length);
+                if (length < 0) throw new IllegalStateException();
+                if (running && length > 0) send.accept(buffer, length);
+            }
+        } catch (RuntimeException e) {
+            if (running) error.accept("Mikrofon se nepodařilo spustit nebo číst.");
+        } finally {
+            if (echo != null) echo.release();
+            if (record != null) {
+                if (record.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) record.stop();
+                record.release();
+            }
+        }
+    }
+
+    private void speak(Consumer<String> error) {
+        AudioTrack track = null;
+        try {
+            int min = AudioTrack.getMinBufferSize(24000, AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT);
+            if (min <= 0) throw new IllegalStateException();
+            track = new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                    .setAudioFormat(new AudioFormat.Builder().setSampleRate(24000)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+                    .setBufferSizeInBytes(Math.max(min, 4800))
+                    .setTransferMode(AudioTrack.MODE_STREAM).build();
+            if (track.getState() != AudioTrack.STATE_INITIALIZED) throw new IllegalStateException();
+            track.play();
+            int playingTurn = 0;
+            while (running) {
+                Output chunk = output.poll(30, TimeUnit.MILLISECONDS);
+                int currentTurn = turn.get();
+                if (currentTurn != playingTurn) {
+                    track.pause();
+                    track.flush();
+                    track.play();
+                    playingTurn = currentTurn;
+                }
+                if (chunk == null || chunk.turn != playingTurn) continue;
+                for (int pos = 0; pos < chunk.pcm.length && running && playingTurn == turn.get();) {
+                    int written = track.write(chunk.pcm, pos, chunk.pcm.length - pos,
+                            AudioTrack.WRITE_NON_BLOCKING);
+                    if (written < 0) throw new IllegalStateException();
+                    if (written == 0) Thread.sleep(10);
+                    pos += written;
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (RuntimeException e) {
+            if (running) error.accept("Zvuk Gemini se nepodařilo přehrát.");
+        } finally {
+            if (track != null) track.release();
+        }
+    }
+
+    @Override public void close() {
+        running = false;
+        output.clear();
+        speaker.interrupt();
+    }
+}

@@ -1,0 +1,229 @@
+package uk.south_fork.voicer;
+
+import static uk.south_fork.voicer.Json.obj;
+
+import android.util.Base64;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
+import okhttp3.HttpUrl;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.WebSocket;
+import okhttp3.WebSocketListener;
+import okio.ByteString;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+final class LiveSession implements AutoCloseable {
+    interface View {
+        void ready(boolean microphone);
+        void transcript(String role, String text);
+        void working(String message);
+        void ended(String message);
+    }
+
+    private static final String ENDPOINT = "https://generativelanguage.googleapis.com/ws/"
+            + "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+    private static final int MAX_FRAME = 512 * 1024;
+    private static final Pattern KEY = Pattern.compile("[A-Za-z0-9_-]{16,160}");
+    private static final OkHttpClient HTTP = new OkHttpClient.Builder()
+            .followRedirects(false).followSslRedirects(false).pingInterval(20, TimeUnit.SECONDS).build();
+
+    private final Kodi kodi;
+    private final View view;
+    private final boolean microphone;
+    private final boolean webSearch;
+    private final VoiceAudio audio;
+    private final ExecutorService tools = Executors.newSingleThreadExecutor();
+    private final Set<String> cancelled = ConcurrentHashMap.newKeySet();
+    private final StringBuilder inputText = new StringBuilder();
+    private final StringBuilder outputText = new StringBuilder();
+
+    private volatile boolean active = true;
+    private volatile boolean ready;
+    private volatile WebSocket socket;
+
+    LiveSession(Kodi kodi, View view, boolean microphone, boolean webSearch) {
+        this.kodi = kodi;
+        this.view = view;
+        this.microphone = microphone;
+        this.webSearch = webSearch;
+        audio = new VoiceAudio(this::sendAudio, this::fail);
+    }
+
+    static boolean validKey(String key) {
+        return KEY.matcher(key).matches();
+    }
+
+    synchronized void start(String key) {
+        if (!active) return;
+        HttpUrl url = HttpUrl.get(ENDPOINT).newBuilder().addQueryParameter("key", key).build();
+        socket = HTTP.newWebSocket(new Request.Builder().url(url).build(), new WebSocketListener() {
+            @Override public void onOpen(WebSocket ws, Response response) {
+                if (!active) { ws.cancel(); return; }
+                ws.send(LiveProtocol.setup(webSearch).toString());
+            }
+
+            @Override public void onMessage(WebSocket ws, String text) { receive(text); }
+
+            @Override public void onMessage(WebSocket ws, ByteString bytes) {
+                if (bytes.size() > MAX_FRAME) fail("Gemini odeslalo příliš velkou zprávu.");
+                else receive(bytes.utf8());
+            }
+
+            @Override public void onClosing(WebSocket ws, int code, String reason) {
+                finish(code == 1000 ? "Spojení s Gemini skončilo."
+                        : "Gemini ukončilo spojení (kód " + code + "). Zkontroluj model, klíč a kvótu.", false);
+            }
+
+            @Override public void onFailure(WebSocket ws, Throwable t, Response response) {
+                int code = response == null ? 0 : response.code();
+                fail(code == 0 ? "Gemini se nepodařilo připojit. Zkontroluj internet a nastavení API."
+                        : "Gemini odmítlo připojení (HTTP " + code + "). Zkontroluj klíč a kvótu.");
+            }
+        });
+    }
+
+    boolean sendText(String text) {
+        if (!ready || !active || text.isBlank()) return false;
+        send(LiveProtocol.text(text));
+        return active;
+    }
+
+    private void sendAudio(byte[] samples, int length) {
+        if (ready && active) send(LiveProtocol.audio(Base64.encodeToString(samples, 0, length, Base64.NO_WRAP)));
+    }
+
+    private void send(JSONObject message) {
+        WebSocket ws = socket;
+        if (active && ws != null && (ws.queueSize() > MAX_FRAME || !ws.send(message.toString()))) {
+            fail("Spojení s Gemini nedokáže odeslat další data.");
+        }
+    }
+
+    private void receive(String raw) {
+        if (!active) return;
+        if (raw.length() > MAX_FRAME) {
+            fail("Gemini odeslalo příliš velkou zprávu.");
+            return;
+        }
+        try {
+            JSONObject m = new JSONObject(raw);
+            if (m.has("setupComplete")) started();
+            if (m.has("goAway")) {
+                finish("Gemini ukončuje tuto relaci. Začni nový rozhovor.", false);
+                return;
+            }
+            JSONObject cancellation = m.optJSONObject("toolCallCancellation");
+            JSONArray ids = cancellation == null ? null : cancellation.optJSONArray("ids");
+            for (int i = 0; ids != null && i < ids.length(); i++) {
+                if (cancelled.size() >= 128) cancelled.clear();
+                cancelled.add(ids.optString(i));
+            }
+            JSONObject content = m.optJSONObject("serverContent");
+            if (content != null) handleContent(content);
+            JSONObject calls = m.optJSONObject("toolCall");
+            JSONArray list = calls == null ? null : calls.optJSONArray("functionCalls");
+            if (list != null) {
+                if (list.length() > 10) fail("Gemini požádalo o příliš mnoho akcí najednou.");
+                else synchronized (this) {
+                    if (active) tools.execute(() -> handleTools(list));
+                }
+            }
+        } catch (JSONException | IllegalArgumentException e) {
+            fail("Gemini odeslalo neplatnou zprávu.");
+        }
+    }
+
+    private void handleContent(JSONObject content) {
+        if (content.optBoolean("interrupted")) {
+            audio.clear();
+            emit(outputText, "Gemini");
+        }
+        JSONObject input = content.optJSONObject("inputTranscription");
+        if (input != null) append(inputText, input.optString("text"));
+        JSONObject output = content.optJSONObject("outputTranscription");
+        if (output != null) {
+            emit(inputText, "Ty");
+            append(outputText, output.optString("text"));
+        }
+        JSONObject turn = content.optJSONObject("modelTurn");
+        JSONArray parts = turn == null ? null : turn.optJSONArray("parts");
+        for (int i = 0; parts != null && i < parts.length(); i++) {
+            JSONObject part = parts.optJSONObject(i);
+            JSONObject data = part == null ? null : part.optJSONObject("inlineData");
+            if (data != null && data.optString("mimeType").startsWith("audio/pcm")) {
+                byte[] pcm = Base64.decode(data.optString("data"), Base64.DEFAULT);
+                if (pcm.length > 0 && pcm.length % 2 == 0) audio.enqueue(pcm);
+            }
+        }
+        if (content.optBoolean("turnComplete")) {
+            emit(inputText, "Ty");
+            emit(outputText, "Gemini");
+        }
+    }
+
+    private static void append(StringBuilder buffer, String text) {
+        int room = 2000 - buffer.length();
+        if (room > 0) buffer.append(text, 0, Math.min(room, text.length()));
+    }
+
+    private void emit(StringBuilder buffer, String speaker) {
+        if (buffer.length() > 0) {
+            view.transcript(speaker, buffer.toString().trim());
+            buffer.setLength(0);
+        }
+    }
+
+    private synchronized void started() {
+        if (active && !ready) {
+            ready = true;
+            audio.start(microphone);
+            view.ready(microphone);
+        }
+    }
+
+    private void handleTools(JSONArray calls) {
+        JSONArray answers = new JSONArray();
+        for (int i = 0; active && i < calls.length(); i++) {
+            JSONObject call = calls.optJSONObject(i);
+            String id = call == null ? "" : call.optString("id");
+            String name = call == null ? "" : call.optString("name");
+            if (id.isEmpty() || name.isEmpty() || cancelled.remove(id)) continue;
+            view.working("Komunikuji s Kodi…");
+            JSONObject args = call.optJSONObject("args");
+            JSONObject result = kodi.execute(name, args == null ? obj() : args);
+            if (!cancelled.remove(id)) answers.put(obj("id", id, "name", name, "response", result));
+        }
+        if (active && answers.length() > 0) send(LiveProtocol.response(answers));
+        if (active) view.working(microphone ? "Poslouchám…" : "Připraveno pro text.");
+    }
+
+    private void fail(String message) {
+        finish(message, true);
+    }
+
+    private synchronized void finish(String message, boolean abort) {
+        if (!active) return;
+        active = false;
+        audio.close();
+        tools.shutdownNow();
+        WebSocket ws = socket;
+        socket = null;
+        if (ws != null) {
+            if (abort) ws.cancel();
+            else ws.close(1000, null);
+        }
+        view.ended(message);
+    }
+
+    @Override public void close() {
+        finish("Rozhovor ukončen.", false);
+    }
+}
