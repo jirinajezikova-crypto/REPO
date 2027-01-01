@@ -162,20 +162,24 @@ async function probeDevice(message,sender){
  return device.mode==='tv'?{ok:true,tvConnected:await tvConnection(device,credentials)}:{ok:true};
 }
 
-let deviceSends=Promise.resolve();
-let latestSend=0;
+const deviceSends=new Map();
 function queueDeviceSend(device, file, validate){
- const turn=++latestSend;
- const send=deviceSends.then(async()=>{
+ const key=device.endpoint;
+ const previous=deviceSends.get(key);
+ const current={};
+ const isLatest=()=>deviceSends.get(key)===current;
+ const send=(previous?.done||Promise.resolve()).then(async()=>{
   const state=await readState();
-  if(turn!==latestSend||!await validate(state)||turn!==latestSend)
+  if(!isLatest()||!await validate(state)||!isLatest())
    throw Error('Odeslání bylo nahrazeno novějším výběrem nebo změnou nastavení.');
   const credentials=await credentialsFor(device,state.device);
-  if(turn!==latestSend)throw Error('Odeslání bylo nahrazeno novějším výběrem.');
+  if(!isLatest())throw Error('Odeslání bylo nahrazeno novějším výběrem.');
   await openOnDevice(device,file,credentials);
   return 'Příkaz byl přijat: '+(device.mode==='kodi'?'Kodi':'Samsung TV')+'.';
  });
- deviceSends=send.catch(()=>{});
+ const cleanup=()=>{if(isLatest())deviceSends.delete(key);};
+ current.done=send.then(cleanup,cleanup);
+ deviceSends.set(key,current);
  return send;
 }
 

@@ -457,3 +457,25 @@ test('queued automatic playback is dropped when the dispatch tab leaves its stat
     assert.match((await queued).message,/Odeslání se nepodařilo/);
     assert.equal(tv.deliveries.length,1,'no device request for a departed page');
 });
+
+test('an in-flight Kodi request does not delay sending to Samsung', async () => {
+    const tv = workerFixture();
+    const popup = {url:tv.extension+'popup.html'};
+    await tv.message({type:'deviceSettings',mode:'kodi',endpoint:'http://kodi.invalid:8080'},popup);
+    await tv.message({type:'deviceSettings',mode:'tv',endpoint:'http://epg.invalid:58082'},popup);
+    let release;
+    tv.holdRpc(new Promise(resolve => { release = resolve; }));
+    const url = 'https://youtu.be/abcdefghijk';
+    tv.captured.menuClicked({menuItemId:'send-link-kodi',linkUrl:url});
+    await flushWorker();
+    assert.equal(tv.deliveries.length,1);
+
+    tv.holdRpc(undefined);
+    tv.captured.menuClicked({menuItemId:'send-link-tv',linkUrl:url});
+    await flushWorker();
+    const urls = tv.deliveries.map(request => request.url);
+    release();
+    await flushWorker();
+    assert.deepEqual(urls,['http://kodi.invalid:8080/jsonrpc','http://epg.invalid:58082/jsonrpc']);
+    assert.equal(tv.captured.newTab,undefined);
+});

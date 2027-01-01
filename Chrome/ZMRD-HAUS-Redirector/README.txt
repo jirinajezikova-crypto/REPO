@@ -77,3 +77,6 @@ stránka s výsledky otevřená; při chybě se zobrazí zpráva v novém panelu
 
 1.4.6: Pokud zavřeš panel automatického odeslání nebo z něj odejdeš,
 příkaz, který ještě čeká na odeslání, se zruší.
+
+1.4.7: Kodi a Samsung na různých adresách odesílají povely nezávisle.
+Pomalá odpověď jednoho zařízení tak nezdrží povel pro druhé.
