@@ -30,7 +30,24 @@ V nastavení lze změnit hlas Gemini, přidat vlastní pokyny ke stylu odpověd�
 
 Displej ve výchozím nastavení zůstává při hlasovém rozhovoru v aplikaci rozsvícený. Pro pokračování po zamčení či přechodu do jiné aplikace zapni **Pokračovat na pozadí** a povol oznámení. Už spuštěný rozhovor ukončíš v aplikaci nebo v oznámení. Aplikace ve vypnutém stavu nečeká na povel k probuzení.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:42edb199291a64894b65d3f2eae4b9bae9c495e4b140941f82d8e8465af4ca8f -->
+
+## Rozhovor, Volby a Nastavení
+
+VOICER má tři spodní záložky. **Rozhovor** zobrazuje stav připojení a při hlasovém rozhovoru pulzuje indikátor. **Volby** připraví příklad do textového pole; požadavek pošleš tlačítkem **Odeslat**. **Nastavení** obsahuje připojení, hlas a režim na pozadí.
+
+### Katalogy a aktuální vysílání
+
+- „Ukaž moje seznamy z Traktu“, „Co mám na Traktu rozkoukané?“ nebo „Jaké mám další epizody na Traktu?“ vyžaduje Trakt přihlášený v PLAY.ER. Rozkoukané položky a další epizody jsou samostatné nabídky. Historie ani seznamy nemusejí být úplné.
+- „Ukaž CONTINUE v PLAY.ER“ čte místní historii seriálů. Výběr z této nabídky požádá doplněk o spuštění další epizody.
+- „Zjisti, co právě hraje v Kodi, a najdi to v PLAY.ER“ používá aktuální PVR stanici a její program. Pro Samsung pojmenuj Samsung v dotazu a nastav adresu jeho mostu. Aplikace vyhledá kandidáty podle názvu pořadu a ponechá vysílání beze změny. U nejasného výsledku upřesni titul nebo epizodu.
+- „Kdo tam hraje?“ čte obsazení aktuálního nebo vybraného titulu, pokud ho zdroj poskytl. „Kde ještě hraje?“ vyhledá osobu a filmografii přes PLAY.ER. Konkrétní dějové detaily VOICER může ověřit z dostupného popisu či webu, je-li povolený.
+
 ## Další příklady
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 - „Dej hlasitost Kodi na čtyřicet procent.“ „Ztlum Kodi.“
 - „Otevři doplňky.“ „Otevři TUBE.ER.“ „Stiskni zpět.“

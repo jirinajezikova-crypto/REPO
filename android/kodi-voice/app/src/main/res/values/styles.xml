@@ -1,0 +1,10 @@
+<resources>
+    <style name="VoicerTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#171615</item>
+        <item name="android:colorAccent">#FFB65F</item>
+        <item name="android:statusBarColor">#171615</item>
+        <item name="android:navigationBarColor">#211E1A</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

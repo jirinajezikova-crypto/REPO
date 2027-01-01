@@ -8,12 +8,17 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.view.View;
+import android.view.Gravity;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.ArrayAdapter;
@@ -27,6 +32,8 @@ import android.widget.TextView;
 import org.json.JSONObject;
 
 public final class MainActivity extends Activity {
+    private static final int BACKGROUND = 0xFF171615, SURFACE = 0xFF272523, SURFACE_HIGH = 0xFF39322B;
+    private static final int AMBER = 0xFFFFB65F, INK = 0xFF21170D, TEXT = 0xFFF7EEE6, MUTED = 0xFFC9B9A9;
     private static final int MICROPHONE = 1;
     private static final int NOTIFICATIONS = 2;
     private static final String[] GAINS = {"Bez zesílení", "Hlas +15 %", "Hlas +30 %", "Hlas +45 %"};
@@ -37,7 +44,12 @@ public final class MainActivity extends Activity {
     private Spinner voiceChoice, gain;
     private CheckBox webSearch, keepScreen, background;
     private Button check, voice, type, end, send, save;
-    private TextView status, transcript;
+    private TextView status, settingsStatus, transcript;
+    private VoiceBeacon beacon;
+    private ScrollView scroll;
+    private final LinearLayout[] panels = new LinearLayout[3];
+    private final Button[] tabs = new Button[3];
+    private int tab;
     private ConversationService conversation;
     private boolean bound;
     private boolean visible;
@@ -59,40 +71,92 @@ public final class MainActivity extends Activity {
         super.onCreate(saved);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         settings = new SettingsStore(this);
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        int margin = (int) (18 * getResources().getDisplayMetrics().density);
-        page.setPadding(margin, margin, margin, margin);
-        scroll.setOnApplyWindowInsetsListener((view, insets) -> {
-            var bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+        LinearLayout root = column();
+        root.setBackgroundColor(BACKGROUND);
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            var bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
+                    | WindowInsets.Type.ime());
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             return insets;
         });
+        scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        LinearLayout page = column();
+        page.setPadding(dp(18), dp(14), dp(18), dp(20));
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         scroll.addView(page);
-        setContentView(scroll);
+        setContentView(root);
 
-        TextView heading = label(page, getString(R.string.app_name));
-        heading.setTextSize(28);
-        label(page, "Ovládej Kodi přirozeným hlasem.");
-        status = label(page, "Připraveno");
+        LinearLayout brand = new LinearLayout(this);
+        brand.setGravity(Gravity.CENTER_VERTICAL);
+        android.widget.ImageView mark = new android.widget.ImageView(this);
+        mark.setImageResource(R.mipmap.voicer);
+        brand.addView(mark, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        LinearLayout brandText = column();
+        brandText.setPadding(dp(12), 0, 0, 0);
+        brand.addView(brandText);
+        title(brandText, getString(R.string.app_name), 22);
+        TextView subtitle = label(brandText, "KODI • GEMINI LIVE");
+        subtitle.setTextColor(AMBER);
+        subtitle.setTextSize(11);
+        subtitle.setLetterSpacing(.09f);
+        page.addView(brand);
+        for (int i = 0; i < panels.length; i++) {
+            panels[i] = column();
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+            params.topMargin = dp(18);
+            page.addView(panels[i], params);
+        }
+
+        LinearLayout talk = panels[0];
+        title(talk, "ROZHOVOR", 26);
+        label(talk, "Ovládej Kodi přirozeným hlasem.");
+        LinearLayout console = card(talk);
+        beacon = new VoiceBeacon(this);
+        console.addView(beacon, new LinearLayout.LayoutParams(-1, dp(148)));
+        status = label(console, "Připraveno");
+        status.setGravity(Gravity.CENTER);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        voice = button(page, "Začít hlasový rozhovor", this::requestVoice);
-        type = button(page, "Začít textový rozhovor", () -> start(false, false));
-        end = button(page, "Ukončit rozhovor", () -> {
+        voice = button(console, "Začít hlasový rozhovor", this::requestVoice);
+        styleButton(voice, true);
+        type = button(console, "Začít textový rozhovor", () -> start(false, false));
+        end = button(console, "Ukončit rozhovor", () -> {
             if (conversation != null) conversation.end("Rozhovor ukončen.");
         });
-        message = field(page, "Napsat Gemini…", InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        LinearLayout dialog = card(talk);
+        title(dialog, "ZPRÁVY", 15);
+        message = field(dialog, "Napsat Gemini…", InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         message.setFilters(new InputFilter[]{new InputFilter.LengthFilter(1000)});
-        send = button(page, "Odeslat", this::sendText);
-        transcript = label(page, "");
+        message.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
+        message.setOnEditorActionListener((v, id, event) -> {
+            if (id != android.view.inputmethod.EditorInfo.IME_ACTION_SEND) return false;
+            sendText();
+            return true;
+        });
+        send = button(dialog, "Odeslat", this::sendText);
+        transcript = label(dialog, "");
         transcript.setTextIsSelectable(true);
 
-        LinearLayout options = new LinearLayout(this);
-        options.setOrientation(LinearLayout.VERTICAL);
-        button(page, "Nastavení připojení a hlasu", () ->
-                options.setVisibility(options.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
-        page.addView(options);
+        LinearLayout shortcuts = panels[1];
+        title(shortcuts, "RYCHLÉ VOLBY", 26);
+        label(shortcuts, "Připraví zprávu k odeslání v rozhovoru.");
+        LinearLayout library = card(shortcuts);
+        title(library, "MOJE KNIHOVNA", 15);
+        shortcut(library, "Rozkoukané na Traktu", "Které filmy mám rozkoukané na Traktu?");
+        shortcut(library, "Seznamy na Traktu", "Ukaž moje seznamy z Traktu.");
+        shortcut(library, "Pokračovat v PLAY.ER", "Ukaž další epizody z nabídky CONTINUE v PLAY.ER.");
+        LinearLayout television = card(shortcuts);
+        title(television, "TELEVIZE A HUDBA", 15);
+        shortcut(television, "Najít aktuální pořad", "Zjisti, co právě hraje v Kodi, a najdi pořad v PLAY.ER.");
+        shortcut(television, "Aktuální vysílání", "Co teď dávají v televizi?");
+        shortcut(television, "Obsazení", "Kdo hraje v tom, co právě sleduji?");
+
+        title(panels[2], "NASTAVENÍ", 26);
+        label(panels[2], "Připojení, zvuk a chování rozhovoru.");
+        LinearLayout options = card(panels[2]);
+        title(options, "PŘIPOJENÍ", 15);
+        settingsStatus = label(options, "Připraveno");
+        settingsStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         address = field(options, "Adresa Kodi, např. http://192.168.1.20:8080", InputType.TYPE_TEXT_VARIATION_URI);
         user = field(options, "Uživatelské jméno Kodi", InputType.TYPE_TEXT_VARIATION_NORMAL);
         password = field(options, "Heslo Kodi", InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -118,12 +182,53 @@ public final class MainActivity extends Activity {
         keepScreen = checkbox(options, "Nezhasínat displej při hlasovém rozhovoru");
         background = checkbox(options, "Pokračovat na pozadí i po zamčení (s oznámením)");
         save = button(options, "Uložit nastavení", () -> {
-            if (persist()) status.setText("Nastavení uloženo v telefonu.");
+            if (persist()) setStatus("Nastavení uloženo v telefonu.");
         });
+        styleButton(save, true);
+        LinearLayout navigation = new LinearLayout(this);
+        navigation.setBackgroundColor(0xFF211E1A);
+        navigation.setPadding(dp(8), dp(5), dp(8), dp(5));
+        root.addView(navigation);
+        String[] names = {"Rozhovor", "Volby", "Nastavení"};
+        for (int i = 0; i < names.length; i++) {
+            int selected = i;
+            Button item = new Button(this);
+            item.setText(names[i]);
+            item.setAllCaps(false);
+            item.setTextSize(13);
+            item.setPadding(dp(5), 0, dp(5), 0);
+            item.setOnClickListener(v -> showTab(selected));
+            navigation.addView(item, new LinearLayout.LayoutParams(0, dp(48), 1));
+            tabs[i] = item;
+        }
         restore();
-        if (!address.getText().toString().isBlank() && !apiKey.getText().toString().isBlank())
-            options.setVisibility(View.GONE);
+        boolean missingConfig = address.getText().toString().isBlank() || apiKey.getText().toString().isBlank();
+        showTab(saved != null ? saved.getInt("tab", 0) : missingConfig ? 2 : 0);
         refresh();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putInt("tab", tab);
+    }
+
+    private void showTab(int selected) {
+        tab = selected;
+        for (int i = 0; i < panels.length; i++) {
+            panels[i].setVisibility(i == selected ? View.VISIBLE : View.GONE);
+            tabs[i].setSelected(i == selected);
+            styleButton(tabs[i], i == selected);
+        }
+        scroll.scrollTo(0, 0);
+    }
+
+    private void shortcut(LinearLayout card, String name, String draft) {
+        button(card, name, () -> {
+            showTab(0);
+            message.setText(draft);
+            if (conversation != null && !conversation.state().active()) start(false, false);
+            message.post(() -> scroll.smoothScrollTo(0, message.getTop() + ((View) message.getParent()).getTop()));
+        });
     }
 
     @Override protected void onStart() {
@@ -162,25 +267,25 @@ public final class MainActivity extends Activity {
         if (results.length == 0) return;
         if (requestCode == MICROPHONE) {
             if (results[0] == PackageManager.PERMISSION_GRANTED) requestVoice();
-            else status.setText("Bez oprávnění k mikrofonu můžeš použít textový rozhovor.");
+            else setStatus("Bez oprávnění k mikrofonu můžeš použít textový rozhovor.");
         } else if (requestCode == NOTIFICATIONS) {
             if (results[0] == PackageManager.PERMISSION_GRANTED) start(true, background.isChecked());
-            else status.setText("Pro režim na pozadí povol oznámení, nebo vypni režim na pozadí v nastavení.");
+            else setStatus("Pro režim na pozadí povol oznámení, nebo vypni režim na pozadí v nastavení.");
         }
     }
 
     private void checkKodi() {
         Kodi kodi;
         try { kodi = kodiConfig(); }
-        catch (IllegalArgumentException e) { status.setText(e.getMessage()); return; }
+        catch (IllegalArgumentException e) { setStatus(e.getMessage()); return; }
         int attempt = ++checkGeneration;
-        status.setText("Ověřuji spojení s Kodi…");
+        setStatus("Ověřuji spojení s Kodi…");
         check.setEnabled(false);
         new Thread(() -> {
             JSONObject result = kodi.execute("ovladat_kodi", obj("akce", "pripojeni"));
             runOnUiThread(() -> {
                 if (!visible || checkGeneration != attempt) return;
-                status.setText(result.optBoolean("ok") ? "Kodi odpovídá."
+                setStatus(result.optBoolean("ok") ? "Kodi odpovídá."
                         : result.optString("detail", "Kodi neodpovědělo podle očekávání."));
                 check.setEnabled(true);
             });
@@ -207,7 +312,7 @@ public final class MainActivity extends Activity {
         if (!visible || conversation == null || conversation.state().active()) return;
         String key = apiKey.getText().toString().trim();
         if (!LiveSession.validKey(key)) {
-            status.setText("Zadej vlastní klíč Gemini API v nastavení.");
+            setStatus("Zadej vlastní klíč Gemini API v nastavení.");
             return;
         }
         MediaTools media;
@@ -216,7 +321,7 @@ public final class MainActivity extends Activity {
             Kodi tv = bridge.isEmpty() ? null : new Kodi(bridge, "", "");
             media = new MediaTools(kodiConfig(), tv, new YatseReceiver(this),
                     centerId(kodiCenter), centerId(samsungCenter));
-        } catch (IllegalArgumentException e) { status.setText(e.getMessage()); return; }
+        } catch (IllegalArgumentException e) { setStatus(e.getMessage()); return; }
         ++checkGeneration;
         persist();
         conversation.begin(media, key, microphone, webSearch.isChecked(),
@@ -240,7 +345,7 @@ public final class MainActivity extends Activity {
                     "screen", keepScreen.isChecked(), "background", background.isChecked()));
             return true;
         } catch (Exception e) {
-            status.setText("Nastavení nelze bezpečně uložit na tomto zařízení.");
+            setStatus("Nastavení nelze bezpečně uložit na tomto zařízení.");
             return false;
         }
     }
@@ -264,7 +369,7 @@ public final class MainActivity extends Activity {
             keepScreen.setChecked(config.optBoolean("screen", true));
             background.setChecked(config.optBoolean("background"));
         } catch (Exception e) {
-            status.setText("Uložené nastavení nelze načíst. Vyplň ho znovu.");
+            setStatus("Uložené nastavení nelze načíst. Vyplň ho znovu.");
         }
     }
 
@@ -273,9 +378,10 @@ public final class MainActivity extends Activity {
         boolean active = state != null && state.active();
         boolean ready = state != null && state.ready();
         if (state != null) {
-            status.setText(state.message());
+            setStatus(state.message());
             transcript.setText(state.transcript());
         }
+        beacon.update(active, ready && state.microphone());
         for (View view : new View[]{address, user, password, apiKey, prompt, voiceChoice, gain, samsungAddress,
                 kodiCenter, samsungCenter,
                 check, webSearch, keepScreen, background, save}) view.setEnabled(!active);
@@ -289,10 +395,52 @@ public final class MainActivity extends Activity {
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
+    private void setStatus(CharSequence text) {
+        status.setText(text);
+        settingsStatus.setText(text);
+    }
+
+    private int dp(int amount) {
+        return Math.round(amount * getResources().getDisplayMetrics().density);
+    }
+
+    private LinearLayout column() {
+        LinearLayout view = new LinearLayout(this);
+        view.setOrientation(LinearLayout.VERTICAL);
+        return view;
+    }
+
+    private GradientDrawable rounded(int color, int radius) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color);
+        shape.setCornerRadius(dp(radius));
+        return shape;
+    }
+
+    private LinearLayout card(LinearLayout parent) {
+        LinearLayout view = column();
+        view.setPadding(dp(14), dp(14), dp(14), dp(14));
+        view.setBackground(rounded(SURFACE, 22));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(14);
+        parent.addView(view, params);
+        return view;
+    }
+
+    private TextView title(LinearLayout parent, String text, int size) {
+        TextView view = label(parent, text);
+        view.setTextSize(size);
+        view.setTextColor(size <= 15 ? AMBER : TEXT);
+        view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return view;
+    }
+
     private TextView label(LinearLayout page, String text) {
         TextView label = new TextView(this);
         label.setText(text);
-        label.setTextSize(16);
+        label.setTextSize(15);
+        label.setTextColor(MUTED);
+        label.setPadding(0, dp(2), 0, dp(3));
         page.addView(label);
         return label;
     }
@@ -302,23 +450,50 @@ public final class MainActivity extends Activity {
         field.setSingleLine(true);
         field.setInputType(InputType.TYPE_CLASS_TEXT | variation);
         field.setHint(hint);
+        field.setTextColor(TEXT);
+        field.setHintTextColor(MUTED);
+        field.setPadding(dp(13), dp(10), dp(13), dp(10));
+        field.setMinimumHeight(dp(50));
+        GradientDrawable outline = rounded(BACKGROUND, 14);
+        outline.setStroke(dp(1), 0xFF6A5141);
+        field.setBackground(outline);
         field.setSaveEnabled(false);
         field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        page.addView(field);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(7);
+        page.addView(field, params);
         return field;
     }
 
     private Button button(LinearLayout page, String text, Runnable action) {
         Button button = new Button(this);
         button.setText(text);
+        button.setAllCaps(false);
+        button.setPadding(dp(12), dp(8), dp(12), dp(8));
+        button.setMinHeight(dp(48));
+        styleButton(button, false);
         button.setOnClickListener(view -> action.run());
-        page.addView(button);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(7);
+        page.addView(button, params);
         return button;
+    }
+
+    private void styleButton(Button button, boolean strong) {
+        int[][] states = {new int[]{-android.R.attr.state_enabled}, new int[]{}};
+        int bg = strong ? AMBER : SURFACE_HIGH;
+        button.setTextColor(new ColorStateList(states, new int[]{0xFFADA293, strong ? INK : TEXT}));
+        android.graphics.drawable.StateListDrawable colors = new android.graphics.drawable.StateListDrawable();
+        colors.addState(states[0], rounded(0xFF342F2B, 22));
+        colors.addState(states[1], rounded(bg, 22));
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x38FFFFFF), colors, null));
     }
 
     private CheckBox checkbox(LinearLayout page, String text) {
         CheckBox box = new CheckBox(this);
         box.setText(text);
+        box.setTextColor(TEXT);
+        box.setMinHeight(dp(48));
         page.addView(box);
         return box;
     }

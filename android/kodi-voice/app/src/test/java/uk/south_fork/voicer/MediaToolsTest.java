@@ -13,6 +13,33 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 public final class MediaToolsTest {
+    @Test public void findsCurrentBroadcastViaSamsungGuideWithoutStartingPlayback() throws Exception {
+        try (MockWebServer server = new MockWebServer(); MockWebServer tv = new MockWebServer()) {
+            enqueue(tv, arr(obj("playerid", 1, "type", "video")));
+            enqueue(tv, obj("item", obj("id", 40, "type", "channel")));
+            tv.enqueue(new MockResponse().setBody(obj("error", obj("code", -32601)).toString()));
+            enqueue(tv, obj("channels", arr(obj("channelid", 40, "label", "ČT2",
+                    "broadcastnow", obj("title", "Mars & Země")))));
+            enqueue(server, obj("files", arr()));
+            enqueue(server, obj("files", arr(obj("filetype", "directory", "title", "Mars & Země",
+                    "file", "plugin://plugin.video.play_er/?action=listing_tmdb_tv&tmdb_id=7&tmdb_type=tv"))));
+            MediaTools tools = new MediaTools(kodi(server), kodi(tv), new Receiver(), -1, -1);
+            JSONObject result = tools.execute("najit_aktualni_porad", obj("cil", "samsung"));
+            assertTrue(result.getBoolean("ok"));
+            assertEquals("Mars & Země", result.getJSONObject("vysilani").getJSONObject("ted").getString("porad"));
+            assertEquals(1, result.getJSONArray("vysledky").length());
+            assertEquals("Player.GetActivePlayers", request(tv).getString("method"));
+            assertEquals("Player.GetItem", request(tv).getString("method"));
+            assertEquals("PVR.GetChannelDetails", request(tv).getString("method"));
+            assertEquals("PVR.GetChannels", request(tv).getString("method"));
+            JSONObject movie = request(server);
+            assertEquals("Files.GetDirectory", movie.getString("method"));
+            assertTrue(movie.getJSONObject("params").getString("directory").contains("name=Mars+%26+Zem%C4%9B&type=movie"));
+            assertTrue(request(server).getJSONObject("params").getString("directory").endsWith("&type=tv"));
+            assertEquals(2, server.getRequestCount());
+        }
+    }
+
     private static final class Receiver implements MediaTools.Yatse {
         int center = -1;
         int renderer = -1;

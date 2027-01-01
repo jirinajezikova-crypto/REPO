@@ -36,6 +36,7 @@ final class MediaTools {
                 case "prepnout_prehravac_yatse" -> renderer(args.optString("cil"), args.optString("rezim"));
                 case "hudba_v_telefonu" -> phoneMusic(args);
                 case "tv_program" -> guide(args);
+                case "najit_aktualni_porad" -> findBroadcast(args);
                 case "prepnout_tv" -> lastGuide == null ? fail("Nejdřív načti TV program.")
                         : lastGuide.execute(name, args);
                 default -> kodi.execute(name, args);
@@ -43,6 +44,28 @@ final class MediaTools {
         } catch (IOException | JSONException | ClassCastException e) {
             return fail("Nepodařilo se načíst nebo ověřit zdroj YATSE CONNECT v Kodi.");
         }
+    }
+
+    private JSONObject findBroadcast(JSONObject args) throws JSONException {
+        String from = args.optString("cil", "kodi");
+        Kodi source = switch (from) {
+            case "kodi" -> kodi;
+            case "samsung" -> samsung;
+            default -> null;
+        };
+        if (source == null) return fail("Zvol Kodi nebo nastav adresu mostu Samsung.");
+        String kind = args.optString("typ", "filmy");
+        if (!(kind.equals("filmy") || kind.equals("serialy"))) return fail("Vyber filmy nebo seriály.");
+        JSONObject details = source.execute("najit_aktualni_porad", obj());
+        if (!details.optBoolean("ok")) return details;
+        String title = details.getJSONObject("vysilani").getJSONObject("ted").getString("porad");
+        String query = title.substring(0, Math.min(100, title.length()));
+        JSONObject found = kodi.execute("hledat_v_addonu", obj("addon", "PLAY_ER", "dotaz", query, "typ", kind));
+        if (found.optBoolean("ok") && found.getJSONArray("vysledky").length() == 0)
+            found = kodi.execute("hledat_v_addonu", obj("addon", "PLAY_ER", "dotaz", query,
+                    "typ", kind.equals("filmy") ? "serialy" : "filmy"));
+        return found.put("vysilani", details.getJSONObject("vysilani")).put("tv_cil", from)
+                .put("upozorneni", "Výsledky jsou kandidáti z katalogu PLAY.ER. Titul ani dostupnost zdroje nejsou potvrzené.");
     }
 
     private JSONObject guide(JSONObject args) throws JSONException {

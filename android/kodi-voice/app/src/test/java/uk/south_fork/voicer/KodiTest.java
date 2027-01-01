@@ -12,6 +12,61 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 public class KodiTest {
+    @Test public void usesTraktInProgressInsteadOfUpcomingEpisodesAndRetainsMetadata() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(rpc(obj("files", arr(obj("filetype", "directory", "title", "Mars",
+                    "file", "plugin://plugin.video.play_er/?action=find_sources&tmdb_type=tv&tmdb_id=7&season=1&episode=2",
+                    "resume", obj("position", 450, "total", 900), "season", 1, "episode", 2,
+                    "plot", "Výprava na Mars", "cast", arr(obj("name", "Jana", "role", "pilotka")))))));
+            Kodi kodi = new Kodi(loopback(server), "", "");
+            JSONObject item = kodi.execute("zobrazit_trakt", obj("seznam", "rozkoukane", "typ", "serialy", "strana", 2))
+                    .getJSONArray("vysledky").getJSONObject(0);
+            assertTrue(take(server).getJSONObject("params").getString("directory")
+                    .contains("action=trakt_in_progress&category=episodes&view=episodes&page=2"));
+            assertEquals(50, item.getInt("prubeh_procent"));
+            JSONObject details = kodi.execute("udaje_o_titulu", obj("vyber", item.getString("vyber")))
+                    .getJSONObject("titul");
+            assertEquals("Výprava na Mars", details.getString("popis"));
+            assertEquals("pilotka", details.getJSONArray("obsazeni").getJSONObject(0).getString("role"));
+            assertEquals(1, server.getRequestCount());
+        }
+    }
+
+    @Test public void usesObservedPlayErContinueActionOnlyWhenUserSelectsIt() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(rpc(obj("files", arr(
+                    obj("filetype", "file", "label", "Neznámá akce", "file",
+                            "plugin://plugin.video.play_er/?action=continue_quick_play_action&meta=abc&%61ction=reset_database"),
+                    obj("filetype", "file", "label", "Mars S01E03", "file",
+                            "plugin://plugin.video.play_er/?action=continue_quick_play_action&meta=abc")))));
+            server.enqueue(rpc("OK"));
+            Kodi kodi = new Kodi(loopback(server), "", "");
+            var choices = kodi.execute("seznam_play_er", obj("seznam", "continue")).getJSONArray("vysledky");
+            assertEquals(1, choices.length());
+            assertTrue(take(server).getJSONObject("params").getString("directory").endsWith("action=continue_trigger_main&widget=1"));
+            assertEquals(1, server.getRequestCount());
+            assertTrue(kodi.execute("otevrit_vyber_addonu", obj("vyber", choices.getJSONObject(0).getString("vyber"))).getBoolean("ok"));
+            JSONObject command = take(server);
+            assertEquals("Addons.ExecuteAddon", command.getString("method"));
+            assertEquals("?action=continue_quick_play_action&meta=abc", command.getJSONObject("params").getString("params"));
+        }
+    }
+
+    @Test public void opensActorFilmographyFromObservedIdNotArbitraryInput() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(rpc(obj("files", arr(obj("filetype", "directory", "title", "Jana",
+                    "file", "plugin://plugin.video.play_er/?action=actor_detail&id=123")))));
+            server.enqueue(rpc(obj("files", arr())));
+            Kodi kodi = new Kodi(loopback(server), "", "");
+            assertFalse(kodi.execute("otevrit_vyber_addonu", obj("vyber", "123")).getBoolean("ok"));
+            var person = kodi.execute("najit_herce", obj("jmeno", "Jana"))
+                    .getJSONArray("vysledky").getJSONObject(0);
+            assertTrue(take(server).getJSONObject("params").getString("directory").endsWith("?action=search_actor&name=Jana"));
+            assertTrue(kodi.execute("otevrit_vyber_addonu", obj("vyber", person.getString("vyber"))).getBoolean("ok"));
+            assertTrue(take(server).getJSONObject("params").getString("directory").endsWith("?action=actor_detail&id=123"));
+        }
+    }
+
     @Test public void forwardsOneValidatedLinkToExistingAddon() throws Exception {
         try (MockWebServer server = new MockWebServer()) {
             server.enqueue(rpc("OK"));

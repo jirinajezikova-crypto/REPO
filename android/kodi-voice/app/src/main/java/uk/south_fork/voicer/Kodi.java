@@ -52,7 +52,7 @@ final class Kodi {
     private final Map<String, AddonItem> addonItems = new java.util.HashMap<>();
     private int addonGeneration;
     private final Set<String> availableVideoAddons = new java.util.HashSet<>();
-    private record AddonItem(String path, String addon, boolean directory, String title, int year) {}
+    private record AddonItem(String path, String addon, boolean directory, String title, int year, JSONObject details) {}
 
     private final HttpUrl endpoint;
     private final String authorization;
@@ -134,6 +134,9 @@ final class Kodi {
                 case "posunout_prehravani" -> seek(args);
                 case "tv_program" -> tvGuide(args);
                 case "prepnout_tv" -> tuneChannel(args);
+                case "najit_aktualni_porad" -> findCurrentBroadcast();
+                case "udaje_o_titulu" -> titleDetails(args);
+                case "najit_herce" -> findActor(args);
                 default -> fail("Neznámá funkce.");
             };
         } catch (IOException | JSONException | ClassCastException e) {
@@ -328,6 +331,125 @@ final class Kodi {
         return accepted();
     }
 
+    JSONObject findCurrentBroadcast() throws IOException, JSONException {
+        JSONObject current = currentItem(arr("title", "channel"));
+        if (current == null || !current.optString("type").equals("channel") || current.optInt("id", -1) <= 0)
+            return fail("Zdroj přehrávače nepotvrdil právě běžící PVR stanici.");
+        int channelId = current.getInt("id");
+        JSONObject channel;
+        try {
+            channel = ((JSONObject) call("PVR.GetChannelDetails", obj("channelid", channelId,
+                    "properties", arr("channel", "broadcastnow")))).optJSONObject("channeldetails");
+        } catch (IOException e) {
+            if (!"Kodi odmítlo operaci (RPC -32601).".equals(e.getMessage())) throw e;
+            channel = channelFromGuide(channelId);
+        }
+        if (channel == null) return fail("TV program pro právě běžící stanici není dostupný.");
+        JSONObject broadcast = obj("stanice", cleanLabel(channel.optString("channel", channel.optString("label"))));
+        addBroadcast(broadcast, "ted", channel.optJSONObject("broadcastnow"));
+        JSONObject now = broadcast.optJSONObject("ted");
+        if (now == null) return fail("TV program nedodal právě běžící pořad.");
+        return obj("ok", true, "vysilani", broadcast,
+                "poznamka", "Název pochází z TV programu. Použij ho pro hledání v PLAY.ER; původní vysílání se nezměnilo.");
+    }
+
+    private JSONObject channelFromGuide(int channelId) throws IOException, JSONException {
+        for (int start = 0; start < 200; start += 40) {
+            JSONObject result = (JSONObject) call("PVR.GetChannels", obj("channelgroupid", "alltv",
+                    "properties", arr("channel", "broadcastnow"), "limits", obj("start", start, "end", start + 40)));
+            JSONArray channels = result.optJSONArray("channels");
+            if (channels == null || channels.length() == 0) break;
+            for (int i = 0; i < Math.min(40, channels.length()); i++) {
+                JSONObject channel = channels.optJSONObject(i);
+                if (channel != null && channel.optInt("channelid", -1) == channelId) return channel;
+            }
+            JSONObject limits = result.optJSONObject("limits");
+            if (limits == null || limits.optInt("total", 0) <= start + 40) break;
+        }
+        return null;
+    }
+
+    private JSONObject findActor(JSONObject args) throws IOException, JSONException {
+        String name = args.optString("jmeno").strip();
+        if (name.isEmpty() || name.length() > 100 || name.chars().anyMatch(Character::isISOControl))
+            return fail("Zadej jméno herce.");
+        return addonDirectory("plugin://plugin.video.play_er/?action=search_actor&name="
+                + URLEncoder.encode(name, StandardCharsets.UTF_8),
+                "PLAY_ER", "Herci v katalogu PLAY.ER. Otevři vybranou osobu pro filmografii.");
+    }
+
+    private JSONObject currentItem(JSONArray fields) throws IOException, JSONException {
+        JSONObject active = selectPlayer((JSONArray) call("Player.GetActivePlayers", obj()));
+        if (active == null) return null;
+        return ((JSONObject) call("Player.GetItem", obj("playerid", active.getInt("playerid"),
+                "properties", fields))).optJSONObject("item");
+    }
+
+    private JSONObject titleDetails(JSONObject args) throws IOException, JSONException {
+        String choice = args.optString("vyber");
+        JSONObject item;
+        if (choice.isEmpty()) {
+            item = currentItem(arr("title", "plot", "genre", "cast", "year", "showtitle", "season", "episode"));
+        } else if (addonItems.containsKey(choice)) {
+            return obj("ok", true, "titul", addonItems.get(choice).details(),
+                    "zdroj", addonItems.get(choice).addon());
+        } else if (offered.contains(choice)) {
+            String[] parts = choice.split(":", 2);
+            String kind = parts[0];
+            String capital = kind.substring(0, 1).toUpperCase(Locale.ROOT) + kind.substring(1);
+            JSONArray fields = kind.equals("episode")
+                    ? arr("title", "plot", "genre", "cast", "showtitle", "season", "episode")
+                    : arr("title", "plot", "genre", "cast", "year");
+            item = ((JSONObject) call("VideoLibrary.Get" + (kind.equals("tvshow") ? "TVShow" : capital)
+                    + "Details", obj(LIBRARY_IDS.get(kind), Integer.parseInt(parts[1]), "properties", fields)))
+                    .optJSONObject(kind + "details");
+        } else {
+            return fail("Nejdříve vyhledej titul a vyber položku z aktuálních výsledků.");
+        }
+        if (item == null) return fail("Podrobnosti o titulu nejsou v Kodi dostupné.");
+        JSONObject details = obj("nazev", cleanLabel(item.optString("title", item.optString("label"))));
+        addMetadata(details, item);
+        int year = item.optInt("year");
+        if (year > 1800 && year < 2200) details.put("rok", year);
+        return obj("ok", true, "titul", details, "zdroj", "Kodi");
+    }
+
+    private static void addMetadata(JSONObject target, JSONObject row) throws JSONException {
+        String plot = row.optString("plot").strip();
+        if (!plot.isEmpty()) target.put("popis", cleanLabel(plot.substring(0, Math.min(650, plot.length())), 650));
+        String show = cleanLabel(row.optString("showtitle"));
+        if (!show.isEmpty()) target.put("serial", show);
+        for (String name : List.of("season", "episode")) {
+            if (row.opt(name) instanceof Number n && n.intValue() >= 0) target.put(name, n.intValue());
+        }
+        JSONArray cast = row.optJSONArray("cast");
+        JSONArray names = arr();
+        for (int i = 0; cast != null && i < Math.min(cast.length(), 12); i++) {
+            JSONObject person = cast.optJSONObject(i);
+            if (person == null) continue;
+            String name = cleanLabel(person.optString("name"));
+            if (name.isEmpty()) continue;
+            names.put(obj("jmeno", name, "role", cleanLabel(person.optString("role"))));
+        }
+        if (names.length() > 0) target.put("obsazeni", names);
+        JSONArray genres = row.optJSONArray("genre");
+        if (genres != null) {
+            JSONArray safe = arr();
+            for (int i = 0; i < Math.min(genres.length(), 8); i++) {
+                String genre = cleanLabel(genres.optString(i));
+                if (!genre.isEmpty()) safe.put(genre);
+            }
+            if (safe.length() > 0) target.put("zanry", safe);
+        }
+        JSONObject resume = row.optJSONObject("resume");
+        if (resume != null) {
+            double total = resume.optDouble("total", 0);
+            double position = resume.optDouble("position", 0);
+            if (Double.isFinite(total) && total > 0 && position > 0 && position <= total)
+                target.put("prubeh_procent", Math.round(position * 100 / total));
+        }
+    }
+
     private static String safeMessage(Exception e) {
         String message = e.getMessage();
         if (message != null && (message.startsWith("Kodi ") || message.equals("Odpověď Kodi je příliš velká.")))
@@ -340,8 +462,8 @@ final class Kodi {
         String scope = args.optString("typ");
         String field = args.optString("pole", "title");
         if (!SCOPES.contains(scope) || query.isEmpty() || query.length() > 100
-                || !Set.of("title", "genre").contains(field) || (scope.equals("episode") && field.equals("genre")))
-            return fail("Zadej název nebo žánr a typ obsahu. Epizody se hledají podle názvu.");
+                || !Set.of("title", "genre", "actor").contains(field) || (scope.equals("episode") && !field.equals("title")))
+            return fail("Zadej název, žánr nebo herce. Epizody se hledají podle názvu.");
         List<String> properties = new ArrayList<>(List.of("title", "playcount"));
         if (scope.equals("episode")) properties.addAll(List.of("showtitle", "season", "episode"));
         else properties.add("year");
@@ -541,10 +663,12 @@ final class Kodi {
             case "watch_later" -> "list_watch_later";
             case "watch_movie" -> "list_recommendations_from_watch_later";
             case "watch_show" -> "list_recommendations_from_watch_later_series";
+            case "continue" -> "continue_trigger_main";
+            case "nejsledovanejsi" -> "most_watched";
             default -> null;
         };
         if (action == null) return fail("Neznámý seznam PLAY.ER.");
-        return addonDirectory("plugin://plugin.video.play_er/?action=" + action,
+        return addonDirectory("plugin://plugin.video.play_er/?action=" + action + (list.equals("continue") ? "&widget=1" : ""),
                 "PLAY_ER", "Místní seznam PLAY.ER: " + list + ". Záznam přehrávání nepotvrzuje dokoukání.",
                 list.equals("posledni_film"));
     }
@@ -582,20 +706,35 @@ final class Kodi {
     private JSONObject traktList(JSONObject args) throws IOException, JSONException {
         String list = args.optString("seznam");
         String category = args.optString("typ", "filmy");
-        if (!Set.of("doporucene", "historie", "watchlist").contains(list)
-                || !Set.of("filmy", "serialy").contains(category))
-            return fail("Vyber doporučení, historii nebo watchlist a typ obsahu.");
+        Object requestedPage = args.opt("strana");
+        int page = args.optInt("strana", 1);
+        if (!Set.of("filmy", "serialy").contains(category) || page < 1 || page > 20
+                || (requestedPage != null && (!(requestedPage instanceof Number n) || n.doubleValue() != page)))
+            return fail("Vyber filmy nebo seriály a stránku od 1 do 20.");
         String action = switch (list) {
             case "doporucene" -> "trakt_recommended";
             case "historie" -> "trakt_history";
-            default -> "trakt_watchlist";
+            case "watchlist" -> "trakt_watchlist";
+            case "rozkoukane" -> "trakt_in_progress";
+            case "dalsi_epizody" -> "trakt_next_to_watch";
+            case "oblibene" -> "trakt_favorites";
+            case "moje_seznamy" -> "trakt_personal_lists";
+            case "popularni_seznamy" -> "trakt_popular_lists";
+            case "trendy" -> "trakt_trending";
+            case "kalendar" -> "trakt_calendar";
+            default -> null;
         };
+        if (action == null) return fail("Neznámý seznam Trakt.");
         String type = category.equals("filmy") ? "movies"
-                : list.equals("historie") ? "episodes" : "shows";
-        String directory = "plugin://plugin.video.play_er/?action=" + action
-                + "&category=" + type + "&widget=1";
+                : Set.of("historie", "rozkoukane").contains(list) ? "episodes" : "shows";
+        String directory = "plugin://plugin.video.play_er/?action=" + action;
+        if (!Set.of("moje_seznamy", "popularni_seznamy", "dalsi_epizody").contains(list))
+            directory += "&category=" + type;
+        if (list.equals("rozkoukane") && type.equals("episodes")) directory += "&view=episodes";
+        if (!list.equals("moje_seznamy") && page > 1) directory += "&page=" + page;
+        if (!Set.of("moje_seznamy", "popularni_seznamy").contains(list)) directory += "&widget=1";
         return addonDirectory(directory, "PLAY_ER",
-                "První stránka Trakt " + list + " přes PLAY.ER. Historie nemusí být úplná; "
+                "Stránka " + page + " seznamu Trakt " + list + " přes PLAY.ER. Historie nemusí být úplná; "
                 + "z této stránky nelze potvrdit, že zbývající tituly jsou nezhlédnuté.");
     }
 
@@ -604,6 +743,11 @@ final class Kodi {
         if (item == null) return fail("Nejdřív znovu vyhledej položku v addonu.");
         if (item.directory())
             return addonDirectory(item.path(), item.addon(), "Obsah výběru v " + item.addon() + ".");
+        if (item.addon().equals("PLAY_ER") && routeField(item.path(), "action").equals("continue_quick_play_action")) {
+            call("Addons.ExecuteAddon", obj("addonid", ADDONS.get("PLAY_ER"),
+                    "params", "?" + URI.create(item.path()).getRawQuery(), "wait", false));
+            return accepted();
+        }
         call("Player.Open", obj("item", obj("file", item.path())));
         return obj("ok", true, "stav", "Kodi přijalo požadavek; skutečné přehrávání zatím nepotvrzeno.");
     }
@@ -618,7 +762,7 @@ final class Kodi {
         addonItems.clear();
         addonGeneration++;
         JSONObject result = (JSONObject) call("Files.GetDirectory", obj("directory", directory,
-                "media", "video", "properties", arr("title", "year"),
+                "media", "video", "properties", arr("title", "year", "plot", "genre", "showtitle", "season", "episode", "resume", "cast"),
                 "limits", obj("start", 0, "end", lastMovie ? 100 : 30)));
         JSONArray files = result.optJSONArray("files");
         if (files == null) return fail("Kodi nevrátilo seznam. Zkontroluj addon a jeho přihlášení.");
@@ -636,10 +780,16 @@ final class Kodi {
             if (title.isEmpty()) continue;
             String id = "addon:" + addonGeneration + ":" + visible.length();
             int year = row.optInt("year");
-            addonItems.put(id, new AddonItem(path, source, isDirectory, title, year));
             JSONObject item = obj("vyber", id, "nazev", title,
                     "typ", isDirectory ? "složka" : "přehratelná položka");
             if (year > 1800 && year < 2200) item.put("rok", year);
+            JSONObject details = obj("nazev", title);
+            if (item.has("rok")) details.put("rok", year);
+            addMetadata(details, row);
+            for (String key : List.of("serial", "season", "episode", "prubeh_procent")) {
+                if (details.has(key)) item.put(key, details.get(key));
+            }
+            addonItems.put(id, new AddonItem(path, source, isDirectory, title, year, details));
             visible.put(item);
         }
         return obj("ok", true, "zdroj", context, "vysledky", visible,
@@ -648,9 +798,13 @@ final class Kodi {
     }
 
     private static String cleanLabel(String value) {
+        return cleanLabel(value, 200);
+    }
+
+    private static String cleanLabel(String value, int limit) {
         String text = value.replaceAll("(?i)\\[/?(?:B|I|LIGHT|UPPERCASE|LOWERCASE|COLOR(?: [^\\]]+)?)\\]", "")
                 .replaceAll("[\\p{Cntrl}]", " ").replaceAll("\\s+", " ").strip();
-        return safeTitle(text);
+        return text.substring(0, Math.min(limit, text.length()));
     }
 
     private static boolean validAddonResult(String path, String source, boolean directory) {
@@ -661,8 +815,10 @@ final class Kodi {
                     || uri.getRawFragment() != null || !(uri.getRawPath().isEmpty() || uri.getRawPath().equals("/"))
                     || uri.getRawQuery() == null) return false;
             String action = null;
+            Set<String> keys = new java.util.HashSet<>();
             for (String part : uri.getRawQuery().split("&")) {
                 String[] pair = part.split("=", 2);
+                if (!pair[0].matches("[a-zA-Z0-9_]+") || !keys.add(pair[0])) return false;
                 if (pair[0].equals("action")) {
                     if (action != null || pair.length != 2) return false;
                     action = pair[1];
@@ -671,7 +827,15 @@ final class Kodi {
             if (action == null) return false;
             if (source.equals("TUBE_ER")) return !directory && action.equals("play");
             if (source.equals("IPTV_ER")) return !directory && action.equals("play");
-            return directory ? Set.of("find_sources", "listing_tmdb_tv", "tmdb_tv_season", "playback_show_history").contains(action)
+            if (action.equals("continue_quick_play_action"))
+                return !directory && keys.equals(Set.of("action", "meta")) && !routeField(path, "meta").isEmpty();
+            if (action.equals("trakt_list_items"))
+                return directory && routeField(path, "list_id").matches("[1-9][0-9]{0,11}");
+            if (action.equals("trakt_popular_lists"))
+                return directory && routeField(path, "list_id").matches("[1-9][0-9]{0,11}");
+            if (action.equals("actor_detail"))
+                return directory && keys.equals(Set.of("action", "id")) && routeField(path, "id").matches("[1-9][0-9]{0,11}");
+            return directory ? Set.of("find_sources", "listing_search", "listing_tmdb_tv", "tmdb_tv_season", "playback_show_history").contains(action)
                     : Set.of("play", "create_movie_playlist_action").contains(action);
         } catch (URISyntaxException | NullPointerException e) {
             return false;
