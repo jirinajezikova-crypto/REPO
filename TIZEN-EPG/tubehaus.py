@@ -87,11 +87,13 @@ class Catalog:
     def enabled(self):
         return bool(self.base and self.auth_file)
 
-    def fetch(self, path, **params):
+    def fetch(self, path, *, cached_only=False, **params):
         now = time.monotonic()
         endpoint = path + ("?" + urllib.parse.urlencode(params) if params else "")
         with self.lock:
             pair = self.cache.get(endpoint)
+            if cached_only:
+                return self._stale(pair, now)
             if pair and now - pair[0] < 60:
                 return pair[1]
             if now < self.retry_after:
@@ -180,8 +182,8 @@ class Catalog:
             hit = self.songs.get(sid)
         return hit[1] if hit and time.monotonic() - hit[0] < 600 else None
 
-    def playlists(self, kind):
-        data = self.fetch("/api/p/yt/lib")
+    def playlists(self, kind, *, cached_only=False):
+        data = self.fetch("/api/p/yt/lib", cached_only=cached_only)
         raw = data.get("playlists") if isinstance(data, dict) else {}
         rows = []
         for pid, row in (raw.items() if isinstance(raw, dict) else ()):
@@ -198,19 +200,20 @@ class Catalog:
                          "first": text(row.get("first"))})
         return sorted(rows, key=lambda row: (-row["updated"], row["title"].casefold()))
 
-    def entries(self, kind, source, pid=None, query=""):
+    def entries(self, kind, source, pid=None, query="", *, cached_only=False):
         if source == "playlist" and pid and PLAYLIST_ID.fullmatch(pid):
-            data = self.fetch("/api/p/yt/pl", id=pid)
+            data = self.fetch("/api/p/yt/pl", id=pid, cached_only=cached_only)
             items = data.get("items") if isinstance(data, dict) else []
         elif kind == "music" and source in ("likes", "recent"):
-            data = self.fetch("/api/p/yt/mstate")
+            data = self.fetch("/api/p/yt/mstate", cached_only=cached_only)
             items = data.get(source) if isinstance(data, dict) else []
         elif kind == "video" and source in ("feed", "trending"):
-            data = self.fetch("/api/p/yt/feed") if source == "feed" else self.fetch("/api/v1/trending", region="CZ")
+            data = (self.fetch("/api/p/yt/feed", cached_only=cached_only) if source == "feed" else
+                    self.fetch("/api/v1/trending", region="CZ", cached_only=cached_only))
             items = data.get("items") if isinstance(data, dict) else data
         elif source == "search" and query:
-            data = self.fetch("/api/p/yt/music/search", q=query, hl="cs", region="CZ") if kind == "music" else (
-                self.fetch("/api/v1/search", type="video", q=query))
+            data = self.fetch("/api/p/yt/music/search", q=query, hl="cs", region="CZ", cached_only=cached_only) if kind == "music" else (
+                self.fetch("/api/v1/search", type="video", q=query, cached_only=cached_only))
             items = search_rows(data)
         else:
             return []
@@ -233,8 +236,8 @@ class Catalog:
                         "thumb": f"https://i.ytimg.com/vi/{mid}/mqdefault.jpg"})
         return out
 
-    def albums(self):
-        return self.playlists("music")
+    def albums(self, *, cached_only=False):
+        return self.playlists("music", cached_only=cached_only)
 
     def album_tracks(self, album):
         return self.entries("music", "playlist", album["id"])
@@ -332,7 +335,7 @@ def play_folder(path):
     return source_queue(kind, source, pid, query, items, 0, True)
 
 
-def directory(path, image, *, compact=False):
+def directory(path, image, *, compact=False, cached_only=False):
     base, query = split_path(path)
     match = directory_parts(base)
     if not catalog.enabled or not match:
@@ -342,14 +345,14 @@ def directory(path, image, *, compact=False):
         extras = (("likes", "Oblíbené"), ("recent", "Nedávné")) if kind == "music" else (("feed", "Odběry"), ("trending", "Trendy"))
         folders = [{"file": path_for(kind, source), "filetype": "directory", "label": title,
                     "type": "unknown"} for source, title in extras]
-        for album in catalog.playlists(kind):
+        for album in catalog.playlists(kind, cached_only=cached_only):
             folder = {"label": album["title"]} if compact else album_object(album, image)
             folders.append(dict(folder, file=path_for(kind, "playlist", album["id"]), filetype="directory"))
         return folders
     if (source == "playlist") != bool(pid) or (source == "search") != bool(query):
         return []
     rows = []
-    for i, row in enumerate(catalog.entries(kind, source, pid, query), 1):
+    for i, row in enumerate(catalog.entries(kind, source, pid, query, cached_only=cached_only), 1):
         tag = {"file": path_for(kind, source, pid, row["id"], row["occurrence"], query), "filetype": "file",
                "label": row["title"], "artist": [row["artist"]] if row["artist"] else [],
                "duration": row["duration"]}

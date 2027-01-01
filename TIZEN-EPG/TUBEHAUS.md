@@ -30,7 +30,13 @@ Aktualizujte službu `TIZEN-EPG`. Používá dva různé cíle:
 
 ### Chování při výpadku TubeHaus
 
-Služba EPG nemá v Compose závislost na TubeHaus. Start, kanály IPTV, knihovna PLAY.ER a příkazy TV si katalog TubeHaus nenačítají. Server omezuje počet souběžných požadavků na TubeHaus. Pokud TubeHaus neodpovídá, po krátké pauze požadavky automaticky znovu zkusí; do té doby může použít dříve načtený seznam. Chybějící data se projeví jako chyba ve zdroji TubeHaus. IPTV.ER a PLAY.ER jsou nadále dostupné přes stejný hostitel Kodi.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:021bd66d02f59a7939acf6ee17e2da5e391128177d3107032a95a0666ac9596f -->
+
+Služba EPG nemá v Compose závislost na TubeHaus. Start, kanály IPTV, knihovna PLAY.ER a příkazy TV si katalog TubeHaus nenačítají. Server omezuje počet souběžných požadavků na TubeHaus. Pokud TubeHaus neodpovídá, po krátké pauze požadavky automaticky znovu zkusí; do té doby může použít dříve načtený seznam. Chybějící data se projeví jako chyba ve zdroji TubeHaus. IPTV.ER a PLAY.ER jsou nadále dostupné přes stejný hostitel Kodi. Pokud jsou všechny sloty pro TubeHaus obsazené, dříve načtená alba a složky lze dál zobrazit z paměti po dobu až deseti minut; neuložené položky vrátí informaci o vytížení.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

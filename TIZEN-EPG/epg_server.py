@@ -1519,6 +1519,7 @@ kodi_audio_playlist = []
 playlist_lock = threading.Lock()
 tube_queue_sessions = {}
 tube_rpc_slots = threading.BoundedSemaphore(3)
+tube_cached_rpc_slots = threading.BoundedSemaphore(2)
 pending_audio = {}
 pending_pause = None
 PAUSE_COMMAND_TTL = 5.0
@@ -2671,7 +2672,7 @@ def tube_audio_selection(item):
     return tubehaus.music_rows(albums, kodi_image_uri)
 
 
-def tube_audio_library(method, params):
+def tube_audio_library(method, params, *, cached_only=False):
     supported = {
         "AudioLibrary.GetAlbums", "AudioLibrary.GetArtists", "AudioLibrary.GetSongs",
         "AudioLibrary.GetAlbumDetails", "AudioLibrary.GetSongDetails", "AudioLibrary.GetArtistDetails",
@@ -2686,7 +2687,7 @@ def tube_audio_library(method, params):
             return None
         songs = tube_audio_selection(params)
         return {"songdetails": songs[0]} if songs else None
-    albums = tubehaus.pick_albums(params, tubehaus.catalog.albums())
+    albums = tubehaus.pick_albums(params, tubehaus.catalog.albums(cached_only=cached_only))
     if method == "AudioLibrary.GetAlbumDetails":
         return {"albumdetails": tubehaus.album_object(albums[0], kodi_image_uri)} if albums and params.get("albumid") else None
     if method in ("AudioLibrary.GetAlbums", "AudioLibrary.GetRecentlyAddedAlbums"):
@@ -2766,6 +2767,15 @@ def handle_jsonrpc_one(req):
                 song = tubehaus.catalog.lookup_song(song_id)
                 if song:
                     return {"jsonrpc": "2.0", "id": req.get("id"), "result": {"songdetails": song}}
+        if (req.get("method") in ("AudioLibrary.GetAlbums", "AudioLibrary.GetRecentlyAddedAlbums",
+                                  "AudioLibrary.GetAlbumDetails", "AudioLibrary.GetGenres", "Files.GetDirectory")
+                and tube_cached_rpc_slots.acquire(blocking=False)):
+            try:
+                return _handle_jsonrpc_one(req, open_playlist, tube_cached_only=True)
+            except tubehaus.Unavailable:
+                pass
+            finally:
+                tube_cached_rpc_slots.release()
         return tube_rpc_error(req, "TubeHaus catalog busy")
     try:
         return _handle_jsonrpc_one(req, open_playlist)
@@ -2787,7 +2797,7 @@ def resolve_external_share(uri):
         tube_rpc_slots.release()
 
 
-def _handle_jsonrpc_one(req, open_playlist):
+def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False):
     if not isinstance(req, dict):
         return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}
     rid = req.get("id")
@@ -3338,7 +3348,7 @@ def _handle_jsonrpc_one(req, open_playlist):
         return ok(kodi_page("items", [{"type": "unknown"} | x for x in items], params))
 
     if method.startswith("AudioLibrary.") and tubehaus.catalog.enabled:
-        result = tube_audio_library(method, params)
+        result = tube_audio_library(method, params, cached_only=tube_cached_only)
         if result is not None:
             return ok(result)
         if method in ("AudioLibrary.GetAlbumDetails", "AudioLibrary.GetSongDetails", "AudioLibrary.GetArtistDetails"):
@@ -3478,7 +3488,8 @@ def _handle_jsonrpc_one(req, open_playlist):
         dpath = str(params.get("directory") or "")
         files = []
         if dpath.startswith(tubehaus.ROOT + "/"):
-            files = tubehaus.directory(dpath, kodi_image_uri, compact=params.get("tizenCompact") is True)
+            files = tubehaus.directory(dpath, kodi_image_uri, compact=params.get("tizenCompact") is True,
+                                       cached_only=tube_cached_only)
         elif dpath == "tizen://dir/iptv-nova":
             if state.get("novaEnabled") is True:
                 pvr_nova = {c["tuneKey"]: c for c in load_pvr_channels() if c.get("tuneSource") == "nova"}

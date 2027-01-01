@@ -488,6 +488,97 @@ class TubeHausTest(unittest.TestCase):
             self.assertEqual(self.rpc("JSONRPC.Ping")["result"], "pong")
         self.assertFalse(self.requests)
 
+    def test_cached_albums_and_folders_remain_readable_when_catalog_is_busy(self):
+        albums = self.rpc("AudioLibrary.GetAlbums")["result"]
+        album_id = albums["albums"][0]["albumid"]
+        music = self.rpc("Files.GetDirectory", directory="tizen://dir/tube/music")["result"]
+        video = self.rpc("Files.GetDirectory", directory="tizen://dir/tube/video")["result"]
+        clip = self.rpc("Files.GetDirectory", directory="tizen://dir/tube/video/playlist/clip-set")["result"]
+        search_params = {"directory": "tizen://dir/tube/music/search?q=A%26B", "tizenCompact": True,
+                         "limits": {"start": 0, "end": 1}}
+        search = self.rpc("Files.GetDirectory", **search_params)["result"]
+        with self.catalog.lock:
+            for key, (_, data) in list(self.catalog.cache.items()):
+                self.catalog.cache[key] = (tubehaus.time.monotonic() - 61, data)
+        limit = threading.BoundedSemaphore(1)
+        with limit, patch.object(bridge, "tube_rpc_slots", limit), \
+                patch.object(self.catalog, "_request", side_effect=AssertionError("unexpected network request")):
+            self.assertEqual(self.rpc("AudioLibrary.GetAlbums")["result"], albums)
+            self.assertEqual(self.rpc("AudioLibrary.GetRecentlyAddedAlbums")["result"], albums)
+            self.assertEqual(self.rpc("AudioLibrary.GetAlbumDetails", albumid=album_id)["result"]["albumdetails"],
+                             albums["albums"][0])
+            self.assertEqual(self.rpc("AudioLibrary.GetGenres")["result"]["genres"][0]["label"], "TubeHaus")
+            self.assertEqual(self.rpc("Files.GetDirectory", directory="tizen://dir/tube/music")["result"], music)
+            self.assertEqual(self.rpc("Files.GetDirectory", directory="tizen://dir/tube/video")["result"], video)
+            self.assertEqual(self.rpc("Files.GetDirectory", directory="tizen://dir/tube/video/playlist/clip-set")["result"], clip)
+            self.assertEqual(self.rpc("Files.GetDirectory", **search_params)["result"], search)
+            self.assertEqual(self.rpc("Files.GetDirectory", directory="tizen://dir/tube/video/search?q=A%26B")["error"]["message"],
+                             "TubeHaus catalog busy")
+            self.assertEqual(self.rpc("Files.GetDirectory", directory="tizen://dir/tube/video/feed")["error"]["message"],
+                             "TubeHaus catalog busy")
+            self.assertEqual(self.rpc("Files.GetDirectory", directory="tizen://dir/tube/music")["result"], music)
+            with self.catalog.lock:
+                _, data = self.catalog.cache["/api/p/yt/lib"]
+                self.catalog.cache["/api/p/yt/lib"] = (tubehaus.time.monotonic() - 601, data)
+            self.assertEqual(self.rpc("AudioLibrary.GetAlbums")["error"]["message"], "TubeHaus catalog busy")
+
+    def test_busy_tubehaus_serves_cached_albums_and_iptv_over_http(self):
+        albums = self.rpc("AudioLibrary.GetAlbums")["result"]
+        active, active_lock = [], threading.Lock()
+        all_started, release = threading.Event(), threading.Event()
+
+        def slow_open(request, timeout):
+            with active_lock:
+                active.append(request.full_url)
+                if len(active) == 3:
+                    all_started.set()
+            if not release.wait(4):
+                raise OSError("fixture timeout")
+            raise OSError("fixture unavailable")
+
+        channels = [{"num": 1, "name": "Stanice", "key": "first", "logo": "", "epg": "first"}]
+        with (patch.object(self.catalog.opener, "open", side_effect=slow_open),
+              patch.object(bridge, "tube_rpc_slots", threading.BoundedSemaphore(3)),
+              patch.object(bridge, "load_lan_channels", return_value=channels),
+              patch.object(bridge, "load_lan_epg", return_value={}),
+              bridge.Server(("127.0.0.1", 0), bridge.Handler) as server):
+            runner = threading.Thread(target=server.serve_forever, daemon=True)
+            runner.start()
+            base = f"http://127.0.0.1:{server.server_port}"
+
+            def rpc(method, **params):
+                body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
+                with urllib.request.urlopen(base + "/jsonrpc", data=body, timeout=3) as response:
+                    return json.load(response)
+
+            try:
+                with ThreadPoolExecutor(max_workers=3) as pool:
+                    pending = [pool.submit(rpc, "Files.GetDirectory",
+                               directory=f"tizen://dir/tube/video/search?q=slow{i}") for i in range(3)]
+                    try:
+                        self.assertTrue(all_started.wait(2))
+                        self.assertEqual(rpc("AudioLibrary.GetAlbums")["result"], albums)
+                        self.assertEqual(rpc("PVR.GetChannels")["result"]["channels"][0]["label"], "Stanice")
+                        self.assertEqual(rpc("JSONRPC.Ping")["result"], "pong")
+                        self.assertEqual(len(active), 3)
+                    finally:
+                        release.set()
+                    self.assertTrue(all(result.result(timeout=2).get("error") for result in pending))
+            finally:
+                release.set()
+                server.shutdown()
+                runner.join(2)
+
+    def test_cached_fallback_has_its_own_bounded_capacity(self):
+        albums = self.rpc("AudioLibrary.GetAlbums")["result"]
+        upstream, cached = threading.BoundedSemaphore(1), threading.BoundedSemaphore(1)
+        with upstream, patch.object(bridge, "tube_rpc_slots", upstream), \
+                patch.object(bridge, "tube_cached_rpc_slots", cached):
+            with cached:
+                self.assertEqual(self.rpc("AudioLibrary.GetAlbums")["error"]["message"], "TubeHaus catalog busy")
+                self.assertEqual(self.rpc("JSONRPC.Ping")["result"], "pong")
+            self.assertEqual(self.rpc("AudioLibrary.GetAlbums")["result"], albums)
+
     def test_cached_song_details_remain_available_when_catalog_slots_are_full(self):
         album, = self.rpc("AudioLibrary.GetAlbums")["result"]["albums"]
         song = self.rpc("AudioLibrary.GetSongs", filter={"albumid": album["albumid"]})["result"]["songs"][1]
@@ -497,7 +588,7 @@ class TubeHausTest(unittest.TestCase):
         with limit, patch.object(bridge, "tube_rpc_slots", limit):
             self.assertEqual(self.rpc("AudioLibrary.GetSongDetails", songid=song_id)["result"]["songdetails"], song)
             self.assertEqual(self.rpc("AudioLibrary.GetSongDetails", songid=song_id + 1)["error"]["message"], "TubeHaus catalog busy")
-            self.assertEqual(self.rpc("AudioLibrary.GetAlbums")["error"]["message"], "TubeHaus catalog busy")
+            self.assertEqual(self.rpc("AudioLibrary.GetAlbums")["result"]["albums"][0]["albumid"], album["albumid"])
             self.assertEqual(self.rpc("JSONRPC.Ping")["result"], "pong")
             with self.catalog.lock:
                 _, cached = self.catalog.songs[song_id]
