@@ -1473,24 +1473,56 @@ test('a failed page request retains the old selection and allows retry without r
 });
 
 test('invalid catalogue pagination keeps the last usable page and allows a retry', () => {
-    for (const invalid of [
+    for (const bridge of [false, true]) for (const invalid of [
         {limits:{start:28.5, end:29.5, total:60}, files:[{label:'Broken'}]},
         {limits:{start:28, end:29, total:28}, files:[{label:'Broken'}]},
         {limits:{start:28, end:28, total:60}, files:[]},
+        {limits:{start:0, end:1, total:60}, files:[{label:'Wrong page'}]},
     ]) {
-        const tv = screen();
-        const page = (start, end) => ({result:{limits:{start,end,total:60},
-            files:Array.from({length:end-start}, (_,i) => ({label:'Položka '+(start+i+1)}))}});
+        const tv = bridge ? screen({lan: ''}) : screen();
+        const wrap = content => bridge ? content : {result: content};
+        const page = (start, end) => wrap({limits:{start,end,total:60},
+            files:Array.from({length:end-start}, (_,i) => ({label:'Položka '+(start+i+1)}))});
         tv.respond(page(0,28));
         for (let i=0; i<4; i++) tv.press(427);
         const pending = tv.requests.at(-1);
-        tv.respond({result:invalid}, pending);
+        tv.respond(wrap(invalid), pending);
         assert.equal(tv.nodes.get('listPosition').textContent, '22 / 60');
         assert.match(tv.nodes.get('status').textContent, /poslední načtený seznam/);
         tv.press(427);
         tv.respond(page(28,56));
         assert.equal(tv.nodes.get('listPosition').textContent, '29 / 60');
     }
+});
+
+test('a relocated remembered item can be restored on a different catalogue page', () => {
+    const tv = screen();
+    const selected = 'tizen://tube/music/likes/play/abcdefghi01';
+    const page = (start, end, target) => ({result: {limits: {start, end, total: 60},
+        files: Array.from({length: end - start}, (_, i) => ({label: 'Položka ' + (start+i+1),
+            file: start + i === target ? selected : 'placeholder-' + (start+i)}))}});
+    tv.respond(page(0, 28, 0));
+    tv.press(403);
+    tv.respond({result: {files: []}});
+    tv.advance(31000);
+    tv.press(403);
+    assert.equal(tv.requests.at(-1).body.params.tizenFocus, selected);
+    tv.respond(page(28, 56, 30));
+    assert.equal(tv.nodes.get('listPosition').textContent, '31 / 60');
+    const active = tv.nodes.get('rows').children.find(row => row.className === 'row active');
+    assert.equal(active.children[1].textContent, 'Položka 31');
+});
+
+test('a shortened catalogue reloads its new last page when the requested page disappears', () => {
+    const tv = screen();
+    const page = (start, end, total) => ({result: {limits: {start, end, total},
+        files: Array.from({length: end - start}, (_, i) => ({label: 'Položka ' + (start+i+1)}))}});
+    tv.respond(page(0, 28, 60));
+    for (let i = 0; i < 4; i++) tv.press(427);
+    tv.respond(page(28, 28, 28));
+    assert.deepEqual(tv.requests.at(-1).body.params.limits, {start: 0, end: 28});
+    tv.respond(page(0, 28, 28));
+    assert.equal(tv.nodes.get('listPosition').textContent, '28 / 28');
 });
 
 test('the TubeHaus catalogue has a separate deadline and ignores responses after it expires', () => {

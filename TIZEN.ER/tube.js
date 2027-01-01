@@ -433,6 +433,10 @@
                 if (row && row.file === requestedFile) { wanted = start + i; return true; }
                 return false;
             });
+            if (files.length) {
+                wanted = Math.min(wanted, total - 1);
+                if (wanted < start || wanted >= start + files.length) return catalogFailure();
+            }
             displayPage(files, wanted, Date.now(), start, total);
         }
         if (usingBridge) {
