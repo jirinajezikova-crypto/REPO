@@ -53,9 +53,10 @@ test('a capable bridge extracts music from the smallest explicitly AAC progressi
 });
 
 function screen({paired = true, launch = null, deferSeek = false, rejectFirstFormat = false, random,
-    avAvailable = true, lan = 'http://epg.invalid:58082', failRemote = false} = {}) {
+    avAvailable = true, deferPrepare = false, lan = 'http://epg.invalid:58082', failRemote = false} = {}) {
     const nodes = new Map(), requests = [], played = [], seeks = [], seekCallbacks = [], redirects = [], reports = [], listeners = {}, timers = new Map();
-    const nativeScripts = [];
+    const nativeScripts = [], prepareCallbacks = [], playCalls = [];
+    let preparing = false;
     let timerId = 0, now = Date.now(), failRequest = false, failPreparation = false, playerTime = 30000;
     function element() {
         return {style: {}, value: '', textContent: '', children: [], set innerHTML(_value) { this.children = []; },
@@ -82,13 +83,25 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
         this.send = body => { requests.push({x: this, body: body ? JSON.parse(body) : null}); };
     }
     let playerListener;
+    function completePreparation(done) {
+        const before = timerId;
+        preparing = true;
+        try { done(); } finally { preparing = false; }
+        if (!deferPrepare) {
+            // Advance just the timers created by successful AVPlay preparation.
+            for (const [id, timer] of Array.from(timers)) {
+                if (id > before && timer.delay === 0 && timers.delete(id)) timer.fn();
+            }
+        }
+    }
     const av = {
         open(url) { played.push(url); }, setListener(listener) { playerListener = listener; }, setDisplayRect() {},
         prepareAsync(done, fail) {
             if (failPreparation) { failPreparation = false; fail(); }
             else if (rejectFirstFormat && played.length === 1) fail();
-            else done();
-        }, play() {}, pause() {}, stop() {}, close() {}, getCurrentTime() { return playerTime; },
+            else if (deferPrepare) prepareCallbacks.push(() => completePreparation(done));
+            else completePreparation(done);
+        }, play() { playCalls.push({url: played.at(-1), preparing}); }, pause() {}, stop() {}, close() {}, getCurrentTime() { return playerTime; },
         seekTo(ms, done) {
             seeks.push(ms);
             if (done && deferSeek) seekCallbacks.push(done);
@@ -111,7 +124,7 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
     });
     load(ctx, 'tube-media.js');
     load(ctx, 'tube.js');
-    return {nodes, body: d.body, played, seeks, seekCallbacks, redirects, requests, remote, reports, storage, nativeScripts,
+    return {nodes, body: d.body, played, seeks, seekCallbacks, redirects, requests, remote, reports, storage, nativeScripts, prepareCallbacks, playCalls,
         avAccesses: () => avAccesses, enableAv() { avAvailable = true; },
         hide() { d.hidden = true; listeners.visibilitychange(); },
         advance(ms) { now += ms; },
@@ -134,6 +147,32 @@ const items = [
     {id: 'abcdefghi01', title: 'One', artist: 'Artist', libraryId: 11, duration: 100},
     {id: 'abcdefghi02', title: 'Two', artist: 'Artist', libraryId: 22, duration: 180},
 ];
+
+test('AVPlay starts only after preparation returns and ignores a late or duplicate success', () => {
+    const tv = screen({deferPrepare: true});
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 0});
+    tv.respond({adaptiveFormats: [audio]});
+    tv.remote.onCmd({action: 'tube_step', delta: 1});
+    tv.respond({adaptiveFormats: [alternateAudio]});
+    tv.prepareCallbacks[0]();
+    tv.prepareCallbacks[1]();
+    tv.prepareCallbacks[1]();
+    assert.deepEqual(tv.playCalls, []);
+    tv.flush(0);
+    assert.deepEqual(tv.playCalls, [{url: tv.played[1], preparing: false}]);
+    assert.equal(tv.remote.getState().item.title, 'Two');
+});
+
+test('Stop between AVPlay preparation and queued start prevents playback', () => {
+    const tv = screen({deferPrepare: true});
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+    tv.respond({formatStreams: [progressive]});
+    tv.prepareCallbacks[0]();
+    tv.press(413);
+    tv.flush(0);
+    assert.deepEqual(tv.playCalls, []);
+    assert.equal(tv.remote.getState().playing, false);
+});
 
 test('music with progressive AAC stays on its item and opens audio-only from the bridge', () => {
     const tv = screen();

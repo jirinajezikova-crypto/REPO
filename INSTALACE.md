@@ -396,9 +396,9 @@
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:da6e7f7f9d551c21ba18840d1c4f329513151cc8a426773f944dacf42d8f4464 -->
+<!-- coderabbit-ai-generated-section:v1:45fd0501d8666ca06c62f2faccd23a3802b78a5593b527e303f9f635885932f6 -->
 
-Tento návod platí pro [TIZEN.ER 1.0.184 a odpovídající servery](packages/TIZEN.ER-1.0.184-server-8f5cbfaa65eb.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu.
+Tento návod platí pro [TIZEN.ER 1.0.185 a odpovídající servery](packages/TIZEN.ER-1.0.185-server-d92201c9d104.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -895,9 +895,9 @@ Při aktualizaci zazálohujte stávající `docker-compose.yml`, `.env` a adres�
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:40fcfcd5399d0905cd9c4604ba55478f625f225ab666ab56f2a82bd271ffeb73 -->
+<!-- coderabbit-ai-generated-section:v1:c9dba139c48bdd8dbd4aa706643ba550ca7aab225591319a33192a572fae704e -->
 
-2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.184-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.185-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
