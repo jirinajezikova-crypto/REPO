@@ -43,6 +43,32 @@ class BridgeMetadataTest(unittest.TestCase):
         self.assertEqual(self.transformed({'title': 'Clip'})['author'], '')
         self.assertEqual(self.transformed({'author': 'A' * 250})['author'], 'A' * 200)
 
+    def test_missing_adaptive_formats_do_not_block_a_valid_video(self):
+        result = self.transformed({'title': 'Clip', 'adaptiveFormats': None,
+            'formatStreams': [{'itag': 22, 'type': 'video/mp4; codecs="avc1,mp4a"',
+                               'url': '/videoplayback?fixture=video'}]})
+        self.assertEqual(result['adaptiveFormats'], [])
+        self.assertEqual(len(result['formatStreams']), 1)
+        self.assertRegex(result['formatStreams'][0]['url'], r'^/media/[\w-]{24}$')
+
+    def test_invalid_entries_do_not_block_valid_audio_and_video(self):
+        result = self.transformed({
+            'adaptiveFormats': [None, 'bad', {'type': None},
+                {'itag': 140, 'type': 'audio/mp4; codecs="mp4a.40.2"', 'url': None},
+                {'itag': 141, 'type': 'audio/mp4; codecs="mp4a.40.2"', 'url': '/videoplayback?fixture=unsupported'},
+                {'itag': 140, 'type': 'audio/mp4; codecs="mp4a.40.2"', 'url': '/videoplayback?fixture=audio'}],
+            'formatStreams': [42, {'type': ['avc1'], 'url': '/videoplayback?fixture=wrong'},
+                {'itag': 22, 'type': 'video/mp4; codecs="avc1,mp4a"', 'url': '/videoplayback?fixture=video'}],
+        })
+        self.assertEqual([row['itag'] for row in result['adaptiveFormats']], [140])
+        self.assertEqual([row['itag'] for row in result['formatStreams']], [22])
+        self.assertRegex(result['adaptiveFormats'][0]['url'], r'^/media/[\w-]{24}$')
+        self.assertRegex(result['formatStreams'][0]['url'], r'^/media/[\w-]{24}$')
+
+    def test_non_object_metadata_is_rejected_as_a_bad_response(self):
+        with self.assertRaises(ValueError):
+            self.transformed(['not', 'a', 'metadata', 'object'])
+
 
 if __name__ == '__main__':
     unittest.main()

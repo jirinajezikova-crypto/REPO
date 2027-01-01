@@ -105,14 +105,19 @@ class Handler(BaseHTTPRequestHandler):
             if len(data)>12000000:return self.send_error(502)
             if path.startswith('/api/v1/videos/'):
                 d=json.loads(data)
+                if not isinstance(d,dict):raise ValueError('Invalid video metadata')
                 out={'lengthSeconds':d.get('lengthSeconds'),'title':str(d.get('title') or '')[:200],
                      'author':str(d.get('author') or '')[:200]}
                 for field in ('adaptiveFormats','formatStreams'):
                     out[field]=[]
-                    for f in d.get(field,[]):
-                        if not re.search('avc1|mp4a',f.get('type',''),re.I):continue
+                    formats=d.get(field)
+                    if not isinstance(formats,list):continue
+                    for f in formats:
+                        if not isinstance(f,dict):continue
+                        mime=f.get('type');original=f.get('url')
+                        if not isinstance(mime,str) or not isinstance(original,str) or not re.search('avc1|mp4a',mime,re.I):continue
                         if field=='adaptiveFormats' and str(f.get('itag')) not in ('140','136','135','134','133','160'):continue
-                        url=remember(f.get('url',''),f)
+                        url=remember(original,f)
                         if url:out[field].append(dict(f,url=url))
                 data=json.dumps(out).encode()
             self.send_response(200)
