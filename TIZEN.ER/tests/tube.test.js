@@ -34,7 +34,7 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
     }
     const storage = new Map(paired ? [['tubeBridge', JSON.stringify({address: 'http://bridge.invalid:58081', code: 'fictional-code'})]] : []);
     if (launch) storage.set('tubeLaunch', JSON.stringify(launch));
-    const d = {getElementById(id) {
+    const d = {body: {className: ''}, getElementById(id) {
         if (!nodes.has(id)) nodes.set(id, element());
         return nodes.get(id);
     }, createElement: element, addEventListener(name, callback) { listeners[name] = callback; }};
@@ -77,7 +77,7 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
     });
     load(ctx, 'tube-media.js');
     load(ctx, 'tube.js');
-    return {nodes, played, seeks, seekCallbacks, redirects, requests, remote, reports, storage,
+    return {nodes, body: d.body, played, seeks, seekCallbacks, redirects, requests, remote, reports, storage,
         hide() { d.hidden = true; listeners.visibilitychange(); },
         advance(ms) { now += ms; },
         setPlayerTime(ms) { playerTime = ms; },
@@ -99,6 +99,47 @@ const items = [
     {id: 'abcdefghi01', title: 'One', artist: 'Artist', libraryId: 11, duration: 100},
     {id: 'abcdefghi02', title: 'Two', artist: 'Artist', libraryId: 22, duration: 180},
 ];
+
+test('TubeHaus browsing labels and colors follow the selected music or video section', () => {
+    const tv = screen();
+    assert.equal(tv.body.className, 'tube-music');
+    assert.equal(tv.nodes.get('sectionName').textContent, 'TUBE.HAUS · HUDBA');
+    assert.equal(tv.nodes.get('music').className, 'active');
+    tv.press(403);
+    assert.equal(tv.body.className, 'tube-video');
+    assert.equal(tv.nodes.get('sectionName').textContent, 'TUBE.HAUS · VIDEO');
+    assert.equal(tv.nodes.get('video').className, 'active');
+    tv.press(403);
+    assert.equal(tv.body.className, 'tube-music');
+});
+
+test('Android video temporarily uses the video theme and restores the music browser on Stop', () => {
+    const tv = screen();
+    tv.respond({result: {files: [{label: 'Hudba', filetype: 'directory', file: 'tizen://dir/tube/music/likes'}]}}, tv.requests[0]);
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[0].id}}]},
+        tv.requests.findLast(r => r.x.url.includes('/cast/wait?')));
+    assert.equal(tv.body.className, 'tube-video');
+    const media = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+    tv.respond({formatStreams: [progressive]}, media);
+    assert.match(tv.nodes.get('hudStatus').textContent, /Videoklip/);
+    tv.press(413);
+    assert.equal(tv.body.className, 'tube-music');
+    assert.equal(tv.nodes.get('sectionName').textContent, 'TUBE.HAUS · HUDBA');
+    assert.equal(tv.nodes.get('rows').children[0].children[1].textContent, 'Hudba');
+});
+
+test('Yatse playback changes the theme with its music or video queue', () => {
+    const tv = screen();
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+    assert.equal(tv.body.className, 'tube-video');
+    tv.respond({formatStreams: [progressive]});
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 1});
+    assert.equal(tv.body.className, 'tube-music');
+    tv.respond({adaptiveFormats: [audio]});
+    tv.press(413);
+    assert.equal(tv.body.className, 'tube-music');
+});
 
 test('Android receives the new clip and start position while its stream loads', () => {
     const tv = screen();

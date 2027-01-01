@@ -67,7 +67,15 @@
             function (res) { done(res && !res.error ? res.result : null); });
     }
 
+    function paintTheme(mode) {
+        var theme = mode === 'video' ? 'tube-video' : 'tube-music';
+        if (d.body.className !== theme) d.body.className = theme;
+        put('sectionName', mode === 'video' ? 'TUBE.HAUS · VIDEO' : 'TUBE.HAUS · HUDBA');
+        put('detailMode', mode === 'video' ? 'VIDEO' : 'HUDBA');
+    }
+
     function draw() {
+        if (!playing) paintTheme(kind);
         el('music').className = kind === 'music' ? 'active' : '';
         el('video').className = kind === 'video' ? 'active' : '';
         var start = Math.floor(pointer / PAGE_ROWS) * PAGE_ROWS;
@@ -334,6 +342,7 @@
         endCast(ended === true);
         clearPlayer();
         playing = false;
+        paintTheme(kind);
         paused = false;
         position = -1;
         show('browser', !settings);
@@ -445,6 +454,7 @@
         duration = mediaDuration(row.duration);
         offset = start;
         playing = true;
+        paintTheme(playbackKind);
         paused = false;
         wantPause = pause;
         trakt.pushState();

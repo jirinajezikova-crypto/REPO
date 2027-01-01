@@ -1,17 +1,17 @@
 <!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=1280"><title>PLAY.ER</title>
 <style>
 *{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;color:#f6fafc;font:22px Arial,sans-serif;overflow:hidden}
-main{width:1280px;height:720px;background:#0c1622;padding:32px 48px}header{font-weight:bold;font-size:33px;line-height:42px;margin-bottom:25px}span{color:#ff9b43}#clock{float:right}#account,#traktState,small{float:right;color:#a6bacf;font-size:17px;font-weight:400;margin-right:24px}
-button,input{font:20px Arial;color:#e3edf6;background:#162535;border:0;border-radius:8px;padding:12px 13px;margin:0 8px 0 0}input{width:340px}button:focus{outline:none;background:#ff9b43;color:#101721}input:focus{outline:2px solid #ff9b43}#status{height:61px;padding:18px 0;color:#adc0d4;font-size:20px}
+main{width:1280px;height:720px;background:#1b1410;padding:32px 48px}header{font-weight:bold;font-size:33px;line-height:42px;margin-bottom:25px;border-left:6px solid #ffad55;padding-left:16px}span{color:#ffad55}#clock{float:right}#account,#traktState,small{float:right;color:#a6bacf;font-size:17px;font-weight:400;margin-right:24px}
+button,input{font:20px Arial;color:#e3edf6;background:#2a201b;border:0;border-radius:8px;padding:12px 13px;margin:0 8px 0 0}input{width:340px}button:focus{outline:none;background:#ffad55;color:#101721}input:focus{outline:2px solid #ffad55}#status{height:61px;padding:18px 0;color:#adc0d4;font-size:20px}
 .item{display:block;width:100%;text-align:left;height:80px;margin-bottom:7px;padding:6px 20px 6px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:23px}
 .item img,.thumb{vertical-align:middle;display:inline-block;width:120px;height:68px;margin-right:20px;border-radius:5px;background:#283a4b;text-align:center;line-height:68px;font-size:17px;font-weight:bold}.item small{font-size:20px;margin:21px 0 0 14px}.item:focus small{color:#172130}
 footer{position:absolute;top:667px;font-size:18px;color:#c3d1dd}#choices{padding-top:45px}#choices div{margin-bottom:28px}video,object{position:absolute;top:0;left:0;width:100%;height:100%;display:none}#hud{position:absolute;bottom:55px;left:5%;background:#102038;padding:12px;display:none}
-#empty{text-align:center;background:#142233;border-radius:15px;padding:115px 0;height:425px;color:#b1c0d0}#empty b{display:block;font-size:32px;color:#fff;margin:24px 0 14px}#empty span{font-size:40px}
+#empty{text-align:center;background:#291f1a;border-radius:15px;padding:115px 0;height:425px;color:#b1c0d0}#empty b{display:block;font-size:32px;color:#fff;margin:24px 0 14px}#empty span{font-size:40px}
 
-#catalog{height:524px}#types{margin:21px 0 15px;height:44px;white-space:nowrap;overflow:hidden}#types b{display:inline-block;font-size:17px;color:#a6bacf;font-weight:400;padding:10px 11px;border-radius:8px}#types .on{background:#493124;color:#ffab65}#types .traktOn{background:#1b3847;color:#7bf6d7}#types small{margin:12px 0 0}
+#catalog{height:524px}#types{margin:21px 0 15px;height:44px;white-space:nowrap;overflow:hidden}#types b{display:inline-block;font-size:17px;color:#a6bacf;font-weight:400;padding:10px 11px;border-radius:8px}#types .on{background:#493124;color:#ffab65}#types .traktOn{background:#4a2d1d;color:#ffd2a0}#types small{margin:12px 0 0}
 #titles{float:left;width:585px}#titles button{width:100%;height:53px;margin:0 0 7px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#titles small{margin:2px 0 0 12px}#titles button:focus small{color:#172130}
-#summary{margin-left:605px;padding:24px;width:579px;height:413px;border-radius:12px;background:#162535;overflow:hidden}#cover{float:left;width:120px;height:170px;margin-right:22px;border-radius:7px;overflow:hidden;background:#28394c;text-align:center;line-height:170px;color:#ff9b43}#cover img{display:block;width:120px;height:170px;object-fit:cover}
-#meta{height:180px;overflow:hidden;color:#bacada;font-size:19px;line-height:1.35}h2{font-size:27px;color:#fff;line-height:1.15;margin:0 0 11px}#meta span{display:block;font-size:21px;margin-bottom:8px}#plot{font-size:20px;line-height:1.35;height:137px;margin-top:12px;overflow:hidden}#summary strong{font-size:18px;color:#ffaf70;display:block;margin-top:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#pop{display:none;position:absolute;top:205px;left:245px;width:790px;padding:32px;background:#162535;box-shadow:0 0 0 2000px rgba(0,0,0,.7);border-radius:16px}#pop p{color:#bfced9;font-size:19px}
+#summary{margin-left:605px;padding:24px;width:579px;height:413px;border-radius:12px;background:#2a201b;overflow:hidden}#cover{float:left;width:120px;height:170px;margin-right:22px;border-radius:7px;overflow:hidden;background:#28394c;text-align:center;line-height:170px;color:#ffad55}#cover img{display:block;width:120px;height:170px;object-fit:cover}
+#meta{height:180px;overflow:hidden;color:#bacada;font-size:19px;line-height:1.35}h2{font-size:27px;color:#fff;line-height:1.15;margin:0 0 11px}#meta span{display:block;font-size:21px;margin-bottom:8px}#plot{font-size:20px;line-height:1.35;height:137px;margin-top:12px;overflow:hidden}#summary strong{font-size:18px;color:#ffaf70;display:block;margin-top:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#pop{display:none;position:absolute;top:205px;left:245px;width:790px;padding:32px;background:#2a201b;box-shadow:0 0 0 2000px rgba(0,0,0,.7);border-radius:16px}#pop p{color:#bfced9;font-size:19px}
 #transport{display:none;position:absolute;bottom:0;left:0;right:0;padding:52px 63px 30px;background:-webkit-linear-gradient(top,transparent,rgba(6,14,24,.93) 22%,#09131f);background:linear-gradient(transparent,rgba(6,14,24,.93) 22%,#09131f);color:#fff;z-index:10}
 #movieName{font-weight:bold;font-size:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:78%}
 #remaining{float:right;color:#c3d1df;font-size:19px;line-height:32px}
@@ -19,53 +19,53 @@ footer{position:absolute;top:667px;font-size:18px;color:#c3d1dd}#choices{padding
 #elapsed{float:left}#duration{float:right;color:#c3d1df}
 #rail{margin:0 105px;height:42px;padding-top:17px;cursor:pointer}
 #groove{background:#465668;height:8px;border-radius:6px}
-#fill{height:100%;width:0;background:#ff9b43;position:relative;border-radius:6px}
-#fill i{position:absolute;right:-9px;top:-5px;border-radius:50%;width:18px;height:18px;background:white;border:3px solid #ff9b43}
+#fill{height:100%;width:0;background:#ffad55;position:relative;border-radius:6px}
+#fill i{position:absolute;right:-9px;top:-5px;border-radius:50%;width:18px;height:18px;background:white;border:3px solid #ffad55}
 #actions{text-align:center}#actions button{background:#223347;color:#e3edf6;min-width:118px;margin:0 5px;padding:12px 16px;font-size:20px;border-radius:10px;border:2px solid transparent}
-#actions .active{background:#ff9b43;color:#101721;font-weight:bold}
+#actions .active{background:#ffad55;color:#101721;font-weight:bold}
 #transport.timelineFocus #groove{box-shadow:0 0 0 3px rgba(255,155,67,.58)}
 #transport.timelineFocus #fill i{-webkit-transform:scale(1.22);transform:scale(1.22)}
 #tip{text-align:center;color:#b9c9d8;font-size:17px;margin-top:16px;height:21px}
-#trackPanel{display:none;position:absolute;top:86px;right:76px;width:570px;padding:24px;background:#122233;border:2px solid #50e6bf;border-radius:12px;z-index:11}
+#trackPanel{display:none;position:absolute;top:86px;right:76px;width:570px;padding:24px;background:#2a201b;border:2px solid #ffad55;border-radius:12px;z-index:11}
 #trackPanel h2{margin:0 0 13px;font-size:27px}
 #trackRows button{display:block;width:100%;padding:9px 13px;margin:4px 0;border-radius:6px;text-align:left;background:#223347;color:#fff;font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#trackRows button.active{background:#ff9b43;color:#101721;font-weight:bold}
+#trackRows button.active{background:#ffad55;color:#101721;font-weight:bold}
 #trackHelp{margin-top:14px;color:#b9c9d8;font-size:16px}
 #subtitle{display:none;position:absolute;bottom:84px;left:12%;right:12%;text-align:center;white-space:pre-line;color:white;font-size:33px;font-weight:bold;text-shadow:1px 2px 4px black,-1px -1px 4px black;z-index:9}
 #hud{z-index:12;bottom:275px;border-radius:7px}
-#tvSwitch{display:inline-block;vertical-align:middle;cursor:pointer;font-size:18px;margin-left:20px;color:#50e6bf}footer{font-size:17px}
+#tvSwitch{display:inline-block;vertical-align:middle;cursor:pointer;font-size:18px;margin-left:20px;color:#b4ed70}footer{font-size:17px}
 .keycap{white-space:nowrap;color:#fff;font-weight:bold}.keycap .kred{color:#ff5757}.keycap .kblue{color:#589eff}.keycap .kgreen{color:#52e393}.keycap .kyellow{color:#ffcf48}.keycap .kwhite{color:white}
-footer{white-space:nowrap;font-size:16px;letter-spacing:0}footer .keycap{font-weight:bold}#pop p{font-size:18px}#authBox{display:none;position:absolute;z-index:31;left:195px;top:98px;width:890px;padding:32px 38px;border-radius:15px;background:#162535;box-shadow:0 0 0 1800px rgba(0,0,0,.79)}
+footer{white-space:nowrap;font-size:16px;letter-spacing:0}footer .keycap{font-weight:bold}#pop p{font-size:18px}#authBox{display:none;position:absolute;z-index:31;left:195px;top:98px;width:890px;padding:32px 38px;border-radius:15px;background:#2a201b;box-shadow:0 0 0 1800px rgba(0,0,0,.79)}
 #authBox label{display:block;color:#bbcddd;font-size:17px;margin:12px 0 5px}
 #authBox input{width:100%;margin-bottom:5px;background:#0b1521}
 #authBox button{font-size:20px;margin-top:18px;background:#283d50}
-#authBox button:focus{background:#ff9b43;color:#101721}
+#authBox button:focus{background:#ffad55;color:#101721}
 #authBox p{font-size:17px;line-height:1.55;color:#bbcddd;margin-bottom:0}
 #authStatus{font-size:20px;color:#ffaf70;margin:12px 0}
 #account,#traktState{cursor:pointer;max-width:340px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #titles button.star:before{content:'★  ';color:#ffcf48}
 #titles button.star:focus:before{color:#152030}
-#titles .nofav{height:170px;white-space:normal;color:#e3edf6;background:#162535;line-height:1.5;padding:20px}
-#titles .nofav:focus{border:2px solid #ff9b43}
+#titles .nofav{height:170px;white-space:normal;color:#e3edf6;background:#2a201b;line-height:1.5;padding:20px}
+#titles .nofav:focus{border:2px solid #ffad55}
 #pop{z-index:20}#hud{pointer-events:none}
 
 /* Trakt Modal */
-#traktBox{display:none;position:absolute;z-index:32;left:165px;top:58px;width:950px;padding:28px 34px;border-radius:15px;background:#162535;box-shadow:0 0 0 1800px rgba(0,0,0,.82)}
+#traktBox{display:none;position:absolute;z-index:32;left:165px;top:58px;width:950px;padding:28px 34px;border-radius:15px;background:#2a201b;box-shadow:0 0 0 1800px rgba(0,0,0,.82)}
 #traktBox h2{margin:0 0 6px;font-size:27px}
-#traktStatus{font-size:19px;color:#7bf6d7;margin:8px 0 16px}
+#traktStatus{font-size:19px;color:#ffd2a0;margin:8px 0 16px}
 #traktBody{min-height:220px}
 #traktQrWrap{float:left;width:210px;height:210px;background:#fff;border-radius:10px;padding:10px;text-align:center;margin-right:28px}
 #traktQr{display:block;width:190px;height:190px}
 #traktCodePane{margin-left:238px;padding-top:6px}
 #traktCodePane .tStep{font-size:19px;color:#c7d8e8;margin-bottom:8px}
-#traktCodePane .tUrl{font-size:23px;font-weight:bold;color:#7bf6d7;margin-bottom:18px}
-#traktCodePane .tCode{font-size:44px;font-weight:bold;letter-spacing:6px;color:#ff9b43;margin:8px 0 14px}
+#traktCodePane .tUrl{font-size:23px;font-weight:bold;color:#ffd2a0;margin-bottom:18px}
+#traktCodePane .tCode{font-size:44px;font-weight:bold;letter-spacing:6px;color:#ffad55;margin:8px 0 14px}
 #traktCodePane .tTimer{font-size:17px;color:#a6bacf}
 #traktBox label{display:block;color:#bbcddd;font-size:16px;margin:10px 0 4px}
 #traktBox input{width:100%;margin-bottom:4px;background:#0b1521;font-size:18px;padding:9px 14px}
 #traktBtns{clear:both;padding-top:16px}
 #traktBtns button{font-size:19px;margin:8px 10px 0 0;background:#283d50}
-#traktBtns button:focus{background:#ff9b43;color:#101721}
+#traktBtns button:focus{background:#ffad55;color:#101721}
 #traktBox p.tHelp{clear:both;font-size:16px;line-height:1.45;color:#a9bdd0;margin:14px 0 0}
 </style><script src="$WEBAPIS/webapis/webapis.js"></script></head><body><main>
 <header><div id="clock"></div><div id="account">Ověřuji účet…</div><div id="traktState">Trakt · …</div>PLAY<span>.ER</span><span id="tvSwitch"><b class="keycap">[ <b class="kred">IPTV.ER</b> ]</b></span></header>
@@ -90,7 +90,7 @@ footer{white-space:nowrap;font-size:16px;letter-spacing:0}footer .keycap{font-we
 <div><button>Přihlásit</button><button>Výchozí účet</button><button>Režim hosta</button><button>Zavřít</button></div>
 <p>[ ↑ ↓ ] POLE　 [ ← → ] TLAČÍTKA　 [ ZPĚT ] ZAVŘÍT<br>Ručně zadané heslo neukládáme. Přihlášení si může zapamatovat web.<br>Režim hosta vypne automatické přihlášení. Oblíbené zůstanou v TV.</p></div>
 <div id="traktBox" role="dialog" aria-label="Trakt.tv účet">
-<h2>PLAY<span>.ER</span>　 /　 <span style="color:#7bf6d7">Trakt.tv</span></h2>
+<h2>PLAY<span>.ER</span>　 /　 <span style="color:#ffd2a0">Trakt.tv</span></h2>
 <div id="traktStatus"></div>
 <div id="traktBody"></div>
 <div id="traktBtns"></div>

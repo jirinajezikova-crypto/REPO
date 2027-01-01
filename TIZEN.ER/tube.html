@@ -4,56 +4,69 @@
 <meta charset="utf-8"><meta name="viewport" content="width=1280">
 <title>TubeHaus · TIZEN.ER</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#0c1622;color:#f6fafc;font:23px Arial,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:#1d1118;color:#f6fafc;font:23px Arial,sans-serif}
 main,#stage,#setup,#searchPanel{width:1280px;height:720px;padding:36px 50px}
-header{height:64px;font-size:31px;color:#50e6bf;font-weight:bold}
-nav{margin-bottom:12px}nav span{display:inline-block;padding:9px 20px;margin-right:12px;background:#162535;border-radius:6px}
-nav .active{background:#ff9b43;color:#0c1622}
+header{height:64px;font-size:31px;color:#f3a1bf;font-weight:bold;border-left:6px solid #f3a1bf;padding-left:16px}
+nav{margin-bottom:12px}nav span{display:inline-block;padding:9px 20px;margin-right:12px;background:#302029;border-radius:6px}
+nav .active{background:#f3a1bf;color:#190b10}
 #status,#artist,#time{color:#c3d2e1}#status{height:48px;padding:9px 135px 9px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #listPosition{float:right;margin-top:10px;color:#f6fafc;font-size:21px;text-align:right}
 #rows{height:408px}
-#rows .row{position:relative;height:52px;margin-bottom:6px;background:#162535;border-radius:7px;overflow:hidden}
+#rows .row{position:relative;height:52px;margin-bottom:6px;background:#2a1c23;border-radius:7px;overflow:hidden}
 #rows .row span{position:absolute;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.rowMark{left:14px;top:13px;width:58px;font-size:21px;font-weight:bold;color:#50e6bf}
+.rowMark{left:14px;top:13px;width:58px;font-size:21px;font-weight:bold;color:#f3a1bf}
 .rowTitle{left:80px;right:128px;top:12px;font-size:24px}
 .rowTitle.paired{top:3px;font-size:23px}
 .rowArtist{left:80px;right:128px;top:29px;font-size:17px;color:#c3d2e1}
 .rowLength{right:17px;top:14px;width:100px;text-align:right;font-size:20px;color:#c3d2e1}
-#rows .active{background:#ff9b43;color:#101721}
-#rows .active .rowArtist,#rows .active .rowMark,#rows .active .rowLength{color:#29323e}
+#rows .active{background:#f3a1bf;color:#190b10}
+#rows .active .rowArtist,#rows .active .rowMark,#rows .active .rowLength{color:#3d1c29}
 footer{padding-top:14px;color:#b8cada;font-size:17px}
-#itemDetail{display:none;position:absolute;left:0;top:0;width:1280px;height:720px;padding:45px 60px;background:#0c1622}
+#itemDetail{display:none;position:absolute;left:0;top:0;width:1280px;height:720px;padding:45px 60px;background:#1d1118}
 #itemDetail h1{font-size:39px;line-height:1.2;max-height:335px;overflow:hidden;word-wrap:break-word;white-space:pre-wrap}
 #detailMeta{font-size:25px;line-height:1.4;color:#c3d2e1;max-height:120px;overflow:hidden;word-wrap:break-word}
-#detailPosition{color:#50e6bf;font-size:23px}
+#detailPosition{color:#f3a1bf;font-size:23px}
 #setup,#searchPanel,#stage,object,#hud{display:none}object{position:absolute;left:0;top:0;width:100%;height:100%}
-#stage{position:absolute;left:0;top:0;background:#0c1622 url('icon.png') no-repeat 50px 85px;padding-top:240px}
+#stage{position:absolute;left:0;top:0;background:#1d1118 url('icon.png') no-repeat 50px 85px;padding-top:240px}
 #stage h1{font-size:38px;line-height:1.2;margin:12px 0;max-width:1050px;max-height:92px;overflow:hidden}
 #stage p{margin:10px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #cover{display:none;position:absolute;top:94px;left:50px;width:230px;max-height:140px;border-radius:6px}
-#hud{position:absolute;left:0;width:1280px;bottom:0;background:rgba(12,22,34,.96);border-top:3px solid #50e6bf;padding:18px 50px 22px}
-#hudStatus{color:#50e6bf;font-size:21px;font-weight:bold}
+#hud{position:absolute;left:0;width:1280px;bottom:0;background:rgba(29,17,24,.96);border-top:3px solid #f3a1bf;padding:18px 50px 22px}
+#hudStatus{color:#f3a1bf;font-size:21px;font-weight:bold}
 #hudPosition{float:right;color:#c3d2e1;font-size:21px}
 #now{font-size:35px;line-height:1.2;font-weight:bold;margin:6px 0 14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #hud progress{width:875px;height:14px;vertical-align:middle;margin-right:24px}
+#hud progress::-webkit-progress-bar{background:#49333d}#hud progress::-webkit-progress-value{background:#f3a1bf}
 #time{font-size:24px;vertical-align:middle;white-space:nowrap}
 #hud footer{font-size:19px;white-space:nowrap}
 #hudQueueModes{color:#c3d2e1;font-size:18px;margin-top:5px}
-#setup label,button,input{display:block;margin:12px 0}input,button{padding:12px;font:23px Arial;color:#fff;background:#162535;border:2px solid transparent;border-radius:7px}
-input{width:690px}input:focus,button:focus{border-color:#ff9b43;outline:0}
+#setup label,button,input{display:block;margin:12px 0}input,button{padding:12px;font:23px Arial;color:#fff;background:#302029;border:2px solid transparent;border-radius:7px}
+input{width:690px}input:focus,button:focus{border-color:#f3a1bf;outline:0}
+body.tube-video{background:#1b1012}
+body.tube-video header{color:#ff7770;border-left-color:#ff7770}
+body.tube-video nav span,body.tube-video input,body.tube-video button{background:#30201f}
+body.tube-video nav .active,body.tube-video #rows .active{background:#ff7770;color:#190b10}
+body.tube-video #rows .row{background:#2a1c1d}
+body.tube-video #rows .row.active{background:#ff7770}
+body.tube-video .rowMark,body.tube-video #detailPosition,body.tube-video #hudStatus{color:#ff7770}
+body.tube-video #rows .active .rowArtist,body.tube-video #rows .active .rowMark,body.tube-video #rows .active .rowLength{color:#411713}
+body.tube-video #itemDetail{background:#1b1012}body.tube-video #stage{background-color:#1b1012}
+body.tube-video #hud{background:rgba(27,16,18,.96);border-top-color:#ff7770}
+body.tube-video #hud progress::-webkit-progress-value{background:#ff7770}
+body.tube-video input:focus,body.tube-video button:focus{border-color:#ff7770}
 </style>
 <script src="$WEBAPIS/webapis/webapis.js"></script>
 </head>
-<body>
+<body class="tube-music">
 <main id="browser">
-  <header>TubeHaus · TIZEN.ER</header>
+  <header id="sectionName">TUBE.HAUS · HUDBA</header>
   <nav><span id="music">Hudba</span><span id="video">Videoklipy</span></nav>
   <span id="listPosition" aria-label="Pozice v seznamu"></span>
   <div id="status" role="status"></div><div id="rows"></div>
   <footer>[↑↓] VÝBĚR　[INFO] DETAIL　[←→ / ČERVENÉ] REŽIM　[OK] OTEVŘÍT　[CH ±] STRÁNKA　[MODRÉ] HLEDAT　[ZELENÉ] MOST　[ZPĚT] NÁVRAT</footer>
 </main>
 <section id="itemDetail">
-  <header>Detail položky</header>
+  <header>Detail položky · <span id="detailMode">HUDBA</span></header>
   <div id="detailPosition"></div>
   <h1 id="detailTitle"></h1>
   <div id="detailMeta"></div>
