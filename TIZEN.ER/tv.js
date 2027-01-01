@@ -223,7 +223,7 @@ function playRemoteStation(){
 }
 function tuneKnown(key,next){
     if(menu)closeMenu(true);
-    if(next){deferred=null;save('source',next[1]);apply(next[0],next[1],next[2])}
+    if(next){cancelListRequest();deferred=null;save('source',next[1]);apply(next[0],next[1],next[2])}
     select(0,key);playRemoteStation()
 }
 function tuneRemote(key,requestedSource){

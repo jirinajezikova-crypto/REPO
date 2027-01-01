@@ -1715,6 +1715,32 @@ test('Yatse switches from NOVA to the requested normal playlist even for the sam
     assert.equal(tv.requests.length, 0);
 });
 
+test('a deferred Yatse station selection cancels an older playlist request', () => {
+    for (const source of [undefined, 'lan']) {
+        const custom = 'https://custom.invalid/stations.m3u';
+        const lan = 'http://epg.invalid/ces.m3u';
+        const initial = source ? custom : lan;
+        const deferred = source ? lan : custom;
+        const tv = boot('First', {cachedIds: ['First'], cacheUrl: initial, saved: {source: initial}});
+        tv.prepared[0].ready();
+        tv.ctx.fetchList(deferred, true);
+        tv.respond('Target');
+        tv.ctx.fetchList('https://older.invalid/playlist.m3u', true);
+        const pending = tv.requests.at(-1), late = pending.onload;
+        tv.remote.onCmd({action: 'tune', key: 'Target', source});
+        assert.equal(pending.aborted, true);
+        assert.equal(tv.opened.at(-1), 'https://stream.invalid/Target.m3u8');
+        tv.prepared[1].ready();
+        pending.status = 200;
+        pending.responseText = playlist('Obsolete');
+        late();
+        tv.press(413);
+        assert.equal(tv.ctx.current().key, 'Target');
+        assert.equal(tv.ctx.source, deferred);
+        assert.equal(tv.stored.source, deferred);
+    }
+});
+
 test('a late background playlist cannot undo a newer NOVA selection', () => {
     const tv = boot(null);
     const pending = tv.requests[0];
