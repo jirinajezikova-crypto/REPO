@@ -1748,6 +1748,48 @@ test('queue-scoped modes survive Next while the next track buffers and stop at a
     assert.equal(tv.remote.getState().tubeShuffled, false);
 });
 
+test('queue-scoped Next survives track loading but cannot skip a replacement queue', () => {
+    const tv = screen();
+    const queue = [...items, {id: 'abcdefghi03', title: 'Three'}];
+    const start = {action: 'tube_play', position: 0, kind: 'music', items: queue};
+    tv.remote.onCmd(start);
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    const {tubeQueueSession: oldSession} = tv.remote.getState();
+    tv.remote.onCmd({action: 'tube_step', delta: 1, queueSession: oldSession});
+    tv.remote.onCmd({action: 'tube_step', delta: 1, queueSession: oldSession});
+    assert.equal(tv.remote.getState().position, 2);
+
+    tv.remote.onCmd(start);
+    assert.notEqual(tv.remote.getState().tubeQueueSession, oldSession);
+    const currentRequest = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+    tv.remote.onCmd({action: 'tube_step', delta: 1, queueSession: oldSession});
+    assert.equal(tv.remote.getState().position, 0);
+    assert.equal(tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/')), currentRequest);
+});
+
+test('Yatse queue commands do not cross between Android music selections', () => {
+    const tv = screen();
+    const ids = [items[0].id, items[1].id, 'abcdefghi03'];
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'music', queue: ids, index: 0}}]});
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100},
+        tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/')));
+    const {tubeQueueSession: oldSession} = tv.remote.getState();
+    assert.match(oldSession, /^queue-\d+-\d+$/);
+    tv.remote.onCmd({action: 'tube_step', delta: 1, queueSession: oldSession});
+    tv.remote.onCmd({action: 'tube_step', delta: 1, queueSession: oldSession});
+    assert.equal(tv.remote.getState().position, 2);
+
+    tv.flush(80);
+    tv.respond({seq: 2, cmds: [{cmd: {type: 'music', queue: ids, index: 0}}]},
+        tv.requests.findLast(r => r.x.url.includes('/cast/wait?')));
+    assert.notEqual(tv.remote.getState().tubeQueueSession, oldSession);
+    tv.remote.onCmd({action: 'tube_step', delta: 1, queueSession: oldSession});
+    assert.equal(tv.remote.getState().position, 0);
+    assert.equal(tv.remote.getState().tubeCanRepeat, false);
+    assert.equal(tv.remote.getState().tubeCanShuffle, false);
+});
+
 test('Android cast does not inherit Yatse repeat mode', () => {
     const tv = screen();
     tv.remote.onCmd({action: 'tube_play', position: 0, kind: 'video', items: [items[0]]});

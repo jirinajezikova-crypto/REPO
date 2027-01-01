@@ -1625,11 +1625,24 @@ def dispatch_kodi_action_or_button(name):
     if low in VOLUME_ACTIONS:
         queue_audio(*VOLUME_ACTIONS[low])
         return True
-    if tv_state.get("page") == "tube" and low in ("skipnext", "next", "skipplus", "skipprevious", "previous", "skipminus"):
-        push_tv_cmd({"action": "tube_step", "delta": -1 if low in ("skipprevious", "previous", "skipminus") else 1})
-        return True
+    if low in ("skipnext", "next", "skipplus", "skipprevious", "previous", "skipminus"):
+        with tv_cond:
+            state = tv_state_snapshot()
+            if state.get("page") == "tube":
+                session = state.get("tubeQueueSession")
+                scope = {"queueSession": session} if session else {}
+                push_tv_cmd({"action": "tube_step", "delta": -1 if low in ("skipprevious", "previous", "skipminus") else 1, **scope})
+                return True
     if low in KEY_NAME_TO_CODE:
-        push_tv_cmd({"action": "key", "code": KEY_NAME_TO_CODE[low]})
+        code = KEY_NAME_TO_CODE[low]
+        if code in (19, 415, 10252, 413, 417, 412):
+            with tv_cond:
+                state = tv_state_snapshot()
+                session = state.get("tubeQueueSession") if state.get("page") == "tube" else ""
+                scope = {"queueSession": session} if session else {}
+                push_tv_cmd({"action": "key", "code": code, **scope})
+        else:
+            push_tv_cmd({"action": "key", "code": code})
         return True
     return False
 
@@ -3174,7 +3187,8 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False):
 
     if method == "Player.Stop":
         loading_scope = {"playLoadingSession": loading_session} if loading_session else {}
-        push_tv_cmd({"action": "key", "code": 413, **loading_scope, **transport_scope})
+        queue_scope = {"queueSession": queue_session} if queue_session else {}
+        push_tv_cmd({"action": "key", "code": 413, **loading_scope, **queue_scope, **transport_scope})
         return ok("OK")
 
     if method == "Player.Seek":
@@ -3206,8 +3220,9 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False):
 
     if method == "Player.GoTo":
         to = params.get("to")
+        queue_scope = {"queueSession": queue_session} if queue_session else {}
         if state.get("page") == "tube" and to in ("next", "previous"):
-            push_tv_cmd({"action": "tube_step", "delta": 1 if to == "next" else -1, **transport_scope})
+            push_tv_cmd({"action": "tube_step", "delta": 1 if to == "next" else -1, **queue_scope, **transport_scope})
         elif state.get("page") == "tube" and type(to) is int and to >= 0:
             queue_id = state.get("queueId")
             if queue_id:
@@ -3216,7 +3231,7 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False):
                     return err(-32602, "Invalid or expired queue position")
                 current = state.get("position", 0)
                 if state.get("tubeQueueJump") is True:
-                    push_tv_cmd({"action": "tube_step", "position": to, "queueId": queue_id, **transport_scope})
+                    push_tv_cmd({"action": "tube_step", "position": to, "queueId": queue_id, **queue_scope, **transport_scope})
                 elif type(current) is not int or to // tubehaus.MAX_QUEUE != current // tubehaus.MAX_QUEUE:
                     acquired = tube_rpc_slots.acquire(blocking=False)
                     if not acquired and not tube_cached_rpc_slots.acquire(blocking=False):
@@ -3229,11 +3244,11 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False):
                         (tube_rpc_slots if acquired else tube_cached_rpc_slots).release()
                     if cmd is None:
                         return err(-32602, "Queue item unavailable")
-                    push_tv_cmd({**cmd, **transport_scope})
+                    push_tv_cmd({**cmd, **queue_scope, **transport_scope})
                 else:
-                    push_tv_cmd({"action": "tube_step", "position": to, "queueId": queue_id, **transport_scope})
+                    push_tv_cmd({"action": "tube_step", "position": to, "queueId": queue_id, **queue_scope, **transport_scope})
             else:
-                push_tv_cmd({"action": "tube_step", "position": to, **transport_scope})
+                push_tv_cmd({"action": "tube_step", "position": to, **queue_scope, **transport_scope})
         elif to == "next":
             push_tv_cmd({"action": "key", "code": 39, **transport_scope})
         elif to == "previous":

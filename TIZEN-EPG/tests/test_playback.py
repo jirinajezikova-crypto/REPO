@@ -557,6 +557,43 @@ class PlaybackTest(unittest.TestCase):
             self.assertEqual(rpc("Player.Stop")["result"], "OK")
             self.assertNotIn("playerId", bridge.tv_cmds[-1])
 
+    def test_queue_navigation_is_scoped_to_the_reported_tube_queue(self):
+        with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "tv_cmds", [])):
+            def rpc(method, **params):
+                return bridge.handle_jsonrpc_one({"id": 1, "method": method, "params": params})
+
+            state = {"page": "tube", "mediaType": "audio", "playing": True,
+                     "tubeQueueSession": "queue-100-1", "tubeQueuePaused": False}
+            bridge.update_tv_state(state)
+            for target in ("next", "next", "previous", 2):
+                self.assertEqual(rpc("Player.GoTo", playerid=0, to=target)["result"], "OK")
+                self.assertEqual(bridge.tv_cmds[-1]["queueSession"], "queue-100-1")
+            for method, params in (("Input.ExecuteAction", {"action": "skipnext"}),
+                                   ("Input.ButtonEvent", {"button": "skipprevious"})):
+                self.assertEqual(rpc(method, **params)["result"], "OK")
+                self.assertEqual(bridge.tv_cmds[-1]["queueSession"], "queue-100-1")
+            for action in ("play", "pause", "stop", "fastforward", "rewind"):
+                self.assertEqual(rpc("Input.ExecuteAction", action=action)["result"], "OK")
+                self.assertEqual(bridge.tv_cmds[-1]["queueSession"], "queue-100-1")
+            self.assertEqual(rpc("Player.Stop", playerid=0)["result"], "OK")
+            self.assertEqual(bridge.tv_cmds[-1]["queueSession"], "queue-100-1")
+
+            with patch.object(bridge, "tube_queue_sessions", {"saved": (["song"] * 501, "music")}):
+                saved = dict(state, queueId="saved", tubeQueueJump=True)
+                bridge.update_tv_state(saved)
+                self.assertEqual(rpc("Player.GoTo", playerid=0, to=1)["result"], "OK")
+                self.assertEqual(bridge.tv_cmds[-1]["queueSession"], "queue-100-1")
+                with patch.object(bridge, "resolve_tube_queue_block", return_value={"action": "tube_play", "continuation": True}):
+                    bridge.update_tv_state(dict(saved, tubeQueueJump=False, position=0))
+                    self.assertEqual(rpc("Player.GoTo", playerid=0, to=500)["result"], "OK")
+                    self.assertEqual(bridge.tv_cmds[-1]["queueSession"], "queue-100-1")
+
+            # Older TV versions have no queue session and retain their existing commands.
+            bridge.update_tv_state(dict(state, tubeQueueSession=""))
+            self.assertEqual(rpc("Player.GoTo", playerid=0, to="next")["result"], "OK")
+            self.assertNotIn("queueSession", bridge.tv_cmds[-1])
+
     def test_rapid_play_pause_replies_follow_pending_intent_until_tv_acknowledges_it(self):
         with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
               patch.object(bridge, "tv_cmds", []), patch.object(bridge, "pending_pause", None)):

@@ -393,7 +393,7 @@
     function setPaused(value) {
         wantPause = value;
         if (!ready || !av) {
-            if (playing && !castPlaying) trakt.pushState();
+            if (playing) trakt.pushState();
             return;
         }
         try {
@@ -966,7 +966,7 @@
     }
 
     function playSession() { return playing && ready ? 'tube-' + tubeBootAt + '-' + serial : ''; }
-    function queueSession() { return playing && !castPlaying ? 'queue-' + tubeBootAt + '-' + queueGeneration : ''; }
+    function queueSession() { return playing ? 'queue-' + tubeBootAt + '-' + queueGeneration : ''; }
 
     function onCommand(cmd) {
         if (!cmd || (cmd.playSession && cmd.playSession !== playSession()) ||
