@@ -9,10 +9,10 @@ function deviceEndpoint(value) {
     return {endpoint: u.origin + '/jsonrpc', permission: u.protocol + '//' + u.hostname + '/*'};
 }
 
-function deviceMedia(raw, mode) {
+function deviceMedia(raw, mode, options = {}) {
     try {
         const source = new URL(raw);
-        if (source.searchParams.has('yt')) return null;
+        if (!options.manual && source.searchParams.has('yt')) return null;
         const url = new URL(convert(raw, false, 0, BASE, false) || '');
         const shorts = /^\/shorts\/([A-Za-z0-9_-]{11})$/.exec(url.pathname);
         const id = shorts?.[1] || (url.pathname === '/watch' ? url.searchParams.get('v') : '');
@@ -20,6 +20,10 @@ function deviceMedia(raw, mode) {
         if (shorts) {
             url.pathname = '/watch';
             url.searchParams.set('v', id);
+        }
+        if (id && Number.isFinite(options.time) && options.time >= 1 && options.time < 604800) {
+            url.searchParams.delete('start');
+            url.searchParams.set('t', Math.floor(options.time) + 's');
         }
         if (mode === 'kodi') return url.href;
         const timestamp = url.searchParams.get('t') || url.searchParams.get('start') || '';

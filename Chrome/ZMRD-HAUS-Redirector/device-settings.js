@@ -11,6 +11,35 @@ const deviceClear = document.getElementById('device-clear');
 const deviceForm = document.getElementById('device-fields');
 
 let savedProfiles = {};
+let sending = false;
+const sendButtons = {kodi: document.getElementById('send-kodi'), tv: document.getElementById('send-tv')};
+
+function updateSendButtons() {
+    for (const [mode, button] of Object.entries(sendButtons)) {
+        button.disabled = sending || !savedProfiles[mode];
+    }
+}
+
+for (const [mode, button] of Object.entries(sendButtons)) {
+    button.addEventListener('click', async () => {
+        sending = true;
+        updateSendButtons();
+        try {
+            const [current] = await chrome.tabs.query({active:true,currentWindow:true});
+            if (!current?.url) throw Error('Otevři podporované video nebo skladbu.');
+            let time;
+            try { time = (await chrome.tabs.sendMessage(current.id,{type:'time'}))?.time; } catch {}
+            const reply = await send({type:'deviceSendNow',mode,url:current.url,time,tabId:current.id});
+            deviceStatus.textContent = reply.message;
+        } catch (error) {
+            deviceStatus.textContent = error.message;
+        } finally {
+            sending = false;
+            updateSendButtons();
+        }
+    });
+}
+
 function loadDeviceFields() {
     deviceForm.hidden = deviceMode.value === 'browser';
     deviceAddress.value = savedProfiles[deviceMode.value] || '';
@@ -23,6 +52,7 @@ send({type:'state'}).then(state => {
     deviceMode.value = state.device.mode;
     savedProfiles = state.deviceProfiles;
     loadDeviceFields();
+    updateSendButtons();
     deviceSave.disabled = false;
     deviceTest.disabled = false;
 }).catch(error => { deviceStatus.textContent = error.message; });
@@ -47,6 +77,7 @@ async function useDevice(type) {
         }
         await show(state);
         if (endpoint) savedProfiles[mode] = endpoint;
+        updateSendButtons();
         loadDeviceFields();
         deviceStatus.textContent = 'Cíl uložen.';
     } catch (error) {

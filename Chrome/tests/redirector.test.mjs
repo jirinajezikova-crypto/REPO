@@ -60,7 +60,7 @@ function workerFixture() {
             runtime: {getURL: file => extension+file, ...Object.fromEntries(['onInstalled', 'onStartup', 'onMessage'].map(k => [k, {addListener(fn) { captured[k] = fn; }}]))},
             tabs: {
                 onRemoved: {addListener() {}},
-                get: async () => ({url: tabUrl}),
+                get: async () => ({url: tabUrl, active: true}),
                 update: async (tabId, data) => { tabUrl = data.url; Object.assign(captured, {tabId, ...data}); }
             },
             webNavigation: {
@@ -361,4 +361,33 @@ test('Samsung connection check distinguishes online TV, offline TV and unavailab
     }
     assert.ok(tv.deliveries.every(request => request.payload.method === 'JSONRPC.Ping'));
     assert.equal((await tv.message({type:'state'})).device.mode,'browser');
+});
+
+test('manual send uses the current playback position without switching automatic routing', async () => {
+    const tv = workerFixture();
+    const popup = {url:tv.extension+'popup.html'};
+    for (const [mode, endpoint] of [['kodi','http://kodi.invalid:8080'],['tv','http://epg.invalid:58082']]) {
+        await tv.message({type:'deviceSettings',mode,endpoint},popup);
+    }
+    await tv.message({type:'deviceSettings',mode:'browser'},popup);
+    await tv.message({type:'mode',until:-1});
+    const url = 'https://music.youtube.com/watch?v=abcdefghijk&start=3&yt=1';
+    tv.navigate(url);
+    for (const [mode,file] of [
+        ['kodi','https://yt.south-fork.uk/watch?v=abcdefghijk&t=27s'],
+        ['tv','tizen://share/tube/music/abcdefghijk?start=27']
+    ]) {
+        const body = {type:'deviceSendNow',mode,tabId:5,url,time:27.9};
+        assert.match((await tv.message(body,popup)).message,/přijat/);
+        assert.equal(tv.deliveries.at(-1).payload.params.item.file,file);
+    }
+    assert.equal(tv.deliveries.length,2);
+    assert.equal((await tv.message({type:'state'})).device.mode,'browser');
+    assert.equal((await tv.message({type:'state'})).enabled,false);
+    assert.equal(tv.captured.url,undefined,'manual sending does not navigate the current tab');
+
+    const stale = {type:'deviceSendNow',mode:'tv',tabId:5,url:'https://youtu.be/abcdefghi02'};
+    assert.match((await tv.message(stale,popup)).error,/nahrazeno/);
+    assert.match((await tv.message({...stale,url},{url:'https://www.youtube.com/'})).error,/jen z nabídky/);
+    assert.equal(tv.deliveries.length,2,'stale tab or non-popup requests never play media');
 });

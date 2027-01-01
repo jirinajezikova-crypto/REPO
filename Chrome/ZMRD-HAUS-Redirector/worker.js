@@ -80,7 +80,7 @@ chrome.runtime.onInstalled.addListener(()=>{chrome.contextMenus.removeAll(()=>{c
  }).catch(console.error);
 });
 chrome.contextMenus.onClicked.addListener((i)=>{if(i.menuItemId==='original'){const u=convert(i.linkUrl||i.pageUrl,true);if(u)chrome.tabs.create({url:u});}});
-chrome.runtime.onMessage.addListener((m,s,reply)=>{(async()=>{if(m.type==='state')return readState();if(m.type==='deviceSettings')return saveDevice(m,s);if(m.type==='deviceProbe')return probeDevice(m,s);if(m.type==='deviceDispatch')return dispatchDevice(m,s);if(m.type==='probe')return refresh(true);if(m.type==='mode')return setMode(m.until);if(m.type==='fallback')return serial(async()=>{await chrome.storage.local.set({fallback:!!m.value});return sync(true);});if(m.type==='tab'){const tabId=m.tabId??s.tab?.id;if(!Number.isInteger(tabId)||tabId<0)throw Error('Chybí panel');const id=100000+tabId;const old=await D.getSessionRules();const active=old.some(r=>r.id===id);if(!m.read)await D.updateSessionRules({removeRuleIds:[id],addRules:active?[]:[{id,priority:20,action:{type:'allow'},condition:{tabIds:[tabId],resourceTypes:['main_frame'],requestDomains:hosts}}]});return {bypass:m.read?active:!active};}if(m.type==='spa'){const tabId=s.tab?.id;if(!Number.isInteger(tabId))return;const state=await readState();const bypass=(await D.getSessionRules()).some(r=>r.id===100000+tabId);const current=await chrome.tabs.get(tabId);if(state.enabled&&state.device.mode==='browser'&&!bypass&&current.url===m.url&&!new URL(m.url).searchParams.has('yt')){const u=convert(m.url,false,0,state.destination);if(u&&u!==m.url)await chrome.tabs.update(tabId,{url:u});}return {};}})().then(reply,e=>reply({error:String(e)}));return true;});
+chrome.runtime.onMessage.addListener((m,s,reply)=>{(async()=>{if(m.type==='state')return readState();if(m.type==='deviceSettings')return saveDevice(m,s);if(m.type==='deviceProbe')return probeDevice(m,s);if(m.type==='deviceDispatch')return dispatchDevice(m,s);if(m.type==='deviceSendNow')return sendDeviceNow(m,s);if(m.type==='probe')return refresh(true);if(m.type==='mode')return setMode(m.until);if(m.type==='fallback')return serial(async()=>{await chrome.storage.local.set({fallback:!!m.value});return sync(true);});if(m.type==='tab'){const tabId=m.tabId??s.tab?.id;if(!Number.isInteger(tabId)||tabId<0)throw Error('Chybí panel');const id=100000+tabId;const old=await D.getSessionRules();const active=old.some(r=>r.id===id);if(!m.read)await D.updateSessionRules({removeRuleIds:[id],addRules:active?[]:[{id,priority:20,action:{type:'allow'},condition:{tabIds:[tabId],resourceTypes:['main_frame'],requestDomains:hosts}}]});return {bypass:m.read?active:!active};}if(m.type==='spa'){const tabId=s.tab?.id;if(!Number.isInteger(tabId))return;const state=await readState();const bypass=(await D.getSessionRules()).some(r=>r.id===100000+tabId);const current=await chrome.tabs.get(tabId);if(state.enabled&&state.device.mode==='browser'&&!bypass&&current.url===m.url&&!new URL(m.url).searchParams.has('yt')){const u=convert(m.url,false,0,state.destination);if(u&&u!==m.url)await chrome.tabs.update(tabId,{url:u});}return {};}})().then(reply,e=>reply({error:String(e)}));return true;});
 chrome.tabs.onRemoved.addListener(id=>D.updateSessionRules({removeRuleIds:[100000+id]}).catch(console.error));
 function saveDevice(message,sender){
  if(sender.url!==chrome.runtime.getURL('popup.html'))throw Error('Nastavení je dostupné jen z nabídky doplňku.');
@@ -137,25 +137,48 @@ async function probeDevice(message,sender){
 
 let deviceSends=Promise.resolve();
 let latestSend=0;
+function queueDeviceSend(device, file, validate){
+ const turn=++latestSend;
+ const send=deviceSends.then(async()=>{
+  const state=await readState();
+  if(turn!==latestSend||!await validate(state)||turn!==latestSend)
+   throw Error('Odeslání bylo nahrazeno novějším výběrem nebo změnou nastavení.');
+  const credentials=await credentialsFor(device,state.device);
+  if(turn!==latestSend)throw Error('Odeslání bylo nahrazeno novějším výběrem.');
+  await openOnDevice(device,file,credentials);
+  return 'Příkaz byl přijat: '+(device.mode==='kodi'?'Kodi':'Samsung TV')+'.';
+ });
+ deviceSends=send.catch(()=>{});
+ return send;
+}
+
 async function dispatchDevice(message,sender){
  const tabId=sender.tab?.id;
  const pending=pendingDevice.get(tabId);
  if(!pending||pending.ticket!==message.ticket||sender.url?.split('#')[0]!==devicePage())
   return {message:'Tento odkaz již není připravený k odeslání.'};
  pendingDevice.delete(tabId);
- const turn=++latestSend;
  const fallbackLink=pending.browserLink;
- const send=deviceSends.then(async()=>{
-  try{
-   const state=await readState();
-   if(turn!==latestSend||!state.enabled||state.device.mode!==pending.mode||state.device.endpoint!==pending.endpoint)
-    return {message:'Odeslání bylo nahrazeno novějším výběrem nebo změnou nastavení.',fallbackLink};
-   await openOnDevice(state.device,pending.file,await credentialsFor(state.device,state.device));
-   return {message:'Příkaz byl přijat: '+(pending.mode==='kodi'?'Kodi':'Samsung TV')+'.',fallbackLink};
-  }catch(error){return {message:'Odeslání se nepodařilo: '+error.message,fallbackLink};}
+ try{
+  const result=await queueDeviceSend(pending,pending.file,state=>state.enabled&&
+   state.device.mode===pending.mode&&state.device.endpoint===pending.endpoint);
+  return {message:result,fallbackLink};
+ }catch(error){return {message:'Odeslání se nepodařilo: '+error.message,fallbackLink};}
+}
+
+async function sendDeviceNow(message,sender){
+ if(sender.url!==chrome.runtime.getURL('popup.html'))throw Error('Odeslání je dostupné jen z nabídky doplňku.');
+ const {mode,url,time,tabId}=message;
+ if(!['kodi','tv'].includes(mode)||!Number.isInteger(tabId)||tabId<0)throw Error('Vyber zařízení a otevři video.');
+ const endpoint=(await readState()).deviceProfiles[mode];
+ if(!endpoint)throw Error('Nejdřív ulož adresu zařízení.');
+ const file=deviceMedia(url,mode,{manual:true,time});
+ if(!file)throw Error('Na této stránce není podporovaná skladba, klip nebo playlist.');
+ const result=await queueDeviceSend({mode,endpoint},file,async state=>{
+  const tab=await chrome.tabs.get(tabId);
+  return tab.active&&tab.url===url&&state.deviceProfiles[mode]===endpoint;
  });
- deviceSends=send.catch(console.error);
- return send;
+ return {message:result};
 }
 
 function handleNavigation(d){

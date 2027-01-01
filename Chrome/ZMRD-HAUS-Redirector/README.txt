@@ -64,3 +64,8 @@ příkazem JSONRPC.Ping. Nespouští přehrávání a nemění uložený cíl.
 
 1.4.3: Při ověření cíle Samsung TV se kontroluje také stav TV na
 TIZEN-EPG. Pokud odpovídá pouze server, spusť TIZEN.ER v televizi.
+
+1.4.4: Tlačítka „Poslat do Kodi“ a „Poslat na Samsung“ odešlou
+otevřené video nebo skladbu jednorázově, bez změny automatického cíle.
+Pokud je z prohlížeče dostupná aktuální pozice videa, převezme ji
+odeslaný odkaz nebo příkaz.
