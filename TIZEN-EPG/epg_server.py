@@ -2153,18 +2153,14 @@ def pvr_channels(channels):
         return []
     with pvr_id_lock:
         path = os.path.join(DATA_DIR, PVR_ID_FILE)
-        ids = pvr_id_registry(path, file_fingerprint(path)).copy()
-        next_id = max(ids.values(), default=0) + 1
-        dirty = False
-        for channel in channels:
-            key = channel["key"]
-            if key not in ids:
-                if next_id >= 1 << 31:
-                    raise ValueError("PVR station IDs exhausted")
-                ids[key] = next_id
-                next_id += 1
-                dirty = True
-        if dirty:
+        ids = pvr_id_registry(path, file_fingerprint(path))
+        missing = dict.fromkeys(channel["key"] for channel in channels if channel["key"] not in ids)
+        if missing:
+            # The registry includes retired stations. Only scan and copy it when assigning new IDs.
+            next_id = max(ids.values(), default=0) + 1
+            if next_id + len(missing) > 1 << 31:
+                raise ValueError("PVR station IDs exhausted")
+            ids = {**ids, **dict(zip(missing, range(next_id, next_id + len(missing))))}
             atomic_write(PVR_ID_FILE, json.dumps(ids, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
         return [dict(ch, pvrid=ids[ch["key"]]) for ch in channels]
 
@@ -2392,20 +2388,29 @@ def lan_programme_now(channel):
     return lan_programme_pair(channel, load_lan_epg(), now)[0], now
 
 
-@lru_cache(maxsize=1)
+NOVA_PLAYLIST_FILE = os.path.join(os.path.dirname(__file__), "iptv-art", "nova.m3u")
+
+
+@lru_cache(maxsize=2)
+def read_nova_playlist(path, fingerprint):
+    with open(path, encoding="utf-8-sig") as stream:
+        return parse_m3u(stream.read())
+
+
 def load_nova_channels():
-    path = os.path.join(os.path.dirname(__file__), "iptv-art", "nova.m3u")
     try:
-        with open(path, encoding="utf-8-sig") as stream:
-            return parse_m3u(stream.read())
+        fingerprint = file_fingerprint(NOVA_PLAYLIST_FILE)
+        return read_nova_playlist(NOVA_PLAYLIST_FILE, fingerprint) if fingerprint else []
     except OSError:
         return []
 
 
-def load_pvr_nova_channels(offset):
+def load_pvr_nova_channels(offset, *, channels=None):
+    if channels is None:
+        channels = load_nova_channels()
     extras = [dict(channel, key="nova:" + channel["key"], tuneKey=channel["key"],
                    tuneSource="nova", num=offset + index)
-              for index, channel in enumerate(load_nova_channels(), 1)]
+              for index, channel in enumerate(channels, 1)]
     try:
         return pvr_channels(extras)
     except (OSError, ValueError) as exc:
@@ -2413,9 +2418,11 @@ def load_pvr_nova_channels(offset):
         return []
 
 
-def load_pvr_channels():
+def load_pvr_channels(*, nova_enabled=None):
     channels = load_lan_channels()
-    if tv_state_snapshot().get("novaEnabled") is not True:
+    if nova_enabled is None:
+        nova_enabled = tv_state_snapshot().get("novaEnabled") is True
+    if not nova_enabled:
         return channels
     return channels + load_pvr_nova_channels(len(channels))
 
@@ -3946,7 +3953,8 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
         return ok({"channelgroups": [{"channelgroupid": 1, "label": "Všechny stanice"}], "limits": {"start": 0, "end": 1, "total": 1}})
 
     if method == "PVR.GetChannels":
-        chs, epg, now = load_pvr_channels(), load_lan_epg(), time.time()
+        chs = load_pvr_channels(nova_enabled=state.get("novaEnabled") is True)
+        epg, now = load_lan_epg(), time.time()
 
         def channel_row(c):
             cur_p, nxt_p = lan_programme_pair(c, epg, now)
@@ -4022,8 +4030,9 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
                                        cached_only=tube_cached_only)
         elif dpath == "tizen://dir/iptv-nova":
             if state.get("novaEnabled") is True:
-                pvr_nova = {c["tuneKey"]: c for c in load_pvr_channels() if c.get("tuneSource") == "nova"}
-                for c in load_nova_channels():
+                channels = load_nova_channels()
+                pvr_nova = {c["tuneKey"]: c for c in load_pvr_nova_channels(len(load_lan_channels()), channels=channels)}
+                for c in channels:
                     associated = pvr_nova.get(c["key"])
                     artwork = (kodi_channel_art(associated) if associated else
                                kodi_image_uri(c["logo"]) or kodi_iptv_fallback_art({"channelArtGroup": c.get("group") or ""}))
@@ -4032,7 +4041,7 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
                                   "thumbnail": artwork, "art": {"thumb": artwork, "icon": artwork},
                                   "type": "channel"})
         elif dpath == "tizen://dir/iptv":
-            for c in load_pvr_channels():
+            for c in load_pvr_channels(nova_enabled=state.get("novaEnabled") is True):
                 k_logo = kodi_channel_art(c)
                 is_nova = c.get("tuneSource") == "nova"
                 label = c["name"] + (" · NOVA TV" if is_nova else "")

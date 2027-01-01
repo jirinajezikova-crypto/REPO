@@ -93,6 +93,36 @@ class PlaylistRefreshTest(unittest.TestCase):
 
 
 class NovaYatseTest(unittest.TestCase):
+    def test_replaced_nova_playlist_updates_both_views_and_keeps_station_ids(self):
+        with (tempfile.TemporaryDirectory() as folder, patch.object(bridge, 'DATA_DIR', folder),
+              patch.object(bridge, 'tv_state', {}), patch.object(bridge, 'tv_state_seen', None),
+              patch.object(bridge, 'tv_cmds', [])):
+            Path(folder, 'ces.m3u').write_bytes(stations('Lan'))
+            playlist = Path(folder, 'nova.m3u')
+            playlist.write_bytes(stations('First', 'Second'))
+            with patch.object(bridge, 'NOVA_PLAYLIST_FILE', str(playlist)), \
+                    patch.object(bridge, 'parse_m3u', wraps=bridge.parse_m3u) as parse:
+                bridge.update_tv_state({'page': 'iptv', 'playing': False, 'novaEnabled': True})
+                channels = rpc('PVR.GetChannels')['result']['channels']
+                first_id, second_id = [row['channelid'] for row in channels[1:]]
+                directory = 'tizen://dir/iptv-nova'
+                self.assertEqual([row['title'] for row in rpc('Files.GetDirectory', directory=directory)['result']['files']],
+                                 ['First', 'Second'])
+                self.assertEqual(parse.call_count, 2)
+
+                replacement = playlist.with_suffix('.new')
+                replacement.write_bytes(stations('Second', 'Third'))
+                replacement.replace(playlist)
+                channels = rpc('PVR.GetChannels')['result']['channels']
+                self.assertEqual([(row['label'], row['channelid']) for row in channels[1:]],
+                                 [('Second', second_id), ('Third', second_id + 1)])
+                self.assertEqual([row['title'] for row in rpc('Files.GetDirectory', directory=directory)['result']['files']],
+                                 ['Second', 'Third'])
+                self.assertEqual(parse.call_count, 3, 'both views reuse the freshly parsed NOVA playlist')
+                self.assertIn('error', rpc('Player.Open', item={'channelid': first_id}))
+                self.assertEqual(rpc('Player.Open', item={'channelid': second_id})['result'], 'OK')
+                self.assertEqual((bridge.tv_cmds[-1]['source'], bridge.tv_cmds[-1]['key']), ('nova', 'Second.cz@SD'))
+
     def test_nova_appears_in_combined_files_without_losing_source_identity(self):
         with (tempfile.TemporaryDirectory() as folder, patch.object(bridge, 'DATA_DIR', folder),
               patch.object(bridge, 'tv_state', {}), patch.object(bridge, 'tv_state_seen', None),
