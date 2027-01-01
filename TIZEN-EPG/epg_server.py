@@ -3205,7 +3205,9 @@ def tube_audio_library(method, params, *, cached_only=False):
     if method == "AudioLibrary.GetSongDetails":
         if not params.get("songid"):
             return None
-        songs = tube_audio_selection(params)
+        songs = tube_audio_selection(params, cached_only=cached_only)
+        tubehaus.catalog.fill_song_titles(songs, budget=0 if cached_only else 1)
+        tubehaus.catalog.remember_songs(songs)
         return {"songdetails": songs[0]} if songs else None
     albums = tubehaus.pick_albums(params, tubehaus.catalog.albums(cached_only=cached_only))
     if method == "AudioLibrary.GetAlbumDetails":
@@ -3223,7 +3225,10 @@ def tube_audio_library(method, params, *, cached_only=False):
                   if not artistid or tubehaus.track_artist_id(track[1]) == artistid]
         page = kodi_page("songs", tubehaus.ordered(tracks, params, tubehaus.track_value), params,
                          render=lambda track: tubehaus.song_object(*track, kodi_image_uri))
-        tubehaus.catalog.remember_songs(page["songs"])
+        songs = page["songs"]
+        # Keep full Yatse sync bounded; only short pages may fetch up to two missing names.
+        tubehaus.catalog.fill_song_titles(songs, budget=2 if not cached_only and len(songs) <= 12 else 0)
+        tubehaus.catalog.remember_songs(songs)
         return page
     artists = {}
     for _, track, _ in tubehaus.music_tracks(albums, cached_only=cached_only):

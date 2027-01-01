@@ -188,6 +188,26 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual((row["title"], row["artist"]), ("Jedna", ["Interpret"]))
         self.assertTrue(any(song["title"] == "Název" and song["duration"] == 180 for song in songs))
 
+    def test_missing_track_titles_resolve_without_changing_ids_or_bulk_fetching(self):
+        items = [f"sample{n:05}" for n in range(14)]
+        self.payloads["/api/p/yt/pl?id=my-music"]["items"] = items
+        metadata_paths = [f"/api/v1/videos/{mid}?fast=1&fields=videoId%2Ctitle" for mid in items]
+        for path, mid in zip(metadata_paths, items):
+            self.payloads[path] = {"videoId": mid, "title": "Název " + mid}
+        original = self.rpc("AudioLibrary.GetSongs")["result"]["songs"]
+        self.assertEqual([song["title"] for song in original], items)
+        self.assertFalse(any(path.startswith("/api/v1/videos/") for path, _ in self.requests))
+        page = self.rpc("AudioLibrary.GetSongs", limits={"end": 4})["result"]["songs"]
+        self.assertEqual([song["title"] for song in page], ["Název " + items[0], "Název " + items[1], *items[2:4]])
+        self.assertEqual([song["songid"] for song in page], [song["songid"] for song in original[:4]])
+        detail = self.rpc("AudioLibrary.GetSongDetails", songid=original[-1]["songid"])["result"]["songdetails"]
+        self.assertEqual(detail["title"], "Název " + items[-1])
+        self.assertEqual(detail["songid"], original[-1]["songid"])
+        after = self.rpc("AudioLibrary.GetSongs")["result"]["songs"]
+        self.assertEqual(after[-1]["title"], detail["title"])
+        self.assertEqual([path for path, _ in self.requests if path.startswith("/api/v1/videos/")],
+                         [metadata_paths[0], metadata_paths[1], metadata_paths[-1]])
+
     def test_catalog_keeps_one_account_until_the_server_restarts(self):
         auth_file = Path(self.catalog.auth_file)
         creds = self.catalog._account_credential()

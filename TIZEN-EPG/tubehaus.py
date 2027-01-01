@@ -27,6 +27,8 @@ SEARCH_CACHE_LIMIT = 32
 RESPONSE_RETRY_LIMIT = 64
 NORMALIZED_PLAYLIST_LIMIT = 64
 NORMALIZED_TRACK_LIMIT = 12000
+SONG_METADATA_LIMIT = 256
+SONG_DETAILS_PREFIX = "/api/v1/videos/"
 SEARCH_PATHS = ("/api/p/yt/music/search", "/api/v1/search")
 CATALOG_FIELDS = {
     "/api/p/yt/lib": {"playlists": dict},
@@ -96,6 +98,7 @@ class Catalog:
         self._credential = None
         self.cache = OrderedDict()
         self.search_cache = OrderedDict()
+        self.song_metadata = OrderedDict()
         self.normalized_playlists = OrderedDict()
         self.songs = {}
         self.inflight = {}
@@ -162,7 +165,8 @@ class Catalog:
     def fetch(self, path, *, cached_only=False, **params):
         now = time.monotonic()
         endpoint = path + ("?" + urllib.parse.urlencode(params) if params else "")
-        cache = self.search_cache if path in SEARCH_PATHS else self.cache
+        cache = (self.song_metadata if path.startswith(SONG_DETAILS_PREFIX) else
+                 self.search_cache if path in SEARCH_PATHS else self.cache)
         with self.lock:
             pair = cache.get(endpoint)
             retry_response = self.response_retry.get(endpoint, 0) > now
@@ -233,7 +237,9 @@ class Catalog:
                     else:
                         reason = "connection"
                     if not isinstance(exc, urllib.error.HTTPError) or exc.code in (401, 403, 429) or exc.code >= 500:
-                        self._delay_retry(reason)
+                        # Optional title lookups must not block healthy music or clip lists.
+                        if not endpoint.startswith(SONG_DETAILS_PREFIX) or reason == "authentication" or getattr(exc, "code", 0) == 429:
+                            self._delay_retry(reason)
                     raise
             finally:
                 self.requests.release()
@@ -267,10 +273,14 @@ class Catalog:
 
     def _remember(self, endpoint, result):
         search = endpoint.partition("?")[0] in SEARCH_PATHS
-        cache = self.search_cache if search else self.cache
+        metadata = endpoint.startswith(SONG_DETAILS_PREFIX)
+        cache = self.song_metadata if metadata else self.search_cache if search else self.cache
         with self.lock:
             if endpoint not in cache:
-                if search and len(cache) >= SEARCH_CACHE_LIMIT:
+                if metadata:
+                    if len(cache) >= SONG_METADATA_LIMIT:
+                        cache.popitem(last=False)
+                elif search and len(cache) >= SEARCH_CACHE_LIMIT:
                     cache.popitem(last=False)
                 elif len(self.cache) + len(self.search_cache) >= CATALOG_CACHE_LIMIT:
                     if self.search_cache:
@@ -294,6 +304,31 @@ class Catalog:
         if pair and now - pair[0] < 600:
             return pair[1]
         raise Unavailable("TubeHaus catalog unavailable", reason=reason)
+
+    def fill_song_titles(self, songs, budget=0):
+        looked_up = {}
+        for index, song in enumerate(songs):
+            mid = song["file"].split("/play/")[-1].split("/")[0].split("?")[0]
+            if not MEDIA_ID.fullmatch(mid) or song["title"] != mid:
+                continue
+            if mid not in looked_up:
+                path = SONG_DETAILS_PREFIX + mid
+                fields = {"fast": 1, "fields": "videoId,title"}
+                try:
+                    info = self.fetch(path, cached_only=True, **fields)
+                except Unavailable:
+                    info = None
+                    if budget:
+                        budget -= 1
+                        try:
+                            info = self.fetch(path, **fields)
+                        except Unavailable:
+                            pass
+                title = text(info.get("title")) if isinstance(info, dict) and info.get("videoId", mid) == mid else ""
+                looked_up[mid] = title
+            if looked_up[mid]:
+                songs[index] = dict(song, title=looked_up[mid], label=looked_up[mid])
+        return songs
 
     def remember_songs(self, songs):
         with self.lock:
