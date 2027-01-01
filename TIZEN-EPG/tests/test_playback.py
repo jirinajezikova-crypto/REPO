@@ -629,6 +629,82 @@ class PlaybackTest(unittest.TestCase):
                 server.shutdown()
                 runner.join(2)
 
+    def test_saturated_tv_long_polls_leave_core_controls_available_and_resume_without_losing_commands(self):
+        slots = threading.BoundedSemaphore(2)
+        waiting, count_lock = threading.Event(), threading.Lock()
+        wait_count = 0
+        original_wait = bridge.tv_cond.wait
+
+        def observed_wait(timeout=None):
+            nonlocal wait_count
+            with count_lock:
+                wait_count += 1
+                if wait_count == 2:
+                    waiting.set()
+            return original_wait(timeout)
+
+        channels = [{"num": 1, "name": "Stanice", "key": "first", "logo": "", "epg": "first"}]
+        with (patch.object(bridge, "tv_poll_wait_slots", slots, create=True),
+              patch.object(bridge.tv_cond, "wait", side_effect=observed_wait),
+              patch.object(bridge, "tv_cmds", []), patch.object(bridge, "tv_cmd_seq", 0),
+              patch.object(bridge, "load_lan_channels", return_value=channels),
+              bridge.Server(("127.0.0.1", 0), bridge.Handler) as server):
+            runner = threading.Thread(target=server.serve_forever, daemon=True)
+            runner.start()
+            base = f"http://127.0.0.1:{server.server_port}"
+
+            def poll(since=0, timeout=2):
+                with urllib.request.urlopen(f"{base}/tv/poll?since={since}&epoch={bridge.tv_epoch}", timeout=timeout) as response:
+                    return json.load(response)
+
+            def rpc(method, **params):
+                body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
+                with urllib.request.urlopen(base + "/jsonrpc", data=body, timeout=2) as response:
+                    return json.load(response)
+
+            try:
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    pending = [pool.submit(poll) for _ in range(2)]
+                    try:
+                        self.assertTrue(waiting.wait(1))
+                        with self.assertRaises(urllib.error.HTTPError) as busy:
+                            poll(timeout=1)
+                        try:
+                            self.assertEqual(busy.exception.code, 503)
+                        finally:
+                            busy.exception.close()
+                        self.assertEqual(poll(-1)["cmds"], [])
+                        self.assertEqual(rpc("JSONRPC.Ping")["result"], "pong")
+                        self.assertEqual(rpc("PVR.GetChannels")["result"]["channels"][0]["label"], "Stanice")
+                        self.assertEqual(rpc("Player.Open", item={"file": "tizen://play?title=Test"})["result"], "OK")
+                        for response in pending:
+                            self.assertEqual([cmd["action"] for cmd in response.result(timeout=2)["cmds"]], ["search"])
+                        with slots:
+                            with slots:
+                                self.assertEqual([cmd["action"] for cmd in poll(0)["cmds"]], ["search"])
+                    finally:
+                        bridge.push_tv_cmd({"action": "key", "code": 413})
+            finally:
+                server.shutdown()
+                runner.join(2)
+
+    def test_tv_poll_wait_slot_is_released_after_timeout(self):
+        slots = threading.BoundedSemaphore(1)
+        with (patch.object(bridge, "tv_poll_wait_slots", slots),
+              patch.object(bridge.tv_cond, "wait", return_value=False),
+              patch.object(bridge, "tv_cmds", []), patch.object(bridge, "tv_cmd_seq", 0),
+              bridge.Server(("127.0.0.1", 0), bridge.Handler) as server):
+            runner = threading.Thread(target=server.serve_forever, daemon=True)
+            runner.start()
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/tv/poll?since=0", timeout=2) as response:
+                    self.assertEqual(json.load(response)["cmds"], [])
+                self.assertTrue(slots.acquire(blocking=False))
+                slots.release()
+            finally:
+                server.shutdown()
+                runner.join(2)
+
     def test_poll_reset_response_does_not_hold_the_command_queue_lock(self):
         sending = threading.Event()
         release = threading.Event()

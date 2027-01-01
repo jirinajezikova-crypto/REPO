@@ -1883,6 +1883,8 @@ tv_last_report_session = ""
 tv_report_trace = deque(maxlen=24)
 TV_STATE_TTL = 20.0
 TV_COMMAND_TTL = 15.0
+# Leave room under the container's PID limit for playback, guide and health requests.
+tv_poll_wait_slots = threading.BoundedSemaphore(8)
 tv_state = {
     "page": "iptv",
     "playing": False,
@@ -4890,6 +4892,7 @@ class Handler(BaseHTTPRequestHandler):
             since = int((qs.get("since") or ["-1"])[0] or -1)
             epoch = (qs.get("epoch") or [""])[0]
             session = (qs.get("stateSession") or [""])[0]
+            busy = False
             with tv_cond:
                 pending = []
                 reconnecting = not (0 <= since <= tv_cmd_seq and (not epoch or epoch == tv_epoch))
@@ -4901,12 +4904,20 @@ class Handler(BaseHTTPRequestHandler):
                     pending = pending_tv_commands(since)
                     # A client behind only expired commands can catch up immediately.
                     if not pending and not reconnecting and since == tv_cmd_seq:
-                        tv_cond.wait(timeout=TV_COMMAND_TTL)
-                        pending = pending_tv_commands(since)
+                        if tv_poll_wait_slots.acquire(blocking=False):
+                            try:
+                                tv_cond.wait(timeout=TV_COMMAND_TTL)
+                                pending = pending_tv_commands(since)
+                            finally:
+                                tv_poll_wait_slots.release()
+                        else:
+                            busy = True
                 result = {"seq": tv_cmd_seq, "epoch": tv_epoch, "cmds": pending}
                 if baseline is not None:
                     result["baseline"] = baseline
             # A slow response must not keep other clients from queuing commands.
+            if busy:
+                return self.send_json(503, {"error": "TV command polling busy"})
             return self.send_json(200, result)
 
         if path == "/tv/state":

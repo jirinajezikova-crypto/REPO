@@ -1328,6 +1328,23 @@ test('Yatse slows down after malformed replies and keeps its acknowledged cursor
     fx.trakt.stopRemote();
 });
 
+test('Yatse retries an overloaded TV poll without losing its command cursor', () => {
+    const fx = recoveryFixture();
+    fx.reply(fx.polls()[0], {seq: 7, epoch: 'a', cmds: []});
+    fx.fire(80);
+    const busy = fx.polls().at(-1);
+    busy.status = 503;
+    busy.responseText = JSON.stringify({error: 'TV command polling busy'});
+    busy.onload();
+    fx.fire(3000);
+    const retry = fx.polls().at(-1);
+    assert.equal(retry.url.searchParams.get('since'), '7');
+    assert.equal(retry.url.searchParams.get('epoch'), 'a');
+    fx.reply(retry, {seq: 8, epoch: 'a', cmds: [{seq: 8, action: 'key', code: 415}]});
+    assert.deepEqual(fx.delivered, [8]);
+    fx.trakt.stopRemote();
+});
+
 test('Yatse aborts timed-out TV requests before opening their replacements', () => {
     const fx = recoveryFixture();
     const state = fx.states()[0], poll = fx.polls()[0];
