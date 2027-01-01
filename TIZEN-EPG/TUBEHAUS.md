@@ -546,7 +546,15 @@ Při procházení katalogu TV načítá po 28 položkách. Při rychlém návrat
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b3e74b5df270a4ec03a3e7ce89f51b81ab2acab1a9fe36d603d99949091b52d8 -->
+
 Od verze 1.0.56 server předá skok TV bez čekání na katalog. Pokud část fronty není dostupná, TV zobrazí chybu při načítání. Starší verze TV nadále ověřují blok na serveru před předáním skoku.
+
+Od verze 1.0.285 TV u sousedních přímých skoků ve stejné frontě, které dorazí v jedné odpovědi, načte jen poslední zvolenou položku. Další, Předchozí, pauza a Stop se dál zpracují v doručeném pořadí.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated:v1 -->
 

@@ -1186,6 +1186,29 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
             (typeof cmd.playerId === 'undefined' || cmd.playerId === (state.page === 'tube' && state.mediaType === 'audio' ? 0 : 1));
     }
 
+    function isAbsoluteQueueJump(cmd) {
+        return cmd && cmd.action === 'tube_step' && typeof cmd.position === 'number' &&
+            cmd.position >= 0 && Math.floor(cmd.position) === cmd.position &&
+            !!cmd.queueId && !!cmd.queueSession && !cmd.playSession && !cmd.playLoadingSession &&
+            !cmd.openTicket && typeof cmd.intentVersion === 'undefined';
+    }
+
+    function sameAbsoluteQueueJump(first, next) {
+        return isAbsoluteQueueJump(next) && first.queueId === next.queueId &&
+            first.queueSession === next.queueSession && first.playerId === next.playerId;
+    }
+
+    function queueJumpRunEnd(cmds, index) {
+        var first = cmds[index];
+        if (!isAbsoluteQueueJump(first) || !sameAbsoluteQueueJump(first, cmds[index + 1])) return index;
+        var state = remOpts.getState && remOpts.getState();
+        var size = state && state.tubeQueueBlock ? state.tubeQueueBlock.size : 0;
+        if (!state || state.page !== 'tube' || state.queueId !== first.queueId ||
+            state.tubeQueueSession !== first.queueSession || !(first.position < size)) return index;
+        while (sameAbsoluteQueueJump(first, cmds[index + 1]) && cmds[index + 1].position < size) index++;
+        return index;
+    }
+
     function startRemote(opts) {
         stopRemote();
         var base = getLanBase();
@@ -1285,6 +1308,10 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                                     typeof res.cmds[i + 1].playerId === 'undefined') {
                                     cmd = res.cmds[++i];
                                 }
+                                // Adjacent absolute jumps within the same live queue replace each
+                                // other. Relative jumps and other controls still run in order.
+                                i = queueJumpRunEnd(res.cmds, i);
+                                cmd = res.cmds[i];
                                 remSeq = cmd.seq;
                                 saveRemoteCursor();
                                 try {

@@ -699,6 +699,43 @@ test('station batch survives screen handoff and retains the following Stop', () 
     assert.deepEqual(delivered, [[2, 'Second', 'nova'], [3, 413]]);
 });
 
+test('a Yatse batch uses the last absolute jump in the current TubeHaus queue and keeps other controls in order', () => {
+    const requests = [], delivered = [], sessionStorage = storage();
+    function Xhr() {
+        this.open = (_, url) => { this.url = new URL(url); };
+        this.setRequestHeader = () => {};
+        this.send = () => requests.push(this);
+        this.abort = () => {};
+    }
+    const ctx = vm.createContext({sessionStorage, localStorage: storage(), XMLHttpRequest: Xhr,
+        setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {}});
+    loadScript('trakt.js', ctx);
+    const state = {page: 'tube', mediaType: 'audio', queueId: 'playlist', tubeQueueSession: 'session',
+        tubeQueueBlock: {size: 1500}};
+    const opts = {syncTrakt: false, getState: () => state, onCmd: cmd => delivered.push(cmd.seq)};
+    ctx.trakt.startRemote(opts);
+    const jump = (seq, position, extra = {}) => ({seq, action: 'tube_step', position, queueId: 'playlist',
+        queueSession: 'session', playerId: 0, ...extra});
+    const poll = requests.find(x => x.url.pathname === '/tv/poll');
+    poll.status = 200;
+    poll.responseText = JSON.stringify({seq: 14, cmds: [
+        jump(1, 500), jump(2, 1000), jump(3, 700),
+        {seq: 4, action: 'key', code: 19, queueSession: 'session', playerId: 0},
+        jump(5, 7),
+        {seq: 6, action: 'tube_step', delta: 1, queueSession: 'session', playerId: 0},
+        {seq: 7, action: 'tube_step', delta: 1, queueSession: 'session', playerId: 0},
+        jump(8, 12), jump(9, 50, {queueSession: 'old-session'}),
+        jump(10, 50), jump(11, 50, {playerId: 1}),
+        jump(12, 18), jump(13, 1500),
+        {seq: 14, action: 'key', code: 413, queueSession: 'session', playerId: 0},
+    ]});
+    poll.onload();
+    assert.deepEqual(delivered, [3, 4, 5, 6, 7, 8, 10, 12, 13, 14]);
+    ctx.trakt.stopRemote();
+    ctx.trakt.startRemote(opts);
+    assert.equal(requests.filter(x => x.url.pathname === '/tv/poll').at(-1).url.searchParams.get('since'), '14');
+});
+
 test('playback reports acknowledge the command cursor independently of Samsung TV audio', () => {
     const requests = [];
     function Xhr() {
