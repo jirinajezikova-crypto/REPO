@@ -189,6 +189,7 @@ class PlaybackTest(unittest.TestCase):
         with (patch.object(bridge, 'tv_state', {}), patch.object(bridge, 'tv_state_seen', None),
               patch.object(bridge, 'tv_state_order', {}), patch.object(bridge, 'tv_last_report_session', ''),
               patch.object(bridge, 'tv_report_trace', bridge.deque(maxlen=24)),
+              patch.object(bridge, 'tv_last_state_gap', None, create=True),
               bridge.Server(('127.0.0.1', 0), bridge.Handler) as server):
             runner = threading.Thread(target=server.serve_forever, daemon=True)
             runner.start()
@@ -215,6 +216,11 @@ class PlaybackTest(unittest.TestCase):
                     bridge.update_tv_state({'stateSession':'private-session-b', 'stateSeq':i+2,
                                             'page':'tube', 'playing':True})
                 self.assertEqual(len(bridge.tv_bridge_health()['recentReports']), 24)
+                with urllib.request.urlopen('http://127.0.0.1:%d/health' % server.server_port, timeout=2) as response:
+                    recovered = json.load(response)['tvBridge']
+                self.assertTrue(recovered['connected'])
+                self.assertGreaterEqual(recovered['lastStateGap']['durationSeconds'], 21)
+                self.assertGreaterEqual(recovered['lastStateGap']['endedAgeSeconds'], 0)
             finally:
                 server.shutdown()
                 runner.join(2)

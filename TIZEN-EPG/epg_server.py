@@ -1835,6 +1835,7 @@ tv_cmds = []
 tv_epoch = str(time.time_ns())
 tv_state_order = {}
 tv_state_seen = None
+tv_last_state_gap = None
 tv_last_report_session = ""
 tv_report_trace = deque(maxlen=24)
 TV_STATE_TTL = 20.0
@@ -2092,7 +2093,7 @@ def queue_seek(cmd, scope):
 
 
 def update_tv_state(state):
-    global tv_state_seen, tv_last_report_session, pending_pause, pending_seek
+    global tv_state_seen, tv_last_state_gap, tv_last_report_session, pending_pause, pending_seek
     with tv_cond:
         state = dict(state)
         session = state.pop("stateSession", "")
@@ -2180,6 +2181,8 @@ def update_tv_state(state):
             confirmed_audio[key] = seq
             pending_audio.pop(key, None)
         tv_state.update(state, updated=int(time.time()))
+        if tv_state_seen is not None and now - tv_state_seen >= TV_STATE_TTL:
+            tv_last_state_gap = (now, now - tv_state_seen)
         tv_state_seen = now
         if valid_session:
             tv_last_report_session = session
@@ -2200,13 +2203,16 @@ def trace_tv_report(state, accepted, changed_session):
 
 
 def tv_bridge_health():
-    now = time.monotonic()
     with tv_cond:
+        now = time.monotonic()
         seen = tv_state_seen
+        gap = tv_last_state_gap
         reports = [dict(entry, ageSeconds=max(0, int(now - when))) for when, entry in tv_report_trace]
     age = max(0, int(now - seen)) if seen is not None else None
+    last_gap = {"durationSeconds": int(gap[1]), "endedAgeSeconds": int(now - gap[0])} if gap else None
     return {"connected": seen is not None and now - seen < TV_STATE_TTL,
-            "stateAgeSeconds": age, "stateTimeoutSeconds": TV_STATE_TTL, "recentReports": reports}
+            "stateAgeSeconds": age, "stateTimeoutSeconds": TV_STATE_TTL, "recentReports": reports,
+            "lastStateGap": last_gap}
 
 
 def tv_state_snapshot():

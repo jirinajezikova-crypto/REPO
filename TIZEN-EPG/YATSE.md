@@ -157,7 +157,15 @@ Při souběžném načítání stejného seznamu Trakt může server při vyšš
 
 Po obnovení sítě se TV hned pokusí obnovit příjem příkazů Yatse a odešle svůj aktuální stav. Pokračuje od posledního zpracovaného příkazu. Pokud se odeslání stavu zasekne, TV po několika sekundách zkusí odeslat nejnovější stav znovu. Opakovaný povel ze stejné relace už TV neprovede podruhé; po restartu serveru přijme povely z nové relace.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:fe302b311a9350236d4feb1d9b5350ae4d04b50d5bb5afd5ff3b71d79fca8c84 -->
+
 Při potížích s posuvníkem nebo stavem přehrávání obsahuje `/health` položka `tvBridge` stáří posledního hlášení TV (`stateAgeSeconds`), časový limit (`stateTimeoutSeconds`) a posledních nejvýše 24 hlášení (`recentReports`). `connected` vyjadřuje čerstvost hlášení TV, nikoliv připojení aplikace Yatse. `sessionChanged` upozorňuje na změnu relace, `accepted` na přijetí hlášení a `durationKnown` na známou délku. Výpis neobsahuje názvy médií ani identifikátory zařízení.
+
+Pokud se TV znovu ohlásí po uplynutí limitu, `lastStateGap` ukáže délku mezery mezi přijatými hlášeními a počet sekund od obnovení. Poslední taková mezera zůstane viditelná do další mezery nebo restartu serveru, i když je `connected` opět `true`.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
