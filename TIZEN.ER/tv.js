@@ -552,39 +552,56 @@ function openEpgAct(){
 }
 
 function renderEpgDetail(det, curCh, selP, now){
-    det.innerHTML = '';
-    if(!curCh){
-        node(det, 'div', 'Žádné stanice v této kategorii', '').id = 'epgDetTitle';
-        node(det, 'div', 'Stiskni [ ZELENÉ ] pro změnu kategorie nebo [ ZPĚT ] pro zavření.', '').id = 'epgDetSub';
-    } else {
+    var view = det.epgDetailView;
+    if(!view){
         epgDetailLogo=placeChannelLogo(epgDetailLogo,det,'logo epgDetailLogo',curCh);
-        var dTop = node(det, 'div', curCh.num + '. ' + curCh.name + (fav(curCh) ? '  ★' : '') + '   ·   ' + curCh.g, '');
-        dTop.id = 'epgDetTop';
-        if(selP){
-            node(dTop, 'span', time(selP[0]) + ' – ' + time(selP[1]));
-            var dtTitle = node(det, 'div', selP[2], ''); dtTitle.id = 'epgDetTitle';
-            if(selP[3]) node(dtTitle, 'span', selP[3], 'epBadge');
-            var dtSub = node(det, 'div', '', ''); dtSub.id = 'epgDetSub';
-            if(selP[0] <= now && selP[1] > now){
-                var pct = Math.max(0, Math.min(100, (now - selP[0]) / (selP[1] - selP[0]) * 100));
-                dtSub.appendChild(document.createTextNode('PRÁVĚ BĚŽÍ'));
-                var bar = node(dtSub, 'span', ''); bar.id = 'epgDetBar';
-                node(bar, 'i').style.width = pct + '%';
-                var rem = Math.max(1, Math.round((selP[1] - now) / 60));
-                dtSub.appendChild(document.createTextNode('zbývá ' + rem + ' min'));
-            } else if(selP[0] > now){
-                var waitMin = Math.round((selP[0] - now) / 60);
-                var waitTxt = waitMin < 60 ? ('za ' + waitMin + ' min') : ('za ' + Math.floor(waitMin / 60) + ' h ' + (waitMin % 60) + ' min');
-                dtSub.textContent = 'Začíná ' + waitTxt + '   ·   Délka ' + Math.round((selP[1] - selP[0]) / 60) + ' min';
-            } else {
-                dtSub.textContent = 'Již odvysíláno';
-            }
-        } else {
-            node(det, 'div', 'Program není k dispozici', '').id = 'epgDetTitle';
-            node(det, 'div', 'Pro tuto stanici nejsou v tomto časovém okně data EPG.', '').id = 'epgDetSub';
-        }
+        var top = node(det, 'div', ''); top.id = 'epgDetTop';
+        var name = document.createTextNode('');top.appendChild(name);
+        var hours = node(top, 'span', '');
+        var title = node(det, 'div', ''); title.id = 'epgDetTitle';
+        var sub = node(det, 'div', ''); sub.id = 'epgDetSub';
+        var lead = document.createTextNode('');sub.appendChild(lead);
+        var bar = node(sub, 'span', ''); bar.id = 'epgDetBar';
+        var tail = document.createTextNode('');sub.appendChild(tail);
+        view = det.epgDetailView = {top:top,name:name,hours:hours,title:title,lead:lead,bar:bar,
+            fill:node(bar,'i'),tail:tail,station:null,programme:undefined,star:false};
     }
-
+    var star = !!curCh && fav(curCh);
+    if(view.station !== curCh || view.star !== star){
+        paintChannelLogo(epgDetailLogo,curCh);
+        epgDetailLogo.logo.style.display = curCh ? '' : 'none';
+        view.top.style.display = curCh ? '' : 'none';
+        view.name.nodeValue = curCh ? curCh.num + '. ' + curCh.name + (star ? '  ★' : '') + '   ·   ' + curCh.g : '';
+        view.station = curCh;
+        view.star = star;
+    }
+    var titleText = !curCh ? 'Žádné stanice v této kategorii' : !selP ? 'Program není k dispozici' : selP[2];
+    if(view.programme !== selP || view.titleText !== titleText){
+        view.hours.textContent = selP ? time(selP[0]) + ' – ' + time(selP[1]) : '';
+        view.title.innerHTML = '';
+        view.title.textContent = titleText;
+        if(selP && selP[3])node(view.title,'span',selP[3],'epBadge');
+        view.programme = selP;
+        view.titleText = titleText;
+    }
+    var live = selP && selP[0] <= now && selP[1] > now;
+    var leadText, tailText = '';
+    if(live){
+        leadText = 'PRÁVĚ BĚŽÍ';
+        var width = Math.max(0,Math.min(100,(now-selP[0])/(selP[1]-selP[0])*100))+'%';
+        if(view.fill.style.width !== width)view.fill.style.width = width;
+        tailText = 'zbývá ' + Math.max(1,Math.round((selP[1]-now)/60)) + ' min';
+    } else if(selP && selP[0] > now){
+        var waitMin = Math.round((selP[0]-now)/60);
+        var waitTxt = waitMin < 60 ? ('za ' + waitMin + ' min') : ('za ' + Math.floor(waitMin/60) + ' h ' + (waitMin%60) + ' min');
+        leadText = 'Začíná ' + waitTxt + '   ·   Délka ' + Math.round((selP[1]-selP[0])/60) + ' min';
+    } else if(selP)leadText = 'Již odvysíláno';
+    else leadText = curCh ? 'Pro tuto stanici nejsou v tomto časovém okně data EPG.' :
+        'Stiskni [ ZELENÉ ] pro změnu kategorie nebo [ ZPĚT ] pro zavření.';
+    var display = live ? '' : 'none';
+    if(view.bar.style.display !== display)view.bar.style.display = display;
+    if(view.lead.nodeValue !== leadText)view.lead.nodeValue = leadText;
+    if(view.tail.nodeValue !== tailText)view.tail.nodeValue = tailText;
 }
 
 function renderEpg(force){
@@ -654,7 +671,9 @@ function buildEpgPage(pageBase, data){
     view.count = node(head, 'span', '', 'epgCnt');
     view.clock = node(head, 'span', '', 'epgNowClock');
     node(head, 'span', epgDayLabel(wStart) + '   ·   ' + time(wStart) + ' – ' + time(wEnd), 'epgWin');
-    view.detail = node(el, 'div', '', ''); view.detail.id = 'epgDetail';
+    view.detail = epgView && epgView.detail;
+    if(view.detail)el.appendChild(view.detail);
+    else {view.detail = node(el, 'div', '', '');view.detail.id = 'epgDetail'}
 
     var axis = node(el, 'div', '', ''); axis.id = 'epgAxis';
     var aLeft = node(axis, 'div', 'STANICE', ''); aLeft.id = 'epgAxisLeft';

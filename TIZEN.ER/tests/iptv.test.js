@@ -1470,14 +1470,31 @@ test('the guide updates the live programme and time marker without replacing pro
     const track = section('epgRows').children[0].children[1];
     const cells = track.children.filter(el => el.className.startsWith('epgProg'));
     const marker = track.children.find(el => el.className === 'epgNowDot');
+    const detail = section('epgDetail');
+    const [logo, station, programme, summary] = detail.children;
+    const [liveText, bar] = summary.children;
+    const firstWidth = bar.children[0].style.width;
     const firstLeft = marker.style.left;
     assert.match(cells[0].className, /\blive\b/);
+    tv.flush(5000);
+    tv.refreshGuide();
+    assert.ok(parseFloat(bar.children[0].style.width) > parseFloat(firstWidth));
+    assert.equal(liveText.nodeValue, 'PRÁVĚ BĚŽÍ');
     tv.flush(30000);
     tv.refreshGuide();
     assert.equal(section('epgRows').children[0].children[1], track);
     assert.doesNotMatch(cells[0].className, /\blive\b/);
     assert.match(cells[1].className, /\blive\b/);
     assert.ok(parseFloat(marker.style.left) > parseFloat(firstLeft));
+    assert.equal(bar.style.display, 'none', 'a selected show that has ended no longer shows progress');
+    assert.equal(liveText.nodeValue, 'Již odvysíláno');
+    tv.press(39);
+    assert.equal(programme.textContent, 'After');
+    assert.equal(bar.style.display, '');
+    tv.press(405);
+    assert.match(station.children[0].nodeValue, /★/);
+    assert.equal(section('epgDetail'), detail);
+    [logo, station, programme, summary].forEach((element, index) => assert.equal(detail.children[index], element));
 });
 
 test('IPTV programme windows reuse sorted data and preserve overlapping custom listings', () => {
