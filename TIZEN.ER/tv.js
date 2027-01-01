@@ -996,6 +996,8 @@ function play(html,retries){
     }
     function bufferEnd(){
         if(token!==seq)return;
+        // AVPlay may report buffering complete before the next playback clock update.
+        if(buffering&&lastAdvance!==null)lastAdvance=liveElapsedClock();
         if(announced&&lastAdvance===null){clearTimeout(watch);watch=0}
         buffering=false;clearTimeout(bufferTimer);bufferTimer=0;$('#bufferStatus').style.display='none'
     }

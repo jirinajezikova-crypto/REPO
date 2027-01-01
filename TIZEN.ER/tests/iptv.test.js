@@ -1219,6 +1219,28 @@ test('IPTV buffering indication does not prevent the stall watchdog from reconne
     assert.equal(tv.opened.length, 2);
 });
 
+test('IPTV lets the playback clock resume after buffering completes near the stall deadline', () => {
+    const tv = boot('First', {cachedIds: ['First'], monotonicPlayer: true});
+    tv.prepared[0].ready();
+    const listener = tv.listeners[0];
+    listener.oncurrentplaytime(3000);
+    listener.onbufferingstart();
+    tv.flush(17000);
+    assert.equal(tv.remote.getState().playing, true);
+    listener.onbufferingcomplete();
+    tv.flush(1000);
+    assert.equal(tv.remote.getState().playing, true, 'buffer completion must not trigger an immediate reconnect');
+    assert.equal(tv.opened.length, 1);
+    tv.flush(5000);
+    listener.oncurrentplaytime(4000);
+    tv.flush(13000);
+    assert.equal(tv.remote.getState().playing, true);
+    tv.flush(5000);
+    assert.equal(tv.remote.getState().playing, false, 'a genuinely stalled clock still causes recovery');
+    tv.flush(1000);
+    assert.equal(tv.opened.length, 2);
+});
+
 test('IPTV reconnects after prolonged buffering even when AVPlay reports no playback clock', () => {
     const tv = boot('First', {cachedIds: ['First']});
     const listener = tv.listeners[0];
