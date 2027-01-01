@@ -315,7 +315,15 @@ Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původ
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:f737699422715ea149a4e85546d3bca5410e2023f058c45bf144cd38730c71d6 -->
+
 K načtení knihovny v Yatse nemusí být TV zapnutá. Pokud v **Soubory** chybí i zdroje TubeHaus, ověřte obě proměnné z části nastavení EPG. Pokud se zdroje zobrazí, ale seznamy se neotevřou, ověřte dostupnost URL z kontejneru EPG a přístup kontejneru k souboru účtu. Nastavení mostu v TV ovlivňuje až samotné přehrávání.
+
+Hudební knihovna nabízí společný žánr **TubeHaus**. Pokud si Yatse vyžádá jen konkrétního interpreta nebo album, server vrátí odpovídající skladby před rozdělením na stránky.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 <!-- coderabbit-ai-generated:v1 -->

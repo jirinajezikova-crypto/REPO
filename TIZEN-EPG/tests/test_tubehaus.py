@@ -652,6 +652,52 @@ class TubeHausTest(unittest.TestCase):
             self.assertEqual(result["limits"]["total"], 1)
         self.assertEqual(self.rpc("AudioLibrary.GetAlbums", filter={"artistid": -1})["result"]["albums"], [])
 
+    def test_named_artist_and_album_filters_limit_results_before_pagination(self):
+        self.payloads["/api/p/yt/lib"]["playlists"]["other"] = {"title": "Příběhy", "music": True}
+        self.payloads["/api/p/yt/pl?id=other"] = {"items": [
+            {"id": "abcdefghi04", "title": "Jiná", "artist": "Žofie"},
+            {"id": "abcdefghi05", "title": "Další", "artist": "Žofie"},
+            {"id": "abcdefghi06", "title": "Ostatní", "artist": "Interpret"},
+        ]}
+        page = self.rpc("AudioLibrary.GetSongs", filter={"artist": "Z\u030cOFIE", "album": "příběhy"},
+                        limits={"start": 1, "end": 2})["result"]
+        self.assertEqual([row["title"] for row in page["songs"]], ["Další"])
+        self.assertEqual(page["limits"], {"start": 1, "end": 2, "total": 2})
+        for method, key in (("AudioLibrary.GetSongs", "songs"), ("AudioLibrary.GetAlbums", "albums"),
+                            ("AudioLibrary.GetArtists", "artists")):
+            self.assertEqual(self.rpc(method, filter={"artist": "Nikdo"})["result"][key], [])
+        albums = self.rpc("AudioLibrary.GetAlbums", filter={"artist": "žofie"})["result"]["albums"]
+        self.assertEqual([a["title"] for a in albums], ["Příběhy"])
+        self.assertEqual(self.rpc("AudioLibrary.GetSongs", filter={"artist": "Žofie", "artistid": -1})
+                         ["result"]["songs"], [])
+
+    def test_genre_scope_uses_catalog_genre_and_unmatched_filter_skips_upstream(self):
+        for method, key, filters in (
+            ("AudioLibrary.GetSongs", "songs", {"genreid": 77}),
+            ("AudioLibrary.GetAlbums", "albums", {"genre": "Rock"}),
+            ("AudioLibrary.GetArtists", "artists", {"songgenreid": 77}),
+            ("AudioLibrary.GetArtists", "artists", {"songgenre": "Rock"}),
+        ):
+            page = self.rpc(method, filter=filters)["result"]
+            self.assertEqual(page, {key: [], "limits": {"start": 0, "end": 0, "total": 0}})
+        self.assertEqual(self.requests, [])
+        albums = self.rpc("AudioLibrary.GetAlbums", filter={"genre": "tubehaus"})["result"]["albums"]
+        self.assertEqual([a["title"] for a in albums], ["Hudba"])
+        artists = self.rpc("AudioLibrary.GetArtists", filter={"songgenreid": 1})["result"]["artists"]
+        self.assertIn("Interpret", [row["artist"] for row in artists])
+
+    def test_artist_of_an_already_listed_song_does_not_load_the_whole_library(self):
+        first, *_ = self.rpc("AudioLibrary.GetSongs")["result"]["songs"]
+        with patch.object(self.catalog, "albums", side_effect=AssertionError("known song should skip album scan")):
+            reply = self.rpc("AudioLibrary.GetArtists", filter={"songid": first["songid"]})["result"]
+            self.assertEqual(reply["limits"], {"start": 0, "end": 1, "total": 1})
+            row, = reply["artists"]
+            self.assertEqual((row["artistid"], row["artist"], row["thumbnail"]),
+                             (first["artistid"][0], first["artist"][0], first["thumbnail"]))
+            self.assertEqual(self.rpc("AudioLibrary.GetArtists", filter={"songid": first["songid"], "artist": "Nikdo"})
+                             ["result"]["artists"], [])
+        self.assertEqual(self.rpc("AudioLibrary.GetArtists", filter={"songid": -1})["result"]["artists"], [])
+
     def test_artist_page_renders_only_the_returned_artist_and_keeps_its_first_cover(self):
         self.payloads["/api/p/yt/pl?id=my-music"]["items"] = [
             {"id": f"sample{n:05}", "title": f"Skladba {n}", "artist": "Druhý" if n % 2 else "První"}

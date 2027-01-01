@@ -39,6 +39,8 @@ CATALOG_FIELDS = {
     "/api/p/yt/pl": {"items": list},
     "/api/p/yt/mstate": {"likes": list, "recent": list, "opened": list, "searches": list},
 }
+MUSIC_GENRE = "TubeHaus"
+MUSIC_GENRE_ID = 1
 MUSIC_STATE_COLLECTIONS = (("likes", "Oblíbené"), ("recent", "Poslechnout znovu"))
 
 # Public chart IDs from the TUBE.ER Yatse Connect menu, grouped by playback mode.
@@ -883,7 +885,7 @@ def album_object(album, image):
     cover = image(uri(album["first"]))
     return {"albumid": album["albumid"], "label": album["title"], "title": album["title"],
             "albumlabel": album["title"], "artist": ["TubeHaus"], "description": album["description"],
-            "type": "album", "genre": ["TubeHaus"], "year": 0, "thumbnail": cover,
+            "type": "album", "genre": [MUSIC_GENRE], "year": 0, "thumbnail": cover,
             "art": {"thumb": cover} if cover else {}, "playcount": 0}
 
 
@@ -894,7 +896,7 @@ def song_object(album, row, number, image):
     return {"songid": song_id(song_collection(source, pid), row),
             "albumid": album["albumid"], "label": row["title"], "title": row["title"],
             "artist": [artist], "artistid": [track_artist_id(row)], "album": album["title"],
-            "duration": row["duration"], "track": number, "disc": 1, "genre": ["TubeHaus"],
+            "duration": row["duration"], "track": number, "disc": 1, "genre": [MUSIC_GENRE],
             "thumbnail": cover, "art": {"thumb": cover} if cover else {}, "playcount": 0,
             "file": path_for("music", source, pid, row["id"], row["occurrence"])}
 
@@ -1021,14 +1023,18 @@ def directory_folders(kind, entries):
             for source, title in entries]
 
 
+def same_music_name(name, expected):
+    return isinstance(name, str) and normalize("NFC", name.strip()).casefold() == normalize("NFC", expected).casefold()
+
+
 def pick_albums(params, albums):
     filters = params.get("filter") or {}
     if not isinstance(filters, dict):
-        return albums
+        filters = {}
     albumid = params.get("albumid", filters.get("albumid"))
     title = filters.get("album")
     return [a for a in albums if (albumid is None or a["albumid"] == albumid)
-            and (not title or a["title"] == title)]
+            and (title is None or same_music_name(title, a["title"]))]
 
 
 def ordered(items, params, value=None, *, tie_key):

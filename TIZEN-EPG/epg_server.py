@@ -3215,6 +3215,17 @@ def tube_audio_selection(item, *, cached_only=False):
     return tubehaus.music_rows(albums, kodi_image_uri, cached_only=cached_only)
 
 
+def tube_music_genre_matches(filters):
+    return (all(key not in filters or filters[key] == tubehaus.MUSIC_GENRE_ID for key in ("genreid", "songgenreid"))
+            and all(key not in filters or tubehaus.same_music_name(filters[key], tubehaus.MUSIC_GENRE)
+                    for key in ("genre", "songgenre")))
+
+
+def tube_artist_object(artistid, name, cover):
+    return {"artistid": artistid, "label": name, "artist": name, "thumbnail": cover,
+            "art": {"thumb": cover} if cover else {}, "genre": [tubehaus.MUSIC_GENRE]}
+
+
 def tube_audio_library(method, params, *, cached_only=False):
     supported = {
         "AudioLibrary.GetAlbums", "AudioLibrary.GetArtists", "AudioLibrary.GetSongs",
@@ -3224,7 +3235,8 @@ def tube_audio_library(method, params, *, cached_only=False):
     if method not in supported:
         return None
     if method == "AudioLibrary.GetGenres":
-        return kodi_page("genres", [{"genreid": 1, "label": "TubeHaus", "title": "TubeHaus"}], params)
+        return kodi_page("genres", [{"genreid": tubehaus.MUSIC_GENRE_ID, "label": tubehaus.MUSIC_GENRE,
+                                     "title": tubehaus.MUSIC_GENRE}], params)
     if method == "AudioLibrary.GetSongDetails":
         if not params.get("songid"):
             return None
@@ -3232,15 +3244,36 @@ def tube_audio_library(method, params, *, cached_only=False):
         tubehaus.catalog.fill_song_titles(songs, budget=0 if cached_only else 1)
         tubehaus.catalog.remember_songs(songs)
         return {"songdetails": songs[0]} if songs else None
+    filters = params.get("filter")
+    filters = filters if isinstance(filters, dict) else {}
+    collection = {
+        "AudioLibrary.GetAlbums": "albums", "AudioLibrary.GetRecentlyAddedAlbums": "albums",
+        "AudioLibrary.GetSongs": "songs", "AudioLibrary.GetRecentlyAddedSongs": "songs",
+        "AudioLibrary.GetArtists": "artists",
+    }.get(method)
+    if collection and not tube_music_genre_matches(filters):
+        return kodi_page(collection, [], params)
+    artistid, artist_name = filters.get("artistid"), filters.get("artist")
+    artist_scoped = artistid is not None or artist_name is not None
+
+    def artist_matches(aid, name):
+        return ((artistid is None or aid == artistid) and
+                (artist_name is None or tubehaus.same_music_name(artist_name, name)))
+
+    if collection == "artists" and "songid" in filters:
+        songid = filters["songid"]
+        songs = tube_audio_selection({"songid": songid}, cached_only=cached_only) if type(songid) is int and songid > 0 else []
+        rows = [tube_artist_object(song["artistid"][0], song["artist"][0], song["thumbnail"])
+                for song in songs if artist_matches(song["artistid"][0], song["artist"][0])]
+        return kodi_page("artists", rows, params)
+
     albums = tubehaus.pick_albums(params, tubehaus.catalog.albums(cached_only=cached_only))
     if method == "AudioLibrary.GetAlbumDetails":
         return {"albumdetails": tubehaus.album_object(albums[0], kodi_image_uri)} if albums and params.get("albumid") else None
-    filters = params.get("filter") or {}
-    artistid = filters.get("artistid") if isinstance(filters, dict) else None
     if method in ("AudioLibrary.GetAlbums", "AudioLibrary.GetRecentlyAddedAlbums"):
-        if artistid:
+        if artist_scoped:
             matching = {album["albumid"] for album, track, _ in tubehaus.music_tracks(albums, cached_only=cached_only)
-                        if tubehaus.track_artist_id(track) == artistid}
+                        if artist_matches(tubehaus.track_artist_id(track), track["artist"] or "TubeHaus")}
             albums = [album for album in albums if album["albumid"] in matching]
         rows = [tubehaus.album_object(a, kodi_image_uri) for a in albums]
         return kodi_page("albums", tubehaus.ordered(rows, params, tie_key=lambda row: row["albumid"]), params)
@@ -3251,7 +3284,7 @@ def tube_audio_library(method, params, *, cached_only=False):
             source_order = {"playlist": 0, "likes": 1, "recent": 2, "album": 3, "mix": 4}
             albums = sorted(albums, key=lambda album: (source_order[album.get("source", "playlist")], album["albumid"]))
         tracks = [track for track in tubehaus.music_tracks(albums, cached_only=cached_only)
-                  if not artistid or tubehaus.track_artist_id(track[1]) == artistid]
+                  if not artist_scoped or artist_matches(tubehaus.track_artist_id(track[1]), track[1]["artist"] or "TubeHaus")]
         page = kodi_page("songs", tubehaus.ordered(tracks, params, tubehaus.track_value,
                                                    tie_key=tubehaus.track_sort_identity), params,
                          render=lambda track: tubehaus.song_object(*track, kodi_image_uri))
@@ -3263,14 +3296,12 @@ def tube_audio_library(method, params, *, cached_only=False):
     artists = {}
     for _, track, _ in tubehaus.music_tracks(albums, cached_only=cached_only):
         aid = tubehaus.track_artist_id(track)
-        if aid not in artists and (not artistid or aid == artistid):
-            artist = track["artist"] or "TubeHaus"
+        artist = track["artist"] or "TubeHaus"
+        if aid not in artists and artist_matches(aid, artist):
             artists[aid] = {"artistid": aid, "label": artist, "artist": artist, "sourceThumb": track["thumb"]}
 
     def render_artist(row):
-        cover = kodi_image_uri(row["sourceThumb"])
-        return {"artistid": row["artistid"], "label": row["label"], "artist": row["artist"], "thumbnail": cover,
-                "art": {"thumb": cover} if cover else {}, "genre": ["TubeHaus"]}
+        return tube_artist_object(row["artistid"], row["artist"], kodi_image_uri(row["sourceThumb"]))
 
     if method == "AudioLibrary.GetArtistDetails":
         detail = artists.get(params.get("artistid"))
