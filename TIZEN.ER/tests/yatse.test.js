@@ -522,6 +522,33 @@ test('a freshly started TV reports its actual audio state from the new server cu
     assert.deepEqual(writes, []);
 });
 
+test('the initial Yatse poll names the announced session and acknowledges only the supplied audio baseline', () => {
+    const requests = [], delivered = [];
+    function Xhr() {
+        this.open = (_method, url) => { this.url = new URL(url); };
+        this.setRequestHeader = () => {};
+        this.send = body => { this.body = body && JSON.parse(body); requests.push(this); };
+    }
+    const ctx = vm.createContext({
+        window: {tizen: {tvaudiocontrol: {getVolume: () => 42, isMute: () => false}}},
+        sessionStorage: storage(), localStorage: storage(), XMLHttpRequest: Xhr,
+        setTimeout: () => 1, setInterval: () => 1, clearTimeout() {}, clearInterval() {},
+    });
+    loadScript('trakt.js', ctx);
+    ctx.trakt.startRemote({syncTrakt: false, getState: () => ({page: 'iptv', playSession: 'play-1'}),
+        onCmd: cmd => delivered.push(cmd.code)});
+    const initial = requests.find(x => x.url.pathname === '/tv/state');
+    const poll = requests.find(x => x.url.pathname === '/tv/poll');
+    assert.equal(poll.url.searchParams.get('stateSession'), initial.body.stateSession);
+    poll.status = 200;
+    poll.responseText = JSON.stringify({baseline: 9, seq: 10, epoch: 'bridge-epoch', cmds: [{action: 'key', code: 413, seq: 10}]});
+    poll.onload();
+    initial.onload();
+    const state = requests.at(-1).body;
+    assert.deepEqual(delivered, [413]);
+    assert.deepEqual([state.audioSeq, state.commandSeq, state.epoch], [9, 10, 'bridge-epoch']);
+});
+
 test('page navigation leaves the next command for the new page', () => {
     const sessionStorage = storage();
     const localStorage = storage();

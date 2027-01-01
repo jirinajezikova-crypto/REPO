@@ -1727,6 +1727,7 @@ tv_epoch = str(time.time_ns())
 tv_state_order = {}
 tv_state_seen = None
 TV_STATE_TTL = 20.0
+TV_COMMAND_TTL = 15.0
 tv_state = {
     "page": "iptv",
     "playing": False,
@@ -1985,11 +1986,12 @@ def update_tv_state(state):
         session = state.pop("stateSession", "")
         revision = state.pop("stateSeq", 0)
         if isinstance(session, str) and re.fullmatch(r"[a-z0-9-]{1,48}", session) and type(revision) is int and revision > 0:
-            if revision <= tv_state_order.get(session, 0):
+            previous, initial_cursor, first_seen = tv_state_order.get(session, (0, tv_cmd_seq, time.monotonic()))
+            if revision <= previous:
                 return
-            # Keep insertion order as a small LRU for TV/browser session changes.
+            # Keep the first advertised cursor across reports and bound the tracked sessions.
             tv_state_order.pop(session, None)
-            tv_state_order[session] = revision
+            tv_state_order[session] = (revision, initial_cursor, first_seen)
             if len(tv_state_order) > 16:
                 del tv_state_order[next(iter(tv_state_order))]
         seq = state.pop("audioSeq", 0)
@@ -4237,16 +4239,24 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/tv/poll":
             since = int((qs.get("since") or ["-1"])[0] or -1)
             epoch = (qs.get("epoch") or [""])[0]
+            session = (qs.get("stateSession") or [""])[0]
             with tv_cond:
                 pending = []
-                if 0 <= since <= tv_cmd_seq and (not epoch or epoch == tv_epoch):
-                    cutoff = time.time() - 15.0
+                reconnecting = not (0 <= since <= tv_cmd_seq and (not epoch or epoch == tv_epoch))
+                announced = tv_state_order.get(session) if reconnecting else None
+                baseline = announced[1] if announced and time.monotonic() - announced[2] < TV_COMMAND_TTL else None
+                if not reconnecting or baseline is not None:
+                    if baseline is not None:
+                        since = baseline
+                    cutoff = time.time() - TV_COMMAND_TTL
                     pending = [c for c in tv_cmds if c["seq"] > since and c["ts"] > cutoff]
-                    if not pending:
-                        tv_cond.wait(timeout=15.0)
-                        cutoff = time.time() - 15.0
+                    if not pending and not reconnecting:
+                        tv_cond.wait(timeout=TV_COMMAND_TTL)
+                        cutoff = time.time() - TV_COMMAND_TTL
                         pending = [c for c in tv_cmds if c["seq"] > since and c["ts"] > cutoff]
                 result = {"seq": tv_cmd_seq, "epoch": tv_epoch, "cmds": pending}
+                if baseline is not None:
+                    result["baseline"] = baseline
             # A slow response must not keep other clients from queuing commands.
             return self.send_json(200, result)
 

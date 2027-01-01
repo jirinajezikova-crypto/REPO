@@ -1135,7 +1135,8 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
             var x;
             try {
                 x = remPollXhr = new XMLHttpRequest();
-                x.open('GET', base + '/tv/poll?since=' + remSeq + '&epoch=' + encodeURIComponent(remEpoch), true);
+                x.open('GET', base + '/tv/poll?since=' + remSeq + '&epoch=' + encodeURIComponent(remEpoch) +
+                    '&stateSession=' + encodeURIComponent(remStateSession), true);
             } catch (e) {
                 remPollXhr = null;
                 remNextTimer = setTimeout(poll, 3000);
@@ -1153,12 +1154,16 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                 if (x.status === 200 && x.responseText) {
                     try {
                         var res = JSON.parse(x.responseText);
-                        var audioBaseline = res && res.epoch && (remSeq < 0 || res.epoch !== remEpoch) &&
-                            (!res.cmds || !res.cmds.length);
+                        var reconnecting = res && res.epoch && (remSeq < 0 || res.epoch !== remEpoch);
                         if (res && res.epoch && res.epoch !== remEpoch) {
                             remEpoch = res.epoch;
                             remAudioSeq = 0;
                         }
+                        var audioBaseline = reconnecting && (!res.cmds || !res.cmds.length) ? res.seq :
+                            reconnecting ? res.baseline : null;
+                        if (typeof audioBaseline === 'number' && audioBaseline >= 0 && audioBaseline <= res.seq &&
+                            Math.floor(audioBaseline) === audioBaseline) remAudioSeq = audioBaseline;
+                        else audioBaseline = null;
                         if (res && res.cmds && res.cmds.length && remOpts && remOpts.onCmd) {
                             for (var i = 0; i < res.cmds.length; i++) {
                                 var cmd = res.cmds[i];
@@ -1187,10 +1192,8 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                         }
                         if (remRunning && res && typeof res.seq === 'number') {
                             remSeq = res.seq;
-                            // An empty handshake starts at the server cursor without replaying old commands.
-                            if (audioBaseline && remSeq >= 0) remAudioSeq = remSeq;
                             saveRemoteCursor();
-                            if (audioBaseline) pushState();
+                            if (audioBaseline !== null) pushState();
                         }
                     } catch (e) {}
                     if (remRunning) remNextTimer = setTimeout(poll, 80);

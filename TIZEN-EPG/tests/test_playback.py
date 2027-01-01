@@ -13,6 +13,41 @@ import epg_server as bridge
 
 
 class PlaybackTest(unittest.TestCase):
+    def test_first_poll_keeps_commands_queued_after_the_tv_announced_itself(self):
+        with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_order", {}),
+              patch.object(bridge, "tv_state_seen", None), patch.object(bridge, "tv_cmds", []),
+              patch.object(bridge, "tv_cmd_seq", 0), bridge.Server(("127.0.0.1", 0), bridge.Handler) as server):
+            runner = threading.Thread(target=server.serve_forever, daemon=True)
+            runner.start()
+            self.addCleanup(runner.join, 2)
+            self.addCleanup(server.shutdown)
+            base = f"http://127.0.0.1:{server.server_port}"
+
+            def announce(seq):
+                body = {"stateSession": "new-tv", "stateSeq": seq, "page": "iptv", "playing": False}
+                req = urllib.request.Request(base + "/tv/state", data=json.dumps(body).encode(),
+                                             headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=2) as response:
+                    self.assertEqual(response.status, 200)
+
+            def poll(query):
+                with urllib.request.urlopen(base + "/tv/poll?" + query, timeout=2) as response:
+                    return json.load(response)
+
+            bridge.push_tv_cmd({"action": "key", "code": 403})
+            announce(1)
+            bridge.push_tv_cmd({"action": "key", "code": 415})
+            bridge.push_tv_cmd({"action": "key", "code": 413})
+            announce(2)
+            self.assertEqual(poll("since=-1")["cmds"], [], "legacy initial polls do not replay history")
+            for query in ("since=-1&stateSession=new-tv", "since=70&epoch=previous&stateSession=new-tv"):
+                result = poll(query)
+                self.assertEqual((result["baseline"], result["seq"]), (1, 3))
+                self.assertEqual([(cmd["seq"], cmd["code"]) for cmd in result["cmds"]], [(2, 415), (3, 413)])
+            follow_up = poll(f"since=2&epoch={bridge.tv_epoch}&stateSession=new-tv")
+            self.assertNotIn("baseline", follow_up)
+            self.assertEqual([cmd["code"] for cmd in follow_up["cmds"]], [413])
+
     def test_post_from_tv_exposes_current_artwork_and_track_selection_over_http(self):
         with patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_cmds", []), \
                 patch.object(bridge, "tv_state_order", {}), patch.object(bridge, "tv_state_seen", None), \
