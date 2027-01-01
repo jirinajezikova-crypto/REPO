@@ -548,6 +548,16 @@ var trakt = (function () {
         return {status: 401, error: 'Přihlášení k Trakt.tv se změnilo'};
     }
 
+    function validListRows(data) {
+        return Array.isArray(data) && data.every(function (row) {
+            return row && typeof row === 'object' && !Array.isArray(row);
+        });
+    }
+
+    function listResponseError(err, data) {
+        return err || (validListRows(data) ? null : {status: 502, error: 'Neplatná odpověď Trakt.tv'});
+    }
+
     function loadViaLanServer(tab, force, cb) {
         var generation = authGeneration;
         function done(handled, err, items) {
@@ -568,7 +578,7 @@ var trakt = (function () {
                 if (x.status === 404) return done(false, null, null);
                 var data = null;
                 try { data = JSON.parse(x.responseText); } catch (e) {}
-                if (x.status === 200 && data && typeof data.length === 'number') {
+                if (x.status === 200 && validListRows(data)) {
                     return done(true, null, data);
                 }
                 if (x.status === 401) {
@@ -638,11 +648,11 @@ var trakt = (function () {
                 finishDirectList(5, firstErr, out, cb);
             }
             api('GET', '/sync/playback/movies?limit=25', null, { auth: true }, function (e, d) {
-                if (e) firstErr = firstErr || e; else if (d && d.length) pbMovies = d;
+                e = listResponseError(e, d); if (e) firstErr = firstErr || e; else if (d && d.length) pbMovies = d;
                 finish();
             });
             api('GET', '/sync/playback/episodes?limit=25', null, { auth: true }, function (e, d) {
-                if (e) firstErr = firstErr || e; else if (d && d.length) pbEps = d;
+                e = listResponseError(e, d); if (e) firstErr = firstErr || e; else if (d && d.length) pbEps = d;
                 finish();
             });
         });
@@ -670,8 +680,8 @@ var trakt = (function () {
                 out.sort(function (a, b) { return String(b.listedAt).localeCompare(String(a.listedAt)); });
                 finishDirectList(tab, firstErr, out, cb);
             }
-            api('GET', pathMovies, null, { auth: true }, function (e, d) { if (e) firstErr = firstErr || e; else if (d && d.length) movies = d; finish(); });
-            api('GET', pathShows, null, { auth: true }, function (e, d) { if (e) firstErr = firstErr || e; else if (d && d.length) shows = d; finish(); });
+            api('GET', pathMovies, null, { auth: true }, function (e, d) { e = listResponseError(e, d); if (e) firstErr = firstErr || e; else if (d && d.length) movies = d; finish(); });
+            api('GET', pathShows, null, { auth: true }, function (e, d) { e = listResponseError(e, d); if (e) firstErr = firstErr || e; else if (d && d.length) shows = d; finish(); });
         });
     }
 
@@ -724,11 +734,11 @@ var trakt = (function () {
                 finishDirectList(8, firstErr, out, cb);
             }
             if (signed) {
-                api('GET', '/recommendations/movies?limit=20', null, { auth: true }, function (e, d) { if (e) firstErr = firstErr || e; else pushItems('movie', d, null); finish(); });
-                api('GET', '/recommendations/shows?limit=20', null, { auth: true }, function (e, d) { if (e) firstErr = firstErr || e; else pushItems('show', d, null); finish(); });
+                api('GET', '/recommendations/movies?limit=20', null, { auth: true }, function (e, d) { e = listResponseError(e, d); if (e) firstErr = firstErr || e; else pushItems('movie', d, null); finish(); });
+                api('GET', '/recommendations/shows?limit=20', null, { auth: true }, function (e, d) { e = listResponseError(e, d); if (e) firstErr = firstErr || e; else pushItems('show', d, null); finish(); });
             }
-            api('GET', '/movies/trending?page=' + pg + '&limit=15', null, { auth: false }, function (e, d) { if (e) firstErr = firstErr || e; else pushItems('movie', d, 'movie'); finish(); });
-            api('GET', '/shows/trending?page=' + pg + '&limit=15', null, { auth: false }, function (e, d) { if (e) firstErr = firstErr || e; else pushItems('show', d, 'show'); finish(); });
+            api('GET', '/movies/trending?page=' + pg + '&limit=15', null, { auth: false }, function (e, d) { e = listResponseError(e, d); if (e) firstErr = firstErr || e; else pushItems('movie', d, 'movie'); finish(); });
+            api('GET', '/shows/trending?page=' + pg + '&limit=15', null, { auth: false }, function (e, d) { e = listResponseError(e, d); if (e) firstErr = firstErr || e; else pushItems('show', d, 'show'); finish(); });
         });
     }
 

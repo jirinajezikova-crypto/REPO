@@ -853,6 +853,21 @@ test('direct Trakt fallback preserves the complete list after a partial outage',
     assert.equal(result.items.length, 0);
 });
 
+test('malformed LAN and direct replies cannot replace a complete Trakt list', () => {
+    const fx = scrobbleFixture();
+    const find = part => fx.requests.findLast(r => r.url.includes(part));
+    let result;
+    const load = () => fx.trakt.loadInProgress(true, (err, items) => { result = {err, items}; });
+    load();
+    fx.finish(find('/trakt/list?tab=5'), 200, [{n: 'Saved'}]);
+    load();
+    fx.finish(find('/trakt/list?tab=5'), 200, {length: 0});
+    fx.finish(find('/sync/playback/movies'), 200, [null]);
+    fx.finish(find('/sync/playback/episodes'), 200, []);
+    assert.equal(result.err, null);
+    assert.equal(result.items[0].n, 'Saved');
+});
+
 test('a partially completed direct Trakt list is discarded after sign out', () => {
     const fx = scrobbleFixture();
     let result;
