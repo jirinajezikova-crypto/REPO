@@ -2074,6 +2074,13 @@ def update_tv_state(state):
         )
         if not state["tubeQueueSession"] or type(state.get("tubeQueuePaused")) is not bool:
             state["tubeQueuePaused"] = None
+        loading_item = state.get("tubeLoadingItem")
+        loading_type = "song" if state.get("mediaType") == "audio" else "musicvideo"
+        state["tubeLoadingItem"] = (
+            loading_item if state["tubeQueueSession"] and not state.get("playing")
+            and isinstance(loading_item, dict) and loading_item.get("type") == loading_type
+            and isinstance(loading_item.get("title"), str) and loading_item["title"].strip() else None
+        )
         loading = state.get("playLoadingSession")
         state["playLoadingSession"] = (
             loading if state.get("page") == "play" and not state.get("playing") and isinstance(loading, str)
@@ -2132,7 +2139,7 @@ def tv_state_snapshot():
     if seen is not None and now - seen >= TV_STATE_TTL:
         snapshot.update(playing=False, paused=False, title="", show="", item=None, tracks={},
                         channel="", channelKey="", time=0, duration=0, position=0, playSession="", queueId="",
-                        tubeQueueSession="", playLoadingSession="", playLoadingPaused=None)
+                        tubeQueueSession="", tubeLoadingItem=None, playLoadingSession="", playLoadingPaused=None)
     if waiting and pause_session(snapshot) == waiting[0] and now - waiting[3] < PAUSE_COMMAND_TTL:
         if waiting[0][0] == "queueSession":
             snapshot["tubeQueuePaused"] = waiting[2]
@@ -2144,6 +2151,16 @@ def tv_state_snapshot():
             now - seeking[3] < SEEK_COMMAND_TTL):
         snapshot["time"] = seeking[2]
     return snapshot
+
+
+def kodi_current_item(state):
+    if state.get("playing"):
+        item = state.get("item")
+    elif state.get("page") == "tube" and state.get("tubeQueueSession"):
+        item = state.get("tubeLoadingItem")
+    else:
+        item = None
+    return item if isinstance(item, dict) else None
 
 
 def event_server_loop():
@@ -3608,7 +3625,9 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
         labels = params.get("labels") or []
         requested = {str(label).lower() for label in labels}
         t = state.get("title") or state.get("channel") or "Tizen.ER"
-        item = state.get("item") if state.get("playing") and isinstance(state.get("item"), dict) else {}
+        item = kodi_current_item(state) or {}
+        if not state.get("playing") and item:
+            t = item["title"]
         artist = item.get("artist") or []
         if isinstance(artist, list):
             artist = " / ".join(str(value) for value in artist if value)
@@ -3807,13 +3826,13 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
     if method == "Player.GetItem":
         title = state.get("title") or state.get("channel") or "Tizen.ER"
         result = {"label": title, "title": title, "file": "", "type": "unknown"}
-        item = state.get("item")
-        if state.get("playing") and isinstance(item, dict):
+        item = kodi_current_item(state)
+        if item is not None:
             result.update({key: item[key] for key in ("id", "type", "season", "episode", "showtitle", "title", "artist", "duration", "album") if key in item})
             result["label"] = result["title"]
             year = str(item.get("year") or "")
             result["year"] = int(year) if year.isdigit() else 0
-            art = kodi_playback_art(item, title, state.get("page"))
+            art = kodi_playback_art(item, title if ready else result["title"], state.get("page"))
             thumbnail = art.get("thumb", "") if audio else art.get("poster") or art.get("thumb", "")
             result.update(thumbnail=thumbnail, fanart=art.get("fanart", ""), art=art)
             if result["type"] == "episode":

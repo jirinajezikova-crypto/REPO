@@ -2930,6 +2930,45 @@ test('Yatse receives loading state immediately between TubeHaus tracks and after
     assert.equal(tv.reports.at(-1).playing, true);
 });
 
+test('Yatse sees the new Android title and artwork before AVPlay starts, then clears them on Stop', () => {
+    const tv = screen({deferPrepare: true});
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 0});
+    assert.equal(tv.remote.getState().item, null);
+    assert.equal(tv.remote.getState().tubeLoadingItem.title, 'One');
+    tv.respond({adaptiveFormats: [audio]});
+    tv.prepareCallbacks[0]();
+    tv.flush(0);
+    assert.equal(tv.remote.getState().item.title, 'One');
+    assert.equal(tv.remote.getState().tubeLoadingItem, null);
+
+    tv.flush(80);
+    const poll = tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: 'abcdefghi03'}}]}, poll);
+    assert.equal(tv.remote.getState().mediaType, 'video');
+    assert.equal(tv.remote.getState().item, null);
+    assert.equal(tv.remote.getState().tubeLoadingItem, null, 'do not report the previous title while the new one is unknown');
+
+    const metadata = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/abcdefghi03'));
+    tv.respond({formatStreams: [progressive], title: 'Klip z telefonu', author: 'Interpret', lengthSeconds: 55}, metadata);
+    const loading = tv.reports.at(-1);
+    assert.equal(loading.playing, false);
+    assert.equal(loading.item, null);
+    assert.equal(loading.tubeLoadingItem.title, 'Klip z telefonu');
+    assert.equal(loading.tubeLoadingItem.artist[0], 'Interpret');
+    assert.equal(loading.tubeLoadingItem.duration, 55);
+    assert.match(loading.tubeLoadingItem.thumb, /abcdefghi03/);
+    assert.equal(tv.playCalls.length, 1, 'the new item is still preparing');
+
+    tv.press(413);
+    tv.prepareCallbacks[1]();
+    tv.flush(0);
+    const stopped = tv.reports.at(-1);
+    assert.equal(stopped.playing, false);
+    assert.equal(stopped.item, null);
+    assert.equal(stopped.tubeLoadingItem, null);
+    assert.equal(tv.playCalls.length, 1);
+});
+
 test('Yatse is notified while a queue block loads and remains stopped after cancellation', () => {
     const tv = screen();
     const cmd = {action: 'tube_play', kind: 'music', queueId: 'q1', queueStart: 0, queueSize: 2,

@@ -951,7 +951,6 @@
         paused = false;
         wantPause = pause;
         loadingStatus = 'Načítám stream';
-        remote.pushState();
         show('browser', false);
         show('stage', true);
         if (cached) applyCastMetadata(entry);
@@ -961,11 +960,13 @@
         }
         paintArtwork('cover', row.id);
         reveal();
+        remote.pushState();
         reportCast(false, true);
         function applyCastMetadata(meta) {
             if (castPlaying) {
                 row.title = meta.title || row.title;
                 row.artist = meta.artist || row.artist;
+                row.castTitleKnown = row.castTitleKnown || !!meta.title;
             }
             put('title', row.title);
             put('artist', row.artist);
@@ -1161,6 +1162,10 @@
             cached = speculative;
             rememberStream(entry);
             applyCastMetadata(entry);
+            if (castPlaying && row.castTitleKnown) {
+                duration = entry.length || duration;
+                remote.pushState();
+            }
             openStream(entry.format, entry.length);
         }
         if (!preloaded) startLookup();
@@ -1965,7 +1970,10 @@
         if (castPlaying && Date.now() - castReportedAt >= 4000) reportCast(false);
     }, 1000);
     var remoteOptions = {syncTrakt: false, onCmd: onCommand, getState: function () {
-        var row = queue[position], item = ready && row ? {
+        var row = queue[position];
+        var loading = playing && !ready && !blockPending && row &&
+            (castPlaying ? row.castTitleKnown : !!streamLabel(row.title));
+        var item = row && (ready || loading) ? {
             type: playbackKind === 'music' ? 'song' : 'musicvideo', id: row.libraryId || 0, title: row.title,
             artist: row.artist ? [row.artist] : [], thumb: row.thumb || tubeThumbnail(row.id), duration: duration
         } : null;
@@ -1978,7 +1986,8 @@
             tubeQueuePaused: session ? (ready ? paused : wantPause) : null,
             tubeCanShuffle: canShuffle(), tubeShuffled: canShuffle() && !!shuffleOrder,
             tubeCanRepeat: playing && !castPlaying, tubeRepeat: playing && !castPlaying ? queueRepeat : 'off', duration: duration,
-            title: item && item.title || '', item: item, show: '', channel: '', channelKey: ''};
+            title: ready && item ? item.title : '', item: ready ? item : null,
+            tubeLoadingItem: loading ? item : null, show: '', channel: '', channelKey: ''};
     }};
     if (!deferCatalog) browse(directory, 0);
     if (w.tubeBootReady) w.tubeBootReady();

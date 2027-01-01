@@ -241,6 +241,41 @@ class PlaybackTest(unittest.TestCase):
             self.assertEqual(playing["art"]["fanart"], playing["thumbnail"])
             lookup.assert_not_called()
 
+    def test_tubehaus_loading_item_supplies_metadata_without_claiming_playback(self):
+        thumb = "https://i.ytimg.com/vi/abcdefghi01/mqdefault.jpg"
+        with (patch.object(bridge, "tv_state", {}),
+              patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "csfd_poster_for_title") as unrelated):
+            def rpc(method, **params):
+                return bridge.handle_jsonrpc_one({"id": 1, "method": method, "params": params})["result"]
+
+            for kind, pid, item_type, label in (
+                ("audio", 0, "song", "Skladba z telefonu"),
+                ("video", 1, "musicvideo", "Klip z telefonu"),
+            ):
+                base = {"page": "tube", "mediaType": kind, "playing": False,
+                        "title": "", "item": None, "tubeQueueSession": "queue-42-1"}
+                loading = {"type": item_type, "title": label, "artist": ["Interpret"],
+                           "thumb": thumb, "duration": 55}
+                bridge.update_tv_state(dict(base, tubeLoadingItem=loading))
+                playing = rpc("Player.GetItem", playerid=pid)["item"]
+                self.assertEqual((playing["title"], playing["type"], playing["thumbnail"]),
+                                 (label, item_type, bridge.kodi_image_uri(thumb)))
+                title = "MusicPlayer.Title" if pid == 0 else "VideoPlayer.Title"
+                cover = "MusicPlayer.Cover" if pid == 0 else "VideoPlayer.Cover"
+                self.assertEqual(rpc("XBMC.GetInfoLabels", labels=[title, cover]),
+                                 {title: label, cover: bridge.kodi_image_uri(thumb)})
+                self.assertEqual(rpc("Player.GetProperties", playerid=pid, properties=["speed", "canseek"]),
+                                 {"speed": 0, "canseek": False})
+                bridge.update_tv_state(base)
+                self.assertNotIn("thumbnail", rpc("Player.GetItem", playerid=pid)["item"])
+                self.assertEqual(rpc("XBMC.GetInfoLabels", labels=[cover]), {cover: ""})
+
+                bridge.update_tv_state(dict(base, tubeLoadingItem=loading))
+                bridge.tv_state_seen = bridge.time.monotonic() - bridge.TV_STATE_TTL - 1
+                self.assertEqual(rpc("XBMC.GetInfoLabels", labels=[cover]), {cover: ""})
+            unrelated.assert_not_called()
+
     def test_kodi_now_playing_uses_the_same_artwork_for_item_and_cover(self):
         fallback = "https://art.test/csfd.jpg"
         fanart = "https://art.test/background.jpg"
