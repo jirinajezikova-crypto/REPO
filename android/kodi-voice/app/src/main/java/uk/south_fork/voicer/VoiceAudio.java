@@ -20,9 +20,11 @@ final class VoiceAudio implements AutoCloseable {
     private final AtomicInteger turn = new AtomicInteger();
     private final Thread input;
     private final Thread speaker;
+    private final int boost;
     private volatile boolean running = true;
 
-    VoiceAudio(BiConsumer<byte[], Integer> send, Consumer<String> error) {
+    VoiceAudio(BiConsumer<byte[], Integer> send, Consumer<String> error, int boost) {
+        this.boost = boost;
         input = new Thread(() -> capture(send, error), "VOICER microphone");
         speaker = new Thread(() -> speak(error), "VOICER speaker");
     }
@@ -33,9 +35,22 @@ final class VoiceAudio implements AutoCloseable {
     }
 
     void enqueue(byte[] data) {
-        if (running && !output.offer(new Output(data, turn.get()))) {
+        if (!running) return;
+        amplifyPcm(data, boost);
+        if (!output.offer(new Output(data, turn.get()))) {
             clear();
             output.offer(new Output(data, turn.get()));
+        }
+    }
+
+    static void amplifyPcm(byte[] data, int boost) {
+        if (boost <= 0) return;
+        for (int i = 0; i + 1 < data.length; i += 2) {
+            int sample = (short) ((data[i] & 255) | (data[i + 1] << 8));
+            int scaled = sample * (100 + boost) / 100;
+            scaled = Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, scaled));
+            data[i] = (byte) scaled;
+            data[i + 1] = (byte) (scaled >> 8);
         }
     }
 
@@ -90,7 +105,7 @@ final class VoiceAudio implements AutoCloseable {
                     AudioFormat.ENCODING_PCM_16BIT);
             if (min <= 0) throw new IllegalStateException();
             track = new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
                             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
                     .setAudioFormat(new AudioFormat.Builder().setSampleRate(24000)
                             .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)

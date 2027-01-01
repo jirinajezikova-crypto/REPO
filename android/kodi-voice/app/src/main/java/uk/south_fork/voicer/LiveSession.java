@@ -38,7 +38,7 @@ final class LiveSession implements AutoCloseable {
     private final Kodi kodi;
     private final View view;
     private final boolean microphone;
-    private final boolean webSearch;
+    private final JSONObject setup;
     private final VoiceAudio audio;
     private final ExecutorService tools = Executors.newSingleThreadExecutor();
     private final Set<String> cancelled = ConcurrentHashMap.newKeySet();
@@ -49,12 +49,12 @@ final class LiveSession implements AutoCloseable {
     private volatile boolean ready;
     private volatile WebSocket socket;
 
-    LiveSession(Kodi kodi, View view, boolean microphone, boolean webSearch) {
+    LiveSession(Kodi kodi, View view, boolean microphone, boolean webSearch, String voice, String style, int boost) {
         this.kodi = kodi;
         this.view = view;
         this.microphone = microphone;
-        this.webSearch = webSearch;
-        audio = new VoiceAudio(this::sendAudio, this::fail);
+        this.setup = LiveProtocol.setup(webSearch, voice, style);
+        audio = new VoiceAudio(this::sendAudio, this::fail, boost);
     }
 
     static boolean validKey(String key) {
@@ -67,7 +67,7 @@ final class LiveSession implements AutoCloseable {
         socket = HTTP.newWebSocket(new Request.Builder().url(url).build(), new WebSocketListener() {
             @Override public void onOpen(WebSocket ws, Response response) {
                 if (!active) { ws.cancel(); return; }
-                ws.send(LiveProtocol.setup(webSearch).toString());
+                ws.send(setup.toString());
             }
 
             @Override public void onMessage(WebSocket ws, String text) { receive(text); }

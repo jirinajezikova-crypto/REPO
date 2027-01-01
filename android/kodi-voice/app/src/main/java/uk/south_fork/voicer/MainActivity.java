@@ -4,42 +4,60 @@ import static uk.south_fork.voicer.Json.obj;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
+import android.media.AudioManager;
 import android.os.Bundle;
+import android.os.IBinder;
+import android.text.InputFilter;
 import android.text.InputType;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.TextView;
 import org.json.JSONObject;
 
 public final class MainActivity extends Activity {
     private static final int MICROPHONE = 1;
+    private static final int NOTIFICATIONS = 2;
+    private static final String[] GAINS = {"Bez zesílení", "Hlas +15 %", "Hlas +30 %", "Hlas +45 %"};
 
-    private EditText address;
-    private EditText user;
-    private EditText password;
-    private EditText apiKey;
-    private EditText message;
-    private CheckBox webSearch;
-    private Button check;
-    private Button voice;
-    private Button type;
-    private Button end;
-    private Button send;
-    private TextView status;
-    private TextView transcript;
-    private LiveSession session;
-    private int generation;
+    private SettingsStore settings;
+    private EditText address, user, password, apiKey, message, prompt;
+    private Spinner voiceChoice, gain;
+    private CheckBox webSearch, keepScreen, background;
+    private Button check, voice, type, end, send, save;
+    private TextView status, transcript;
+    private ConversationService conversation;
+    private boolean bound;
     private boolean visible;
-    private boolean resumeVoiceAfterPermission;
+    private int checkGeneration;
+    private final Runnable observer = this::refresh;
+    private final ServiceConnection connection = new ServiceConnection() {
+        @Override public void onServiceConnected(ComponentName name, IBinder binder) {
+            if (!visible) return;
+            conversation = ((ConversationService.Connection) binder).service();
+            conversation.listen(observer);
+        }
+        @Override public void onServiceDisconnected(ComponentName name) {
+            conversation = null;
+            refresh();
+        }
+    };
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        settings = new SettingsStore(this);
         ScrollView scroll = new ScrollView(this);
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -55,58 +73,91 @@ public final class MainActivity extends Activity {
 
         TextView heading = label(page, getString(R.string.app_name));
         heading.setTextSize(28);
-        label(page, "Zeptej se česky. Gemini ti pomůže vybrat, co pustit na Kodi.");
-        address = field(page, "Adresa Kodi, např. http://192.168.1.20:8080", InputType.TYPE_TEXT_VARIATION_URI);
-        user = field(page, "Uživatelské jméno Kodi", InputType.TYPE_TEXT_VARIATION_NORMAL);
-        password = field(page, "Heslo Kodi", InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        apiKey = field(page, "Klíč Gemini API", InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        label(page, "Klíč a heslo se neukládají. Gemini přijímá zvuk, text a výsledky dotazů potřebné k odpovědi.");
-        webSearch = new CheckBox(this);
-        webSearch.setText("Povolit vyhledávání přes Google");
-        page.addView(webSearch);
-
+        label(page, "Ovládej Kodi přirozeným hlasem.");
         status = label(page, "Připraveno");
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        check = button(page, "Ověřit spojení s Kodi", this::checkKodi);
         voice = button(page, "Začít hlasový rozhovor", this::requestVoice);
-        type = button(page, "Začít textový rozhovor", () -> start(false));
-        end = button(page, "Ukončit rozhovor", () -> stop("Rozhovor ukončen."));
+        type = button(page, "Začít textový rozhovor", () -> start(false, false));
+        end = button(page, "Ukončit rozhovor", () -> {
+            if (conversation != null) conversation.end("Rozhovor ukončen.");
+        });
         message = field(page, "Napsat Gemini…", InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        message.setFilters(new InputFilter[]{new InputFilter.LengthFilter(1000)});
         send = button(page, "Odeslat", this::sendText);
         transcript = label(page, "");
         transcript.setTextIsSelectable(true);
-        setConversation(false, false);
+
+        LinearLayout options = new LinearLayout(this);
+        options.setOrientation(LinearLayout.VERTICAL);
+        button(page, "Nastavení připojení a hlasu", () ->
+                options.setVisibility(options.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+        page.addView(options);
+        address = field(options, "Adresa Kodi, např. http://192.168.1.20:8080", InputType.TYPE_TEXT_VARIATION_URI);
+        user = field(options, "Uživatelské jméno Kodi", InputType.TYPE_TEXT_VARIATION_NORMAL);
+        password = field(options, "Heslo Kodi", InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        apiKey = field(options, "Klíč Gemini API", InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        label(options, "Uložené údaje jsou šifrované a zůstávají v telefonu.");
+        check = button(options, "Ověřit spojení s Kodi", this::checkKodi);
+        label(options, "Hlas Gemini (použije se od nového rozhovoru)");
+        voiceChoice = spinner(options, LiveProtocol.VOICES);
+        label(options, "Zesílení hlasu v telefonu");
+        gain = spinner(options, GAINS);
+        prompt = field(options, "Vlastní styl, např. Odpovídej stručně a tykej mi", InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        prompt.setSingleLine(false);
+        prompt.setMinLines(2);
+        prompt.setFilters(new InputFilter[]{new InputFilter.LengthFilter(1500)});
+        webSearch = checkbox(options, "Povolit vyhledávání přes Google");
+        keepScreen = checkbox(options, "Nezhasínat displej při hlasovém rozhovoru");
+        background = checkbox(options, "Pokračovat na pozadí i po zamčení (s oznámením)");
+        save = button(options, "Uložit nastavení", () -> {
+            if (persist()) status.setText("Nastavení uloženo v telefonu.");
+        });
+        restore();
+        if (!address.getText().toString().isBlank() && !apiKey.getText().toString().isBlank())
+            options.setVisibility(View.GONE);
+        refresh();
     }
 
     @Override protected void onStart() {
         super.onStart();
         visible = true;
-        if (resumeVoiceAfterPermission) {
-            resumeVoiceAfterPermission = false;
-            start(true);
-        }
+        bound = bindService(new Intent(this, ConversationService.class), connection, BIND_AUTO_CREATE);
     }
 
     @Override protected void onStop() {
         visible = false;
-        stop("Rozhovor ukončen.");
+        ++checkGeneration;
+        if (conversation != null) {
+            conversation.unlisten(observer);
+            conversation.activityHidden();
+            conversation = null;
+        }
+        if (bound) unbindService(connection);
+        bound = false;
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         super.onStop();
     }
 
     private void requestVoice() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
-            start(true);
-        else requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MICROPHONE);
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MICROPHONE);
+        } else if (background.isChecked()
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATIONS);
+        } else {
+            start(true, background.isChecked());
+        }
     }
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
-        if (requestCode != MICROPHONE) return;
-        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
-            if (visible) start(true);
-            else resumeVoiceAfterPermission = true;
-        } else {
-            status.setText("Bez oprávnění k mikrofonu můžeš použít textový rozhovor.");
+        if (results.length == 0) return;
+        if (requestCode == MICROPHONE) {
+            if (results[0] == PackageManager.PERMISSION_GRANTED) requestVoice();
+            else status.setText("Bez oprávnění k mikrofonu můžeš použít textový rozhovor.");
+        } else if (requestCode == NOTIFICATIONS) {
+            if (results[0] == PackageManager.PERMISSION_GRANTED) start(true, background.isChecked());
+            else status.setText("Pro režim na pozadí povol oznámení, nebo vypni režim na pozadí v nastavení.");
         }
     }
 
@@ -114,13 +165,13 @@ public final class MainActivity extends Activity {
         Kodi kodi;
         try { kodi = kodiConfig(); }
         catch (IllegalArgumentException e) { status.setText(e.getMessage()); return; }
-        int attempt = ++generation;
+        int attempt = ++checkGeneration;
         status.setText("Ověřuji spojení s Kodi…");
         check.setEnabled(false);
         new Thread(() -> {
             JSONObject result = kodi.execute("ovladat_kodi", obj("akce", "pripojeni"));
             runOnUiThread(() -> {
-                if (!visible || generation != attempt) return;
+                if (!visible || checkGeneration != attempt) return;
                 status.setText(result.optBoolean("ok") ? "Kodi odpovídá."
                         : result.optString("detail", "Kodi neodpovědělo podle očekávání."));
                 check.setEnabled(true);
@@ -129,88 +180,83 @@ public final class MainActivity extends Activity {
     }
 
     private Kodi kodiConfig() {
-        return new Kodi(address.getText().toString(), user.getText().toString(),
-                password.getText().toString());
+        return new Kodi(address.getText().toString(), user.getText().toString(), password.getText().toString());
     }
 
-    private void start(boolean microphone) {
-        if (session != null || !visible) return;
+    private void start(boolean microphone, boolean keepBackground) {
+        if (!visible || conversation == null || conversation.state().active()) return;
         String key = apiKey.getText().toString().trim();
         if (!LiveSession.validKey(key)) {
-            status.setText("Zadej vlastní klíč Gemini API z Google AI Studio.");
+            status.setText("Zadej vlastní klíč Gemini API v nastavení.");
             return;
         }
         Kodi kodi;
         try { kodi = kodiConfig(); }
         catch (IllegalArgumentException e) { status.setText(e.getMessage()); return; }
-        int current = ++generation;
-        transcript.setText("");
-        status.setText("Připojuji se ke Gemini…");
-        setConversation(true, false);
-        session = new LiveSession(kodi, new LiveSession.View() {
-            @Override public void ready(boolean withMic) {
-                update(current, () -> {
-                    status.setText(withMic ? "Poslouchám…" : "Připraveno pro text.");
-                    setConversation(true, true);
-                });
-            }
-
-            @Override public void transcript(String role, String value) {
-                update(current, () -> addTranscript(role, value));
-            }
-
-            @Override public void working(String value) {
-                update(current, () -> status.setText(value));
-            }
-
-            @Override public void ended(String value) {
-                update(current, () -> stop(value));
-            }
-        }, microphone, webSearch.isChecked());
-        session.start(key);
-        status.postDelayed(() -> {
-            if (current == generation && session != null && !send.isEnabled())
-                stop("Gemini neodpovědělo včas. Zkontroluj síť, klíč a kvótu.");
-        }, 20_000);
+        ++checkGeneration;
+        persist();
+        conversation.begin(kodi, key, microphone, webSearch.isChecked(),
+                (String) voiceChoice.getSelectedItem(), prompt.getText().toString(),
+                gain.getSelectedItemPosition() * 15, keepBackground);
     }
 
     private void sendText() {
         String value = message.getText().toString().strip();
-        if (session != null && value.length() <= 1000 && session.sendText(value)) {
-            addTranscript("Ty", value);
-            message.setText("");
-        } else if (value.length() > 1000) {
-            status.setText("Zkrať zprávu na nejvýš 1000 znaků.");
+        if (conversation != null && !value.isEmpty() && conversation.sendText(value)) message.setText("");
+    }
+
+    private boolean persist() {
+        try {
+            settings.save(obj("address", address.getText().toString(), "user", user.getText().toString(),
+                    "password", password.getText().toString(), "apiKey", apiKey.getText().toString(),
+                    "prompt", prompt.getText().toString(), "voice", voiceChoice.getSelectedItemPosition(),
+                    "gain", gain.getSelectedItemPosition(), "web", webSearch.isChecked(),
+                    "screen", keepScreen.isChecked(), "background", background.isChecked()));
+            return true;
+        } catch (Exception e) {
+            status.setText("Nastavení nelze bezpečně uložit na tomto zařízení.");
+            return false;
         }
     }
 
-    private void addTranscript(String role, String value) {
-        if (value.isBlank()) return;
-        String combined = transcript.getText() + role + ": " + value + "\n\n";
-        transcript.setText(combined.substring(Math.max(0, combined.length() - 9000)));
+    private void restore() {
+        gain.setSelection(2);
+        keepScreen.setChecked(true);
+        try {
+            JSONObject config = settings.read();
+            address.setText(config.optString("address"));
+            user.setText(config.optString("user"));
+            password.setText(config.optString("password"));
+            apiKey.setText(config.optString("apiKey"));
+            prompt.setText(config.optString("prompt"));
+            voiceChoice.setSelection(Math.max(0, Math.min(config.optInt("voice", 0), LiveProtocol.VOICES.length - 1)));
+            gain.setSelection(Math.max(0, Math.min(config.optInt("gain", 2), GAINS.length - 1)));
+            webSearch.setChecked(config.optBoolean("web"));
+            keepScreen.setChecked(config.optBoolean("screen", true));
+            background.setChecked(config.optBoolean("background"));
+        } catch (Exception e) {
+            status.setText("Uložené nastavení nelze načíst. Vyplň ho znovu.");
+        }
     }
 
-    private void stop(String reason) {
-        ++generation;
-        LiveSession previous = session;
-        session = null;
-        if (previous != null) previous.close();
-        status.setText(reason);
-        setConversation(false, false);
-    }
-
-    private void setConversation(boolean active, boolean ready) {
-        for (View view : new View[]{address, user, password, apiKey, check, webSearch, voice, type})
-            view.setEnabled(!active);
+    private void refresh() {
+        ConversationService.State state = conversation == null ? null : conversation.state();
+        boolean active = state != null && state.active();
+        boolean ready = state != null && state.ready();
+        if (state != null) {
+            status.setText(state.message());
+            transcript.setText(state.transcript());
+        }
+        for (View view : new View[]{address, user, password, apiKey, prompt, voiceChoice, gain,
+                check, webSearch, keepScreen, background, save}) view.setEnabled(!active);
+        voice.setEnabled(conversation != null && !active);
+        type.setEnabled(conversation != null && !active);
         end.setEnabled(active);
         message.setEnabled(ready);
         send.setEnabled(ready);
-    }
-
-    private void update(int current, Runnable action) {
-        runOnUiThread(() -> {
-            if (visible && generation == current && session != null) action.run();
-        });
+        if (active && state.microphone() && keepScreen.isChecked())
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
     private TextView label(LinearLayout page, String text) {
@@ -238,5 +284,20 @@ public final class MainActivity extends Activity {
         button.setOnClickListener(view -> action.run());
         page.addView(button);
         return button;
+    }
+
+    private CheckBox checkbox(LinearLayout page, String text) {
+        CheckBox box = new CheckBox(this);
+        box.setText(text);
+        page.addView(box);
+        return box;
+    }
+
+    private Spinner spinner(LinearLayout page, String[] items) {
+        Spinner spinner = new Spinner(this);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, items);
+        spinner.setAdapter(adapter);
+        page.addView(spinner);
+        return spinner;
     }
 }

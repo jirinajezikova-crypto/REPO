@@ -33,6 +33,27 @@ public class LiveProtocolTest {
         assertEquals(2, params.getJSONArray("required").length());
     }
 
+    @Test public void selectsGeminiVoiceAndKeepsStyleSeparateFromCoreInstructions() throws Exception {
+        JSONObject setup = LiveProtocol.setup(false, "Kore", "Odpovídej stručně.").getJSONObject("setup");
+        assertEquals("Kore", setup.getJSONObject("generationConfig").getJSONObject("speechConfig")
+                .getJSONObject("voiceConfig").getJSONObject("prebuiltVoiceConfig").getString("voiceName"));
+        var parts = setup.getJSONObject("systemInstruction").getJSONArray("parts");
+        assertEquals(2, parts.length());
+        assertTrue(parts.getJSONObject(1).getString("text").contains("Odpovídej stručně."));
+        assertFalse(LiveProtocol.setup(false, "unknown", "").getJSONObject("setup")
+                .getJSONObject("generationConfig").has("speechConfig"));
+    }
+
+    @Test public void amplifiesSpeechAndSaturatesInsteadOfWrappingPcmSamples() {
+        java.nio.ByteBuffer pcm = java.nio.ByteBuffer.allocate(8).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        pcm.putShort((short) 10000).putShort((short) -10000).putShort((short) 30000).putShort((short) -30000);
+        VoiceAudio.amplifyPcm(pcm.array(), 30);
+        assertEquals(13000, pcm.getShort(0));
+        assertEquals(-13000, pcm.getShort(2));
+        assertEquals(Short.MAX_VALUE, pcm.getShort(4));
+        assertEquals(Short.MIN_VALUE, pcm.getShort(6));
+    }
+
     @Test public void onlyEnablesGoogleSearchOnRequest() throws Exception {
         assertEquals(1, LiveProtocol.setup(false).getJSONObject("setup").getJSONArray("tools").length());
         assertTrue(LiveProtocol.setup(true).getJSONObject("setup").getJSONArray("tools")

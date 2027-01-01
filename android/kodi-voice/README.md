@@ -17,8 +17,31 @@ Aplikace pro přirozený český rozhovor s Gemini Live. V místní knihovně Ko
 1. Nainstaluj APK do telefonu s Androidem 13 nebo novějším. Telefon a Kodi připoj ke stejné důvěryhodné síti.
 2. V Kodi zapni vzdálené ovládání přes HTTP v **Nastavení → Služby → Ovládání** a nastav uživatelské jméno a heslo. V telefonu zadej celou adresu Kodi včetně portu, například `http://192.168.1.20:8080`, a stejné údaje. Pro HTTP aplikace přijímá jen soukromou IPv4 adresu; na nedůvěryhodné síti použij vlastní HTTPS adresu. Port Kodi nezpřístupňuj do internetu.
 3. Stiskni **Ověřit spojení s Kodi**. Pro otevírání odkazů v Kodi měj povolený [script.yatse.kodi 11.10.05](https://github.com/jirinajezikova-crypto/REPO/blob/a6a2ea48d71ec9c3aa41b3b97927c34030fff594/script.yatse.kodi.zip) a cílový addon, například TUBE.ER. Pro prohledávání místní knihovny není potřeba Yatse ani YATSE.ER.
-4. Zadej vlastní klíč pro [Gemini API](https://aistudio.google.com/apikey). Klíč se neukládá a aplikace ho neposílá do Kodi. Zkontroluj dostupnost modelu `gemini-live-1`, [podmínky Developer API](https://aistudio.google.com/docs/terms) a [limity a ceny](https://aistudio.google.com/docs/pricing#gemini-live-1) pro svůj účet. Volitelné vyhledávání Google může spotřebovat odlišnou kvótu.
-5. Stiskni **Začít hlasový rozhovor** a povol mikrofon. Aplikace posílá zvuk a výsledky dotazů potřebné k rozhovoru do Gemini. Odchod z aplikace rozhovor ukončí. Pro ověření bez mikrofonu použij **Začít textový rozhovor**.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:55b6ca6a9d8db302110a1f13f91b65f9e05ac659bae5c9ab630fdbfd361ca8d3 -->
+
+4. Zadej vlastní klíč pro [Gemini API](https://aistudio.google.com/apikey). Nastavení ulož v části **Nastavení připojení a hlasu**; přihlašovací údaje jsou šifrovaně uložené v telefonu. Klíč Gemini se neposílá do Kodi. Po odinstalaci bude třeba údaje zadat znovu. Zkontroluj dostupnost modelu `gemini-live-1`, [podmínky Developer API](https://aistudio.google.com/docs/terms) a [kvóty](https://aistudio.google.com/docs/pricing#gemini-live-1) pro svůj účet.
+5. Stiskni **Začít hlasový rozhovor** a povol mikrofon. Aplikace posílá Gemini zvuk a výsledky dotazů potřebné pro rozhovor. Pro ověření bez mikrofonu použij textový režim.
+
+## Hlas a pozadí
+
+V nastavení lze změnit hlas Gemini, přidat vlastní pokyny ke stylu odpovědí a upravit zesílení hlasu v telefonu. Výchozí zesílení je +30 %; to je zesílení zvukového signálu, nikoli hlasitosti Kodi. Hlas a styl se použijí při dalším rozhovoru.
+
+Displej ve výchozím nastavení zůstává při hlasovém rozhovoru v aplikaci rozsvícený. Pro pokračování po zamčení či přechodu do jiné aplikace zapni **Pokračovat na pozadí** a povol oznámení. Už spuštěný rozhovor ukončíš v aplikaci nebo v oznámení. Aplikace ve vypnutém stavu nečeká na povel k probuzení.
+
+## Další příklady
+
+- „Dej hlasitost Kodi na čtyřicet procent.“ „Ztlum Kodi.“
+- „Otevři doplňky.“ „Otevři TUBE.ER.“ „Stiskni zpět.“
+- „Jaká je to epizoda?“ „Jaký film jsem přehrával naposled?“
+- „Najdi mi Matrix.“ Pro místní seznam: „Najdi Matrix v PLAY.ER a přidej ho do WATCH-LATER.“
+- „Co mi PLAY.ER doporučuje podle filmů z historie?“ „Otevři STARTER.“
+- „Otevři editor klipů.“ „Otevři moje klipy.“ „Otevři BROADCAST.“
+
+[Mapa funkcí PLAY.ER](PLAY-ER-STARTER.md) popisuje, které akce proběhnou přímo a kdy se otevře nabídka na TV.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 

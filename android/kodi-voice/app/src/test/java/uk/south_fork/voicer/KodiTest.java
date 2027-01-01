@@ -78,12 +78,14 @@ public class KodiTest {
     @Test public void checksActualPlayerStateAfterOpening() throws Exception {
         try (MockWebServer server = new MockWebServer()) {
             server.enqueue(rpc(arr(obj("playerid", 3, "type", "video"))));
-            server.enqueue(rpc(obj("item", obj("label", "Ukázka"))));
+            server.enqueue(rpc(obj("item", obj("label", "Ukázka", "showtitle", "Seriál", "season", 2, "episode", 3))));
             server.enqueue(rpc(obj("speed", 1)));
             Kodi kodi = new Kodi(loopback(server), "", "");
             JSONObject result = kodi.execute("ovladat_kodi", obj("akce", "stav"));
             assertEquals("přehrává se", result.getString("stav"));
             assertEquals("Ukázka", result.getString("nazev"));
+            assertEquals("Seriál", result.getString("serial"));
+            assertEquals(3, result.getInt("episode"));
             assertEquals("Player.GetActivePlayers", take(server).getString("method"));
             assertEquals(3, take(server).getJSONObject("params").getInt("playerid"));
             assertEquals("speed", take(server).getJSONObject("params").getJSONArray("properties").getString(0));
@@ -232,6 +234,103 @@ public class KodiTest {
             assertFalse(kodi.execute("posunout_prehravani", args).getBoolean("ok"));
             assertEquals(5, server.getRequestCount());
             for (int i = 0; i < 5; i++) assertNotEquals("Player.Seek", take(server).getString("method"));
+        }
+    }
+
+    @Test public void adjustsVolumeWithinKodiRangeAndSetsExplicitMute() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(rpc(obj("volume", 85)));
+            server.enqueue(rpc(100));
+            server.enqueue(rpc(true));
+            Kodi kodi = new Kodi(loopback(server), "", "");
+            assertFalse(kodi.execute("hlasitost_kodi", obj("akce", "nastavit", "procent", 30.5)).getBoolean("ok"));
+            assertEquals(100, kodi.execute("hlasitost_kodi", obj("akce", "zvysit", "procent", 30)).getInt("hlasitost"));
+            assertEquals("Application.GetProperties", take(server).getString("method"));
+            JSONObject set = take(server);
+            assertEquals("Application.SetVolume", set.getString("method"));
+            assertEquals(100, set.getJSONObject("params").getInt("volume"));
+            assertTrue(kodi.execute("hlasitost_kodi", obj("akce", "ztlumit")).getBoolean("ztlumeno"));
+            assertTrue(take(server).getJSONObject("params").getBoolean("mute"));
+        }
+    }
+
+    @Test public void exposesOnlyExplicitNavigationAndClipEditorRoutes() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(rpc("OK"));
+            server.enqueue(rpc("OK"));
+            server.enqueue(rpc("OK"));
+            server.enqueue(rpc("OK"));
+            Kodi kodi = new Kodi(loopback(server), "", "");
+            assertFalse(kodi.execute("navigace_kodi", obj("cil", "shell_launcher_menu")).getBoolean("ok"));
+            assertFalse(kodi.execute("navigace_kodi", obj("cil", "share_menu")).getBoolean("ok"));
+            assertTrue(kodi.execute("navigace_kodi", obj("cil", "zpet")).getBoolean("ok"));
+            assertEquals("Input.Back", take(server).getString("method"));
+            assertTrue(kodi.execute("navigace_kodi", obj("cil", "editor_klipu")).getBoolean("ok"));
+            JSONObject request = take(server);
+            assertEquals("Addons.ExecuteAddon", request.getString("method"));
+            assertEquals("?action=show_clip_editor", request.getJSONObject("params").getString("params"));
+            assertTrue(kodi.execute("navigace_kodi", obj("cil", "broadcast")).getBoolean("ok"));
+            JSONObject broadcast = take(server);
+            assertEquals("GUI.ActivateWindow", broadcast.getString("method"));
+            assertTrue(broadcast.getJSONObject("params").getJSONArray("parameters").getString(0)
+                    .endsWith("?action=sharing_history"));
+            assertTrue(kodi.execute("navigace_kodi", obj("cil", "telegram_klip", "soubor", "/tmp/example.mp4"))
+                    .getBoolean("ok"));
+            JSONObject telegram = take(server);
+            assertEquals("Addons.ExecuteAddon", telegram.getString("method"));
+            assertEquals("?action=telegram_clip_picker", telegram.getJSONObject("params").getString("params"));
+            assertEquals(4, server.getRequestCount());
+        }
+    }
+
+    @Test public void readsLastFilmAndWritesWatchLaterOnlyByReturnedTmdbIdentity() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(rpc(obj("files", arr(
+                    obj("filetype", "directory", "label", "Seriál", "file",
+                            "plugin://plugin.video.play_er/?action=playback_show_history&tmdb_type=tv&tmdb_id=5"),
+                    obj("filetype", "directory", "label", "Matrix", "file",
+                            "plugin://plugin.video.play_er/?action=find_sources&tmdb_type=movie&tmdb_id=603")))));
+            server.enqueue(rpc("OK"));
+            Kodi kodi = new Kodi(loopback(server), "", "");
+            assertFalse(kodi.execute("pridat_watch_later", obj("vyber", "addon:1:8", "tmdb_id", 7)).getBoolean("ok"));
+            JSONObject result = kodi.execute("seznam_play_er", obj("seznam", "posledni_film"));
+            assertTrue(take(server).getJSONObject("params").getString("directory").endsWith("action=playback_history"));
+            JSONObject film = result.getJSONArray("vysledky").getJSONObject(0);
+            assertEquals("Matrix", film.getString("nazev"));
+            assertTrue(kodi.execute("pridat_watch_later", obj("vyber", film.getString("vyber"), "tmdb_id", 7)).getBoolean("ok"));
+            String params = take(server).getJSONObject("params").getString("params");
+            assertTrue(params.startsWith("?action=add_to_watch_later&meta="));
+            JSONObject meta = new JSONObject(java.net.URLDecoder.decode(params.split("&meta=", 2)[1], java.nio.charset.StandardCharsets.UTF_8));
+            assertEquals(603, meta.getInt("tmdb_id"));
+            assertEquals("movie", meta.getString("media_type"));
+        }
+    }
+
+    @Test public void opensOnlyListedVideoAddons() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(rpc(obj("addons", arr(obj("addonid", "plugin.video.demo", "name", "Demo"),
+                    obj("addonid", "script.other", "name", "Other")))));
+            server.enqueue(rpc("OK"));
+            Kodi kodi = new Kodi(loopback(server), "", "");
+            assertFalse(kodi.execute("otevrit_video_addon", obj("id", "plugin.video.demo")).getBoolean("ok"));
+            assertEquals(1, kodi.execute("video_addony", obj()).getJSONArray("doplnky").length());
+            assertEquals("Addons.GetAddons", take(server).getString("method"));
+            assertFalse(kodi.execute("otevrit_video_addon", obj("id", "script.other")).getBoolean("ok"));
+            assertTrue(kodi.execute("otevrit_video_addon", obj("id", "plugin.video.demo")).getBoolean("ok"));
+            JSONObject request = take(server);
+            assertEquals("GUI.ActivateWindow", request.getString("method"));
+            assertEquals("plugin://plugin.video.demo/", request.getJSONObject("params").getJSONArray("parameters").getString(0));
+        }
+    }
+
+    @Test public void searchesUpcomingContentByIntentWithoutAnAddonName() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(rpc(obj("movies", arr())));
+            server.enqueue(rpc(obj("files", arr())));
+            Kodi kodi = new Kodi(loopback(server), "", "");
+            assertTrue(kodi.execute("najit_obsah", obj("typ", "film", "dotaz", "Matrix")).getBoolean("ok"));
+            assertEquals("VideoLibrary.GetMovies", take(server).getString("method"));
+            assertTrue(take(server).getJSONObject("params").getString("directory").contains("action=search_tmdb&name=Matrix"));
         }
     }
 
