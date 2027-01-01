@@ -2226,6 +2226,17 @@ test('TubeHaus accepts width-by-height metadata and keeps the old TV video limit
     const tooTall = {...progressive, resolution: '2560x1440', qualityLabel: '1080p'};
     assert.equal(ctx.tubeMedia.selectFormat({formatStreams: [tooFast, tooTall, direct]}, 'video').path, direct.url);
     assert.equal(ctx.tubeMedia.selectFormat({formatStreams: [tooFast, tooTall]}, 'video'), null);
+    const tooWide = {...progressive, url: separateVideo.url, resolution: '2560x1080'};
+    const hiddenWidth = {...progressive, url: separateVideo.url, size: '2560x1080', qualityLabel: '1080p'};
+    const hiddenFps = {...progressive, url: separateVideo.url, resolution: '1080p60', qualityLabel: '1080p'};
+    const sizeOnly = {...direct, resolution: undefined, qualityLabel: undefined, size: '1280x720'};
+    for (const unsupported of [tooWide, hiddenWidth, hiddenFps]) {
+        assert.equal(ctx.tubeMedia.selectFormat({formatStreams: [unsupported]}, 'video'), null);
+        assert.equal(ctx.tubeMedia.selectFormat({formatStreams: [unsupported, sizeOnly]}, 'video').path, sizeOnly.url);
+    }
+    // Audio extraction does not ask AVPlay to decode the source video.
+    const audioOnly = ctx.tubeMedia.selectFormat({formatStreams: [tooWide], audioFromVideo: true}, 'music');
+    assert.equal(audioOnly.path, tooWide.url + '/audio.ts');
 });
 
 test('TubeHaus tries the joined video after AVPlay rejects the direct format', () => {

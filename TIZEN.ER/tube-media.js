@@ -3,17 +3,26 @@ var tubeMedia = (function () {
     function selectFormat(info, kind) {
         var audio, alternateAudio, video, progressive, progressiveAudio;
         var aacLc = /mp4a\.40\.2(?:[,\s";]|$)/i;
+        function dimensions(value) {
+            return /^(\d+)\s*[x×]\s*(\d+)$/i.exec(String(value || '').trim());
+        }
         function height(f) {
-            var size = String(f.resolution || '').trim();
-            var dimensions = /^\d+\s*[x×]\s*(\d+)$/i.exec(size);
-            var label = /^(\d+)(?:p(?:\d+)?)?$/i.exec(size);
-            if (dimensions) return +dimensions[1];
+            var size = dimensions(f.resolution) || dimensions(f.size);
+            var label = /^(\d+)(?:p(?:\d+)?)?$/i.exec(String(f.resolution || '').trim());
+            if (size) return +size[2];
             if (label) return +label[1];
             return parseInt(f.qualityLabel, 10) || 0;
         }
-        function frameRate(f) {
-            var label = /p(\d+)$/i.exec(String(f.qualityLabel || f.resolution || '').trim());
-            return Math.max(Number(f.fps) || 0, label ? +label[1] : 0) || 30;
+        function labelFrameRate(value) {
+            var label = /p(\d+)$/i.exec(String(value || '').trim());
+            return label ? +label[1] : 0;
+        }
+        function fitsVideo(f, h) {
+            var resolution = dimensions(f.resolution), size = dimensions(f.size);
+            var fps = Math.max(Number(f.fps) || 0, labelFrameRate(f.qualityLabel), labelFrameRate(f.resolution)) || 30;
+            return h > 0 && h <= 1080 && fps <= 30 &&
+                (!resolution || (+resolution[1] <= 1920 && +resolution[2] <= 1080)) &&
+                (!size || (+size[1] <= 1920 && +size[2] <= 1080));
         }
         function better(a, b) { return !a || height(b) > height(a) ? b : a; }
         var adaptive = Array.isArray(info.adaptiveFormats) ? info.adaptiveFormats : [];
@@ -28,7 +37,7 @@ var tubeMedia = (function () {
                     else if (!alternateAudio) alternateAudio = f;
                 }
             }
-            if (/^video\/mp4/i.test(type) && /avc1/i.test(type) && h > 0 && h <= 1080 && frameRate(f) <= 30) {
+            if (/^video\/mp4/i.test(type) && /avc1/i.test(type) && fitsVideo(f, h)) {
                 if (/mp4a/i.test(type) || +f.itag === 18 || +f.itag === 22) progressive = better(progressive, f);
                 else video = better(video, f);
             }
