@@ -1533,6 +1533,27 @@ test('Info shows the full selected title and navigates without reloading the lis
     assert.equal(tv.nodes.get('itemDetail').style.display, 'none');
 });
 
+test('video browsing previews only the settled selection and keeps a local fallback', () => {
+    const tv = screen({launch: {cmd: {kind: 'video'}}});
+    tv.respond({result: {files: [
+        {label: 'První', filetype: 'file', file: 'tizen://tube/video/search/play/abcdefghi01?q=A'},
+        {label: 'Druhý', filetype: 'file', file: 'tizen://tube/video/search/play/abcdefghi02?q=A', artist: ['Interpret']},
+        {label: 'Bez obrázku', filetype: 'directory', file: 'tizen://dir/tube/video/feed'},
+    ]}});
+    const slot = tv.nodes.get('browseImage');
+    assert.equal(slot.children.length, 0);
+    tv.press(40);
+    assert.equal(tv.nodes.get('browseTitle').textContent, 'Druhý');
+    assert.equal(tv.nodes.get('browseMeta').textContent, 'Interpret');
+    tv.flush(180);
+    assert.equal(slot.children.length, 1);
+    assert.equal(slot.children[0].src, 'https://i.ytimg.com/vi/abcdefghi02/mqdefault.jpg');
+    tv.press(40);
+    tv.flush(180);
+    assert.equal(slot.children.length, 0);
+    assert.equal(tv.nodes.get('browseTitle').textContent, 'Bez obrázku');
+});
+
 test('TubeHaus loads only the requested detail artwork and keeps a local fallback for missing art', () => {
     const tv = screen({launch: {cmd: {kind: 'video'}}});
     tv.respond({result: {files: [

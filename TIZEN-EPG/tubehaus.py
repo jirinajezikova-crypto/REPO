@@ -44,6 +44,11 @@ MUSIC_GENRE = "TubeHaus"
 MUSIC_GENRE_ID = 1
 YATSE_MUSIC = os.environ.get("TUBEHAUS_YATSE_MUSIC") == "1"
 MUSIC_STATE_COLLECTIONS = (("likes", "Oblíbené"), ("recent", "Poslechnout znovu"))
+MUSIC_FEED_FOLDERS = (
+    ("recommended", "Rychlý výběr"), ("recent", "Poslechnout znovu"), ("likes", "Oblíbené"),
+    ("recent-albums", "Nedávná alba / interpreti"), ("suggested-playlists", "Doporučené playlisty"),
+    ("charts", "Žebříčky YouTube Music"), ("recent-searches", "Nedávná hledání"),
+)
 
 # Public chart IDs from the TUBE.ER Yatse Connect menu, grouped by playback mode.
 CHARTS = {
@@ -975,11 +980,7 @@ def play_folder(path, *, cached_only=False):
 def directory(path, image, *, compact=False, cached_only=False):
     base, query = split_path(path)
     if catalog.enabled and base.rstrip("/") == ROOT + "/music/music-feed" and not query:
-        return directory_folders("music", (
-            ("recommended", "Rychlý výběr"), ("recent", "Poslechnout znovu"), ("likes", "Oblíbené"),
-            ("recent-albums", "Nedávná alba / interpreti"), ("suggested-playlists", "Doporučené playlisty"),
-            ("charts", "Žebříčky YouTube Music"), ("recent-searches", "Nedávná hledání"),
-        ))
+        return directory_folders("music", MUSIC_FEED_FOLDERS)
     if catalog.enabled and not query:
         for kind, entries in CHARTS.items():
             if base.rstrip("/") == path_for(kind, "charts"):
@@ -1000,7 +1001,7 @@ def directory(path, image, *, compact=False, cached_only=False):
         return []
     kind, source, pid = match.groups()
     if not source:
-        extras = ((("music-feed", "MUSIC FEED / DOPORUČENÉ"),) if kind == "music"
+        extras = ((MUSIC_FEED_FOLDERS if compact else (("music-feed", "MUSIC FEED / DOPORUČENÉ"),)) if kind == "music"
                   else (("feed", "Odběry"), ("trending", "Trendy"), ("charts", "Žebříčky hudebních videí")))
         folders = directory_folders(kind, extras)
         for album in catalog.playlists(kind, cached_only=cached_only):

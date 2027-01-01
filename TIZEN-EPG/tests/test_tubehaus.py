@@ -417,6 +417,20 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(folders("video"), {"Klipy", "Untyped HP video", "Untyped video", "Explicit video"})
         self.assertEqual(self.requests, [("/api/p/yt/lib", True), ("/api/p/yt/mstate", True)])
 
+    def test_tv_music_root_expands_feed_without_changing_yatse_folders(self):
+        music = "tizen://dir/tube/music"
+        full = self.rpc("Files.GetDirectory", directory=music)["result"]["files"]
+        compact = self.rpc("Files.GetDirectory", directory=music, tizenCompact=True,
+                           limits={"start": 0, "end": 28})["result"]
+        self.assertEqual(full[0]["file"], music + "/music-feed")
+        self.assertEqual([row["file"] for row in compact["files"][:7]], [
+            music + "/recommended", music + "/recent", music + "/likes", music + "/recent-albums",
+            music + "/suggested-playlists", music + "/charts", music + "/recent-searches",
+        ])
+        self.assertEqual(compact["files"][7]["file"], music + "/playlist/my-music")
+        self.assertEqual(compact["limits"]["total"], 8)
+        self.assertEqual(self.requests, [("/api/p/yt/lib", True)])
+
     def test_music_discovery_lists_generated_mixes_lazily_and_plays_them_as_audio(self):
         topic = "/api/p/yt/topic?key=music&hl=cs&region=CZ"
         self.payloads[topic] = {"shelves": [

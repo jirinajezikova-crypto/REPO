@@ -352,11 +352,21 @@ Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původ
 1. Aktualizujte balíček TIZEN.ER. Na TV otevřete **PLAY.ER → Nastavení → TubeHaus · Hudba a videoklipy** nebo **IPTV.ER → zelené tlačítko → TubeHaus · Hudba a videoklipy**.
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:05d67490c6571dddcbdc551a37299c7cfdd9e2cb3d46177bb8d25e69175802a7 -->
+<!-- coderabbit-ai-generated-section:v1:97526602d87fe77e7446afe4b500d4fde6a6ebb6420dbd64530ae099db74dcd2 -->
 
 2. Zeleným tlačítkem na obrazovce TubeHaus otevřete nastavení mostu a uložte jeho adresu a existující párovací klíč. Při prvním přehrávání je možné klíč zadat i z výzvy na TV. Klíč se ukládá lokálně na TV a neodesílá se Yatse.
 
    Tlačítkem **Ověřit spojení** zkontrolujete právě zadanou adresu a párovací klíč bez jejich uložení. Kontrola rozliší nedostupný most, odmítnutý přístup, nedostupný server TubeHaus a odmítnutý účet. Vyžaduje aktualizovanou aplikaci i most ZMRD-TV. Nespouští přehrávání.
+
+   Klíč je hodnota `key` v hostitelském JSON souboru připojeném do mostu jako `/run/zmrd-tv.json`. Například pokud Compose připojuje `./CONFIG/ZMRD-TV/access.json`, zobrazte klíč ve složce s tímto Compose příkazem:
+
+   ```sh
+   python3 -c 'import json; print(json.load(open("CONFIG/ZMRD-TV/access.json"))["key"])'
+   ```
+
+   Klíč ponechte soukromý. V TV se zadává také síťová adresa mostu, obvykle `http://ADRESA-SERVERU:58081`.
+
+   Při dostupném serveru EPG se hlavní položky Music feedu na obrazovce TV zobrazují přímo před uloženými hudebními playlisty. Při procházení se vedle seznamu zobrazí náhled vybrané položky, pokud je její obrázek dostupný. Pro rozbalený feed aktualizujte server EPG i aplikaci.
 
 <!-- /coderabbit-ai-generated:v1 -->
 <!-- coderabbit-ai-generated:v1 -->

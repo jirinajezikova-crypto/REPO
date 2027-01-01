@@ -6,6 +6,7 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#1d1118;color:#f6fafc;font:23px Arial,sans-serif}
 main,#stage,#setup,#searchPanel{width:1280px;height:720px;padding:36px 50px}
+#browser{position:relative}
 header{height:64px;font-size:31px;color:#f3a1bf;font-weight:bold;border-left:6px solid #f3a1bf;padding-left:16px}
 #castStatus{float:right;max-width:415px;margin-top:1px;padding:4px 13px;border:1px solid #71626a;border-radius:18px;background:#30242c;color:#f2e5eb;font-size:18px;line-height:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #castStatus.cast-ready{border-color:#458363;background:#1c382c;color:#d2fbe0}
@@ -14,7 +15,7 @@ nav{margin-bottom:12px}nav span{display:inline-block;padding:9px 20px;margin-rig
 nav .active{background:#f3a1bf;color:#190b10}
 #status,#artist,#time{color:#c3d2e1}#status{height:48px;padding:9px 135px 9px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #listPosition{float:right;margin-top:10px;color:#f6fafc;font-size:21px;text-align:right}
-#rows{height:408px}
+#rows{width:740px;height:408px}
 #rows .row{position:relative;height:52px;margin-bottom:6px;background:#2a1c23;border-radius:7px;overflow:hidden}
 #rows .row span{position:absolute;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rowMark{left:14px;top:13px;width:58px;font-size:21px;font-weight:bold;color:#f3a1bf}
@@ -24,6 +25,12 @@ nav .active{background:#f3a1bf;color:#190b10}
 .rowLength{right:17px;top:14px;width:100px;text-align:right;font-size:20px;color:#c3d2e1}
 #rows .active{background:#f3a1bf;color:#190b10}
 #rows .active .rowArtist,#rows .active .rowMark,#rows .active .rowLength{color:#3d1c29}
+#browsePreview{position:absolute;top:224px;right:50px;width:410px;height:384px;padding:18px;border-radius:12px;background:#2a1c23;overflow:hidden}
+#browseArt{position:relative;width:374px;height:210px;border-radius:7px;overflow:hidden;background:#392832;text-align:center}
+#browseArtLabel{display:block;padding-top:89px;color:#f3a1bf;font-size:22px;font-weight:bold;letter-spacing:2px}
+#browseImage{position:absolute;top:0;left:0;width:100%;height:100%}#browseImage img{width:100%;height:100%}
+#browseTitle{margin-top:16px;font-size:25px;font-weight:bold;line-height:1.2;max-height:60px;overflow:hidden;word-wrap:break-word}
+#browseMeta{margin-top:8px;color:#c3d2e1;font-size:19px;line-height:1.25;max-height:48px;overflow:hidden;word-wrap:break-word}
 footer{padding-top:14px;color:#b8cada;font-size:17px}footer.modeHints{display:table;width:100%;font-size:15px}footer.modeHints .hintLeft,footer.modeHints .hintRight{display:table-cell;white-space:nowrap}footer.modeHints .hintRight{text-align:right}
 #itemDetail{display:none;position:absolute;left:0;top:0;width:1280px;height:720px;padding:45px 60px;background:#1d1118}
 #itemDetail h1{font-size:39px;line-height:1.2;max-height:335px;margin:20px 0 16px;overflow:hidden;word-wrap:break-word;white-space:pre-wrap}
@@ -55,6 +62,7 @@ body.tube-video header{color:#ff7770;border-left-color:#ff7770}
 body.tube-video nav span,body.tube-video input,body.tube-video button{background:#30201f}
 body.tube-video nav .active,body.tube-video #rows .active{background:#ff7770;color:#190b10}
 body.tube-video #rows .row{background:#2a1c1d}
+body.tube-video #browsePreview{background:#2a1c1d}body.tube-video #browseArt{background:#3a2625}body.tube-video #browseArtLabel{color:#ff7770}
 body.tube-video #rows .row.active{background:#ff7770}
 body.tube-video .rowMark,body.tube-video #detailPosition,body.tube-video #hudStatus{color:#ff7770}
 body.tube-video #rows .active .rowArtist,body.tube-video #rows .active .rowMark,body.tube-video #rows .active .rowLength{color:#411713}
@@ -71,6 +79,7 @@ body.tube-video input:focus,body.tube-video button:focus{border-color:#ff7770}
   <nav><span id="music">TUBE|HAUS MUSIC</span><span id="video">TUBE|HAUS VIDEO</span></nav>
   <span id="listPosition" aria-label="Pozice v seznamu"></span>
   <div id="status" role="status">Načítám TubeHaus…</div><button id="tubeBootBack" type="button">Zpět do IPTV.ER / PLAY.ER</button><div id="rows"></div>
+  <aside id="browsePreview" aria-hidden="true"><div id="browseArt"><span id="browseArtLabel"></span><div id="browseImage"></div></div><div id="browseTitle"></div><div id="browseMeta"></div></aside>
   <footer class="modeHints"><span class="hintLeft">[↑↓] VÝBĚR　[OK] OTEVŘÍT　[0] ZPĚT DO IPTV / PLAY　[INFO] DETAIL　[CH ±] STRÁNKA　[←→] REŽIM</span><span class="hintRight">[<b style="color:#ff7770">ČERVENÉ</b>] HUDBA / VIDEO　[<b style="color:#52e393">ZELENÉ</b>] MOST　[<b style="color:#80b5ff">MODRÉ</b>] HLEDAT</span></footer>
 </main>
 <section id="itemDetail">

@@ -32,7 +32,7 @@
     var modeViews = {}, requestedPointer = 0, requestedFile = '';
     var listRequest = null, listTimer = 0, listStart = 0, rowsAt = null, rowStart = 0, rowTotal = 0;
     var neighborPage = null;
-    var slots = [], paintedRows = null, paintedStart = -1, paintedPointer = -1;
+    var slots = [], paintedRows = null, paintedStart = -1, paintedPointer = -1, previewTimer = 0;
     var openTicket = '', openFile = '', openCounter = 0, localOpenRequest = null, localOpenTimer = 0;
     var openOnBridge = false;
     var PAGE_ROWS = 7, CATALOG_PAGE_ROWS = 28, CATALOG_RESPONSE_LIMIT = 160000;
@@ -208,9 +208,31 @@
         paintedRows = rows;
         paintedStart = start;
         paintedPointer = pointer;
-        if (selectionChanged) put('status', openTicket && rowAt(pointer) && rowAt(pointer).file === openFile ?
-            'Načítám přehrávání…' : browserStatus);
+        if (selectionChanged) {
+            put('status', openTicket && rowAt(pointer) && rowAt(pointer).file === openFile ?
+                'Načítám přehrávání…' : browserStatus);
+            updateBrowsePreview(rowAt(pointer));
+        }
         put('listPosition', rows.length ? String(pointer + 1) + ' / ' + String(rowTotal) : '');
+    }
+
+    function updateBrowsePreview(row) {
+        clearTimeout(previewTimer);
+        var artist = row && row.artist, media = row && mediaParts(row);
+        if (Array.isArray(artist)) artist = artist.filter(Boolean).join(' / ');
+        put('browseTitle', row && (row.label || row.title) || 'Vyber položku');
+        put('browseMeta', typeof artist === 'string' && artist ? artist : row && row.filetype === 'directory' ? 'Seznam' : '');
+        put('browseArtLabel', row && row.filetype === 'directory' ? 'SEZNAM' : kind === 'video' ? 'VIDEO' : 'HUDBA');
+        var image = el('browseImage');
+        image.style.display = 'none';
+        if (!row) return paintArtwork('browseImage', '');
+        var id = row.filetype === 'directory' ? row.coverId : media && media[3];
+        // Load only the settled selection, not every thumbnail while scrolling.
+        previewTimer = setTimeout(function () {
+            if (row !== rowAt(pointer) || leaving) return;
+            paintArtwork('browseImage', id);
+            image.style.display = 'block';
+        }, 180);
     }
 
     function cancelBrowse() {
