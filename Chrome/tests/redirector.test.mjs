@@ -15,6 +15,7 @@ function workerFixture() {
     const deliveries = [];
     let tabUrl = domain + page;
     let allowed = true;
+    let healthResult;
     let rpcResult = {id: 1, result: 'OK'};
     const credentials = {};
     const extension = 'chrome-extension://fixture/';
@@ -25,6 +26,9 @@ function workerFixture() {
     const context = vm.createContext({
         URL, AbortSignal, TextEncoder, btoa, crypto, console, Date: Clock,
         fetch: async (url, options) => {
+            if (url.endsWith('/health') && healthResult !== undefined) {
+                return {ok: healthResult !== null, json: async () => healthResult};
+            }
             if (options.method === 'POST') {
                 deliveries.push({url, ...options, payload: JSON.parse(options.body)});
                 return {ok: true, json: async () => rpcResult};
@@ -74,6 +78,7 @@ function workerFixture() {
         setNow: value => { now = value; },
         setAllowed: value => { allowed = value; },
         setRpcResult: value => { rpcResult = value; },
+        setHealth: value => { healthResult = value; },
         navigate: (url, frameId = 0) => {
             tabUrl = url;
             captured.committed({url, tabId:5, frameId});
@@ -335,4 +340,25 @@ test('connection check tests a draft address with Ping and never selects or play
     tv.setAllowed(true);
     tv.setRpcResult({id:1,result:'OK'});
     assert.match((await tv.message(probe,popup)).error,/neodpovídá rozhraní/);
+});
+
+
+test('Samsung connection check distinguishes online TV, offline TV and unavailable TV status', async () => {
+    const tv = workerFixture();
+    tv.setRpcResult({id:1,result:'pong'});
+    const probe = {type:'deviceProbe',mode:'tv',endpoint:'http://epg.invalid:58082'};
+    const popup = {url:tv.extension+'popup.html'};
+    for (const [health, expected] of [
+        [{tvBridge:{connected:true}}, true],
+        [{tvBridge:{connected:false}}, false],
+        [{}, null],
+        [null, null]
+    ]) {
+        tv.setHealth(health);
+        const result = await tv.message(probe,popup);
+        assert.equal(result.ok,true);
+        assert.equal(result.tvConnected,expected);
+    }
+    assert.ok(tv.deliveries.every(request => request.payload.method === 'JSONRPC.Ping'));
+    assert.equal((await tv.message({type:'state'})).device.mode,'browser');
 });

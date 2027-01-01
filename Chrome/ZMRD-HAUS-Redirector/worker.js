@@ -132,7 +132,7 @@ async function probeDevice(message,sender){
   {user:String(message.user||''),password:String(message.password||'')}:
   await credentialsFor(device,(await readState()).device);
  await pingDevice(device,credentials);
- return {ok:true};
+ return device.mode==='tv'?{ok:true,tvConnected:await tvConnection(device,credentials)}:{ok:true};
 }
 
 let deviceSends=Promise.resolve();

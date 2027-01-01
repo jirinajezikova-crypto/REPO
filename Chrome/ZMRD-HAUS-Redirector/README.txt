@@ -61,3 +61,6 @@ oddělené a Chrome je při restartu zapomene.
 
 1.4.2: Tlačítko „Ověřit spojení“ prověří adresu a případné přihlášení
 příkazem JSONRPC.Ping. Nespouští přehrávání a nemění uložený cíl.
+
+1.4.3: Při ověření cíle Samsung TV se kontroluje také stav TV na
+TIZEN-EPG. Pokud odpovídá pouze server, spusť TIZEN.ER v televizi.

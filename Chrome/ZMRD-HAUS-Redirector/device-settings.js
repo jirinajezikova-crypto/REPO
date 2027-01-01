@@ -39,7 +39,10 @@ async function useDevice(type) {
         const state = await send({type,mode,endpoint,user:deviceUser.value,
             password:devicePassword.value,clearCredentials:deviceClear.checked});
         if (type === 'deviceProbe') {
-            deviceStatus.textContent = 'Zařízení odpovídá. Nastavení ulož tlačítkem Uložit cíl.';
+            deviceStatus.textContent = mode !== 'tv' ? 'Kodi odpovídá. Nastavení ulož tlačítkem Uložit cíl.'
+                : state.tvConnected === true ? 'TIZEN-EPG odpovídá a aplikace TV se hlásí.'
+                : state.tvConnected === false ? 'TIZEN-EPG odpovídá, ale aplikace TV se nehlásí. Otevři TIZEN.ER v televizi.'
+                : 'Adresa odpovídá na JSON-RPC, stav TV se nepodařilo zjistit.';
             return;
         }
         await show(state);

@@ -33,16 +33,18 @@ function deviceMedia(raw, mode) {
     }
 }
 
+function deviceAuth(credentials = {}) {
+    if (!credentials.user && !credentials.password) return {};
+    const bytes = new TextEncoder().encode((credentials.user || '') + ':' + (credentials.password || ''));
+    return {Authorization: 'Basic ' + btoa(String.fromCharCode(...bytes))};
+}
+
 async function deviceRpc(settings, method, params, credentials = {}) {
     const {endpoint, permission} = deviceEndpoint(settings.endpoint);
     if (!await chrome.permissions.contains({origins: [permission]})) {
         throw Error('Chrome nemá přístup k cíli. Povol přístup v nabídce doplňku.');
     }
-    const headers = {'Content-Type': 'application/json'};
-    if (credentials.user || credentials.password) {
-        const bytes = new TextEncoder().encode((credentials.user || '') + ':' + (credentials.password || ''));
-        headers.Authorization = 'Basic ' + btoa(String.fromCharCode(...bytes));
-    }
+    const headers = {...deviceAuth(credentials), 'Content-Type': 'application/json'};
     const response = await fetch(endpoint, {
         method: 'POST', headers, credentials: 'omit', redirect: 'error', cache: 'no-store',
         signal: AbortSignal.timeout(8000),
@@ -64,4 +66,20 @@ async function openOnDevice(settings, file, credentials) {
 async function pingDevice(settings, credentials) {
     const result = await deviceRpc(settings, 'JSONRPC.Ping', {}, credentials);
     if (result !== 'pong') throw Error('Na této adrese neodpovídá rozhraní Kodi nebo TIZEN-EPG.');
+}
+
+
+async function tvConnection(settings, credentials) {
+    try {
+        const health = new URL('/health', deviceEndpoint(settings.endpoint).endpoint);
+        const response = await fetch(health.href, {
+            headers: deviceAuth(credentials), credentials: 'omit', redirect: 'error',
+            cache: 'no-store', signal: AbortSignal.timeout(2500)
+        });
+        if (!response.ok) return null;
+        const bridge = (await response.json())?.tvBridge;
+        return typeof bridge?.connected === 'boolean' ? bridge.connected : null;
+    } catch {
+        return null;
+    }
 }
