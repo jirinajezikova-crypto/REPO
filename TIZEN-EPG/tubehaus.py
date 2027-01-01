@@ -376,7 +376,7 @@ class Catalog:
                          "description": text(row.get("description"), 1000),
                          "count": seconds(row.get("count")), "updated": timestamp(row.get("updated")),
                          "first": text(row.get("first"))})
-        return sorted(rows, key=lambda row: (-row["updated"], row["title"].casefold()))
+        return sorted(rows, key=lambda row: (-row["updated"], row["title"].casefold(), row["id"]))
 
     def entries(self, kind, source, pid=None, query="", *, cached_only=False):
         if source == "playlist" and pid and PLAYLIST_ID.fullmatch(pid):
@@ -640,7 +640,7 @@ def pick_albums(params, albums):
             and (not title or a["title"] == title)]
 
 
-def ordered(items, params, value=None):
+def ordered(items, params, value=None, album_ties=False):
     sort = params.get("sort") or {}
     key = {"title": "title", "label": "label", "album": "album", "artist": "artist",
            "track": "track", "duration": "duration"}.get(sort.get("method"))
@@ -651,6 +651,9 @@ def ordered(items, params, value=None):
         if key == "artist" and isinstance(field, list):
             field = ", ".join(field)
         return field.casefold() if isinstance(field, str) else field
+    if album_ties:
+        # Keep the same order for equal display values even as edit timestamps change.
+        items = sorted(items, key=lambda item: item["albumid"])
     return sorted(items, key=sort_key, reverse=sort.get("order") == "descending")
 
 

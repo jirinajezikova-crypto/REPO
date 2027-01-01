@@ -174,6 +174,22 @@ class TubeHausTest(unittest.TestCase):
                 server.shutdown()
                 runner.join(2)
 
+    def test_equal_album_sort_values_keep_pages_stable_after_the_upstream_reorders(self):
+        playlists = self.payloads["/api/p/yt/lib"]["playlists"]
+        playlists["another"] = {"title": "Hudba", "music": True}
+        now = [1000]
+        for sort in ({}, {"method": "title"}, {"method": "title", "order": "descending"}):
+            with self.subTest(sort=sort), patch.object(tubehaus.time, "monotonic", side_effect=lambda: now[0]):
+                before = self.rpc("AudioLibrary.GetAlbums", sort=sort)["result"]["albums"]
+                page_a = self.rpc("AudioLibrary.GetAlbums", sort=sort, limits={"end": 1})["result"]["albums"]
+                self.payloads["/api/p/yt/lib"]["playlists"] = dict(reversed(list(playlists.items())))
+                playlists = self.payloads["/api/p/yt/lib"]["playlists"]
+                now[0] += 61
+                page_b = self.rpc("AudioLibrary.GetAlbums", sort=sort, limits={"start": 1, "end": 2})["result"]["albums"]
+                self.assertEqual(len(before), 2)
+                self.assertEqual(page_a + page_b, before)
+                self.assertNotEqual(page_a[0]["albumid"], page_b[0]["albumid"])
+
     def test_repeated_music_refresh_preserves_ids_and_reuses_available_titles(self):
         self.payloads["/api/p/yt/lib"]["playlists"]["history"] = {"title": "Jiný seznam", "music": True}
         self.payloads["/api/p/yt/pl?id=history"] = {"items": [

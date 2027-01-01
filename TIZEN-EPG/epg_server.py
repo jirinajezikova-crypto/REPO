@@ -3219,7 +3219,7 @@ def tube_audio_library(method, params, *, cached_only=False):
             albums = [album for album, tracks in tubehaus.catalog.collections(albums, cached_only=cached_only)
                       if any(tubehaus.track_artist_id(track) == artistid for track in tracks)]
         rows = [tubehaus.album_object(a, kodi_image_uri) for a in albums]
-        return kodi_page("albums", tubehaus.ordered(rows, params), params)
+        return kodi_page("albums", tubehaus.ordered(rows, params, album_ties=True), params)
     if method in ("AudioLibrary.GetSongs", "AudioLibrary.GetRecentlyAddedSongs"):
         tracks = [track for track in tubehaus.music_tracks(albums, cached_only=cached_only)
                   if not artistid or tubehaus.track_artist_id(track[1]) == artistid]
