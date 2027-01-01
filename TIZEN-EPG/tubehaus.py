@@ -18,6 +18,9 @@ PLAY_ROOT = "tizen://tube"
 MAX_QUEUE = 500
 SOURCES = "playlist|likes|recent|feed|trending|search"
 RETRY_DELAY = 15
+CATALOG_SLOT_TIMEOUT = 5
+CATALOG_BODY_TIMEOUT = 10
+CATALOG_MAX_BYTES = 4_000_000
 
 
 def media_id(*parts):
@@ -87,6 +90,25 @@ class Catalog:
     def enabled(self):
         return bool(self.base and self.auth_file)
 
+    @staticmethod
+    def _read_response(response):
+        # Socket timeouts alone do not limit a response that slowly delivers bytes.
+        deadline = time.monotonic() + CATALOG_BODY_TIMEOUT
+        read = getattr(response, "read1", None) or response.read
+        chunks, size = [], 0
+        while True:
+            if time.monotonic() >= deadline:
+                raise TimeoutError("TubeHaus catalog response timed out")
+            chunk = read(min(65536, CATALOG_MAX_BYTES + 1 - size))
+            if time.monotonic() >= deadline:
+                raise TimeoutError("TubeHaus catalog response timed out")
+            if not chunk:
+                return b"".join(chunks)
+            chunks.append(chunk)
+            size += len(chunk)
+            if size > CATALOG_MAX_BYTES:
+                raise ValueError("TubeHaus catalog too large")
+
     def fetch(self, path, *, cached_only=False, **params):
         now = time.monotonic()
         endpoint = path + ("?" + urllib.parse.urlencode(params) if params else "")
@@ -105,7 +127,7 @@ class Catalog:
         if not leader:
             return pending.result()
         try:
-            result = self._request(endpoint, pair, now)
+            result = self._request(endpoint, pair)
         except Exception as exc:
             pending.set_exception(exc)
             raise
@@ -116,7 +138,7 @@ class Catalog:
             with self.lock:
                 self.inflight.pop(endpoint, None)
 
-    def _request(self, endpoint, pair, now):
+    def _request(self, endpoint, pair):
         try:
             parsed = urllib.parse.urlsplit(self.base)
             if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
@@ -128,19 +150,22 @@ class Catalog:
             credential = base64.b64encode(":".join(account).encode()).decode()
             request = urllib.request.Request(self.base + endpoint, headers={"Authorization": "Basic " + credential,
                                                                             "Accept": "application/json"})
-            with self.requests:
+            if not self.requests.acquire(timeout=CATALOG_SLOT_TIMEOUT):
+                self._delay_retry()
+                return self._stale(pair, time.monotonic())
+            try:
                 with self.lock:
                     if time.monotonic() < self.retry_after:
-                        return self._stale(pair, now)
+                        return self._stale(pair, time.monotonic())
                 try:
                     with self.opener.open(request, timeout=5) as response:
-                        raw = response.read(4_000_001)
+                        raw = self._read_response(response)
                 except OSError as exc:
                     if not isinstance(exc, urllib.error.HTTPError) or exc.code in (401, 403, 429) or exc.code >= 500:
                         self._delay_retry()
                     raise
-            if len(raw) > 4_000_000:
-                raise ValueError("TubeHaus catalog too large")
+            finally:
+                self.requests.release()
             result = json.loads(raw)
             if not isinstance(result, (dict, list)) or (isinstance(result, dict) and result.get("error")):
                 raise ValueError("Invalid TubeHaus response")
@@ -151,7 +176,7 @@ class Catalog:
                 exc.close()
             elif isinstance(exc, (FileNotFoundError, PermissionError, ValueError, KeyError, TypeError)):
                 self._delay_retry()
-            return self._stale(pair, now)
+            return self._stale(pair, time.monotonic())
         with self.lock:
             if len(self.cache) >= 256 and endpoint not in self.cache:
                 self.cache.pop(next(iter(self.cache)))

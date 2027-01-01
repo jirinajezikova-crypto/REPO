@@ -1,5 +1,6 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from concurrent.futures import ThreadPoolExecutor
+import io
 import json
 from pathlib import Path
 import tempfile
@@ -487,6 +488,70 @@ class TubeHausTest(unittest.TestCase):
             self.assertEqual(self.rpc("Player.Open", item={"file": "tizen://play?title=Test"})["result"], "OK")
             self.assertEqual(self.rpc("JSONRPC.Ping")["result"], "pong")
         self.assertFalse(self.requests)
+
+    def test_slow_catalog_body_uses_recent_cache_and_releases_request_slot(self):
+        now = [1000.0]
+        cached = {"items": [{"id": "cached"}]}
+        self.catalog.cache['/slow-body'] = (900.0, cached)
+
+        class SlowResponse:
+            def __init__(self): self.reads, self.closed = 0, False
+            def __enter__(self): return self
+            def __exit__(self, *args): self.closed = True
+            def read(self, size): now[0] += 12; return b'{}'
+            def read1(self, size): self.reads += 1; now[0] += 4; return b' '
+
+        response = SlowResponse()
+        with (patch.object(tubehaus, 'time', SimpleNamespace(monotonic=lambda: now[0])),
+              patch.object(self.catalog.opener, 'open', return_value=response)):
+            self.assertEqual(self.catalog.fetch('/slow-body'), cached)
+        self.assertGreater(response.reads, 0)
+        self.assertLessEqual(response.reads, 4)
+        self.assertTrue(response.closed)
+        self.assertEqual(self.catalog.inflight, {})
+        self.assertTrue(self.catalog.requests.acquire(blocking=False))
+        self.catalog.requests.release()
+
+    def test_expired_cache_is_not_returned_after_a_slow_body(self):
+        now = [699.0]
+        self.catalog.cache['/slow-expired'] = (100.0, {"items": []})
+
+        class SlowResponse:
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def read(self, size): now[0] += 12; return b'{}'
+            def read1(self, size): now[0] += 4; return b' '
+
+        with (patch.object(tubehaus, 'time', SimpleNamespace(monotonic=lambda: now[0])),
+              patch.object(self.catalog.opener, 'open', return_value=SlowResponse())):
+            with self.assertRaises(tubehaus.Unavailable):
+                self.catalog.fetch('/slow-expired')
+
+    def test_catalog_slot_saturation_uses_cached_data_without_starting_a_request(self):
+        now = [1000.0]
+        cached = {"items": [{"id": "cached"}]}
+        self.catalog.cache['/busy-slot'] = (900.0, cached)
+
+        class BusySlots:
+            def __init__(self): self.timeout = None
+            def acquire(self, timeout=None): self.timeout = timeout; return False
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+
+        slots = BusySlots()
+        with (patch.object(tubehaus, 'time', SimpleNamespace(monotonic=lambda: now[0])),
+              patch.object(self.catalog, 'requests', slots),
+              patch.object(self.catalog.opener, 'open', side_effect=AssertionError('network should not start'))):
+            self.assertEqual(self.catalog.fetch('/busy-slot'), cached)
+        self.assertGreater(slots.timeout, 0)
+        self.assertLessEqual(slots.timeout, 5)
+
+    def test_catalog_response_keeps_existing_four_megabyte_limit(self):
+        with patch.object(tubehaus, 'time', SimpleNamespace(monotonic=lambda: 1000.0)):
+            data = b'x' * 4_000_000
+            self.assertEqual(tubehaus.Catalog._read_response(io.BytesIO(data)), data)
+            with self.assertRaises(ValueError):
+                tubehaus.Catalog._read_response(io.BytesIO(data + b'x'))
 
     def test_cached_albums_and_folders_remain_readable_when_catalog_is_busy(self):
         albums = self.rpc("AudioLibrary.GetAlbums")["result"]
