@@ -1877,12 +1877,14 @@ tv_cmds = []
 tv_epoch = str(time.time_ns())
 tv_process_started = time.monotonic()
 tv_state_order = {}
+tv_poll_start = {}
 tv_state_seen = None
 tv_last_state_gap = None
 tv_last_report_session = ""
 tv_report_trace = deque(maxlen=24)
 TV_STATE_TTL = 20.0
 TV_COMMAND_TTL = 15.0
+TV_STATE_SESSION_ID = re.compile(r"[a-z0-9-]{1,48}")
 # Leave room under the container's PID limit for playback, guide and health requests.
 tv_poll_wait_slots = threading.BoundedSemaphore(8)
 tv_state = {
@@ -1997,6 +1999,24 @@ def pending_tv_commands(since):
     cutoff = time.monotonic() - TV_COMMAND_TTL
     return [{key: value for key, value in cmd.items() if key != "_queued_at"}
             for cmd in tv_cmds if cmd["seq"] > since and cmd["_queued_at"] > cutoff]
+
+
+def tv_poll_baseline(session):
+    # Called under tv_cond. A poll can arrive before the TV's first state report.
+    if not TV_STATE_SESSION_ID.fullmatch(session):
+        return None
+    now = time.monotonic()
+    announced = tv_state_order.get(session)
+    if announced is not None:
+        return announced[1] if now - announced[2] < TV_COMMAND_TTL else None
+    start = tv_poll_start.get(session)
+    if start is None or now - start[1] >= TV_COMMAND_TTL:
+        tv_poll_start.pop(session, None)
+        start = tv_poll_start[session] = (tv_cmd_seq, now)
+        # Pending polls must not displace the revisions of established TV sessions.
+        if len(tv_poll_start) > 16:
+            del tv_poll_start[next(iter(tv_poll_start))]
+    return start[0]
 
 
 def queue_block_display_rows(cmd):
@@ -2190,9 +2210,13 @@ def update_tv_state(state):
         state = dict(state)
         session = state.pop("stateSession", "")
         revision = state.pop("stateSeq", 0)
-        valid_session = isinstance(session, str) and re.fullmatch(r"[a-z0-9-]{1,48}", session) and type(revision) is int and revision > 0
+        valid_session = isinstance(session, str) and TV_STATE_SESSION_ID.fullmatch(session) and type(revision) is int and revision > 0
         if valid_session:
-            previous, initial_cursor, first_seen = tv_state_order.get(session, (0, tv_cmd_seq, time.monotonic()))
+            now = time.monotonic()
+            start = tv_poll_start.pop(session, None)
+            if start is None or now - start[1] >= TV_COMMAND_TTL:
+                start = (tv_cmd_seq, now)
+            previous, initial_cursor, first_seen = tv_state_order.get(session, (0, *start))
             if revision <= previous:
                 trace_tv_report(state, False, False)
                 return
@@ -4943,8 +4967,7 @@ class Handler(BaseHTTPRequestHandler):
             with tv_cond:
                 pending = []
                 reconnecting = not (0 <= since <= tv_cmd_seq and (not epoch or epoch == tv_epoch))
-                announced = tv_state_order.get(session) if reconnecting else None
-                baseline = announced[1] if announced and time.monotonic() - announced[2] < TV_COMMAND_TTL else None
+                baseline = tv_poll_baseline(session) if reconnecting else None
                 if not reconnecting or baseline is not None:
                     if baseline is not None:
                         since = baseline

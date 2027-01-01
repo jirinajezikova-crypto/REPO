@@ -293,7 +293,15 @@ Pokud je aktivní přehrávač, `jsonRpc.timeline` zaznamená také polohu a dé
 
 <!-- coderabbit-ai-generated-section:v1:1385b7296efe17245a2997b2425df819fb407eb8ef39e0be37bc8167509490b5 -->
 
-Aplikace posílá stav průběžně ze všech tří obrazovek. Opožděná zpráva ze stejné relace nepřepíše novější obrazovku. Pokud TV 20 sekund nic neohlásí, server přestane zobrazovat poslední přehrávanou položku. Po návratu aplikace se přehrávání znovu zobrazí podle čerstvého stavu. Detail přehrávané položky a obal přehrávače používají stejný výběr grafiky. Po přepnutí mezi hudbou a videem se opožděný dotaz na předchozí přehrávač nespojí s novou položkou. Při startu TV dostane i příkazy odeslané po jejím prvním ohlášení serveru, pokud ještě nevypršely. <!-- coderabbit-ai-generated:v1 -->
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4940e6abf399258625e08fecabe33826c203b5f44146aab85af19c8ad5610f0c -->
+
+Aplikace posílá stav průběžně ze všech tří obrazovek. Opožděná zpráva ze stejné relace nepřepíše novější obrazovku. Pokud TV 20 sekund nic neohlásí, server přestane zobrazovat poslední přehrávanou položku. Po návratu aplikace se přehrávání znovu zobrazí podle čerstvého stavu. Detail přehrávané položky a obal přehrávače používají stejný výběr grafiky. Po přepnutí mezi hudbou a videem se opožděný dotaz na předchozí přehrávač nespojí s novou položkou. Při startu server drží povely od prvního dotazu TV na příkazy nebo od prvního hlášení stavu, podle toho, co dorazí dřív. Pokud se odpověď ztratí, TV při opakování dotazu dostane i mezitím odeslané povely, které ještě nevypršely.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:b99f20ef0141472597d45421495f334c36a64cabf1d5d1d43fb49f4dc7eec479 -->
 

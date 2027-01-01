@@ -439,6 +439,41 @@ class PlaybackTest(unittest.TestCase):
                 server.shutdown()
                 runner.join(2)
 
+    def test_first_poll_retry_keeps_commands_before_a_delayed_tv_state_report(self):
+        with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_order", {}),
+              patch.object(bridge, "tv_poll_start", {}),
+              patch.object(bridge, "tv_state_seen", None), patch.object(bridge, "tv_cmds", []),
+              patch.object(bridge, "tv_cmd_seq", 0), bridge.Server(("127.0.0.1", 0), bridge.Handler) as server):
+            runner = threading.Thread(target=server.serve_forever, daemon=True)
+            runner.start()
+            self.addCleanup(runner.join, 2)
+            self.addCleanup(server.shutdown)
+            base = f"http://127.0.0.1:{server.server_port}"
+
+            def fetch(path, body=None):
+                data = json.dumps(body).encode() if body is not None else None
+                req = urllib.request.Request(base + path, data=data, headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=2) as response:
+                    return json.load(response)
+
+            def send_key(code):
+                self.assertTrue(fetch("/tv/cmd", {"action": "key", "code": code})["ok"])
+
+            first_poll = "/tv/poll?since=-1&stateSession=starting-tv"
+            send_key(403)  # Before this TV contacted the server: do not replay.
+            self.assertEqual(fetch(first_poll)["cmds"], [])  # TV loses this response.
+            self.assertFalse(fetch("/tv/state")["connected"], "a poll alone is not a state report")
+            send_key(415)
+            retry = fetch(first_poll)
+            self.assertEqual([cmd["code"] for cmd in retry["cmds"]], [415])
+            self.assertEqual(retry["baseline"], 1)
+            self.assertTrue(fetch("/tv/state", {"stateSession": "starting-tv", "stateSeq": 1,
+                                               "page": "iptv", "playing": False})["ok"])
+            self.assertEqual(fetch(first_poll), retry, "the first state report preserves the poll baseline")
+            send_key(413)
+            follow_up = fetch(f"/tv/poll?since={retry['seq']}&epoch={retry['epoch']}&stateSession=starting-tv")
+            self.assertEqual([cmd["code"] for cmd in follow_up["cmds"]], [413])
+
     def test_first_poll_keeps_commands_queued_after_the_tv_announced_itself(self):
         with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_order", {}),
               patch.object(bridge, "tv_state_seen", None), patch.object(bridge, "tv_cmds", []),
