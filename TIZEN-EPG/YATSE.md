@@ -81,11 +81,23 @@ Při prvním spuštění naváže server na stávající ID stanic. Další změ
 
 <!-- coderabbit-ai-generated-section:v1:a1f985279414d7d3c5ec83e3a53303890169c39cd109e09ab5e939175030f25f -->
 
-V IPTV.ER otevřete zeleným tlačítkem nastavení playlistů a zapněte **NOVA TV seznam**. V Yatse pak obnovte TV stanice a zdroje. Stanice najdete v TV seznamu a také v **Soubory → IPTV : NOVA TV**. Přepínač platí pro obě nabídky; po jeho vypnutí znovu obnovte TV stanice a zdroje. TV musí alespoň jednou odeslat nastavení serveru.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:d2209b625d051e4ba07e1f39a0e1a0e969ae379e3d6ac572d9f7cac4d1aa5d15 -->
+
+V IPTV.ER otevřete zeleným tlačítkem nastavení playlistů a zapněte **NOVA TV seznam**. V Yatse pak obnovte TV stanice a zdroje. Stanice najdete v TV seznamu, v **Soubory → IPTV : TV Stanice** mezi ostatními a také v **Soubory → IPTV : NOVA TV**. Přepínač platí pro všechny tyto nabídky; po jeho vypnutí znovu obnovte TV stanice a zdroje. TV musí alespoň jednou odeslat nastavení serveru.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
-Playlist NOVA TV je součástí aplikace i odpovídajícího serverového ZIPu. V IPTV.ER je dostupný jako samostatný playlist v nabídce nastavení.
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ec65bb488da60abf97a8b507cb3bcdccd3e545530d5c2023a2132b82f0cb4f8b -->
+
+Playlist NOVA TV je součástí aplikace i odpovídajícího serverového ZIPu. Po zapnutí jsou jeho stanice v IPTV.ER mezi ostatními ve skupině **Vše** a v příslušných kategoriích. Skupina **NOVA TV** zobrazí pouze tyto stanice. Stejnojmenné stanice z různých playlistů zůstávají samostatné; položky z tohoto playlistu mají označení NOVA TV.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 
 <!-- /coderabbit-ai-generated:v1 -->

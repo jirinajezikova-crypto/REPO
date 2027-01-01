@@ -3543,11 +3543,15 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False):
                                   "thumbnail": artwork, "art": {"thumb": artwork, "icon": artwork},
                                   "type": "channel"})
         elif dpath == "tizen://dir/iptv":
-            for c in load_lan_channels():
+            for c in load_pvr_channels():
                 k_logo = kodi_channel_art(c)
+                is_nova = c.get("tuneSource") == "nova"
+                label = c["name"] + (" · NOVA TV" if is_nova else "")
+                route = ("tizen://nova/" + urllib.parse.quote(c["tuneKey"], safe="") if is_nova else
+                         "tizen://channel/" + urllib.parse.quote(c["key"]))
                 files.append({
-                    "file": f"tizen://channel/{urllib.parse.quote(c['key'])}",
-                    "filetype": "file", "label": f"{c['num']}. {c['name']}", "title": c["name"],
+                    "file": route,
+                    "filetype": "file", "label": f"{c['num']}. {label}", "title": label,
                     "thumbnail": k_logo, "art": {"thumb": k_logo, "icon": k_logo} if k_logo else {}, "type": "channel",
                 })
         elif re.fullmatch(r"tizen://dir/trakt[5-8]", dpath):

@@ -93,6 +93,28 @@ class PlaylistRefreshTest(unittest.TestCase):
 
 
 class NovaYatseTest(unittest.TestCase):
+    def test_nova_appears_in_combined_files_without_losing_source_identity(self):
+        with (tempfile.TemporaryDirectory() as folder, patch.object(bridge, 'DATA_DIR', folder),
+              patch.object(bridge, 'tv_state', {}), patch.object(bridge, 'tv_state_seen', None),
+              patch.object(bridge, 'tv_cmds', [])):
+            Path(folder, 'ces.m3u').write_bytes(stations('First', 'Second'))
+            nova = bridge.parse_m3u(stations('First').decode())
+            with patch.object(bridge, 'load_nova_channels', return_value=nova):
+                bridge.update_tv_state({'page': 'iptv', 'playing': False, 'novaEnabled': True})
+                files = rpc('Files.GetDirectory', directory='tizen://dir/iptv')['result']['files']
+                self.assertEqual(len(files), 3)
+                self.assertTrue(files[0]['file'].startswith('tizen://channel/'))
+                self.assertTrue(files[2]['file'].startswith('tizen://nova/'))
+                self.assertIn('NOVA TV', files[2]['label'])
+                self.assertTrue(files[2]['thumbnail'])
+                self.assertEqual(rpc('Player.Open', item={'file': files[2]['file']})['result'], 'OK')
+                self.assertEqual((bridge.tv_cmds[-1]['source'], bridge.tv_cmds[-1]['key']), ('nova', 'First.cz@SD'))
+                self.assertEqual(rpc('Player.Open', item={'file': files[0]['file']})['result'], 'OK')
+                self.assertEqual((bridge.tv_cmds[-1]['source'], bridge.tv_cmds[-1]['key']), ('lan', 'First.cz@SD'))
+                bridge.update_tv_state({'page': 'iptv', 'playing': False, 'novaEnabled': False})
+                self.assertEqual(len(rpc('Files.GetDirectory', directory='tizen://dir/iptv')['result']['files']), 2)
+                self.assertIn('error', rpc('Player.Open', item={'file': files[2]['file']}))
+
     def test_nova_is_visible_only_when_tv_enables_it_and_tuning_keeps_source(self):
         from urllib.parse import quote
         with (tempfile.TemporaryDirectory() as folder, patch.object(bridge, 'DATA_DIR', folder),

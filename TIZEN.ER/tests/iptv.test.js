@@ -5,12 +5,12 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const playlist = (...ids) => '#EXTM3U\n' + ids.map(entry => {
-    const {id, logo, group} = typeof entry === 'string' ? {id: entry} : entry;
-    return `#EXTINF:-1 tvg-id="${id}"${logo ? ` tvg-logo="${logo}"` : ''}${group ? ` group-title="${group}"` : ''},${id}\nhttps://stream.invalid/${id}.m3u8\n`;
+    const {id, logo, group, url} = typeof entry === 'string' ? {id: entry} : entry;
+    return `#EXTINF:-1 tvg-id="${id}"${logo ? ` tvg-logo="${logo}"` : ''}${group ? ` group-title="${group}"` : ''},${id}\n${url || `https://stream.invalid/${id}.m3u8`}\n`;
 }).join('');
 
 function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3u", programs = () => [], saved = {},
-                    hasBuffer = true, bufferThrows = false} = {}) {
+                    hasBuffer = true, bufferThrows = false, nova = playlist('Nova')} = {}) {
     const nodes = new Map();
     const requests = [], opened = [], prepared = [], intervals = [], played = [], listeners = [], htmlPlayed = [];
     const buffers = [], playerCalls = [];
@@ -64,7 +64,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         window: {webapis: {avplay}}, location: {hash: (key || saved.remoteTune) ? '#remote=1' : ''},
         LAN_EPG_BASE: 'http://epg.invalid', builtin: playlist('First'),
         load: guide.load, save: guide.save,
-        epgStatus: '', mapping: {}, epgPrograms: programs, updateGuide() {}, novaPlaylist: playlist('Nova'),
+        epgStatus: '', mapping: {}, epgPrograms: programs, updateGuide() {}, novaPlaylist: nova,
         iptvStationArt: {'DisneyJunior.cz': 'iptv-art/stations/DisneyJunior.cz.png'},
         XMLHttpRequest: XHR,
         setTimeout(fn, delay) { timers.set(++timerId, {fn, at: now + delay}); return timerId; },
@@ -85,6 +85,99 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         request.onload();
     }};
 }
+
+test('enabled NOVA channels are included in all stations and their normal categories', () => {
+    const tv = boot(null, {cachedIds: ['First'], nova: playlist({id: 'Nova', group: 'News'})});
+    assert.deepEqual(Array.from(tv.ctx.all, row => row.key), ['First', 'nova:Nova']);
+    assert.deepEqual(Array.from(tv.ctx.all, row => row.num), [1, 2]);
+    assert.match(tv.ctx.all[1].name, /NOVA TV/);
+    tv.ctx.select(tv.ctx.groups.indexOf('Zprávy'));
+    assert.equal(tv.ctx.current().key, 'nova:Nova');
+    tv.ctx.select(tv.ctx.groups.indexOf('NOVA TV'));
+    assert.equal(tv.ctx.current().key, 'nova:Nova');
+    assert.equal(tv.requests.length, 0);
+});
+
+test('duplicate NOVA and LAN station IDs remain independently tunable from Yatse', () => {
+    const tv = boot(null, {cachedIds: ['First'], nova: playlist({id: 'First', url: 'https://nova.invalid/live.m3u8'})});
+    tv.remote.onCmd({action: 'tune', source: 'nova', key: 'First'});
+    assert.equal(tv.opened.at(-1), 'https://nova.invalid/live.m3u8');
+    assert.equal(tv.remote.getState().channelKey, 'First');
+    assert.equal(tv.remote.getState().channelSource, 'nova');
+    tv.remote.onCmd({action: 'tune', source: 'lan', key: 'First'});
+    assert.equal(tv.opened.at(-1), 'https://stream.invalid/First.m3u8');
+    assert.equal(tv.remote.getState().channelKey, 'First');
+    assert.equal(tv.remote.getState().channelSource, '');
+});
+
+test('the bundled NOVA playlist joins the real channel list without merging duplicate sources', () => {
+    const bundled = vm.createContext({});
+    vm.runInContext(fs.readFileSync(require.resolve('../nova.js'), 'utf8'), bundled);
+    const tv = boot(null, {cachedIds: ['Nova.cz', 'CT1.cz'], nova: bundled.novaPlaylist});
+    const nova = Array.from(tv.ctx.all).filter(row => row.tuneSource === 'nova');
+    assert.equal(nova.length, 7);
+    assert.equal(tv.ctx.all.length, 9);
+    assert.equal(new Set(Array.from(tv.ctx.all, row => row.key)).size, 9);
+    const station = nova.find(row => row.tuneKey === 'Nova.cz');
+    assert.ok(station);
+    assert.equal(station.epg, 'Nova.cz');
+    tv.ctx.select(0, station.key);
+    tv.ctx.toggle();
+    assert.equal(tv.ctx.fav(station), true);
+    assert.equal(tv.ctx.fav(tv.ctx.all[0]), false);
+    tv.remote.onCmd({action: 'tune', source: 'nova', key: 'Nova.cz'});
+    assert.equal(tv.opened.at(-1), station.url);
+    assert.equal(tv.remote.getState().channelKey, 'Nova.cz');
+    tv.remote.onCmd({action: 'tune', source: 'lan', key: 'Nova.cz'});
+    assert.equal(tv.opened.at(-1), 'https://stream.invalid/Nova.cz.m3u8');
+});
+
+test('NOVA switch updates the combined list and preserves the playing station until Stop', () => {
+    const tv = boot(null, {cachedIds: ['First'], saved: {'iptv.nova.disabled': true}});
+    const keys = () => Array.from(tv.ctx.all, row => row.key);
+    assert.deepEqual(keys(), ['First']);
+    tv.ctx.sources();
+    const toggle = () => tv.nodes.get('#dialog').children.find(el => el.textContent.startsWith('NOVA TV seznam:')).onclick();
+    toggle();
+    assert.deepEqual(keys(), ['First', 'nova:Nova']);
+    tv.ctx.closeMenu();
+    tv.remote.onCmd({action: 'tune', source: 'nova', key: 'Nova'});
+    tv.prepared.at(-1).ready();
+    tv.ctx.sources();
+    toggle();
+    assert.equal(tv.ctx.current().key, 'nova:Nova');
+    assert.equal(tv.remote.getState().channelSource, 'nova');
+    assert.equal(tv.opened.length, 1);
+    tv.press(413);
+    assert.deepEqual(keys(), ['First']);
+    tv.remote.onCmd({action: 'tune', source: 'nova', key: 'Nova'});
+    assert.equal(tv.opened.length, 1);
+    assert.equal(tv.stored['iptv.nova.disabled'], true);
+});
+
+test('legacy NOVA-only source and favourites migrate to the combined list once', () => {
+    const tv = boot(null, {cachedIds: ['First'], saved: {source: 'builtin:nova', last: 'Nova',
+        'iptv.fav': ['Nova'], tvBookmark: {key: 'Nova', group: 'Vše'}}});
+    assert.equal(tv.stored.source, 'http://epg.invalid/ces.m3u');
+    assert.deepEqual(Array.from(tv.ctx.all, row => row.key), ['First', 'nova:Nova']);
+    assert.equal(tv.ctx.current().key, 'nova:Nova');
+    assert.ok(tv.ctx.fav(tv.ctx.current()));
+    tv.ctx.toggle();
+    assert.equal(tv.ctx.fav(tv.ctx.current()), false);
+    const reload = boot(null, {cachedIds: ['First'], saved: tv.stored});
+    assert.equal(reload.ctx.current().key, 'nova:Nova');
+    assert.equal(reload.ctx.fav(reload.ctx.current()), false);
+});
+
+test('a refreshed normal playlist keeps NOVA channels after playback stops', () => {
+    const tv = boot('First', {cachedIds: ['First']});
+    tv.prepared[0].ready();
+    tv.ctx.fetchList('http://epg.invalid/ces.m3u', true);
+    tv.respond('Second');
+    assert.equal(tv.ctx.current().key, 'First');
+    tv.press(413);
+    assert.deepEqual(Array.from(tv.ctx.all, row => row.key), ['Second', 'nova:Nova']);
+});
 
 test('IPTV requests a balanced resume buffer before preparing the live stream', () => {
     const tv = boot('First', {cachedIds: ['First']});
@@ -295,11 +388,12 @@ test('IPTV channel rows are reused when paging, stay selectable, and hide unused
     assert.equal(list.children[1].className, 'row selected');
 
     tv.remote.onCmd({action: 'key', code: 427});
-    assert.equal(tv.nodes.get('#count').textContent, '9 / 9');
+    assert.equal(tv.nodes.get('#count').textContent, '9 / 10');
     assert.equal(list.children[1].className, 'row selected');
     assert.equal(list.children[1].children.at(-1).nodeValue, 'Station9');
     firstPage.forEach((row, i) => assert.equal(list.children[i], row));
-    assert.equal(list.children[2].style.display, 'none');
+    assert.equal(list.children[2].children.at(-1).nodeValue, 'Nova · NOVA TV');
+    assert.equal(list.children[3].style.display, 'none');
     list.children[0].onclick();
     assert.deepEqual(tv.opened, ['https://stream.invalid/Station8.m3u8']);
 });
@@ -387,7 +481,7 @@ test('the guide keeps visible programs and logos while navigating, then replaces
     command(38);
     command(427);
     assert.notEqual(section('epgRows'), firstPage);
-    assert.equal(section('epgRows').children.length, 1);
+    assert.equal(section('epgRows').children.length, 2);
     const logo = section('epgRows').children[0].children[0].children.find(el => el.className === 'logo epgGridLogo');
     assert.equal(logo.children[1].src, 'https://images.invalid/sport.png');
     logo.children[1].onerror();
@@ -667,7 +761,7 @@ test('the web fallback can reconnect once after reaching playback', () => {
 test('bundled NOVA list is selectable locally and disabling it is saved', () => {
     const tv = boot(null, {cachedIds: ['First']});
     tv.ctx.fetchList('builtin:nova', true);
-    assert.equal(tv.nodes.get('#list').children[0].children.at(-1).nodeValue, 'Nova');
+    assert.equal(tv.nodes.get('#list').children[0].children.at(-1).nodeValue, 'Nova · NOVA TV');
     assert.equal(tv.requests.length, 0);
     tv.ctx.novaEnabled = false;
     tv.ctx.fetchList('builtin:nova', true);
@@ -718,7 +812,8 @@ test('a late background playlist cannot undo a newer NOVA selection', () => {
     pending.responseText = playlist('Old');
     lateReply();
     tv.press(413);
-    assert.equal(tv.nodes.get('#list').children[0].children.at(-1).nodeValue, 'Nova');
+    assert.equal(tv.ctx.current().key, 'nova:Nova');
+    assert.equal(Array.from(tv.ctx.all, row => row.key).includes('Old'), false);
     assert.equal(pending.aborted, true);
 });
 
@@ -766,20 +861,31 @@ test('selecting the bundled NOVA list keeps the current station until Stop', () 
     assert.notEqual(tv.remote.getState().channelSource, 'nova');
     assert.equal(tv.ctx.current().key, 'First');
     tv.ctx.stop();
-    assert.equal(tv.ctx.current().key, 'Nova');
+    assert.equal(tv.ctx.current().key, 'nova:Nova');
     assert.deepEqual(tv.opened, ['https://stream.invalid/First.m3u8']);
 });
 
-test('disabling NOVA during playback preserves station identity until Stop even if refresh fails', () => {
+test('a newer station selection cancels a pending NOVA group choice', () => {
+    const tv = boot('First', {cachedIds: ['First', 'Second']});
+    tv.prepared[0].ready();
+    tv.ctx.fetchList('builtin:nova', true);
+    tv.remote.onCmd({action: 'tune', source: 'lan', key: 'Second'});
+    tv.prepared[1].ready();
+    tv.press(413);
+    assert.equal(tv.ctx.current().key, 'Second');
+    assert.equal(tv.ctx.groups[tv.ctx.group], 'Vše');
+});
+
+test('disabling NOVA during playback preserves station identity until Stop without reloading', () => {
     const tv = boot(null, {cachedIds: ['First']});
     tv.remote.onCmd({action: 'tune', source: 'nova', key: 'Nova'});
     tv.prepared[0].ready();
     tv.ctx.sources();
     tv.nodes.get('#dialog').children.find(el => el.textContent.startsWith('NOVA TV seznam:')).onclick();
-    tv.requests.at(-1).onerror();
+    assert.equal(tv.requests.length, 0);
     assert.equal(tv.remote.getState().channelSource, 'nova');
-    assert.equal(tv.ctx.current().key, 'Nova');
-    tv.ctx.stop();
+    assert.equal(tv.ctx.current().key, 'nova:Nova');
+    tv.press(413);
     assert.equal(tv.ctx.current().key, 'First');
     assert.equal(tv.stored['iptv.nova.disabled'], true);
 });

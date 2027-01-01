@@ -7,6 +7,7 @@ var urls=lanPl?[lanPl,root+'languages/ces.m3u',root+'languages/slk.m3u',root+'co
 var names=lanPl?['Vše CZ (LAN)','Čeština','Slovenština','Česko','Slovensko']:['Čeština','Slovenština','Česko','Slovensko'];
 var novaEnabled=!load('iptv.nova.disabled',false);
 var source=load('source',urls[0]),cached=load('cache',null),favorites=load('iptv.fav',[]),all=[],groups=[],group=0,rows=[],pos=0,playing=false,dialog=$('#dialog'),menu='',request=null,refresh='',playlistRetry=0,nt,ot,jump='',jt;
+var baseRows=[],mergeDirty=false,pendingNovaGroup=false,novaFavMigrated=load('iptv.nova.favMigrated',false)===true;
 var iptvScrobbleEnabled=load('iptvScrobble',true);
 var rebufferOptions=[6,10,'tv',4],iptvRebuffer=load('iptv.rebuffer.seconds',6);
 if(rebufferOptions.indexOf(iptvRebuffer)<0)iptvRebuffer=6;
@@ -142,10 +143,23 @@ function select(g,key){
     group=(g+groups.length)%groups.length;rows=!group?all:group===1?all.filter(fav):channelsByGroup[groups[group]];pos=0;
     if(key)rows.some(function(v,i){if(v.key===key){pos=i;return true}return false});draw()
 }
+function novaChannels(offset){
+    var result=parse(novaPlaylist),updated=favorites.slice(),changed=false;
+    result.forEach(function(v,i){
+        v.tuneKey=v.key;v.key='nova:'+v.tuneKey;v.tuneSource='nova';v.num=offset+i+1;v.name+=' · NOVA TV';
+        if(!novaFavMigrated&&updated.indexOf(v.tuneKey)>=0&&updated.indexOf(v.key)<0){updated.push(v.key);changed=true}
+    });
+    if(!novaFavMigrated&&result.length&&(!changed||save('iptv.fav',updated))){
+        favorites=updated;if(save('iptv.nova.favMigrated',true))novaFavMigrated=true
+    }
+    return result
+}
 function apply(a,url,fallback){
     var keep=source===url,old=keep&&current()?current().key:load('last',''),cat=keep?groups[group]:null;
-    source=url;sourceFallback=fallback===true;all=a;groups=['Vše','★ Oblíbené'];channelsByGroup=Object.create(null);
-    a.forEach(function(v){
+    source=url;sourceFallback=fallback===true;baseRows=a.slice();
+    var nova=novaEnabled?novaChannels(baseRows.length):[];
+    all=baseRows.concat(nova);groups=['Vše','★ Oblíbené'];channelsByGroup=Object.create(null);
+    function addGroup(v){
         var groupRows=channelsByGroup[v.g];
         if(!groupRows){
             if(groups.length>=100||v.g===groups[0]||v.g===groups[1])return;
@@ -153,7 +167,12 @@ function apply(a,url,fallback){
             groupRows=channelsByGroup[v.g]=[]
         }
         groupRows.push(v)
-    });
+    }
+    baseRows.forEach(addGroup);
+    if(nova.length){
+        if(!channelsByGroup['NOVA TV']){groups.push('NOVA TV');channelsByGroup['NOVA TV']=[]}
+        nova.forEach(function(v){channelsByGroup['NOVA TV'].push(v);if(v.g!=='NOVA TV')addGroup(v)})
+    }
     select(Math.max(0,groups.indexOf(cat)),old);
     if(!keep&&!playing)setTimeout(function(){updateGuide(false)},400)
 }
@@ -165,16 +184,15 @@ function tuneKnown(key,next){
 }
 function tuneRemote(key,requestedSource){
     if(typeof key!=='string'||!key)return;
-    cancelChannelStep();cancelNumberTune();pendingTune='';
+    cancelChannelStep();cancelNumberTune();pendingTune='';pendingNovaGroup=false;
     if(requestedSource==='nova'){
         if(!novaEnabled)return notice('Seznam NOVA TV je vypnutý.');
-        var stationList=parse(novaPlaylist);
-        if(!hasChannel(stationList,key))return notice('Stanice není v seznamu NOVA TV.');
+        var novaKey='nova:'+key;
+        if(!hasChannel(all,novaKey)&&mergeDirty){apply(baseRows,source,sourceFallback);mergeDirty=false}
+        if(!hasChannel(all,novaKey))return notice('Stanice není v seznamu NOVA TV.');
         cancelListRequest();deferred=null;
         if(menu)closeMenu(true);
-        save('source','builtin:nova');
-        apply(stationList,'builtin:nova');
-        select(0,key);play();return
+        pendingNovaGroup=false;select(0,novaKey);play();return
     }
     if(requestedSource==='lan'){
         if(!lanPl)return notice('Serverový playlist není nastaven.');
@@ -194,8 +212,7 @@ function tuneRemote(key,requestedSource){
     if(hasChannel(all,key)){tuneKnown(key);return}
     pendingTune=key;
     notice('Hledám stanici v playlistu…');
-    if(!request&&source!=='builtin:nova')fetchList(source,false);
-    else if(!request){pendingTune='';notice('Stanice není ve vybraném playlistu.')}
+    if(!request)fetchList(source,false);
 }
 function playlistIsFresh(url){
     if(!cached||cached.url!==url||typeof cached.s!=='string')return false;
@@ -211,14 +228,12 @@ function cancelListRequest(){
 function fetchList(url,manual){
     if(url==='builtin:nova'){
         if(!novaEnabled)return;
-        cancelListRequest();deferred=null;pendingTune='';save('source',url);
-        refresh='Místní seznam';
-        var local=parse(novaPlaylist);
-        if(playing||menu)deferred=[local,url];else apply(local,url);
-        if(manual)notice('Playlist NOVA TV načten');
+        cancelListRequest();pendingTune='';
+        if(playing||menu)pendingNovaGroup=true;
+        else if(groups.indexOf('NOVA TV')>=0)select(groups.indexOf('NOVA TV'));
         return
     }
-    if(manual)pendingTune='';
+    if(manual){pendingTune='';pendingNovaGroup=false}
     cancelListRequest();
     var x=request=new XMLHttpRequest();requestUrl=url;refresh='Načítám seznam';statusBar();
     function fail(){if(request!==x)return;x.onload=x.onerror=x.ontimeout=null;request=null;pendingTune='';playlistRetry=Date.now()+300000;refresh='Uložený seznam';statusBar();notice('Playlist se nepodařilo načíst. '+(x.status?'HTTP '+x.status:'Zkontroluj připojení nebo HTTPS.'))}
@@ -239,7 +254,12 @@ function fetchList(url,manual){
         try{x.open('GET',url,true);x.timeout=20000;x.send()}catch(e){fail()}
 }
 var deferred=null;
-function flush(){if(deferred&&!menu&&!playing&&!jump){apply(deferred[0],deferred[1],deferred[2]);deferred=null}}
+function flush(){
+    if(menu||playing||jump)return;
+    if(deferred){var next=deferred;deferred=null;mergeDirty=false;apply(next[0],next[1],next[2])}
+    else if(mergeDirty){mergeDirty=false;apply(baseRows,source,sourceFallback)}
+    if(pendingNovaGroup){pendingNovaGroup=false;if(novaEnabled&&groups.indexOf('NOVA TV')>=0)select(groups.indexOf('NOVA TV'))}
+}
 function closeMenu(holdPlaylist){
     dialog.style.display='none';dialog.innerHTML='';
     $('#epg').style.display='none';$('#epg').innerHTML='';epgView=null;
@@ -248,21 +268,12 @@ function closeMenu(holdPlaylist){
 }
 function sources(){
     menu='sources';dialog.innerHTML='';dialog.style.display='block';node(dialog,'h2','Nastavení a playlisty');
-    if(novaEnabled)node(dialog,'button','NOVA TV'+(source==='builtin:nova'?'   ✓':'')).onclick=function(){closeMenu();fetchList('builtin:nova',true)};
+    if(novaEnabled)node(dialog,'button','NOVA TV'+(groups[group]==='NOVA TV'?'   ✓':'')).onclick=function(){closeMenu();fetchList('builtin:nova',true)};
     node(dialog,'button','NOVA TV seznam: '+(novaEnabled?'Zapnuto':'Vypnuto')).onclick=function(){
         novaEnabled=!novaEnabled;save('iptv.nova.disabled',!novaEnabled);
         if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
-        if(!novaEnabled&&deferred&&deferred[1]==='builtin:nova'){
-            deferred=null;
-            save('source',source==='builtin:nova'?urls[0]:source)
-        }
-        if(!novaEnabled&&source==='builtin:nova'){
-            closeMenu(true);
-            var fallback=parse(builtin);
-            save('source',urls[0]);
-            if(playing)deferred=[fallback,urls[0],true];else apply(fallback,urls[0],true);
-            fetchList(urls[0],true);return
-        }
+        if(!novaEnabled)pendingNovaGroup=false;
+        if(playing)mergeDirty=true;else{mergeDirty=false;apply(baseRows,source,sourceFallback)}
         sources()
     };
     names.forEach(function(n,i){var b=node(dialog,'button',n+(source===urls[i]?'   ✓':''));b.onclick=function(){closeMenu();fetchList(urls[i],true)}});
@@ -849,7 +860,7 @@ function stop(error){cancelNumberTune();cleanup();playing=false;$('main').style.
 function play(html,retries){
     if(!current())return;
     var continuing=typeof retries==='number';
-    if(!continuing){pendingTune='';retries=0}
+    if(!continuing){pendingTune='';pendingNovaGroup=false;retries=0}
     cleanup(continuing);
     var v=current(),token=seq,lastPosition=-1,firstAdvance=0,lastAdvance=0,announced=false,buffering=false;
     playing=true;$('main').style.display='none';
@@ -1081,16 +1092,26 @@ function handleKey(k, repeat, e){
 document.addEventListener('keydown',function(e){if(swapping)e.preventDefault();else handleKey(e.keyCode,e.repeat,e)});
 ['ChannelUp','ChannelDown','ColorF0Red','ColorF1Green','ColorF2Yellow','ColorF3Blue','Guide','Info','MediaStop','MediaPlay','MediaRewind','MediaFastForward','0','1','2','3','4','5','6','7','8','9'].forEach(function(k){try{window.tizen.tvinputdevice.registerKey(k)}catch(e){}});
 document.addEventListener('visibilitychange',function(){if(document.hidden&&playing)stop()});
-if(source==='builtin:nova'&&!novaEnabled){source=urls[0];save('source',source)}
+var legacyNovaSource=source==='builtin:nova';
+if(legacyNovaSource){
+    source=cached&&typeof cached.url==='string'&&/^https?:\/\//i.test(cached.url)?cached.url:urls[0];
+    save('source',source)
+}
 var initial=source,initialList=cached&&cached.url===source&&typeof cached.s==='string'?parse(cached.s):[];
-if(source==='builtin:nova'&&novaEnabled)initialList=parse(novaPlaylist);
-else if(cached&&cached.url===source&&!initialList.length)cached=null;
-var refreshOnOpen=source!=='builtin:nova'&&(!initialList.length||!playlistIsFresh(source));
+if(cached&&cached.url===source&&!initialList.length)cached=null;
+var refreshOnOpen=!initialList.length||!playlistIsFresh(source);
 refresh='Uložený seznam';
 if(initialList.length)apply(initialList,source);else apply(parse(builtin),urls[0],true);
 initialList=null;
 $('#brandSwitch').onclick=function(){openPlayer('')};
+if(legacyNovaSource&&novaEnabled){
+    var oldNovaLast=load('last','');
+    if(hasChannel(all,'nova:'+oldNovaLast)){save('last','nova:'+oldNovaLast);select(0,'nova:'+oldNovaLast)}
+}
 var savedTV=load('tvBookmark',null);
+if(savedTV&&legacyNovaSource&&novaEnabled&&hasChannel(all,'nova:'+savedTV.key)){
+    savedTV.key='nova:'+savedTV.key;save('tvBookmark',savedTV)
+}
 if(savedTV){select(Math.max(0,groups.indexOf(savedTV.group)),savedTV.key);if(!current()||current().key!==savedTV.key)select(0,savedTV.key)}
 var remoteTune=location.hash==='#remote=1'?load('remoteTune',null):null;
 if(refreshOnOpen)fetchList(initial,false);
@@ -1116,9 +1137,9 @@ if(typeof trakt!=='undefined'&&trakt.startRemote){
                       time:Math.round(cur),
                       duration:Math.round(dur),
                       channel:(v&&v.name)||'',
-                      channelKey:(v&&v.key)||'',
+                      channelKey:(v&&(v.tuneKey||v.key))||'',
                       channelArtGroup:(v&&v.artGroup)||'',
-                      channelSource:source==='builtin:nova'?'nova':source===lanPl&&!sourceFallback?'':'external'
+                      channelSource:v&&v.tuneSource==='nova'?'nova':source===lanPl&&!sourceFallback?'':'external'
             };
         },
         onCmd:function(cmd){
@@ -1142,7 +1163,7 @@ setInterval(function(){
     if(!playing&&!menu&&!request){
         // The displayed list can be a local fallback while the saved source is offline.
         var selected=load('source',source);
-        if(selected!=='builtin:nova'&&!playlistIsFresh(selected)&&Date.now()>=playlistRetry)fetchList(selected,false);
+        if(!playlistIsFresh(selected)&&Date.now()>=playlistRetry)fetchList(selected,false);
         else updateGuide(false);
     }
 },30000);
