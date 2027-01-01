@@ -1473,7 +1473,8 @@
         if(leaving){ev.preventDefault();return;}
         if(ptLogin.key(ev))return;
         if(traktUI.key(ev))return;
-        if(pendingRemote&&[13,27,37,38,39,40,48,403,413,415,427,428,461,10009].indexOf(k)!==-1)discardPendingRemote();
+        if(pendingRemote&&!d.hidden&&!playbackPageHidden&&[19,415,10252,412,417].indexOf(k)!==-1)resumePendingRemote();
+        if(pendingRemote&&[13,27,37,38,39,40,48,403,413,427,428,461,10009].indexOf(k)!==-1)discardPendingRemote();
         if(k===48&&!repeat&&!modal&&(playing||!f||f.tagName!=='INPUT')){ev.preventDefault();return openTube();}
         if(!playing&&remoteSearch&&remoteSearch.autoPending&&(k===19||k===415||k===10252)){
             ev.preventDefault();
@@ -2198,6 +2199,9 @@
                 if (cmd.playSession && cmd.playSession !== playSession()) return;
                 if (cmd.playLoadingSession && (!remoteSearch || cmd.playLoadingSession !== remoteSearch.loadSession ||
                     (!remoteSearch.autoPending && !playing))) return;
+                if (pendingRemote && pendingRemote.action === 'play_url' && !d.hidden && !playbackPageHidden &&
+                    (cmd.action === 'seek_pct' || cmd.action === 'seek_sec' || cmd.action === 'seek_delta') &&
+                    isFinite(Number(cmd.action === 'seek_pct' ? cmd.pct : cmd.sec))) resumePendingRemote();
                 if (pendingRemote && (cmd.action === 'search' || cmd.action === 'play_url' || cmd.action === 'tune' ||
                     cmd.action === 'tube_play' || cmd.action === 'nav' || (cmd.action === 'key' && cmd.code === 413)))
                     discardPendingRemote();

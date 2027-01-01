@@ -586,6 +586,65 @@ test('PLAY.ER hidden startup drops expired or superseded handoffs', () => {
     assert.deepEqual(switched.opened, []);
 });
 
+test('PLAY.ER deferred handoff keeps Pause and Play from TV or Yatse', () => {
+    for (const origin of ['tv', 'yatse']) for (const code of [19, 415, 10252]) {
+        const cmd = {action: 'play_url', title: 'Film', url: 'https://example.test/film.mp4'};
+        const tv = openCatalog({remoteEnabled: true, hidden: true, initialLaunch: cmd});
+        tv.setHidden(false);
+        if (origin === 'tv') tv.key(code); else tv.remote.onCmd({action: 'key', code});
+        assert.deepEqual(tv.opened, [cmd.url]);
+        tv.prepared();
+        assert.deepEqual(tv.transport, code === 415 ? ['play'] : ['play', 'pause']);
+        tv.fireTimers(1000);
+        assert.deepEqual(tv.opened, [cmd.url]);
+    }
+});
+
+test('PLAY.ER deferred handoff keeps Pause through exact episode search', () => {
+    const cmd = {action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true};
+    const tv = openCatalog({remoteEnabled: true, hidden: true, initialLaunch: cmd});
+    tv.setHidden(false);
+    tv.key(19);
+    assert.match(tv.requests[0].url, /Series%20S02E01/);
+    assert.equal(tv.remote.getState().playLoadingPaused, true);
+    searchResult(tv.requests[0], [resultRow('02'), resultRow('01')]);
+    videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/episode.mp4",label:"720p"});');
+    tv.prepared();
+    assert.deepEqual(tv.transport, ['play', 'pause']);
+});
+
+test('PLAY.ER deferred handoff keeps a valid direct seek without accepting stale sessions', () => {
+    const cmd = {action: 'play_url', title: 'Film', url: 'https://example.test/film.mp4'};
+    const tv = openCatalog({remoteEnabled: true, hidden: true, initialLaunch: cmd, captureWindowTimers: true});
+    tv.setHidden(false);
+    tv.remote.onCmd({action: 'seek_sec', sec: 20, playSession: 'older-session'});
+    tv.remote.onCmd({action: 'seek_sec', sec: 'invalid'});
+    assert.deepEqual(tv.opened, []);
+    tv.remote.onCmd({action: 'seek_sec', sec: 45});
+    assert.deepEqual(tv.opened, [cmd.url]);
+    tv.prepared();
+    tv.fireTimers(240);
+    assert.deepEqual(tv.nativeSeeks, [45000]);
+});
+
+test('PLAY.ER deferred handoff keeps fast forward and waits for pageshow', () => {
+    const cmd = {action: 'play_url', title: 'Film', url: 'https://example.test/film.mp4'};
+    const seek = openCatalog({remoteEnabled: true, hidden: true, initialLaunch: cmd, captureWindowTimers: true});
+    seek.setHidden(false);
+    seek.key(417);
+    assert.deepEqual(seek.opened, [cmd.url]);
+    seek.prepared();
+    seek.fireTimers(240);
+    assert.deepEqual(seek.nativeSeeks, [60000]);
+    const waiting = openCatalog({remoteEnabled: true, hidden: true, initialLaunch: cmd});
+    waiting.pageHide();
+    waiting.setHidden(false);
+    waiting.key(415);
+    assert.deepEqual(waiting.opened, []);
+    waiting.pageShow();
+    assert.deepEqual(waiting.opened, [cmd.url]);
+});
+
 test('PLAY.ER cancels manual playback loading on hide and allows a new selection', () => {
     for (const hide of ['pageHide', 'hide']) for (const origin of ['local', 'yatse']) {
         const tv = openCatalog({remoteEnabled: true, remoteMode: 'search'});
