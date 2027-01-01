@@ -170,7 +170,12 @@ def sync_nova_setting(monitor):
     if (rt.enabled('pvr_auto_refresh', True) and
             (Path(rt.DATA_DIR) / 'pvr.m3u8').is_file() and
             rt.DB.meta('pvr_nova_status', '') != rt.DB.meta('nova_status', '')):
-        rt.refresh_pvr_files(silent=True, reload_client=False, allow_empty=rt.nova_export_needs_clear())
+        rt.refresh_pvr_files(silent=True, reload_client=True, allow_empty=rt.nova_export_needs_clear())
+
+
+def retry_deferred_pvr(playing):
+    if not playing and rt.DB.meta('pvr_reload_pending', ''):
+        rt.retry_pvr_reload()
 
 
 def main():
@@ -184,6 +189,7 @@ def main():
     last_pvr = 0.0
     last_bg = 0.0
     last_pvr_art = 0.0
+    last_pvr_retry = 0.0
 
     if monitor.waitForAbort(20):
         return
@@ -193,6 +199,9 @@ def main():
         try:
             player.check_stall()
             sync_nova_setting(monitor)
+            if now - last_pvr_retry >= 60:
+                last_pvr_retry = now
+                retry_deferred_pvr(player.isPlaying())
             rt.trigger_artwork_bg()
 
             if now - last_bg >= 60:

@@ -139,6 +139,33 @@ monitor.onSettingsChanged()
 service.sync_nova_setting(monitor)
 assert 'Nova.cz' not in Path(folder, 'pvr.m3u8').read_text()
 assert rt.DB.channel('Nova.cz') is not None
+
+# A reload postponed by playback is retried once playback ends.
+rt.is_pvr_configured = lambda: True
+playing = [True]
+attempts = []
+def reload_client(log):
+    attempts.append('reload')
+    return not playing[0]
+rt.reload_pvr = reload_client
+rt.refresh_pvr_files(silent=True)
+assert len(attempts) == 1
+assert rt.DB.meta('pvr_reload_pending', '')
+service.retry_deferred_pvr(True)
+assert len(attempts) == 1
+playing[0] = False
+service.retry_deferred_pvr(False)
+assert len(attempts) == 2
+assert not rt.DB.meta('pvr_reload_pending', '')
+
+# Do not erase a newer export's pending reload while finishing an older one.
+rt.DB.set_meta('pvr_reload_pending', 'first')
+def concurrent_export(log):
+    rt.DB.set_meta('pvr_reload_pending', 'newer')
+    return True
+rt.reload_pvr = concurrent_export
+assert rt.retry_pvr_reload() is True
+assert rt.DB.meta('pvr_reload_pending', '') == 'newer'
 """
         with tempfile.TemporaryDirectory() as folder:
             env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', PYTHONPATH=str(root))

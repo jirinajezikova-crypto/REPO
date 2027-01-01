@@ -165,6 +165,18 @@ def nova_export_needs_clear():
             DB.meta('nova_status', '') == 'off' and DB.meta('pvr_nova_status', '').startswith('on:'))
 
 
+def retry_pvr_reload():
+    token = DB.meta('pvr_reload_pending', '')
+    if not token:
+        return True
+    if not is_pvr_configured() or not reload_pvr(log):
+        return False
+    # An export from another Kodi process may have queued a newer reload.
+    with DB.connect() as db:
+        db.execute("DELETE FROM meta WHERE key='pvr_reload_pending' AND value=?", (token,))
+    return True
+
+
 def refresh_pvr_files(silent=False, reload_client=True, allow_empty=False):
     if not allow_empty and not DB.has_playable_channels():
         return 0, 0
@@ -181,7 +193,9 @@ def refresh_pvr_files(silent=False, reload_client=True, allow_empty=False):
         adaptive=enabled('adaptive', False),
     )
     if reload_client and is_pvr_configured():
-        reload_pvr(log)
+        token = f'{os.getpid()}-{threading.get_ident()}-{time.time_ns()}'
+        DB.set_meta('pvr_reload_pending', token)
+        retry_pvr_reload()
     if not silent:
         notify(f'PVR aktualizováno: {ch_count} stanic, {prog_count} pořadů')
     return ch_count, prog_count
