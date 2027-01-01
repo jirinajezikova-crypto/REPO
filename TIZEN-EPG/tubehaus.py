@@ -13,6 +13,7 @@ from collections import OrderedDict, deque
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 
 PLAYLIST_ID = re.compile(r"[\w-]{1,128}", re.ASCII)
+MUSIC_PLAYLIST_ID = re.compile(r"HP[\w-]+", re.ASCII)
 MEDIA_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 ROOT = "tizen://dir/tube"
 PLAY_ROOT = "tizen://tube"
@@ -492,8 +493,9 @@ class Catalog:
             if not PLAYLIST_ID.fullmatch(pid) or not isinstance(row, dict):
                 continue
             declared = row.get("music")
-            music = declared in (True, 1, "1", "true")
-            if declared is not None and music != (kind == "music"):
+            # The TubeHaus music client uses HP IDs for older entries without an explicit flag.
+            music = bool(MUSIC_PLAYLIST_ID.fullmatch(pid)) if declared is None else declared in (True, 1, "1", "true")
+            if music != (kind == "music"):
                 continue
             rows.append({"id": pid, "albumid": media_id("tube-album", pid),
                          "title": text(row.get("title") or row.get("name")) or "Playlist TubeHaus",

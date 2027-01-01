@@ -378,6 +378,21 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(bridge.tv_cmds[-1]["position"], 2)
         self.assertEqual(len(self.requests), 2)
 
+    def test_untyped_playlists_are_listed_only_in_the_matching_media_catalog(self):
+        self.payloads["/api/p/yt/lib"]["playlists"].update({
+            "HPgenerated": {"title": "Generated music"},
+            "PLuntyped": {"title": "Untyped video"},
+            "HPexplicit-video": {"title": "Explicit video", "music": False},
+        })
+        albums = self.rpc("AudioLibrary.GetAlbums")["result"]["albums"]
+        self.assertEqual({row["title"] for row in albums}, {"Hudba", "Generated music"})
+        def folders(kind):
+            result = self.rpc("Files.GetDirectory", media=kind, directory="tizen://dir/tube/" + kind)["result"]
+            return {row["label"] for row in result["files"] if "/playlist/" in row["file"]}
+        self.assertEqual(folders("music"), {"Hudba", "Generated music"})
+        self.assertEqual(folders("video"), {"Klipy", "Untyped video", "Explicit video"})
+        self.assertEqual(self.requests, [("/api/p/yt/lib", True)])
+
     def test_music_album_filter_matches_tracks_from_the_selected_artist(self):
         self.payloads["/api/p/yt/lib"]["playlists"]["other"] = {"title": "Další", "music": True}
         self.payloads["/api/p/yt/pl?id=other"] = {"items": [
