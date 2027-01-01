@@ -162,8 +162,9 @@ function draw(){
     paintChannelRows(true);panel();statusBar();
     if(menu==='guide')renderEpg(true);
 }
+function groupRows(g){return !g?all:g===1?all.filter(fav):channelsByGroup[groups[g]]}
 function select(g,key){
-    group=(g+groups.length)%groups.length;rows=!group?all:group===1?all.filter(fav):channelsByGroup[groups[group]];pos=0;
+    group=(g+groups.length)%groups.length;rows=groupRows(group);pos=0;
     if(key)rows.some(function(v,i){if(v.key===key){pos=i;return true}return false});draw()
 }
 function novaChannels(offset){
@@ -307,7 +308,7 @@ function flush(){
 }
 function closeMenu(holdPlaylist){
     dialog.style.display='none';dialog.innerHTML='';
-    $('#epg').style.display='none';$('#epg').innerHTML='';epgView=null;
+    $('#epg').style.display='none';$('#epg').innerHTML='';epgView=null;epgRows=[];
     closeEpgAct();
     menu='';if(holdPlaylist!==true)flush()
 }
@@ -448,7 +449,7 @@ function osd(extra,pin){
 var EPG_WIN = 10800; // 3 hours
 var EPG_ROWS = 7;
 var epgView = null;
-var epgRow = 0, epgWinStart = 0, epgCursorTime = 0, epgActOpen = false, epgActIdx = 0;
+var epgGroup = 0, epgRows = [], epgRow = 0, epgWinStart = 0, epgCursorTime = 0, epgActOpen = false, epgActIdx = 0;
 
 function epgDayLabel(ts){
     var d=new Date(ts*1000), n=new Date();
@@ -517,8 +518,8 @@ function closeEpgAct(){
 }
 
 function openEpgAct(){
-    if(!rows.length) return;
-    var v = rows[epgRow], now = Date.now()/1000;
+    if(!epgRows.length) return;
+    var v = epgRows[epgRow], now = Date.now()/1000;
     var selP = epgPickProgram(v, epgWinStart, epgWinStart + EPG_WIN, epgCursorTime);
     var isLive = !!(selP && selP[0] <= now && selP[1] > now);
     epgActOpen = true;
@@ -538,9 +539,7 @@ function openEpgAct(){
         else actions.push({ label: 'Otevřít PLAY.ER', fn: function(){ closeEpgAct(); openPlayer(''); } });
     }
     actions.push({ label: fav(v) ? '★ Odebrat z oblíbených' : '☆ Přidat do oblíbených', fn: function(){
-        pos = epgRow; toggle();
-        if(group === 1 && epgRow >= rows.length) epgRow = Math.max(0, rows.length - 1);
-        closeEpgAct(); renderEpg();
+        closeEpgAct(); toggleEpgFavorite();
     } });
     actions.push({ label: 'Zavřít', fn: function(){ closeEpgAct(); } });
 
@@ -593,10 +592,10 @@ function renderEpg(force){
     var now = Date.now()/1000;
     if(!epgWinStart) epgWinStart = Math.floor(now / 1800) * 1800;
     if(!epgCursorTime) epgCursorTime = now;
-    epgRow = Math.max(0, Math.min(epgRow, rows.length - 1));
+    epgRow = Math.max(0, Math.min(epgRow, epgRows.length - 1));
     var base = Math.floor(epgRow / EPG_ROWS) * EPG_ROWS;
     var data = typeof guide === 'undefined' ? null : guide;
-    if(force || !epgView || epgView.rows !== rows || epgView.base !== base || epgView.start !== epgWinStart || epgView.data !== data){
+    if(force || !epgView || epgView.rows !== epgRows || epgView.base !== base || epgView.start !== epgWinStart || epgView.data !== data){
         epgView = buildEpgPage(base, data);
     }
     var view = epgView, slot = view.slots[epgRow - base];
@@ -608,7 +607,7 @@ function renderEpg(force){
     if(selected && view.selected !== selected) selected.el.className = selected.cls + ' sel';
     view.selected = selected;
     view.active = slot;
-    view.count.textContent = (rows.length ? epgRow + 1 : 0) + ' / ' + rows.length + ' stanic';
+    view.count.textContent = (epgRows.length ? epgRow + 1 : 0) + ' / ' + epgRows.length + ' stanic';
     var second=Math.floor(now);
     if(view.clockAt!==second){
         view.clockAt=second;
@@ -640,18 +639,18 @@ function renderEpg(force){
             });
         });
     }
-    renderEpgDetail(view.detail, rows[epgRow], program, now);
+    renderEpgDetail(view.detail, epgRows[epgRow], program, now);
 }
 
 function buildEpgPage(pageBase, data){
     var el = $('#epg'), wStart = epgWinStart, wEnd = wStart + EPG_WIN;
-    var view = {rows:rows, base:pageBase, start:wStart, data:data, slots:[], markers:[]};
+    var view = {rows:epgRows, base:pageBase, start:wStart, data:data, slots:[], markers:[]};
     el.innerHTML = '';
     el.style.display = 'block';
 
     var head = node(el, 'div', '', ''); head.id = 'epgHead';
     node(head, 'span', 'TV PROGRAM');
-    node(head, 'span', groups[group] || 'Vše', 'epgCat');
+    node(head, 'span', groups[epgGroup] || 'Vše', 'epgCat');
     view.count = node(head, 'span', '', 'epgCnt');
     view.clock = node(head, 'span', '', 'epgNowClock');
     node(head, 'span', epgDayLabel(wStart) + '   ·   ' + time(wStart) + ' – ' + time(wEnd), 'epgWin');
@@ -668,8 +667,8 @@ function buildEpgPage(pageBase, data){
     view.markers.push(node(aRight, 'div', '', 'epgNowDot'));
 
     var rowsBox = node(el, 'div', '', ''); rowsBox.id = 'epgRows';
-    if(rows.length){
-        rows.slice(pageBase, pageBase + EPG_ROWS).forEach(function(v, idx){
+    if(epgRows.length){
+        epgRows.slice(pageBase, pageBase + EPG_ROWS).forEach(function(v, idx){
             var rIdx = pageBase + idx;
             var rDiv = node(rowsBox, 'div', '', 'epgRow');
             var chDiv = node(rDiv, 'div', '', 'epgCh');
@@ -730,17 +729,17 @@ function buildEpgPage(pageBase, data){
 }
 
 function epgShift(deltaX){
-    if(!rows.length){
+    if(!epgRows.length){
         var now0 = Date.now()/1000, minW0 = Math.floor(now0 / 1800) * 1800;
         epgWinStart = Math.max(minW0, Math.min(minW0 + 118800, epgWinStart + deltaX * 3600));
         epgCursorTime = epgWinStart + 1800;
         return renderEpg();
     }
-    var v = rows[epgRow], now = Date.now()/1000;
+    var v = epgRows[epgRow], now = Date.now()/1000;
     var minWin = Math.floor(now / 1800) * 1800;
     var maxWin = minWin + 118800;
     var wStart = epgWinStart, wEnd = wStart + EPG_WIN;
-    var slot = epgView && epgView.rows === rows && epgView.start === wStart && epgView.slots[epgRow - epgView.base];
+    var slot = epgView && epgView.rows === epgRows && epgView.start === wStart && epgView.slots[epgRow - epgView.base];
     var vis = slot ? slot.programs : epgProgsInWin(v, wStart, wEnd);
     var cur = epgPickVisible(vis, epgCursorTime);
     var idx = -1;
@@ -792,7 +791,8 @@ function schedule(){
     cancelChannelStep();cancelNumberTune();hideOsd();
     menu='guide';
     var now=Date.now()/1000;
-    epgRow=Math.max(0,Math.min(pos,Math.max(0,rows.length-1)));
+    epgGroup=group;epgRows=groupRows(epgGroup);
+    epgRow=epgRows===rows?pos:Math.max(0,epgRows.indexOf(current()));
     epgWinStart=Math.floor(now/1800)*1800;
     epgCursorTime=now;
     closeEpgAct();
@@ -1031,11 +1031,19 @@ function move(n){
     if(paintChannelRows(false))statusBar();
     panel()
 }
-function toggle(){var v=current();if(!v)return;var i=favorites.indexOf(v.key);if(i>=0)favorites.splice(i,1);else favorites.push(v.key);save('iptv.fav',favorites);notice(i<0?'Přidáno do oblíbených':'Odebráno z oblíbených');if(!playing){if(group===1)select(1);else draw()}}
+function setFavorite(v){if(!v)return;var i=favorites.indexOf(v.key);if(i>=0)favorites.splice(i,1);else favorites.push(v.key);save('iptv.fav',favorites);notice(i<0?'Přidáno do oblíbených':'Odebráno z oblíbených')}
+function toggle(){var v=current();if(!v)return;setFavorite(v);if(!playing){if(group===1)select(1);else draw()}}
+function toggleEpgFavorite(){
+    if(!epgRows[epgRow])return;
+    setFavorite(epgRows[epgRow]);
+    if(epgGroup===1)epgRows=groupRows(1);
+    if(!playing){if(group===1)select(1,current()&&current().key);else draw()}
+    else renderEpg()
+}
 
 function playEpgStation(){
-    if(!rows[epgRow])return;
-    pos=epgRow;
+    if(!epgRows[epgRow])return;
+    group=epgGroup;rows=epgRows;pos=epgRow;
     // Keep the guide's list until this station starts; closing normally applies deferred data.
     closeMenu(true);
     play()
@@ -1052,23 +1060,21 @@ function handleEpgKey(k, back, repeat){
     }
     if(back || k === 406 || k === 458) return closeMenu();
     if(k === 403 && !repeat){
-        if(!rows.length) return openPlayer('');
-        var p = epgPickProgram(rows[epgRow], epgWinStart, epgWinStart + EPG_WIN, epgCursorTime);
+        if(!epgRows.length) return openPlayer('');
+        var p = epgPickProgram(epgRows[epgRow], epgWinStart, epgWinStart + EPG_WIN, epgCursorTime);
         return openPlayer(p ? p[2] : '', p && p[3] ? p[3] : '');
     }
-    if(k === 415 && !repeat && rows.length){
+    if(k === 415 && !repeat && epgRows.length){
         playEpgStation(); return;
     }
     if(k === 13 && !repeat){ return openEpgAct(); }
     if(k === 405 || k === 89){
-        if(!rows.length) return;
-        pos = epgRow; toggle();
-        if(group === 1 && epgRow >= rows.length) epgRow = Math.max(0, rows.length - 1);
-        renderEpg(); return;
+        return toggleEpgFavorite();
     }
     if(k === 404 || k === 71){
-        epgRow = 0;
-        select(group + 1); return;
+        epgGroup = (epgGroup + 1) % groups.length;
+        epgRows = groupRows(epgGroup); epgRow = 0;
+        return renderEpg(true);
     }
     if(k === 48){
         var now = Date.now()/1000;
@@ -1077,15 +1083,15 @@ function handleEpgKey(k, back, repeat){
         renderEpg(); return;
     }
     if(k === 38 || k === 40){
-        if(rows.length){
-            epgRow = (epgRow + (k === 38 ? -1 : 1) + rows.length) % rows.length;
+        if(epgRows.length){
+            epgRow = (epgRow + (k === 38 ? -1 : 1) + epgRows.length) % epgRows.length;
             renderEpg();
         }
         return;
     }
     if(k === 427 || k === 428){
-        if(rows.length){
-            epgRow = (epgRow + (k === 427 ? EPG_ROWS : -EPG_ROWS) + rows.length * 10) % rows.length;
+        if(epgRows.length){
+            epgRow = (epgRow + (k === 427 ? EPG_ROWS : -EPG_ROWS) + epgRows.length * 10) % epgRows.length;
             renderEpg();
         }
         return;

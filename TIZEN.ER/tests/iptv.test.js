@@ -969,6 +969,44 @@ test('Stop and direct station choices cancel queued channel steps', () => {
     assert.deepEqual(tv.opened, ['First', 'First', 'Third'].map(cid => 'https://stream.invalid/' + cid + '.m3u8'));
 });
 
+test('browsing guide categories and favoriting another station keeps live playback on the original channel', () => {
+    const tv = boot('Second', {cachedIds: [{id: 'First', group: 'News'}, {id: 'Second', group: 'Sports'}, 'Third'],
+        programs: station => [[0, 4000000000, station.name + ' live']]});
+    const url = 'https://stream.invalid/Second.m3u8';
+    tv.prepared[0].ready();
+    tv.listeners[0].oncurrentplaytime(1000);
+    tv.press(406);
+    tv.press(38);
+    tv.press(405);
+    assert.deepEqual(tv.stored['iptv.fav'], ['First']);
+    assert.equal(tv.remote.getState().title, 'Second live');
+    tv.press(404);
+    tv.press(404);
+    const header = tv.nodes.get('#epg').children.find(el => el.id === 'epgHead');
+    assert.equal(header.children[1].textContent, 'Zprávy');
+    assert.equal(tv.remote.getState().channelKey, 'Second');
+    tv.listeners[0].onerror();
+    tv.flush(1000);
+    assert.deepEqual(tv.opened, [url, url]);
+    tv.prepared[1].ready();
+    tv.press(10009);
+    tv.press(427);
+    tv.flush(170);
+    assert.equal(tv.remote.getState().channelKey, 'Third');
+});
+
+test('playing from a guide category tunes its selected row and uses that category for channel steps', () => {
+    const tv = boot('First', {cachedIds: [{id: 'First', group: 'News'}, {id: 'Second', group: 'Sports'},
+        {id: 'Third', group: 'Sports'}, {id: 'Fourth', group: 'News'}]});
+    tv.press(406);
+    for (let n = 0; n < 3; n++) tv.press(404);
+    tv.press(415);
+    assert.equal(tv.remote.getState().channelKey, 'Second');
+    tv.press(428);
+    tv.flush(170);
+    assert.equal(tv.remote.getState().channelKey, 'Third');
+});
+
 test('IPTV shows only sustained AVPlay buffering and clears it on recovery', () => {
     const tv = boot('First', {cachedIds: ['First']});
     const listener = tv.listeners[0], status = () => tv.nodes.get('#bufferStatus').style.display;
