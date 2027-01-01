@@ -48,6 +48,20 @@ def parse_health(health):
     fields = ("durationSeconds", "endedAgeSeconds")
     if isinstance(gap, dict) and all(type(gap.get(key)) is int and gap[key] >= 0 for key in fields):
         state["lastStateGap"] = {key: gap[key] for key in fields}
+    reports = bridge.get("recentReports")
+    if isinstance(reports, list):
+        for report in reversed(reports):
+            if not isinstance(report, dict) or report.get("accepted") is not True:
+                continue
+            latest = {}
+            if report.get("page") in ("iptv", "play", "tube", "other"):
+                latest["page"] = report["page"]
+            for field in ("playing", "durationKnown", "sessionChanged"):
+                if type(report.get(field)) is bool:
+                    latest[field] = report[field]
+            if latest:
+                state["lastAcceptedReport"] = latest
+            break
     return {"status": "ok", "tvBridge": state}
 
 

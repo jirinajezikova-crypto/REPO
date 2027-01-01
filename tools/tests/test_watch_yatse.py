@@ -13,7 +13,11 @@ WATCHER = Path(__file__).resolve().parents[2] / "TIZEN-EPG/watch_yatse.py"
 class WatchYatseTest(unittest.TestCase):
     def test_command_records_failure_and_recovery_without_copying_unrelated_health_fields(self):
         replies = iter([
-            (200, {"tvBridge": {"connected": True, "serverUptimeSeconds": 120}}),
+            (200, {"tvBridge": {"connected": True, "serverUptimeSeconds": 120, "recentReports": [
+                {"accepted": True, "page": "tube", "playing": True, "durationKnown": True,
+                 "sessionChanged": False, "title": "private fixture"},
+                {"accepted": False, "page": "play", "playing": False},
+            ]}}),
             (503, {"error": "private fixture"}),
             (200, {"tvBridge": {"connected": True, "serverUptimeSeconds": 1,
                                 "lastStateGap": {"durationSeconds": 24, "endedAgeSeconds": 0,
@@ -64,6 +68,8 @@ class WatchYatseTest(unittest.TestCase):
         first, failure, recovered, rpc_error = [json.loads(line) for line in run.stdout.splitlines()]
         self.assertEqual(paths, ["/health"] * 4)
         self.assertEqual(first["tvBridge"]["serverUptimeSeconds"], 120)
+        self.assertEqual(first["tvBridge"]["lastAcceptedReport"],
+                         {"page": "tube", "playing": True, "durationKnown": True, "sessionChanged": False})
         self.assertEqual((failure["status"], failure["httpStatus"]), ("http_error", 503))
         self.assertEqual(first["jsonRpc"]["activePlayerCount"], 1)
         self.assertEqual(failure["jsonRpc"]["httpStatus"], 503)

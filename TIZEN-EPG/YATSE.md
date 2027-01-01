@@ -203,7 +203,15 @@ python3 TIZEN-EPG/watch_yatse.py http://192.168.200.100:58082 > yatse-health.jso
 
 Záznam končí po 300 vzorcích (přibližně deset minut při rychlé odpovědi), případně klávesami Ctrl+C. Obsahuje čas v UTC, dostupnost serveru a údaje o hlášení TV, bez názvů přehrávaných položek nebo identifikátorů zařízení. Poznamenejte si, kdy výpadek nastal a co běželo na TV. Záznam měří dostupnost z počítače; případný výpadek omezený na telefon bude potřeba ověřit přímo v Yatse.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:14281ccd83fd287192b9dc9612654402b4360ff4aa51cd7975c264e6d1ea10cd -->
+
 Každý řádek obsahuje také `jsonRpc`: samostatně měří odpověď na stejný typ dotazu na aktivní přehrávače, jaký používá rozhraní Kodi. Pokud je stav `ok`, server odpověděl a `activePlayerCount: 0` znamená, že v daný okamžik nehlásil žádný aktivní přehrávač. Pokud je `/health` dostupný, ale tento dotaz selže, záznam umožní rozlišit chybu rozhraní od nedostupnosti celého serveru.
+
+`tvBridge.lastAcceptedReport` přidává režim TV a informaci o posledním přijatém stavu přehrávání do záznamu. Při `connected: false` jde o poslední známý stav před výpadkem, nikoli o potvrzení, že TV stále přehrává. Odmítnutá opožděná hlášení tuto položku nepřepíšou.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
