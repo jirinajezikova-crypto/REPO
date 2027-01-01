@@ -106,6 +106,63 @@ test('a failed handoff keeps the current section and retries without losing the 
     wake.stop();
 });
 
+test('wake advances past long control-only batches and delivers a later selection on an old bridge', () => {
+    for (const kind of ['music', 'video']) {
+        const wake = wakeFixture();
+        const controls = Array.from({length: 150}, () => ({cmd: {type: 'pause'}}));
+        wake.fire(80);
+        const unsupported = wake.pending.at(-1);
+        unsupported.status = 404;
+        unsupported.onload();
+        wake.fire(80);
+        wake.reply({seq: 5, cmds: [{cmd: {type: 'play', id: 'abcdefghi01'}},
+            {cmd: {type: 'stop'}}, ...controls]});
+        assert.equal(wake.handed.length, 0);
+        wake.fire(80);
+        assert.match(wake.pending.at(-1).url, /since=5&music=1$/);
+        const selection = kind === 'music' ? {type: 'music', queue: ['abcdefghi01', 'abcdefghi02'], index: 1} :
+            {type: 'play', id: 'abcdefghi02'};
+        const suffix = [{cmd: selection}, {cmd: {type: 'seek', to: 12}}, {cmd: {type: 'pause'}}];
+        wake.reply({seq: 6, cmds: [...controls, ...suffix]});
+        assert.equal(wake.handed.length, 1);
+        assert.equal(JSON.stringify(wake.handed[0].events), JSON.stringify(suffix));
+        const tv = screen({launch: {from: 'iptv', cast: wake.handed[0]}});
+        tv.setPlayerTime(0);
+        const stream = tv.requests.find(r => r.x.url.includes('/api/v1/videos/abcdefghi02'));
+        assert.ok(stream);
+        const audio = {itag: 140, type: 'audio/mp4; codecs="mp4a.40.2"', url: '/media/aaaaaaaaaaaaaaaaaaaaaaaa'};
+        const video = {itag: 18, type: 'video/mp4; codecs="avc1.42E01E, mp4a.40.2"', qualityLabel: '720p',
+            url: '/media/bbbbbbbbbbbbbbbbbbbbbbbb'};
+        tv.respond({adaptiveFormats: [audio], formatStreams: [video], lengthSeconds: 100}, stream);
+        assert.equal(tv.remote.getState().paused, true);
+        if (kind === 'music') assert.equal(tv.remote.getState().time, 12);
+        else assert.equal(tv.seeks.at(-1), 12000);
+        assert.equal(tv.remote.getState().mediaType, kind === 'music' ? 'audio' : 'video');
+    }
+});
+
+test('wake keeps its cursor when too many controls follow a valid selection', () => {
+    const wake = wakeFixture();
+    wake.fire(80);
+    wake.reply({seq: 5, cmds: []});
+    wake.fire(80);
+    wake.reply({seq: 6, cmds: [{cmd: {type: 'play', id: 'abcdefghi01'}},
+        ...Array.from({length: 128}, () => ({cmd: {type: 'pause'}}))]});
+    assert.equal(wake.handed.length, 0);
+    wake.fire(500);
+    assert.match(wake.pending.at(-1).url, /since=5&music=1&compact=1$/);
+    wake.stop();
+});
+
+test('wake preserves complete short command batches during handoff', () => {
+    const wake = wakeFixture();
+    const batch = [{cmd: {type: 'pause'}}, {cmd: {type: 'play', id: 'abcdefghi01'}},
+        {cmd: {type: 'seek', to: 12}}];
+    wake.fire(80);
+    wake.reply({seq: 1, cmds: batch});
+    assert.equal(JSON.stringify(wake.handed[0].events), JSON.stringify(batch));
+});
+
 test('an older bridge falls back to the original wake poll without losing its cursor', () => {
     const wake = wakeFixture();
     wake.fire(80);

@@ -42,6 +42,10 @@ var tubeWake = (function () {
         function schedule(delay) {
             if (!stopped && !document.hidden && !pageHidden) timer = setTimeout(poll, delay);
         }
+        function retry() {
+            failures = Math.min(failures + 1, 3);
+            schedule(failures === 1 ? 500 : failures === 2 ? 1500 : 5000);
+        }
         function visibility() {
             if (document.hidden) pause();
             else if (!request && !timer) schedule(80);
@@ -83,29 +87,30 @@ var tubeWake = (function () {
                 } catch (e) {}
                 if (!response || typeof response.seq !== 'number' || response.seq < 0 ||
                     response.seq > 9007199254740991 || Math.floor(response.seq) !== response.seq ||
-                    !Array.isArray(response.cmds) || response.cmds.length > 128) {
-                    failures = Math.min(failures + 1, 3);
-                    return schedule(failures === 1 ? 500 : failures === 2 ? 1500 : 5000);
-                }
-                failures = 0;
+                    !Array.isArray(response.cmds)) return retry();
                 if (response.seq < cursor) {
+                    failures = 0;
                     cursor = -1;
                     return schedule(80);
                 }
                 if (response.seq > cursor) {
-                    var selected = false;
-                    response.cmds.forEach(function (event) {
-                        var cmd = event && event.cmd;
-                        if (selection(cmd)) selected = true;
-                        else if (cmd && cmd.type === 'stop') selected = false;
-                    });
-                    if (selected) {
-                        // Preserve all controls after the selection; the player validates them again.
-                        if (handoff({seq: response.seq, events: response.cmds, at: Date.now()})) return stop();
+                    var selected = -1;
+                    for (var i = response.cmds.length - 1; i >= 0; i--) {
+                        var cmd = response.cmds[i] && response.cmds[i].cmd;
+                        if (cmd && cmd.type === 'stop') break;
+                        if (selection(cmd)) { selected = i; break; }
+                    }
+                    if (selected >= 0) {
+                        // The player only applies the final selection and subsequent controls.
+                        var events = response.cmds.length > 128 ? response.cmds.slice(selected) : response.cmds;
+                        if (events.length > 128) return retry();
+                        failures = 0;
+                        if (handoff({seq: response.seq, events: events, at: Date.now()})) return stop();
                         return schedule(5000);
                     }
                     cursor = response.seq;
                 }
+                failures = 0;
                 // Some proxies answer an empty long poll immediately. Avoid a busy loop.
                 var elapsed = Math.max(0, Date.now() - started);
                 schedule(response.seq === since && since >= 0 ? Math.max(80, 1000 - elapsed) : 80);
