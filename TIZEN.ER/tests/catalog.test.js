@@ -68,6 +68,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         setTimeout(fn, delay) { timers.set(++timerId, {fn, delay}); return timerId; },
         clearTimeout(id) { timers.delete(id); }, setInterval() {}, clearInterval() {},
     });
+    vm.runInContext(fs.readFileSync(require.resolve('../parser.js'), 'utf8'), scope);
     if (remoteEnabled) {
         scope.trakt = Object.assign({isSignedIn: () => false, hasKeys: () => false, parseTitle: () => ({}),
             hasEpisode: info => info.season != null && info.season !== '' && Number.isInteger(Number(info.season)) &&
@@ -196,6 +197,36 @@ test('PLAY.ER catalog footer prominently shows the TubeHaus zero shortcut', () =
     assert.ok(footer.indexOf('kgreen') < footer.indexOf('kyellow'));
     assert.ok(footer.indexOf('kyellow') < footer.indexOf('kblue'));
     assert.match(footer, /<span class="hintLeft">[\s\S]*<\/span><span class="hintRight">[\s\S]*<\/span>$/);
+});
+
+test('PLAY.ER ignores superseded chart updates and bounds a silent ČSFD request', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.nodes.get('#types').children[3].onclick(); // Most popular films need only one page.
+    tv.key(404);
+    const stalled = tv.requests.at(-1), late = stalled.onload;
+    assert.match(stalled.url, /nejoblibenejsi/);
+    tv.fireTimers(15000);
+    assert.equal(stalled.aborted, true);
+    assert.match(tv.nodes.get('#hud').textContent, /Ponechán uložený žebříček/);
+
+    tv.key(404);
+    const replaced = tv.requests.at(-1), lateReplacement = replaced.onload;
+    tv.key(404);
+    assert.equal(replaced.aborted, true);
+    const newest = tv.requests.at(-1);
+    const chart = prefix => Array.from({length: 55}, (_, i) =>
+        '<article id="highlight-' + i + '"><a href="/film/' + i +
+        '/prehled/" title="' + prefix + i + '"></a></article>').join('');
+    newest.status = 200;
+    newest.responseText = chart('Fresh');
+    newest.onload();
+    assert.equal(JSON.parse(tv.stored.get('chart2'))[0].n, 'Fresh0');
+    for (const [request, callback] of [[stalled, late], [replaced, lateReplacement]]) {
+        request.status = 200;
+        request.responseText = chart('Stale');
+        callback();
+    }
+    assert.equal(JSON.parse(tv.stored.get('chart2'))[0].n, 'Fresh0');
 });
 
 test('PLAY.ER arrow navigation reuses each page and still updates the title details and focus', () => {

@@ -1893,17 +1893,43 @@
                 }
                 return true;
             }
+            var chartRefreshes = {};
             function refreshList() {
                 var which = ci, base = 'https://www.csfd.cz/zebricky/' + (ci % 2 ? 'serialy' : 'filmy') + '/' + (ci < 2 ? 'nejlepsi' : 'nejoblibenejsi') + '/', out = [];
+                if (chartRefreshes[which]) chartRefreshes[which]();
+                var request = null, deadline = 0;
+                chartRefreshes[which] = cancelChart;
+                function clearRequest(abort) {
+                    clearTimeout(deadline);
+                    var x = request;
+                    request = null;
+                    if (!x) return;
+                    x.onload = x.onerror = x.ontimeout = null;
+                    if (abort) try { x.abort(); } catch (e) {}
+                }
+                function cancelChart() {
+                    clearRequest(true);
+                    if (chartRefreshes[which] === cancelChart) delete chartRefreshes[which];
+                }
+                function stillShowingChart() {
+                    return inCat && which === ci && !modal && !ptLogin.visible() && !traktUI.visible() && !playing;
+                }
                 hint('Obnovuji žebříček ČSFD…');
-                function fail() { hint('ČSFD se nepodařilo načíst. Ponechán uložený žebříček.'); }
+                function fail() {
+                    if (chartRefreshes[which] !== cancelChart) return;
+                    cancelChart();
+                    if (stillShowingChart()) hint('ČSFD se nepodařilo načíst. Ponechán uložený žebříček.');
+                }
                 function fetchPage(n) {
-                    var x = new XMLHttpRequest();
                     try {
+                        var x = request = new XMLHttpRequest();
                         x.open('GET', base + (n ? '?from=100' : ''), true);
                         x.timeout = 14000;
-                        x.onerror = x.ontimeout = fail;
+                        function failRequest() { if (request === x) fail(); }
+                        x.onerror = x.ontimeout = failRequest;
                         x.onload = function () {
+                            if (request !== x) return;
+                            clearRequest(false);
                             if (x.status !== 200)
                                 return fail();
                             var a = x.responseText.split('<article id="highlight-').slice(1);
@@ -1921,6 +1947,7 @@
                                         return fetchPage(1);
                             if (out.length < 50)
                                 return fail();
+                            cancelChart();
                             db[which] = out;
                             try {
                                 localStorage.setItem('chart' + which, JSON.stringify(out));
@@ -1929,13 +1956,13 @@
                             if (typeof trakt !== 'undefined' && trakt.syncCsfd) {
                                 trakt.syncCsfd({ charts: db.slice(0, 4) });
                             }
-                            if (inCat && which === ci && !modal && !ptLogin.visible() && !traktUI.visible()) {
+                            if (stillShowingChart()) {
                                 cp = 0;
                                 showCat();
-                            }
-                            if (!playing)
                                 hint('Žebříček aktualizován · ' + out.length + ' titulů');
+                            }
                         };
+                        deadline = setTimeout(failRequest, 15000);
                         x.send();
                     }
                     catch (e) {
@@ -1948,6 +1975,7 @@
             var leaving = false;
             function leavePlaybackPage(url) {
                 leaving = true;
+                Object.keys(chartRefreshes).forEach(function (which) { chartRefreshes[which](); });
                 function navigate() { location.replace(url); }
                 if (typeof trakt !== 'undefined' && trakt.afterScrobbles) trakt.afterScrobbles(navigate);
                 else navigate();
