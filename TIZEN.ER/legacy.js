@@ -622,6 +622,44 @@
     var lastTime=0,lastLen=0,scrobbleMedia=null,scrobbleBeat=0,scrobbleRetry=0,pendingResumePct=0,resumeTimer=0,scheduledResumePct=0;
     var lastPaused=false, nativeSeekClock=null, SEEK_CLOCK_GRACE_MS=1500;
     var deferredSeeks=[], deferredSeekTimer=0;
+    var nativeBufferWait=null, nativeBufferTimer=0, NATIVE_BUFFER_WAIT_MS=20000;
+    function cancelNativeBufferTimer(){
+        clearTimeout(nativeBufferTimer);
+        nativeBufferTimer=0;
+    }
+    function clearNativeBufferWait(){
+        cancelNativeBufferTimer();
+        nativeBufferWait=null;
+    }
+    function nativeBufferPosition(){
+        try {
+            var ms=av.getCurrentTime();
+            return typeof ms==='number'&&isFinite(ms)&&ms>=0?ms:null;
+        } catch(e) { return null }
+    }
+    function nativeBufferPaused(){
+        if(lastPauseRequest&&Date.now()-lastPauseRequest.at<1500)return lastPauseRequest.paused;
+        return playbackPaused()
+    }
+    function advancingNativeBuffer(wait, ms){
+        if(typeof ms!=='number'||!isFinite(ms)||ms<0)return false;
+        if(wait.position===null)wait.position=ms;
+        return ms-wait.position>=500
+    }
+    function armNativeBufferTimer(){
+        var wait=nativeBufferWait;
+        if(!wait||nativeBufferTimer||nativeBufferPaused())return;
+        var deadline=setTimeout(function(){
+            if(wait!==nativeBufferWait||deadline!==nativeBufferTimer)return;
+            nativeBufferTimer=0;
+            if(nativeBufferPaused())return;
+            var ms=nativeBufferPosition();
+            var advanced=advancingNativeBuffer(wait,ms);
+            clearNativeBufferWait();
+            if(!advanced)wait.fallback(wait.seek!==null?wait.seek:ms>0?ms/1000:wait.resume);
+        },NATIVE_BUFFER_WAIT_MS);
+        nativeBufferTimer=deadline;
+    }
     function playbackPaused(){
         try{
             if(nativePlayer){
@@ -682,6 +720,7 @@
         hideTimer=w.setTimeout(function auto(){if(!playing)return;if(values().paused||busySeek||goal>=0){hideTimer=w.setTimeout(auto,1000);return}hidePanel()},5000)
     }
     function resetPanel(){
+        clearNativeBufferWait();
         nativeSeekClock=null;
         closeTrackPanel();hidePanel();recentTrackSelection={};lastPauseRequest=null;ready=false;goal=-1;busySeek=false;seekId++;clearTimeout(seekTimer);clearTimeout(seekLimit);clearTimeout(timer);clearTimeout(resumeTimer);clearTimeout(deferredSeekTimer);scheduledResumePct=0;hud.style.display='none'
     }
@@ -695,7 +734,13 @@
         function done(error){
             if(token!==seekId)return;
             seekId++;clearTimeout(seekLimit);busySeek=false;
-            if(!error&&nativePlayer)nativeSeekClock={target:target,at:Date.now()};
+            if(!error&&nativePlayer){
+                nativeSeekClock={target:target,at:Date.now()};
+                if(nativeBufferWait){
+                    nativeBufferWait.position=null;
+                    nativeBufferWait.seek=target;
+                }
+            }
             // Let AVPlay leave its callback before sending a newer queued target.
             if(goal!==target){queueSeekCommit(0);return}
             goal=-1;
@@ -799,11 +844,13 @@
                 if(k===19? !paused : k===415?false:!paused){
                     p.pause();
                     lastPauseRequest={paused:true,at:Date.now()};
+                    cancelNativeBufferTimer();
                     if(scrobbleMedia&&typeof trakt!=='undefined')trakt.scrobble('pause',scrobbleMedia,currentPct());
                 }
                 else if(paused&&k!==19){
                     var result=p.play();
                     lastPauseRequest={paused:false,at:Date.now()};
+                    armNativeBufferTimer();
                     if(result&&result.catch)result.catch(function(){hint('Přehrávání nelze obnovit.')});
                     if(scrobbleMedia&&typeof trakt!=='undefined')trakt.scrobble('start',scrobbleMedia,currentPct());
                 }
@@ -1254,8 +1301,10 @@
                         } else {
                             resumePaused = playbackPaused();
                         }
-                        if (nativeSeekClock) resumeAt = values().t;
-                        else if (endPosition > 0) resumeAt = endPosition;
+                        var seekAge = nativeSeekClock ? Date.now() - nativeSeekClock.at : -1;
+                        if (seekAge >= 0 && seekAge < SEEK_CLOCK_GRACE_MS) resumeAt = values().t;
+                        else if (typeof endPosition === 'number' && isFinite(endPosition) && endPosition >= 0)
+                            resumeAt = endPosition;
                         else try {
                             var ms = av.getCurrentTime();
                             if (ms > 0 && isFinite(ms)) resumeAt = ms / 1000;
@@ -1329,6 +1378,18 @@
             av.setListener({
                 onstreamcompleted: afterNativeCallback(ended),
                 onerror: nativeFallback,
+                onbufferingstart: afterNativeCallback(function () {
+                    if (!ready || nativeBufferWait) return;
+                    var position = nativeBufferPosition();
+                    nativeBufferWait = {position: position, resume: position > 0 ? position / 1000 : lastTime,
+                        seek: null, fallback: fallback};
+                    armNativeBufferTimer();
+                }),
+                onbufferingcomplete: afterNativeCallback(clearNativeBufferWait),
+                oncurrentplaytime: function (ms) {
+                    if (nativeAttemptActive() && nativeBufferWait && advancingNativeBuffer(nativeBufferWait, ms))
+                        clearNativeBufferWait();
+                },
                 onsubtitlechange: function (duration, text, type) {
                     if (!nativeAttemptActive() || !subtitleEnabled || String(type) === '1') return;
                     clearSubtitle();

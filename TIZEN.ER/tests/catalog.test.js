@@ -118,6 +118,9 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         nativeSeeks, reentrantTransport, prepared(flush) { emitNative(prepared, flush); },
         failPrepare() { emitNative(failed); }, nativeEnded() { emitNative(nativeListener.onstreamcompleted); },
         nativeErrorAt(ms) { nativeTime = ms; emitNative(nativeListener.onerror); },
+        bufferingStart() { emitNative(() => nativeListener.onbufferingstart?.()); },
+        bufferingComplete() { emitNative(() => nativeListener.onbufferingcomplete?.()); },
+        nativeProgress(ms) { nativeTime = ms; emitNative(() => nativeListener.oncurrentplaytime?.(ms)); },
         preparedHandle() { return prepared; },
         timerHandle(delay) { return [...timers.values()].find(timer => timer.delay === delay)?.fn; },
         advanceClock(ms) { now += ms; },
@@ -215,6 +218,97 @@ test('a new PLAY.ER title cannot publish the previous timeline while it prepares
     const prepared = tv.remote.getState();
     assert.equal(prepared.playSession, pending.playSession);
     assert.deepEqual([prepared.time, prepared.duration], [0, 100]);
+});
+
+test('PLAY.ER moves a stalled buffer to HTML without losing Yatse metadata or the requested position', () => {
+    const reports = [];
+    const tv = openCatalog({remoteEnabled: true, delaySeek: true, captureWindowTimers: true, traktMock: {
+        pushState() { reports.push(tv.remote.getState()); },
+    }});
+    tv.remote.onCmd({action: 'play_url', title: 'Film', url: 'https://example.test/film.mp4'});
+    tv.setTime(30000);
+    tv.prepared();
+    const {playSession} = tv.remote.getState();
+    tv.bufferingStart();
+    const deadline = tv.timerHandle(20000);
+    assert.equal(typeof deadline, 'function', 'AVPlay can stall without delivering an error');
+    tv.bufferingStart();
+    assert.equal(tv.timerHandle(20000), deadline, 'repeated callbacks do not extend the deadline');
+    tv.advanceClock(19000);
+    tv.remote.onCmd({action: 'seek_sec', sec: 85, playSession});
+    tv.fireTimers(240);
+    assert.deepEqual(tv.nativeSeeks, [85000]);
+    tv.fireTimers(20000);
+    const video = tv.nodes.get('video');
+    assert.equal(video.src, 'https://example.test/film.mp4');
+    const pending = tv.remote.getState();
+    assert.deepEqual([pending.title, pending.playSession, pending.duration], ['Film', playSession, 120]);
+    assert.ok(reports.every(state => state.playing && state.playSession === playSession && state.title === 'Film'));
+    video.duration = 120;
+    video.onplaying();
+    tv.fireTimers(240);
+    tv.finishSeek();
+    assert.equal(video.currentTime, 85);
+    assert.equal(tv.remote.getState().playSession, playSession);
+    assert.deepEqual(tv.reentrantTransport, []);
+});
+
+test('PLAY.ER does not restart after buffering completes, the clock advances, Pause, or Stop', () => {
+    const start = () => {
+        const tv = openCatalog({remoteEnabled: true});
+        tv.remote.onCmd({action: 'play_url', title: 'Film', url: 'https://example.test/film.mp4'});
+        tv.setTime(30000);
+        tv.prepared();
+        tv.bufferingStart();
+        assert.equal(typeof tv.timerHandle(20000), 'function');
+        return tv;
+    };
+    for (const recover of [tv => tv.bufferingComplete(), tv => tv.nativeProgress(31000), tv => tv.setTime(31000)]) {
+        const tv = start();
+        recover(tv);
+        tv.fireTimers(20000);
+        assert.equal(tv.nodes.get('video').src, undefined);
+        assert.equal(tv.remote.getState().playing, true);
+    }
+    const paused = start();
+    const session = paused.remote.getState().playSession;
+    const oldDeadline = paused.timerHandle(20000);
+    paused.remote.onCmd({action: 'key', code: 19, playSession: session});
+    paused.fireTimers(20000);
+    assert.equal(paused.nodes.get('video').src, undefined);
+    paused.remote.onCmd({action: 'key', code: 415, playSession: session});
+    oldDeadline();
+    assert.equal(paused.nodes.get('video').src, undefined);
+    paused.fireTimers(20000);
+    assert.equal(paused.nodes.get('video').src, 'https://example.test/film.mp4');
+
+    const stopped = start();
+    const stale = stopped.timerHandle(20000);
+    stopped.key(413);
+    stopped.remote.onCmd({action: 'play_url', title: 'Jiný film', url: 'https://example.test/other.mp4'});
+    stopped.prepared();
+    stale();
+    assert.equal(stopped.nodes.get('video').src, undefined);
+    assert.equal(stopped.remote.getState().title, 'Jiný film');
+});
+
+test('PLAY.ER preserves a seek to the beginning when AVPlay stalls on the old position', () => {
+    const tv = openCatalog({remoteEnabled: true, captureWindowTimers: true});
+    tv.remote.onCmd({action: 'play_url', title: 'Film', url: 'https://example.test/film.mp4'});
+    tv.setTime(30000);
+    tv.prepared();
+    tv.bufferingStart();
+    tv.remote.onCmd({action: 'seek_sec', sec: 0, playSession: tv.remote.getState().playSession});
+    tv.fireTimers(240);
+    assert.deepEqual(tv.nativeSeeks, [0]);
+    tv.advanceClock(20000);
+    tv.fireTimers(20000);
+    const video = tv.nodes.get('video');
+    video.currentTime = 0;
+    video.duration = 120;
+    video.onplaying();
+    assert.equal(video.src, 'https://example.test/film.mp4');
+    assert.equal(tv.remote.getState().time, 0);
 });
 
 test('the PLAY.ER timeline remains on the same title while the backup player prepares', () => {
