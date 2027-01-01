@@ -2239,6 +2239,22 @@ test('TubeHaus accepts width-by-height metadata and keeps the old TV video limit
     assert.equal(audioOnly.path, tooWide.url + '/audio.ts');
 });
 
+test('TubeHaus tries a lower-resolution direct clip before muxing and keeps the resume point', () => {
+    const tv = screen({rejectFirstFormat: true});
+    const lower = {...progressive, url: '/media/dddddddddddddddddddddddd', qualityLabel: '360p', itag: 18};
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[0].id, t: 25}}]});
+    const meta = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+    tv.respond({formatStreams: [lower, progressive, {...lower, url: progressive.url}],
+        adaptiveFormats: [audio, separateVideo], lengthSeconds: 100}, meta);
+    assert.equal(tv.played.length, 1);
+    tv.flush(0);
+    assert.deepEqual(tv.played.map(url => new URL(url).pathname), [progressive, lower].map(f => '/fictional-code' + f.url));
+    assert.deepEqual(tv.seeks, [25000]);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 1);
+    assert.equal(tv.remote.getState().playing, true);
+});
+
 test('TubeHaus tries the joined video after AVPlay rejects the direct format', () => {
     const tv = screen({rejectFirstFormat: true});
     tv.flush(80);

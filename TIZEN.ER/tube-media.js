@@ -2,6 +2,7 @@
 var tubeMedia = (function () {
     function selectFormat(info, kind) {
         var audio, alternateAudio, video, progressive, progressiveAudio;
+        var directFormats = [];
         var aacLc = /mp4a\.40\.2(?:[,\s";]|$)/i;
         function dimensions(value) {
             return /^(\d+)\s*[x×]\s*(\d+)$/i.exec(String(value || '').trim());
@@ -38,8 +39,10 @@ var tubeMedia = (function () {
                 }
             }
             if (/^video\/mp4/i.test(type) && /avc1/i.test(type) && fitsVideo(f, h)) {
-                if (/mp4a/i.test(type) || +f.itag === 18 || +f.itag === 22) progressive = better(progressive, f);
-                else video = better(video, f);
+                if (/mp4a/i.test(type) || +f.itag === 18 || +f.itag === 22) {
+                    progressive = better(progressive, f);
+                    if (kind !== 'music') directFormats.push(f);
+                } else video = better(video, f);
             }
         });
         if (kind === 'music') {
@@ -61,7 +64,14 @@ var tubeMedia = (function () {
         var joined = audio && video ? {
             path: '/join/' + video.url.slice(7) + '/' + audio.url.slice(7) + '/stream.ts', joined: true
         } : null;
-        if (progressive) return { path: progressive.url, joined: false, fallback: joined };
+        if (progressive) {
+            var lower;
+            directFormats.forEach(function (format) {
+                if (format.url !== progressive.url && height(format) < height(progressive)) lower = better(lower, format);
+            });
+            var backup = lower ? { path: lower.url, joined: false, fallback: joined } : joined;
+            return { path: progressive.url, joined: false, fallback: backup };
+        }
         return joined;
     }
 
