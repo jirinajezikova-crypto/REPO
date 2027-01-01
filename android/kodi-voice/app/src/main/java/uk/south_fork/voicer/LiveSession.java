@@ -35,7 +35,7 @@ final class LiveSession implements AutoCloseable {
     private static final OkHttpClient HTTP = new OkHttpClient.Builder()
             .followRedirects(false).followSslRedirects(false).pingInterval(20, TimeUnit.SECONDS).build();
 
-    private final Kodi kodi;
+    private final MediaTools media;
     private final View view;
     private final boolean microphone;
     private final JSONObject setup;
@@ -49,8 +49,8 @@ final class LiveSession implements AutoCloseable {
     private volatile boolean ready;
     private volatile WebSocket socket;
 
-    LiveSession(Kodi kodi, View view, boolean microphone, boolean webSearch, String voice, String style, int boost) {
-        this.kodi = kodi;
+    LiveSession(MediaTools media, View view, boolean microphone, boolean webSearch, String voice, String style, int boost) {
+        this.media = media;
         this.view = view;
         this.microphone = microphone;
         this.setup = LiveProtocol.setup(webSearch, voice, style);
@@ -198,7 +198,7 @@ final class LiveSession implements AutoCloseable {
             if (id.isEmpty() || name.isEmpty() || cancelled.remove(id)) continue;
             view.working("Komunikuji s Kodi…");
             JSONObject args = call.optJSONObject("args");
-            JSONObject result = kodi.execute(name, args == null ? obj() : args);
+            JSONObject result = media.execute(name, args == null ? obj() : args);
             if (!cancelled.remove(id)) answers.put(obj("id", id, "name", name, "response", result));
         }
         if (active && answers.length() > 0) send(LiveProtocol.response(answers));

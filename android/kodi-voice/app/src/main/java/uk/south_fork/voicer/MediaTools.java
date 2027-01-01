@@ -1,0 +1,101 @@
+package uk.south_fork.voicer;
+
+import static uk.south_fork.voicer.Json.obj;
+
+import java.io.IOException;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+final class MediaTools {
+    interface Yatse {
+        boolean selectCenter(int center);
+        boolean playLocally(String uri);
+    }
+
+    private final Kodi kodi;
+    private final Kodi samsung;
+    private final Yatse yatse;
+    private final int kodiCenter;
+    private final int samsungCenter;
+    private Kodi lastGuide;
+
+    MediaTools(Kodi kodi, Kodi samsung, Yatse yatse, int kodiCenter, int samsungCenter) {
+        this.kodi = kodi;
+        this.samsung = samsung;
+        this.yatse = yatse;
+        this.kodiCenter = kodiCenter;
+        this.samsungCenter = samsungCenter;
+    }
+
+    JSONObject execute(String name, JSONObject args) {
+        try {
+            return switch (name) {
+                case "prepnout_yatse" -> select(args.optString("cil"));
+                case "hudba_do_telefonu" -> handoff();
+                case "hudba_v_telefonu" -> phoneMusic(args);
+                case "tv_program" -> guide(args);
+                case "prepnout_tv" -> lastGuide == null ? fail("Nejdřív načti TV program.")
+                        : lastGuide.execute(name, args);
+                default -> kodi.execute(name, args);
+            };
+        } catch (IOException | JSONException | ClassCastException e) {
+            return fail("Nepodařilo se načíst nebo ověřit zdroj YATSE CONNECT v Kodi.");
+        }
+    }
+
+    private JSONObject guide(JSONObject args) throws JSONException {
+        var target = args.optString("cil", "kodi");
+        var endpoint = switch (target) {
+            case "kodi" -> kodi;
+            case "samsung" -> samsung;
+            default -> null;
+        };
+        lastGuide = null;
+        if (endpoint == null) return fail("Neznámý zdroj programu nebo adresa mostu Samsung není nastavená.");
+        JSONObject result = endpoint.execute("tv_program", args);
+        if (result.optBoolean("ok")) lastGuide = endpoint;
+        return result.put("cil", target);
+    }
+
+    private JSONObject select(String target) {
+        int id = switch (target) {
+            case "kodi" -> kodiCenter;
+            case "samsung" -> samsungCenter;
+            default -> -1;
+        };
+        if (id < 0) return fail("Zadej v nastavení VOICERu ID odpovídajícího mediálního centra z Yatse.");
+        return yatse.selectCenter(id)
+                ? obj("ok", true, "cil", target, "stav", "Požadavek na přepnutí centra v Yatse byl předán; změna není potvrzena.")
+                : fail("Aplikace Yatse nebo její rozhraní není dostupné.");
+    }
+
+    private JSONObject handoff() throws IOException, JSONException {
+        String uri = kodi.connectAudio();
+        if (uri.isEmpty()) return fail("V Kodi musí hrát skladba z HUDBA: YATSE CONNECT se zaregistrovaným síťovým zdrojem. "
+                + "Běžná videa ani místní audio z jiné sekce nelze tímto způsobem přenést.");
+        return sendToPhone(uri);
+    }
+
+    private JSONObject phoneMusic(JSONObject args) throws IOException, JSONException {
+        String choice = args.optString("vyber").strip();
+        String query = args.optString("dotaz").strip();
+        if (choice.isEmpty()) return kodi.browseConnect(query, null);
+        if (!query.isEmpty()) return fail("Zadej buď dotaz, nebo výběr z poslední nabídky.");
+        Kodi.ConnectItem item = kodi.musicChoice(choice);
+        if (item == null) return fail("Nejdřív vyhledej skladbu nebo otevři nabídku YATSE CONNECT.");
+        if (item.directory()) return kodi.browseConnect("", item);
+        String uri = kodi.freshConnectUrl(item);
+        return uri.isEmpty() ? fail("Odkaz skladby už není dostupný. Vyhledej ji znovu.") : sendToPhone(uri);
+    }
+
+    private JSONObject sendToPhone(String uri) {
+        return yatse.playLocally(uri)
+                ? obj("ok", true, "cil", "telefon",
+                        "stav", "Požadavek na přehrání od začátku byl předán Yatse. Přehrávání v telefonu není potvrzené. Kodi se nepřepíná.")
+                : fail("Aplikace Yatse nebo její rozhraní není dostupné.");
+    }
+
+    private static JSONObject fail(String detail) {
+        return obj("ok", false, "detail", detail);
+    }
+}

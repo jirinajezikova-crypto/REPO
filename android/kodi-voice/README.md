@@ -39,7 +39,15 @@ Displej ve výchozím nastavení zůstává při hlasovém rozhovoru v aplikaci 
 - „Co mi PLAY.ER doporučuje podle filmů z historie?“ „Otevři STARTER.“
 - „Otevři editor klipů.“ „Otevři moje klipy.“ „Otevři BROADCAST.“
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5fb86d4974eabdec70e4ea53128e910ebde325ef0576bcfb7477b70568d2555e -->
+
 [Mapa funkcí PLAY.ER](PLAY-ER-STARTER.md) popisuje, které akce proběhnou přímo a kdy se otevře nabídka na TV.
+
+[Yatse, Samsung a TV program](YATSE-TV.md): nastavení centra, přehrání hudby na telefonu a přepnutí stanice podle programu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

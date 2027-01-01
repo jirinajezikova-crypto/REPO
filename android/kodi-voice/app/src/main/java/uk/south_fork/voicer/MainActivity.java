@@ -33,6 +33,7 @@ public final class MainActivity extends Activity {
 
     private SettingsStore settings;
     private EditText address, user, password, apiKey, message, prompt;
+    private EditText samsungAddress, kodiCenter, samsungCenter;
     private Spinner voiceChoice, gain;
     private CheckBox webSearch, keepScreen, background;
     private Button check, voice, type, end, send, save;
@@ -98,6 +99,13 @@ public final class MainActivity extends Activity {
         apiKey = field(options, "Klíč Gemini API", InputType.TYPE_TEXT_VARIATION_PASSWORD);
         label(options, "Uložené údaje jsou šifrované a zůstávají v telefonu.");
         check = button(options, "Ověřit spojení s Kodi", this::checkKodi);
+        label(options, "Volitelné: Yatse a TV program ze Samsungu");
+        kodiCenter = field(options, "ID centra Kodi v Yatse", InputType.TYPE_TEXT_VARIATION_NORMAL);
+        samsungCenter = field(options, "ID centra Samsung v Yatse", InputType.TYPE_TEXT_VARIATION_NORMAL);
+        kodiCenter.setInputType(InputType.TYPE_CLASS_NUMBER);
+        samsungCenter.setInputType(InputType.TYPE_CLASS_NUMBER);
+        samsungAddress = field(options, "Adresa mostu Samsung, např. http://192.168.1.20:58082",
+                InputType.TYPE_TEXT_VARIATION_URI);
         label(options, "Hlas Gemini (použije se od nového rozhovoru)");
         voiceChoice = spinner(options, LiveProtocol.VOICES);
         label(options, "Zesílení hlasu v telefonu");
@@ -183,6 +191,18 @@ public final class MainActivity extends Activity {
         return new Kodi(address.getText().toString(), user.getText().toString(), password.getText().toString());
     }
 
+    private static int centerId(EditText field) {
+        String value = field.getText().toString().strip();
+        if (value.isEmpty()) return -1;
+        try {
+            int id = Integer.parseInt(value);
+            if (id >= 0) return id;
+        } catch (NumberFormatException ignored) {
+            // Android's numeric keyboard does not validate pasted content.
+        }
+        throw new IllegalArgumentException("ID centra v Yatse musí být nezáporné celé číslo.");
+    }
+
     private void start(boolean microphone, boolean keepBackground) {
         if (!visible || conversation == null || conversation.state().active()) return;
         String key = apiKey.getText().toString().trim();
@@ -190,12 +210,16 @@ public final class MainActivity extends Activity {
             status.setText("Zadej vlastní klíč Gemini API v nastavení.");
             return;
         }
-        Kodi kodi;
-        try { kodi = kodiConfig(); }
-        catch (IllegalArgumentException e) { status.setText(e.getMessage()); return; }
+        MediaTools media;
+        try {
+            String bridge = samsungAddress.getText().toString().strip();
+            Kodi tv = bridge.isEmpty() ? null : new Kodi(bridge, "", "");
+            media = new MediaTools(kodiConfig(), tv, new YatseReceiver(this),
+                    centerId(kodiCenter), centerId(samsungCenter));
+        } catch (IllegalArgumentException e) { status.setText(e.getMessage()); return; }
         ++checkGeneration;
         persist();
-        conversation.begin(kodi, key, microphone, webSearch.isChecked(),
+        conversation.begin(media, key, microphone, webSearch.isChecked(),
                 (String) voiceChoice.getSelectedItem(), prompt.getText().toString(),
                 gain.getSelectedItemPosition() * 15, keepBackground);
     }
@@ -209,6 +233,8 @@ public final class MainActivity extends Activity {
         try {
             settings.save(obj("address", address.getText().toString(), "user", user.getText().toString(),
                     "password", password.getText().toString(), "apiKey", apiKey.getText().toString(),
+                    "samsungAddress", samsungAddress.getText().toString(), "kodiCenter", kodiCenter.getText().toString(),
+                    "samsungCenter", samsungCenter.getText().toString(),
                     "prompt", prompt.getText().toString(), "voice", voiceChoice.getSelectedItemPosition(),
                     "gain", gain.getSelectedItemPosition(), "web", webSearch.isChecked(),
                     "screen", keepScreen.isChecked(), "background", background.isChecked()));
@@ -228,6 +254,9 @@ public final class MainActivity extends Activity {
             user.setText(config.optString("user"));
             password.setText(config.optString("password"));
             apiKey.setText(config.optString("apiKey"));
+            samsungAddress.setText(config.optString("samsungAddress"));
+            kodiCenter.setText(config.optString("kodiCenter"));
+            samsungCenter.setText(config.optString("samsungCenter"));
             prompt.setText(config.optString("prompt"));
             voiceChoice.setSelection(Math.max(0, Math.min(config.optInt("voice", 0), LiveProtocol.VOICES.length - 1)));
             gain.setSelection(Math.max(0, Math.min(config.optInt("gain", 2), GAINS.length - 1)));
@@ -247,7 +276,8 @@ public final class MainActivity extends Activity {
             status.setText(state.message());
             transcript.setText(state.transcript());
         }
-        for (View view : new View[]{address, user, password, apiKey, prompt, voiceChoice, gain,
+        for (View view : new View[]{address, user, password, apiKey, prompt, voiceChoice, gain, samsungAddress,
+                kodiCenter, samsungCenter,
                 check, webSearch, keepScreen, background, save}) view.setEnabled(!active);
         voice.setEnabled(conversation != null && !active);
         type.setEnabled(conversation != null && !active);

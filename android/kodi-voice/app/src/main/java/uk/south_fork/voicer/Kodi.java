@@ -9,8 +9,11 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -54,6 +57,10 @@ final class Kodi {
     private final HttpUrl endpoint;
     private final String authorization;
     private final Set<String> offered = new java.util.HashSet<>();
+    private final Map<String, Integer> offeredChannels = new java.util.HashMap<>();
+    private final Map<String, ConnectItem> offeredMusic = new java.util.HashMap<>();
+    private static final String CONNECT_DIRECTORY = "plugin://plugin.video.tube_er/?action=connect_music";
+    record ConnectItem(String path, boolean directory) {}
 
     Kodi(String address, String user, String password) {
         endpoint = endpoint(address);
@@ -125,6 +132,8 @@ final class Kodi {
                 case "pridat_watch_later" -> addWatchLater(args);
                 case "najit_obsah" -> findContent(args);
                 case "posunout_prehravani" -> seek(args);
+                case "tv_program" -> tvGuide(args);
+                case "prepnout_tv" -> tuneChannel(args);
                 default -> fail("Neznámá funkce.");
             };
         } catch (IOException | JSONException | ClassCastException e) {
@@ -134,6 +143,165 @@ final class Kodi {
         } catch (IllegalArgumentException e) {
             return fail(e.getMessage());
         }
+    }
+
+    String connectAudio() throws IOException, JSONException {
+        JSONArray players = (JSONArray) call("Player.GetActivePlayers", obj());
+        JSONObject player = players.optJSONObject(0);
+        if (players.length() != 1 || player == null || !player.optString("type").equals("audio")
+                || player.optInt("playerid", -1) != 0) return "";
+        JSONObject item = ((JSONObject) call("Player.GetItem", obj("playerid", 0,
+                "properties", arr("file")))).optJSONObject("item");
+        if (item == null) return "";
+        HttpUrl audio = HttpUrl.parse(item.optString("file"));
+        if (!YatseCommands.isConnectAudio(audio, Instant.now().getEpochSecond())) return "";
+        return registeredConnectUrl(audio, connectSources()) ? audio.toString() : "";
+    }
+
+    private JSONArray connectSources() throws IOException, JSONException {
+        return ((JSONObject) call("Files.GetSources", obj("media", "music"))).optJSONArray("sources");
+    }
+
+    private static boolean registeredConnectUrl(HttpUrl audio, JSONArray sources) {
+        for (int i = 0; sources != null && i < sources.length(); i++) {
+            JSONObject source = sources.optJSONObject(i);
+            if (source != null && YatseCommands.isConnectSource(audio, source.optString("file")))
+                return true;
+        }
+        return false;
+    }
+
+    ConnectItem musicChoice(String id) { return offeredMusic.get(id); }
+
+    String freshConnectUrl(ConnectItem item) throws IOException, JSONException {
+        HttpUrl url = HttpUrl.parse(item.path());
+        return !item.directory() && YatseCommands.isConnectAudio(url, Instant.now().getEpochSecond())
+                && registeredConnectUrl(url, connectSources()) ? url.toString() : "";
+    }
+
+    JSONObject browseConnect(String query, ConnectItem folder) throws IOException, JSONException {
+        if (query.length() > 160 || query.chars().anyMatch(Character::isISOControl))
+            return fail("Zadej kratší název skladby, alba nebo interpreta.");
+        String directory = folder != null ? folder.path() : CONNECT_DIRECTORY
+                + (query.isEmpty() ? "" : "&kind=search&q=" + URLEncoder.encode(query, StandardCharsets.UTF_8));
+        offeredMusic.clear();
+        JSONObject data = (JSONObject) call("Files.GetDirectory", obj("directory", directory,
+                "media", "music", "properties", arr("title"), "limits", obj("start", 0, "end", 40)));
+        JSONArray files = data.optJSONArray("files");
+        if (files == null || files.length() == 0)
+            return fail("YATSE CONNECT nevrátil výsledky. Ověř připojení TUBE.ER nebo upřesni dotaz.");
+        long now = Instant.now().getEpochSecond();
+        JSONArray sources = null;
+        boolean sourcesLoaded = false;
+        String generation = java.util.UUID.randomUUID().toString();
+        JSONArray visible = arr();
+        for (int i = 0; i < Math.min(files.length(), 40) && visible.length() < 16; i++) {
+            JSONObject row = files.optJSONObject(i);
+            if (row == null) continue;
+            String path = row.optString("file");
+            boolean isFolder = row.optString("filetype").equals("directory");
+            if (isFolder) {
+                if (!connectFolder(path)) continue;
+            } else {
+                if (!row.optString("filetype").equals("file")) continue;
+                HttpUrl url = HttpUrl.parse(path);
+                if (!YatseCommands.isConnectAudio(url, now)) continue;
+                if (!sourcesLoaded) {
+                    sources = connectSources();
+                    sourcesLoaded = true;
+                }
+                if (!registeredConnectUrl(url, sources)) continue;
+            }
+            String title = cleanLabel(row.optString("title"));
+            if (title.isEmpty()) title = cleanLabel(row.optString("label"));
+            if (title.isEmpty()) continue;
+            String id = "connect:" + generation + ":" + visible.length();
+            offeredMusic.put(id, new ConnectItem(path, isFolder));
+            visible.put(obj("vyber", id, "nazev", title, "typ", isFolder ? "složka" : "skladba"));
+        }
+        return obj("ok", true, "cil", "telefon", "vysledky", visible,
+                "poznamka", "Nabídka YATSE CONNECT. Zobrazuje jen dostupné síťové skladby a jejich složky.");
+    }
+
+    private static boolean connectFolder(String path) {
+        if (path.length() > 4096) return false;
+        try {
+            URI uri = new URI(path);
+            String query = uri.getRawQuery();
+            if (query == null) return false;
+            Set<String> keys = new java.util.HashSet<>();
+            for (String field : query.split("&", -1)) {
+                String key = field.split("=", 2)[0];
+                if (!Set.of("action", "route", "kind", "id", "shelf", "index", "q").contains(key)
+                        || !keys.add(key)) return false;
+            }
+            return "plugin".equals(uri.getScheme()) && "plugin.video.tube_er".equals(uri.getRawAuthority())
+                    && (uri.getRawPath().isEmpty() || uri.getRawPath().equals("/"))
+                    && uri.getRawFragment() == null
+                    && routeField(path, "action").equals("connect_music")
+                    && !routeField(path, "route").equals("kodi");
+        } catch (URISyntaxException e) {
+            return false;
+        }
+    }
+
+    private JSONObject tvGuide(JSONObject args) throws IOException, JSONException {
+        offeredChannels.clear();
+        String guideGeneration = java.util.UUID.randomUUID().toString();
+        String filter = guideKey(args.optString("stanice").strip());
+        int page = args.optInt("strana", 1);
+        if (filter.length() > 80 || page < 1 || page > 10) return fail("Neplatná stanice nebo stránka programu.");
+        int offset = (page - 1) * 40;
+        JSONObject data = (JSONObject) call("PVR.GetChannels", obj("channelgroupid", "alltv",
+                "properties", arr("channel", "hidden", "locked", "broadcastnow", "broadcastnext"),
+                "limits", obj("start", offset, "end", offset + 40)));
+        JSONArray channels = data.optJSONArray("channels");
+        if (channels == null || channels.length() == 0) return fail("Zdroj nevrátil žádné TV stanice. Ověř nastavení PVR.");
+        JSONArray visible = arr();
+        for (int i = 0; i < Math.min(channels.length(), 40); i++) {
+            JSONObject channel = channels.optJSONObject(i);
+            if (channel == null || channel.optBoolean("hidden") || channel.optBoolean("locked")) continue;
+            int channelId = channel.optInt("channelid", -1);
+            String name = cleanLabel(channel.optString("channel", channel.optString("label")));
+            if (channelId < 0 || name.isEmpty() || !guideKey(name).contains(filter)) continue;
+            String choice = "tv:" + guideGeneration + ":" + visible.length();
+            JSONObject row = obj("vyber", choice, "stanice", name);
+            addBroadcast(row, "ted", channel.optJSONObject("broadcastnow"));
+            addBroadcast(row, "nasleduje", channel.optJSONObject("broadcastnext"));
+            offeredChannels.put(choice, channelId);
+            visible.put(row);
+        }
+        JSONObject limits = data.optJSONObject("limits");
+        boolean more = page < 10 && limits != null && limits.optInt("total") > offset + 40;
+        return obj("ok", true, "strana", page, "dalsi_strana", more, "program", visible,
+                "poznamka", "Chybějící pořad či popis znamená, že ho zdroj nedodal.");
+    }
+
+    private static String guideKey(String value) {
+        return Normalizer.normalize(value, Normalizer.Form.NFD).replaceAll("\\p{M}", "")
+                .toLowerCase(Locale.ROOT);
+    }
+
+    private static void addBroadcast(JSONObject row, String field, JSONObject broadcast) throws JSONException {
+        if (broadcast == null) return;
+        String title = cleanLabel(broadcast.optString("title", broadcast.optString("label")));
+        if (title.isEmpty()) return;
+        JSONObject entry = obj("porad", title);
+        for (String key : List.of("starttime", "endtime", "genre")) {
+            String value = cleanLabel(broadcast.optString(key));
+            if (!value.isEmpty()) entry.put(key, value);
+        }
+        String plot = broadcast.optString("plot").strip();
+        if (plot.isEmpty()) plot = broadcast.optString("plotoutline").strip();
+        if (!plot.isEmpty()) entry.put("popis", cleanLabel(plot.substring(0, Math.min(plot.length(), 500))));
+        row.put(field, entry);
+    }
+
+    private JSONObject tuneChannel(JSONObject args) throws IOException, JSONException {
+        Integer id = offeredChannels.get(args.optString("vyber"));
+        if (id == null) return fail("Nejdřív vyhledej stanici v TV programu a vyber jednu z aktuálních možností.");
+        call("Player.Open", obj("item", obj("channelid", id)));
+        return accepted();
     }
 
     private static String safeMessage(Exception e) {
@@ -298,6 +466,11 @@ final class Kodi {
         if (destination.equals("broadcast")) {
             call("GUI.ActivateWindow", obj("window", "videos", "parameters",
                     arr("plugin://plugin.video.play_er/?action=sharing_history", "return")));
+            return accepted();
+        }
+        if (destination.equals("yatse_connect")) {
+            call("GUI.ActivateWindow", obj("window", "music", "parameters",
+                    arr("plugin://plugin.video.tube_er/?action=connect_music", "return")));
             return accepted();
         }
         String addon = ADDONS.get(destination);

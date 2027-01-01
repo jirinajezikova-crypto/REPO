@@ -53,7 +53,7 @@ public final class ConversationService extends Service {
         if (listener == callback) listener = null;
     }
 
-    void begin(Kodi kodi, String key, boolean mic, boolean web, String voice, String prompt,
+    void begin(MediaTools media, String key, boolean mic, boolean web, String voice, String prompt,
                int boost, boolean keepBackground) {
         if (session != null) return;
         microphone = mic;
@@ -71,7 +71,7 @@ public final class ConversationService extends Service {
         transcript = "";
         message = "Připojuji se ke Gemini…";
         int current = ++generation;
-        session = new LiveSession(kodi, new LiveSession.View() {
+        session = new LiveSession(media, new LiveSession.View() {
             @Override public void ready(boolean withMic) {
                 update(current, () -> {
                     ready = true;
