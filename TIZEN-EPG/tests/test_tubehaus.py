@@ -1309,7 +1309,6 @@ class TubeHausTest(unittest.TestCase):
         del self.payloads["/api/p/yt/lib"]["playlists"]["my-music"]
         with self.catalog.lock:
             self.catalog.cache.clear()
-            self.catalog.retry_after = 0
         self.payloads["/api/p/yt/mstate"] = {"likes": [], "recent": {}}
         self.assertEqual(self.rpc("AudioLibrary.GetAlbums")["error"]["code"], -32100)
         self.assertEqual(self.catalog.music_health(), {"state": "unavailable", "reason": "response"})
@@ -1324,14 +1323,18 @@ class TubeHausTest(unittest.TestCase):
             now[0] += 61
             self.payloads[path] = {"error": "Service unavailable"}
             self.assertEqual(self.rpc("Files.GetDirectory", directory=directory)["result"], first)
-            self.assertEqual(self.rpc("Files.GetDirectory", directory="tizen://dir/tube/video/feed")["error"]["code"], -32100)
+            self.assertEqual(self.rpc("Files.GetDirectory", directory=directory)["result"], first)
+            feed = self.rpc("Files.GetDirectory", directory="tizen://dir/tube/video/feed")["result"]["files"]
+            self.assertEqual(feed[0]["title"], "Odběr")
+            self.assertEqual(self.rpc("AudioLibrary.GetAlbums")["result"]["albums"][0]["title"], "Hudba")
             self.assertEqual(self.rpc("JSONRPC.Ping")["result"], "pong")
-            self.assertEqual([request[0] for request in self.requests], [path, path])
+            expected = [path, path, "/api/p/yt/feed", "/api/p/yt/lib"]
+            self.assertEqual([request[0] for request in self.requests], expected)
 
             self.payloads[path] = {"items": []}
             now[0] += tubehaus.RETRY_DELAY + 1
             self.assertEqual(self.rpc("Files.GetDirectory", directory=directory)["result"]["files"], [])
-            self.assertEqual([request[0] for request in self.requests], [path, path, path])
+            self.assertEqual([request[0] for request in self.requests], expected + [path])
 
     def test_search_with_unrecognized_shape_is_an_error_without_stored_results(self):
         self.payloads["/api/p/yt/music/search?q=A%26B&hl=cs&region=CZ"] = {"songs": None, "items": "invalid"}

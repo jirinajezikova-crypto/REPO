@@ -24,6 +24,7 @@ CATALOG_BODY_TIMEOUT = 10
 CATALOG_MAX_BYTES = 4_000_000
 CATALOG_CACHE_LIMIT = 256
 SEARCH_CACHE_LIMIT = 32
+RESPONSE_RETRY_LIMIT = 64
 SEARCH_PATHS = ("/api/p/yt/music/search", "/api/v1/search")
 CATALOG_FIELDS = {
     "/api/p/yt/lib": {"playlists": dict},
@@ -98,6 +99,7 @@ class Catalog:
         self.requests = threading.BoundedSemaphore(4)
         self.retry_after = 0
         self.retry_reason = None
+        self.response_retry = OrderedDict()
         self.music_state = {"state": "unchecked"}
         self.music_rpc = {}
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
@@ -159,8 +161,12 @@ class Catalog:
         cache = self.search_cache if path in SEARCH_PATHS else self.cache
         with self.lock:
             pair = cache.get(endpoint)
-            if cached_only or now < self.retry_after:
-                result = self._stale(pair, now, self.retry_reason if now < self.retry_after else None)
+            retry_response = self.response_retry.get(endpoint, 0) > now
+            if not retry_response:
+                self.response_retry.pop(endpoint, None)
+            if cached_only or now < self.retry_after or retry_response:
+                retry_reason = self.retry_reason if now < self.retry_after else "response" if retry_response else None
+                result = self._stale(pair, now, retry_reason)
                 cache.move_to_end(endpoint)
                 return result
             if pair and now - pair[0] < 60:
@@ -236,7 +242,14 @@ class Catalog:
             if isinstance(exc, urllib.error.HTTPError):
                 exc.close()
             elif isinstance(exc, (FileNotFoundError, PermissionError, ValueError, KeyError, TypeError)):
-                self._delay_retry(reason)
+                if reason == "response":
+                    with self.lock:
+                        self.response_retry[endpoint] = time.monotonic() + RETRY_DELAY
+                        self.response_retry.move_to_end(endpoint)
+                        if len(self.response_retry) > RESPONSE_RETRY_LIMIT:
+                            self.response_retry.popitem(last=False)
+                else:
+                    self._delay_retry(reason)
             return self._stale(pair, time.monotonic(), reason)
         self._remember(endpoint, result)
         return result

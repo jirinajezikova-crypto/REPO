@@ -143,7 +143,13 @@ Položka `tubehausMusicRequests` ukazuje poslední dokončený dotaz na seznam a
 
 <!-- coderabbit-ai-generated-section:v1:7a6f0420ef327b4241f051e9955878c6a2af8464602ae1613a4a9d64888676fc -->
 
-Služba EPG nemá v Compose závislost na TubeHaus. Start, kanály IPTV, knihovna PLAY.ER a příkazy TV si katalog TubeHaus nenačítají. Server omezuje počet souběžných požadavků na TubeHaus. Pokud TubeHaus neodpovídá, po krátké pauze požadavky automaticky znovu zkusí; do té doby může použít dříve načtený seznam. Chybějící data se projeví jako chyba ve zdroji TubeHaus. IPTV.ER a PLAY.ER jsou nadále dostupné přes stejný hostitel Kodi. Pokud jsou všechny sloty pro TubeHaus obsazené, dříve načtená alba a složky lze až deset minut zobrazit z paměti a spustit jejich uložené položky nebo fronty. Pokud některá potřebná data chybí, server vrátí informaci o vytížení a frontu částečně nespustí. <!-- coderabbit-ai-generated:v1 -->
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ee5c1313f321984dda4c3fd766e6a2e5e659174a3edc3f83f8433997fe83a814 -->
+
+Služba EPG nemá v Compose závislost na TubeHaus. Start, kanály IPTV, knihovna PLAY.ER a příkazy TV si katalog TubeHaus nenačítají. Server omezuje počet souběžných požadavků na TubeHaus. Pokud TubeHaus neodpovídá, po krátké pauze požadavky automaticky znovu zkusí; do té doby může použít dříve načtený seznam. Neplatná odpověď pozdrží jen opakování daného dotazu, takže chyba hledání neblokuje načtení ostatních seznamů. Chybějící data se projeví jako chyba ve zdroji TubeHaus. IPTV.ER a PLAY.ER jsou nadále dostupné přes stejný hostitel Kodi. Pokud jsou všechny sloty pro TubeHaus obsazené, dříve načtená alba a složky lze až deset minut zobrazit z paměti a spustit jejich uložené položky nebo fronty. Pokud některá potřebná data chybí, server vrátí informaci o vytížení a frontu částečně nespustí. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:d73c160cb6173733e9dd58c136960f85237b4124d946c0bd9b6e70eb0f68321c -->
 
