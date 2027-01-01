@@ -816,9 +816,22 @@ class Catalog:
         if len(cold) == 1:
             results[cold[0]] = read(albums[cold[0]])
         elif cold:
-            with ThreadPoolExecutor(max_workers=min(4, len(cold))) as pool:
-                for index, tracks in zip(cold, pool.map(read, (albums[index] for index in cold))):
-                    results[index] = tracks
+            workers = min(4, len(cold))
+            remaining = iter(cold)
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                pending = {pool.submit(read, albums[index]): index for index in (next(remaining) for _ in range(workers))}
+                try:
+                    while pending:
+                        done, _ = wait(pending, return_when=FIRST_COMPLETED)
+                        for future in done:
+                            results[pending.pop(future)] = future.result()
+                        for _ in done:
+                            index = next(remaining, None)
+                            if index is not None:
+                                pending[pool.submit(read, albums[index])] = index
+                finally:
+                    for future in pending:
+                        future.cancel()
         return list(zip(albums, results))
 
     def play(self, path, *, capture_queue=False, cached_only=False):

@@ -1630,6 +1630,40 @@ class TubeHausTest(unittest.TestCase):
                 cmd = bridge.tv_cmds[-1]
                 self.assertEqual((cmd["action"], cmd[field], cmd["inputText"]), (action, "A&B", True))
 
+    def test_many_albums_keep_only_four_outstanding_requests_and_preserve_order(self):
+        albums = [{"id": "fixture%d" % i} for i in range(80)]
+        release, waiting = threading.Event(), threading.Event()
+        submitted = []
+        original_wait = tubehaus.wait
+
+        class TrackingExecutor(ThreadPoolExecutor):
+            def submit(self, fn, *args, **kwargs):
+                future = super().submit(fn, *args, **kwargs)
+                submitted.append(future)
+                return future
+
+        def read_album(album, **kwargs):
+            if not release.wait(3):
+                raise TimeoutError('fixture did not release')
+            return [album['id']]
+
+        def observe_wait(*args, **kwargs):
+            waiting.set()
+            return original_wait(*args, **kwargs)
+
+        with ThreadPoolExecutor(max_workers=1) as runner:
+            with patch.object(self.catalog, 'album_tracks', side_effect=read_album), \
+                 patch.object(tubehaus, 'ThreadPoolExecutor', TrackingExecutor), \
+                 patch.object(tubehaus, 'wait', side_effect=observe_wait):
+                pending = runner.submit(self.catalog.collections, albums)
+                try:
+                    self.assertTrue(waiting.wait(2))
+                    self.assertEqual(len(submitted), 4)
+                finally:
+                    release.set()
+                result = pending.result(timeout=5)
+        self.assertEqual(result, [(album, [album['id']]) for album in albums])
+
     def test_concurrent_views_share_an_inflight_request(self):
         with ThreadPoolExecutor(max_workers=4) as pool:
             leader = pool.submit(self.catalog.fetch, "/slow")
