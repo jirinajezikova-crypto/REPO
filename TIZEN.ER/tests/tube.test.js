@@ -5286,6 +5286,24 @@ test('a recovering Android bridge queues the current pause behind an in-flight s
     assert.deepEqual([current.v, current.pos, current.playing], [items[0].id, 17000, false]);
 });
 
+test('Android bridge recovery republishes playback even when the reply contains a no-op', () => {
+    for (const seq of [1, 2]) {
+        const tv = readyAndroidVideo();
+        const poll = () => tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+        const reports = () => tv.requests.filter(r => r.x.url.endsWith('/cast/state'));
+        const count = reports().length, streams = tv.played.length;
+        tv.flush(80);
+        poll().x.status = 503;
+        poll().x.onload();
+        tv.setPlayerTime(17000);
+        tv.flush(500);
+        tv.respond({seq, cmds: [{cmd: {type: 'next'}}]}, poll());
+        assert.equal(reports().length, count + 1);
+        assert.equal(reports().at(-1).body.pos, 17000);
+        assert.equal(tv.played.length, streams);
+    }
+});
+
 test('Android selection defers an older Yatse command until the server confirms its intent', () => {
     const tv = screen();
     tv.flush(80);

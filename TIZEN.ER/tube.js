@@ -66,7 +66,7 @@
     var castLabels = {unpaired: 'Telefon: nastav most', connecting: 'Telefon: ověřuji příjem',
         ready: 'Telefon: příjem připraven', retry: 'Telefon: obnovuji příjem',
         denied: 'Telefon: přístup odmítnut', unavailable: 'Telefon: příjem nedostupný'};
-    var castReports = Object.create(null), castReportedAt = 0;
+    var castReports = Object.create(null), castReportedAt = 0, castReportVersion = 0;
     var localIntent = null, localIntentCounter = 0, intentRequest = null, intentAck = '', intentAckEpoch = '', intentWaiters = [];
     var intentDeadline = 0;
     var remoteIntentEpoch = '', remoteIntentVersion = 0;
@@ -2069,6 +2069,7 @@
         var row = queue[position];
         if (!castPlaying || !row || (!ready && !ended && !allowLoading)) return;
         castReportedAt = Date.now();
+        castReportVersion++;
         sendCastState(tubeMedia.bridgeBase(cfg.address, cfg.code), {
             v: row.id, title: row.title, pos: Math.round(requestedTime() * 1000),
             len: Math.round(duration * 1000), playing: ready && !paused && !ended, ended: ended
@@ -2218,11 +2219,13 @@
                     setCastStatus('retry');
                 } else {
                     setCastStatus('ready');
+                    var reportVersion = castReportVersion;
                     if (reply.seq > since) {
                         castCursor = reply.seq;
                         applyCastBatch(reply.cmds);
                     }
-                    if (recovering && !reply.cmds.length) reportCast(false, true);
+                    // A duplicate or no-op command did not publish playback after reconnecting.
+                    if (recovering && castReportVersion === reportVersion) reportCast(false, true);
                 }
             }
             // A proxy may return an empty long poll immediately instead of waiting.
