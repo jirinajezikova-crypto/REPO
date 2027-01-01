@@ -47,7 +47,7 @@
     var queueId = '', queueStart = 0, queueSize = 0, queueBlockSize = 0, queueBridge = '';
     var queueOrigin = '', queueOrder = '';
     var queuePrefetch = null, streamPrefetch = null, playbackPrefetchTimer = 0;
-    var blockPending = false, blockTarget = -1, blockRequested = -1;
+    var blockPending = false, blockTarget = -1, blockRequested = -1, blockSeek = 0;
     var tubeBootAt = Date.now();
     var serial = 0, request = null, timeout = 0, prepareLimit = 0, source = null, offset = 0, duration = 0, streamCache = [];
     var streamLookupTimer = 0;
@@ -1018,6 +1018,7 @@
         blockPending = false;
         blockTarget = -1;
         blockRequested = -1;
+        blockSeek = 0;
         clearTimeout(timeout);
         clearTimeout(prepareLimit);
         clearTimeout(streamLookupTimer);
@@ -1125,9 +1126,9 @@
         show('hudQueueModes', !castPlaying);
         put('hudPosition', queueSize > 1 ? (blockPending ? blockTarget + 1 : queueStart + position + 1) + ' / ' + queueSize : '');
         put('now', row.title);
-        var time = requestedTime();
-        put('time', clock(time) + (duration ? ' / ' + clock(duration) : ''));
-        var progress = el('progress'), percent = duration ? Math.min(100, Math.floor(time * 100 / duration)) : 0;
+        var time = requestedTime(), length = blockPending ? 0 : duration;
+        put('time', clock(time) + (length ? ' / ' + clock(length) : ''));
+        var progress = el('progress'), percent = length ? Math.min(100, Math.floor(time * 100 / length)) : 0;
         if (progress.value !== percent) progress.value = percent;
     }
 
@@ -1685,13 +1686,16 @@
             Math.floor(target / queueBlockSize) === Math.floor(blockRequested / queueBlockSize)))) {
             if (target === blockTarget) return;
             blockTarget = target;
+            blockSeek = 0;
             remote.pushState();
             return reveal();
         }
+        var pendingSeek = blockPending && target === blockTarget ? blockSeek : 0;
         var preloaded = takeQueuePrefetch(target);
         clearPlayer();
         blockPending = true;
         blockRequested = blockTarget = target;
+        blockSeek = pendingSeek;
         var token = serial;
         remote.pushState();
         reveal();
@@ -1723,7 +1727,7 @@
                     if (next.items[index]) {
                         next.position = index;
                         next.continuation = true;
-                        if (playCommand(next, false, wantPause, false, paired)) return;
+                        if (playCommand(next, false, wantPause, false, paired, blockSeek)) return;
                     } else {
                         // A newer jump crossed a bridge block while the verified snapshot was opening.
                         queueBridge = paired;
@@ -1747,7 +1751,7 @@
                 var index = blockTarget - next.queueStart;
                 if (next.items[index]) {
                     next.position = index;
-                    if (playCommand(next, false, wantPause)) return;
+                    if (playCommand(next, false, wantPause, false, null, blockSeek)) return;
                 }
             }
             var expired = base ? status === 410 :
@@ -1833,6 +1837,7 @@
             var pendingIndex = pendingTarget - queueStart;
             if (queue[pendingIndex]) return begin(pendingIndex, 0, wantPause);
             blockTarget = pendingTarget;
+            blockSeek = 0;
             remote.pushState();
             return reveal();
         }
@@ -1902,7 +1907,7 @@
     }
 
     function requestedTime() {
-        return seekTarget !== null ? seekTarget : activeSeek !== null ? activeSeek : currentTime();
+        return blockPending ? blockSeek : seekTarget !== null ? seekTarget : activeSeek !== null ? activeSeek : currentTime();
     }
 
     function commitSeek() {
@@ -1920,9 +1925,16 @@
     }
 
     function queueSeek(value, relative) {
-        if (!playing || blockPending) return;
+        if (!playing) return;
         var delta = seekNumber(value);
         if (delta === null) return;
+        if (blockPending) {
+            var next = (relative ? blockSeek : 0) + delta;
+            if (!isFinite(next)) return;
+            blockSeek = Math.floor(Math.min(604799, Math.max(0, next)));
+            remote.pushState();
+            return reveal();
+        }
         var target = (relative ? requestedTime() : 0) + delta;
         if (!isFinite(target)) return;
         seekTarget = Math.max(0, target);
@@ -1938,7 +1950,7 @@
         reveal();
     }
 
-    function playCommand(cmd, fromCast, keepPaused, stopImmediately, bridge) {
+    function playCommand(cmd, fromCast, keepPaused, stopImmediately, bridge, initialStart) {
         if (!Array.isArray(cmd.items) || cmd.items.length > 500 || !cmd.items[cmd.position] ||
             !cmd.items.every(function (row) { return row && idPattern.test(row.id); }) ||
             (cmd.kind !== 'music' && cmd.kind !== 'video')) return;
@@ -1982,7 +1994,7 @@
             stop('');
             return true;
         }
-        begin(cmd.position, castPlaying ? cmd.start : 0, castPlaying ? cmd.paused : !!keepPaused);
+        begin(cmd.position, castPlaying ? cmd.start : initialStart || 0, castPlaying ? cmd.paused : !!keepPaused);
         return true;
     }
 
@@ -2406,7 +2418,7 @@
             }
             return step(cmd.delta, false);
         }
-        if (cmd.action === 'seek_pct' && playing) return queueSeek(duration * cmd.pct / 100, false);
+        if (cmd.action === 'seek_pct' && playing && !blockPending) return queueSeek(duration * cmd.pct / 100, false);
         if (cmd.action === 'seek_sec' && playing) return queueSeek(cmd.sec, false);
         if (cmd.action === 'seek_delta' && playing) return queueSeek(cmd.sec, true);
         if (cmd.action === 'tune') return leave('iptv', cmd);
@@ -2497,7 +2509,7 @@
             tubeQueueBlock: session ? queueBlockForYatse() : null,
             tubeQueuePaused: session ? (ready ? paused : wantPause) : null,
             tubeCanShuffle: canShuffle(), tubeShuffled: canShuffle() && !!shuffleOrder,
-            tubeCanRepeat: playing && !castPlaying, tubeRepeat: playing && !castPlaying ? queueRepeat : 'off', duration: duration,
+            tubeCanRepeat: playing && !castPlaying, tubeRepeat: playing && !castPlaying ? queueRepeat : 'off', duration: blockPending ? 0 : duration,
             title: ready && item ? item.title : '', item: ready ? item : null,
             tubeLoadingItem: loading ? item : null, show: '', channel: '', channelKey: ''};
     }};

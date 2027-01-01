@@ -649,11 +649,13 @@ test('a saved playlist can continue through its paired bridge when EPG stops res
     assert.equal(resume.searchParams.get('order'), order);
     tv.press(40);
     tv.press(40);
+    tv.press(417);
     const block = Array.from({length: 50}, (_, i) => ({id: String(i).padStart(11, '0'), title: 'Track ' + i}));
     const next = {kind: 'music', queueId: token, queueStart: 500, queueSize: 552, queueBlockSize: 50,
         position: 0, continuation: false, items: block};
     tv.respond(next, bridge);
     tv.respond({adaptiveFormats: [audio]});
+    assert.match(tv.played.at(-1), /\?start=15$/, 'the pending jump survives EPG failover');
     assert.equal(tv.remote.getState().position, 502);
     assert.equal(tv.remote.getState().item.title, 'Track 2');
     assert.equal(tv.remote.getState().paused, true);
@@ -883,6 +885,54 @@ test('rapid Next presses select the latest item from the same loading block', ()
     assert.equal(tv.remote.getState().paused, true);
 });
 
+test('remote jumps during a queue block load start the selected item at the requested time', () => {
+    const tv = screen();
+    const cmd = {action: 'tube_play', kind: 'music', queueId: 'current', queueStart: 499,
+        queueSize: 502, position: 0, items: [items[0]]};
+    tv.remote.onCmd(cmd);
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    tv.press(19);
+    tv.remote.onCmd({action: 'tube_step', delta: 1});
+    const block = tv.requests.at(-1);
+    tv.press(417);
+    tv.press(417);
+    tv.remote.onCmd({action: 'seek_sec', sec: 90, queueSession: 'old-session'});
+    tv.remote.onCmd({action: 'seek_pct', pct: 50});
+    assert.equal(tv.remote.getState().time, 30);
+    assert.equal(tv.remote.getState().duration, 0, 'the previous track duration is not the new track duration');
+    tv.respond({result: {...cmd, queueStart: 500, items: [items[1]], continuation: true}}, block);
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 20});
+    assert.match(tv.played.at(-1), /\?start=19$/);
+    assert.equal(tv.remote.getState().paused, true);
+});
+
+test('changing or stopping the pending queue selection discards its queued jumps', () => {
+    for (const cancel of [false, true]) {
+        const tv = screen();
+        const cmd = {action: 'tube_play', kind: 'music', queueId: 'current', queueStart: 499,
+            queueSize: 503, position: 0, items: [items[0]]};
+        const third = {id: 'abcdefghi03', title: 'Three'};
+        tv.remote.onCmd(cmd);
+        tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+        tv.remote.onCmd({action: 'tube_step', delta: 1});
+        const block = tv.requests.at(-1);
+        tv.press(417);
+        if (cancel) {
+            tv.press(413);
+            assert.equal(block.x.aborted, true);
+            assert.equal(tv.remote.getState().playing, false);
+        } else {
+            tv.remote.onCmd({action: 'tube_step', delta: 1});
+            assert.equal(tv.remote.getState().time, 0);
+            tv.press(417);
+            tv.respond({result: {...cmd, queueStart: 500, items: [items[1], third], continuation: true}}, block);
+            tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+            assert.match(tv.played.at(-1), /\?start=15$/);
+            assert.equal(tv.remote.getState().item.title, 'Three');
+        }
+    }
+});
+
 test('Previous during block loading immediately returns to the prior block', () => {
     const tv = screen();
     const cmd = {action: 'tube_play', kind: 'video', queueId: 'current', queueStart: 499,
@@ -910,13 +960,15 @@ test('navigation loads another block if the pending response does not contain th
     tv.remote.onCmd({action: 'tube_step', delta: 1});
     const first = tv.requests.at(-1);
     tv.remote.onCmd({action: 'tube_step', delta: 1});
+    tv.press(417);
     tv.respond({result: {...cmd, queueStart: 500, items: [items[1]], continuation: true}}, first);
     const next = tv.requests.at(-1);
     assert.notEqual(next, first);
     assert.equal(next.body.params.position, 501);
     tv.respond({result: {...cmd, queueStart: 501, items: [items[1]], continuation: true}}, next);
-    tv.respond({formatStreams: [progressive]});
+    tv.respond({formatStreams: [progressive], lengthSeconds: 100});
     assert.equal(tv.remote.getState().position, 501);
+    assert.equal(tv.seeks.at(-1), 15000, 'retry keeps the jump for the same selection');
 });
 
 test('a failed request for an older queue selection still tries the latest selection once', () => {
