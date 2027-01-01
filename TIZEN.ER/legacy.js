@@ -60,7 +60,7 @@
         function error(text){
             if(netId!==id)return;
             cancel();
-            if(onError && onError())return;
+            if(onError && onError(text))return;
             endAutoLoading(remoteSearch,false);msg.textContent=text+'   ·   [ INFO ] ÚČET    [ MODRÉ ] KATALOG';
             if(!rows.length)tabs[1].focus();
         }
@@ -248,7 +248,11 @@
                     'Bez výsledků. Uprav název nebo otevři katalog.';
             if (!rows.length && remote && remote.episode && next)
                 msg.textContent = 'Na této straně není přesný díl. [ CH + ] DALŠÍ STRANA';
-        }, null, function () { return restoreAutomaticResults(remote); });
+        }, null, function (reason) {
+            if (!restoreAutomaticResults(remote)) return false;
+            msg.textContent = reason + ' · Předchozí výsledky jsou stále k dispozici.';
+            return true;
+        });
     }
     function local(key) { searchReturn = null; endAutoLoading(remoteSearch,false); remoteSearch = null; leaveCat(); fromCat = false; pendingResumePct = 0; cancel(); rows = read(key); mode = key === 'fav' ? 'Oblíbené' : 'Historie'; pos = 0; draw(); }
     function openAccount(){

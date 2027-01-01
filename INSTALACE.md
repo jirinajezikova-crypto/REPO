@@ -558,7 +558,19 @@
 
 <!-- coderabbit-ai-generated-section:v1:6aa1d43ee4d3fb2b4fad391927cbf730203e12c6f2d69e0388eb519663cdb8ac -->
 
-Stáhněte [TIZEN.ER 1.0.345 pro TV a server](packages/TIZEN.ER-1.0.345-server-9543dee9f95b.zip). V ZIPu najdete WGT ve složce `app`, soubory serveru v `TIZEN-EPG` a zdroje mostu v `ZMRD-TV`. Pro přímé odesílání z Chrome na Samsung potřebujete nejméně TIZEN.ER 1.0.342 a odpovídající EPG server. Jestli už máte server z verze 1.0.342 až 1.0.344, pro přechod na 1.0.345 stačí WGT. Zachovejte vlastní Compose, `.env` a data.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4c34dc0f7bf8c47f01cf6caf4c669faf3db4618c1b5d763d2c93d0c0ca4a421d -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:9e67807eded9ae78c91e268d49c53fa3753cff24ced1ff951053d74b68e653a8 -->
+
+Stáhněte [TIZEN.ER 1.0.346 pro TV a server](packages/TIZEN.ER-1.0.346-server-914368d6cbd0.zip). V ZIPu najdete WGT ve složce `app`, soubory serveru v `TIZEN-EPG` a zdroje mostu v `ZMRD-TV`. Pro přímé odesílání z Chrome na Samsung potřebujete nejméně TIZEN.ER 1.0.342 a odpovídající EPG server. Jestli už máte server z verze 1.0.342 až 1.0.345, pro přechod na 1.0.346 stačí WGT. Zachovejte vlastní Compose, `.env` a data.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -1265,7 +1277,13 @@ Při aktualizaci zazálohujte stávající `docker-compose.yml`, `.env` a adres�
 
 <!-- coderabbit-ai-generated-section:v1:ccac7c8210f6797ec71252e23ac8e038449d6f0298ba617bfaf60506e7e4aabe -->
 
-2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.345-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a500fbe96554a6a81c94685e7ba53a9d87fe7a2bb23c4d0b3ba5120726ea4bf2 -->
+
+2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.346-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

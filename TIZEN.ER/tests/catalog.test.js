@@ -1333,7 +1333,7 @@ test('movie autoplay tries the original title when localized results contain no 
 });
 
 test('failed original-title movie search restores earlier manual results', () => {
-    for (const failure of ['empty', 'nonmatching', 'http', 'timeout']) {
+    for (const failure of ['empty', 'nonmatching', 'http', 'rate-limit', 'timeout']) {
         const tv = openCatalog({remoteEnabled: true, remoteMode: 'auto'});
         tv.remote.onCmd({action: 'search', title: 'Český film', altTitle: 'Original Film',
             year: '2020', isSeries: false, allowAutoplay: true});
@@ -1343,9 +1343,15 @@ test('failed original-title movie search restores earlier manual results', () =>
         if (failure === 'empty') searchResult(fallback, []);
         else if (failure === 'nonmatching') searchResult(fallback, [{title: 'Další jiný film', href: '/other'}]);
         else if (failure === 'http') { fallback.status = 503; fallback.onload(); }
+        else if (failure === 'rate-limit') { fallback.status = 429; fallback.onload(); }
         else fallback.ontimeout();
         assert.equal(tv.remote.getState().playLoadingSession, '');
         assert.equal(tv.nodes.get('#list').children.length, 1);
+        const status = tv.nodes.get('#status').textContent;
+        if (failure === 'rate-limit') assert.match(status, /Limit Přehraj\.to/);
+        if (failure === 'http') assert.match(status, /HTTP 503/);
+        if (failure === 'timeout') assert.match(status, /Spojení HTTPS selhalo/);
+        if (['http','rate-limit','timeout'].includes(failure)) assert.match(status, /Předchozí výsledky/);
         tv.nodes.get('#list').children[0].onclick();
         assert.match(tv.requests[2].url, /\/manual$/);
     }
