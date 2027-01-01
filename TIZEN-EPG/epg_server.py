@@ -22,6 +22,7 @@ import xml.etree.ElementTree as ET
 import zlib
 
 from bisect import bisect_right
+from collections import OrderedDict
 from concurrent.futures import Future
 from email.utils import parsedate_to_datetime
 from functools import lru_cache
@@ -2553,9 +2554,22 @@ class _MoviebaseNoRedirect(urllib.request.HTTPRedirectHandler):
 
 moviebase_opener = urllib.request.build_opener(_MoviebaseNoRedirect())
 moviebase_slots = threading.BoundedSemaphore(4)
+moviebase_metadata_lock = threading.Lock()
+moviebase_metadata_cache = OrderedDict()
+MOVIEBASE_METADATA_TTL = 300
+MOVIEBASE_METADATA_LIMIT = 64
 
 
 def fetch_moviebase_metadata(kind, tmdb_id):
+    key = kind, tmdb_id
+    with moviebase_metadata_lock:
+        pair = moviebase_metadata_cache.get(key)
+        if pair is not None:
+            stamp, data = pair
+            if time.monotonic() - stamp < MOVIEBASE_METADATA_TTL:
+                moviebase_metadata_cache.move_to_end(key)
+                return data.copy()
+            del moviebase_metadata_cache[key]
     if not moviebase_slots.acquire(blocking=False):
         return None
     try:
@@ -2576,7 +2590,14 @@ def fetch_moviebase_metadata(kind, tmdb_id):
                 if size > 262144:
                     return None
                 chunks.append(chunk)
-        return parse_moviebase_metadata(b''.join(chunks), kind, tmdb_id)
+        data = parse_moviebase_metadata(b''.join(chunks), kind, tmdb_id)
+        if data is not None:
+            with moviebase_metadata_lock:
+                moviebase_metadata_cache[key] = (time.monotonic(), data.copy())
+                moviebase_metadata_cache.move_to_end(key)
+                if len(moviebase_metadata_cache) > MOVIEBASE_METADATA_LIMIT:
+                    moviebase_metadata_cache.popitem(last=False)
+        return data
     except (OSError, ValueError) as exc:
         if isinstance(exc, urllib.error.HTTPError):
             exc.close()

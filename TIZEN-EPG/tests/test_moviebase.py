@@ -2,6 +2,7 @@ import io
 import json
 import threading
 import unittest
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
@@ -10,6 +11,9 @@ import epg_server as bridge
 
 class MoviebaseShareTest(unittest.TestCase):
     def setUp(self):
+        cache = patch.object(bridge, 'moviebase_metadata_cache', OrderedDict())
+        cache.start()
+        self.addCleanup(cache.stop)
         commands = patch.object(bridge, 'tv_cmds', [])
         commands.start()
         self.addCleanup(commands.stop)
@@ -148,16 +152,33 @@ class MoviebaseShareTest(unittest.TestCase):
         self.assertEqual(opened.call_args.args[0].full_url, 'https://moviebase.app/show/72748')
         self.assertEqual(opened.call_args.kwargs['timeout'], 4)
         with patch.object(bridge.moviebase_opener, 'open', return_value=io.BytesIO(b'x' * 262145)):
-            self.assertIsNone(bridge.fetch_moviebase_metadata('show', 72748))
+            self.assertIsNone(bridge.fetch_moviebase_metadata('show', 72749))
         for _ in range(4):
             self.assertTrue(bridge.moviebase_slots.acquire(blocking=False))
         try:
             with patch.object(bridge.moviebase_opener, 'open') as opened:
-                self.assertIsNone(bridge.fetch_moviebase_metadata('show', 72748))
+                self.assertIsNone(bridge.fetch_moviebase_metadata('show', 72749))
                 opened.assert_not_called()
         finally:
             for _ in range(4):
                 bridge.moviebase_slots.release()
+
+    def test_recent_verified_metadata_is_shared_between_episodes_but_not_media_kinds(self):
+        self.api.return_value = (503, None)
+        schema = {'@type': 'TVSeries', 'name': 'Shared series', 'url': 'https://moviebase.app/show/72748'}
+        data = ('<script type="application/ld+json">' + json.dumps(schema) + '</script>').encode()
+        now = [1000]
+        with patch.object(bridge.time, 'monotonic', side_effect=lambda: now[0]), \
+             patch.object(bridge.moviebase_opener, 'open', side_effect=[io.BytesIO(data), OSError(), OSError()]) as opened:
+            self.assertEqual(self.open('https://moviebase.app/show/72748/s1e2')['result'], 'OK')
+            self.assertEqual(self.open('https://moviebase.app/show/72748/s2e3')['result'], 'OK')
+            self.assertEqual(opened.call_count, 1)
+            self.assertEqual([(cmd['title'], cmd['season'], cmd['episode']) for cmd in bridge.tv_cmds],
+                             [('Shared series', 1, 2), ('Shared series', 2, 3)])
+            self.assertIn('error', self.open('https://moviebase.app/movie/72748'))
+            now[0] += 301
+            self.assertIn('error', self.open('https://moviebase.app/show/72748/s2e4'))
+            self.assertEqual(opened.call_count, 3)
 
     def test_slow_moviebase_fallback_cannot_override_a_newer_selection(self):
         entered, release = threading.Event(), threading.Event()
