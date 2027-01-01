@@ -187,6 +187,7 @@ class PlaybackTest(unittest.TestCase):
 
     def test_health_shows_bounded_tv_report_cadence_without_private_metadata(self):
         with (patch.object(bridge, 'tv_state', {}), patch.object(bridge, 'tv_state_seen', None),
+              patch.object(bridge, 'tv_process_started', bridge.time.monotonic() - 60),
               patch.object(bridge, 'tv_state_order', {}), patch.object(bridge, 'tv_last_report_session', ''),
               patch.object(bridge, 'tv_report_trace', bridge.deque(maxlen=24)),
               patch.object(bridge, 'tv_last_state_gap', None, create=True),
@@ -206,6 +207,7 @@ class PlaybackTest(unittest.TestCase):
                 self.assertFalse(health['connected'])
                 self.assertGreaterEqual(health['stateAgeSeconds'], 20)
                 self.assertEqual(health['stateTimeoutSeconds'], 20)
+                self.assertGreaterEqual(health['serverUptimeSeconds'], 60)
                 reports = health['recentReports']
                 self.assertEqual([row['accepted'] for row in reports], [True, False, True])
                 self.assertEqual([row['sessionChanged'] for row in reports], [False, False, True])

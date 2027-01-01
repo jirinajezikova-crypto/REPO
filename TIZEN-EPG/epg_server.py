@@ -1833,6 +1833,7 @@ tv_local_intent = ""
 tv_local_order = {}
 tv_cmds = []
 tv_epoch = str(time.time_ns())
+tv_process_started = time.monotonic()
 tv_state_order = {}
 tv_state_seen = None
 tv_last_state_gap = None
@@ -2212,7 +2213,7 @@ def tv_bridge_health():
     last_gap = {"durationSeconds": int(gap[1]), "endedAgeSeconds": int(now - gap[0])} if gap else None
     return {"connected": seen is not None and now - seen < TV_STATE_TTL,
             "stateAgeSeconds": age, "stateTimeoutSeconds": TV_STATE_TTL, "recentReports": reports,
-            "lastStateGap": last_gap}
+            "lastStateGap": last_gap, "serverUptimeSeconds": int(now - tv_process_started)}
 
 
 def tv_state_snapshot():

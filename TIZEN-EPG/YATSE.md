@@ -179,7 +179,13 @@ Pokud se TV znovu ohlásí po uplynutí limitu, `lastStateGap` ukáže délku me
    - `lastStateGap.durationSeconds` udává délku poslední mezery. Jestli `endedAgeSeconds` odpovídá době od výpadku, zachytil server chybějící hlášení i přesto, že je TV už znovu připojená.
    - Pokud server odpovídá a TV se během výpadku pravidelně hlásí, výpis nepotvrzuje ztrátu spojení TV se serverem. Pro další rozlišení pomůže, zda zmizel jen posuvník nebo Yatse označilo celý server za odpojený. Krátká mezera pod limitem se v `lastStateGap` neukládá.
 
-Pokud si všimnete výpadku pozdě, `lastStateGap` je pořád použitelný do další mezery nebo restartu serveru. Starší záznam s odlišným časem nepřiřazujte novému výpadku.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c45ca5a51a147791e48012c73fca44b08b72410d15dbf88d55197d00c827332a -->
+
+Pokud si všimnete výpadku pozdě, `lastStateGap` je pořád použitelný do další mezery nebo restartu serveru. Starší záznam s odlišným časem nepřiřazujte novému výpadku. `serverUptimeSeconds` ukazuje, jak dlouho běží aktuální proces EPG. Pokud je nižší než čas od začátku výpadku, proces mezitím nastartoval a předchozí historie už ve výpisu není.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
