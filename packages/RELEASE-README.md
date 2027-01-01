@@ -22,7 +22,23 @@ Zkontrolujte a případně přeneste svá nastavení do dodaného `docker-compos
 
 <!-- coderabbit-ai-generated-section:v1:5faa1a6832c30df1aa07bc3bc192ead02bcc937bfc3501a88dfe6d77f2b49be5 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:23b77628ce95ed74c8e4b5a6d628d72b0ab12ac889c20880ee9c1cea487eb9a2 -->
+
 TubeHaus je volitelný. Dokud nenastavíte `TUBEHAUS_URL` a `TUBEHAUS_AUTH_FILE`, IPTV.ER a PLAY.ER fungují samostatně. Most ZMRD-TV pro přehrávání TubeHaus zůstává samostatnou službou. Pro zapnutí TubeHaus použijte existující účet a párování podle `TIZEN-EPG/TUBEHAUS.md`. Aktualizované zdroje mostu jsou ve složce `ZMRD-TV/`. Při jeho aktualizaci zachovejte stávající konfiguraci, síť, `TV_IP` a připojený soubor `/run/zmrd-tv.json`; postup je v návodu TubeHaus.
+
+### TubeHaus bez opisování klíče
+
+Na serveru rozbalte tento ZIP a v jeho složce spusťte příkaz. Cestu za `--config` upravte podle hostitelského JSON souboru, který je v Compose připojen k mostu ZMRD-TV jako `/run/zmrd-tv.json`:
+
+```sh
+python3 app/pair_tubehaus.py --widget app/TIZEN.ER-*-unsigned.wgt --config /cesta/k/access.json --out app/TIZEN.ER-private.wgt
+```
+
+Pokud je most na jiné adrese než EPG server na portu 58081, přidejte například `--address http://192.168.1.10:58081`. Při chybě čtení JSON použijte účet, který k souboru má přístup. Osobní WGT ze složky `app/` bezpečně přeneste na počítač a nainstalujte přes Apps2Samsung. **Tento soubor obsahuje klíč mostu: neposílejte jej na GitHub ani veřejně.** Účet a heslo TubeHaus se do WGT nekopírují; most je dál používá ze svého JSON souboru. Změnu IP televize nastavte v `TV_IP` mostu. Ověření mostu je určeno pro televizi; přístup z běžného počítače může být odmítnut i při správném klíči.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

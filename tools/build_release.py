@@ -28,6 +28,7 @@ def build(output_dir):
         widget = build_wgt.build(Path(temp))
         files = {f"app/{widget.name}": widget.read_bytes(),
                  "app/BUILD.md": (ROOT / "TIZEN.ER" / "BUILD.md").read_bytes(),
+                 "app/pair_tubehaus.py": (ROOT / "tools" / "pair_tubehaus.py").read_bytes(),
                  "README.md": (ROOT / "packages" / "RELEASE-README.md").read_bytes()}
         for name in SERVER_FILES:
             files[f"TIZEN-EPG/{name}"] = (ROOT / "TIZEN-EPG" / name).read_bytes()
