@@ -18,7 +18,8 @@
     } }
     function without(key, v) { return read(key).filter(function (a) { return a.href !== v.href; }); }
     function favorite(v) { return read('fav').some(function (a) { return a.href === v.href; }); }
-    var netTimer=0,netId=0,launchTimer=0,remoteSearch=null,nowPlaying=null,nowPlayingSource=null,activePlaySession='',startupPaused=false,loadCounter=0;
+    var netTimer=0,netAuthTimer=0,netId=0,launchTimer=0,remoteSearch=null,nowPlaying=null,nowPlayingSource=null,activePlaySession='',startupPaused=false,loadCounter=0;
+    var PREHRAJTO_ATTEMPT_MS=10000,PREHRAJTO_DEADLINE_MS=12500;
     var searchReturn = null, pendingPlayDetail = false;
     var pendingRemote = null, pendingRemoteAt = 0, pendingRemoteTimer = 0, playbackPageHidden = false;
     function clearAutoLoading(remote,keepToken){
@@ -47,8 +48,12 @@
         if(last&&last.kind==='delta'&&last.value*delta>=0)last.value+=delta;
         else steps.push({kind:'delta',value:delta});
     }
+    function clearNetworkTimers(){
+        clearTimeout(netTimer);netTimer=0;
+        clearTimeout(netAuthTimer);netAuthTimer=0;
+    }
     function cancel(){
-        netId++;clearTimeout(netTimer);var x=pending;pending=null;pendingPlayDetail=false;
+        netId++;clearNetworkTimers();var x=pending;pending=null;pendingPlayDetail=false;
         if(x)try{x.abort();}catch(e){}
     }
     function isLocalPath(path){return typeof path==='string'&&/^\/(?!\/)/.test(path)&&!/\\/.test(path)}
@@ -70,6 +75,7 @@
                 if(id!==netId||pending!==x)return;
                 if(auth){
                     // Some Tizen engines signal timeout without closing the request.
+                    clearTimeout(netAuthTimer);netAuthTimer=0;
                     pending=null;
                     try{x.abort();}catch(e){}
                     send(false);
@@ -81,24 +87,26 @@
                 x=pending=new XMLHttpRequest();
                 x.open('GET','https://prehrajto.cz'+path,true);
                 if(auth)x.withCredentials=true;
-                try{x.timeout=10000;}catch(e){}
+                try{x.timeout=PREHRAJTO_ATTEMPT_MS;}catch(e){}
                 x.onerror=x.onabort=x.ontimeout=fail;
                 x.onload=function(){
                     if(id!==netId||x!==pending)return;
                     if(!x.status||((x.status===401||x.status===403)&&auth))return fail();
                     if(onMissing&&(x.status===404||x.status===410)){
-                        pending=null;pendingPlayDetail=false;clearTimeout(netTimer);
+                        pending=null;pendingPlayDetail=false;clearNetworkTimers();
                         return onMissing();
                     }
                     if(x.status!==200)return error(x.status===429?'Limit Přehraj.to. Zkus to za minutu.':'Přehraj.to · HTTP '+x.status);
-                    pending=null;pendingPlayDetail=false;clearTimeout(netTimer);
+                    pending=null;pendingPlayDetail=false;clearNetworkTimers();
                     try{done(x.responseText);}catch(e){error('Odpověď Přehraj.to nelze přečíst.');}
                 };
+                // If WebKit never emits a timeout, still leave time for the anonymous attempt.
+                if(auth)netAuthTimer=setTimeout(fail,PREHRAJTO_ATTEMPT_MS);
                 x.send();
             }catch(e){if(!x)error('Síť není dostupná.');else fail();}
         }
         msg.textContent='Načítám…   [ ZPĚT ] ZRUŠIT    [ INFO ] ÚČET';
-        netTimer=setTimeout(function(){error('Přehraj.to neodpovídá.');},12500);
+        netTimer=setTimeout(function(){error('Přehraj.to neodpovídá.');},PREHRAJTO_DEADLINE_MS);
         send(signedIn);
     }
     function time(t) { return Math.floor(t / 60) + ':' + ('0' + Math.floor(t % 60)).slice(-2); }

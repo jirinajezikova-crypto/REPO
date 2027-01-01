@@ -715,6 +715,57 @@ test('PLAY.ER aborts a timed-out authenticated request before trying anonymously
     assert.deepEqual(tv.opened,['https://video.prehrajto.cz/actual.mp4']);
 });
 
+test('PLAY.ER retries a silent authenticated search within the original deadline', () => {
+    for (const respond of [true, false]) {
+        const tv = openCatalog({remoteEnabled:true, signedIn:true});
+        tv.remote.onCmd({action:'search', title:'Series', isSeries:true, season:2, episode:1, allowAutoplay:true});
+        const first = tv.requests[0];
+        const session = tv.remote.getState().playLoadingSession;
+        tv.fireTimers(10000);
+        assert.equal(first.aborted, true, 'recover without the native timeout event');
+        const anonymous = tv.requests[1];
+        assert.equal(anonymous.url, first.url);
+        assert.equal(anonymous.withCredentials, undefined);
+        assert.equal(tv.remote.getState().playLoadingSession, session);
+        searchResult(first, [{...resultRow('01'), href:'/late-authenticated'}]);
+        assert.equal(tv.requests.length, 2);
+        if (respond) {
+            searchResult(anonymous, [{...resultRow('01'), href:'/current-anonymous'}]);
+            videoDetail(tv.requests[2], 'videos.push({src:"https://video.prehrajto.cz/actual.mp4",label:"720p"});');
+            assert.deepEqual(tv.opened, ['https://video.prehrajto.cz/actual.mp4']);
+        } else {
+            tv.fireTimers(12500);
+            assert.equal(anonymous.aborted, true, 'the anonymous attempt shares the overall deadline');
+            assert.equal(tv.remote.getState().playLoadingSession, '');
+            assert.match(tv.nodes.get('#status').textContent, /Přehraj\.to neodpovídá/);
+        }
+    }
+});
+
+test('a stopped or replaced PLAY.ER search cannot start an anonymous retry', () => {
+    for (const replace of [false, true]) {
+        const tv = openCatalog({remoteEnabled:true, signedIn:true});
+        tv.remote.onCmd({action:'search', title:'First', allowAutoplay:true});
+        const older = tv.requests[0], lateDeadline = tv.timerHandle(10000);
+        assert.equal(typeof lateDeadline, 'function');
+        if (replace) tv.remote.onCmd({action:'search', title:'Second', allowAutoplay:true});
+        else tv.remote.onCmd({action:'key', code:413});
+        assert.equal(older.aborted, true);
+        lateDeadline();
+        searchResult(older, [{title:'First',href:'/wrong'}]);
+        assert.equal(tv.requests.length, replace ? 2 : 1);
+        assert.deepEqual(tv.opened, []);
+        if (replace) {
+            const newer = tv.requests[1];
+            assert.match(newer.url, /\/Second$/);
+            tv.fireTimers(10000);
+            assert.equal(newer.aborted, true);
+            assert.equal(tv.requests[2].url, newer.url);
+            assert.equal(tv.requests[2].withCredentials, undefined);
+        }
+    }
+});
+
 test('PLAY.ER starts, ends and falls back after leaving the native Samsung callback', () => {
     const tv = openCatalog({remoteEnabled:true});
     const start = () => tv.remote.onCmd({action:'play_url', title:'Film', url:'https://example.test/film.mp4'});
