@@ -728,6 +728,38 @@ test('station batch survives screen handoff and retains the following Stop', () 
     assert.deepEqual(delivered, [[2, 'Second', 'nova'], [3, 413]]);
 });
 
+test('a delayed stop skips another title and IPTV while a plain remote key still works', () => {
+    const requests = [], delivered = [], sessionStorage = storage();
+    function Xhr() {
+        this.open = (_, url) => { this.url = new URL(url); };
+        this.setRequestHeader = () => {};
+        this.send = () => requests.push(this);
+        this.abort = () => {};
+    }
+    const ctx = vm.createContext({sessionStorage, localStorage: storage(), XMLHttpRequest: Xhr,
+        setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {}});
+    loadScript('trakt.js', ctx);
+    const state = {page: 'play', playing: true, playSession: 'play-100-2'};
+    const opts = {syncTrakt: false, getState: () => state, onCmd: cmd => {
+        delivered.push(cmd.seq);
+        if (cmd.seq === 2) Object.assign(state, {page: 'iptv', playSession: ''});
+    }};
+    ctx.trakt.startRemote(opts);
+    const poll = requests.find(x => x.url.pathname === '/tv/poll');
+    poll.status = 200;
+    poll.responseText = JSON.stringify({seq: 4, cmds: [
+        {seq: 1, action: 'key', code: 413, playerId: 1, playSession: 'play-100-1'},
+        {seq: 2, action: 'key', code: 413, playSession: 'play-100-2'},
+        {seq: 3, action: 'key', code: 413, playSession: 'play-100-2'},
+        {seq: 4, action: 'key', code: 413},
+    ]});
+    poll.onload();
+    assert.deepEqual(delivered, [2, 4]);
+    ctx.trakt.stopRemote();
+    ctx.trakt.startRemote(opts);
+    assert.equal(requests.filter(x => x.url.pathname === '/tv/poll').at(-1).url.searchParams.get('since'), '4');
+});
+
 test('a Yatse batch uses the last absolute jump in the current TubeHaus queue and keeps other controls in order', () => {
     const requests = [], delivered = [], sessionStorage = storage();
     function Xhr() {

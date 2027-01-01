@@ -86,10 +86,11 @@ Při souběžném načítání stejného seznamu Trakt může server při vyšš
 - U rozkoukaného titulu lze navázat na pozici uloženou v Traktu. Aplikace ji použije jen u odpovídajícího výsledku hledání. Pokud se automaticky vybraná verze nespustí v časovém limitu, aplikace může zkusit další přesnou shodu a uloženou pozici zachová i pro následný ruční pokus.
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:40ec717490f239ec6422023068a1f98056ece39254f6802286c6d300d72acc15 -->
+<!-- coderabbit-ai-generated-section:v1:ce32e0e444f7c8ecbd071c059d9500a7af37da1bf735c32eba9954d35ba27c95 -->
 
 - Od verze 1.0.308 PLAY.ER po rychlých povelech k posunu počká na dokončení předchozího posunu a použije nejnovější požadovanou polohu. Stop čekající posun zruší.
 - Od verze 1.0.309 PLAY.ER po potvrzeném posunu krátce podrží novou polohu, pokud přehrávač Samsung stále hlásí starý čas. Časová osa na TV i v Yatse pak pokračuje podle aktuálního času přehrávače.
+- Od verze 1.0.312 je Stop z Yatse vázaný na ohlášené přehrávání, pokud má identifikátor relace. Opožděný povel z dřívějšího filmu proto nezastaví nový titul ani IPTV. Stop na běžném a webovém ovladači dál působí na aktuální obrazovce.
 
 <!-- /coderabbit-ai-generated:v1 -->
 

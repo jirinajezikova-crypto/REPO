@@ -1412,6 +1412,36 @@ class PlaybackTest(unittest.TestCase):
             self.assertEqual(rpc("Player.Stop")["result"], "OK")
             self.assertNotIn("playerId", bridge.tv_cmds[-1])
 
+    def test_remote_stop_targets_the_reported_playback(self):
+        with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "tv_cmds", [])):
+            stops = (("Player.Stop", {"playerid": 1}),
+                     ("Input.ExecuteAction", {"action": "stop"}),
+                     ("Input.ButtonEvent", {"button": "stop"}))
+            scenarios = (
+                ({"page": "play", "playing": True, "duration": 0, "playSession": "play-100-1"},
+                 {"playSession": "play-100-1"}),
+                ({"page": "play", "playing": True, "duration": 120, "playSession": "play-100-2"},
+                 {"playSession": "play-100-2"}),
+                ({"page": "play", "playing": False, "playLoadingSession": "load-100-3", "playLoadingPaused": False},
+                 {"playLoadingSession": "load-100-3"}),
+                ({"page": "tube", "mediaType": "video", "playing": True, "playSession": "tube-100-4",
+                  "tubeQueueSession": "queue-100-1"}, {"queueSession": "queue-100-1"}),
+                ({"page": "iptv", "playing": True}, {}),
+                ({"page": "play", "playing": True}, {}),
+            )
+            for state, expected in scenarios:
+                bridge.update_tv_state(state)
+                for method, params in stops:
+                    with self.subTest(state=state, method=method):
+                        result = bridge.handle_jsonrpc_one({"id": 1, "method": method, "params": params})
+                        self.assertEqual(result["result"], "OK")
+                        command = bridge.tv_cmds[-1]
+                        self.assertEqual((command["action"], command["code"]), ("key", 413))
+                        self.assertEqual({key: command[key] for key in
+                                          ("playSession", "queueSession", "playLoadingSession") if key in command},
+                                         expected)
+
     def test_queue_navigation_is_scoped_to_the_reported_tube_queue(self):
         with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
               patch.object(bridge, "tv_cmds", [])):

@@ -2124,7 +2124,7 @@ def dispatch_kodi_action_or_button(name):
             with tv_cond:
                 state = tv_state_snapshot()
                 session = state.get("tubeQueueSession") if state.get("page") == "tube" else ""
-                scope = {"queueSession": session} if session else {}
+                scope = stop_scope(state) if code == 413 else ({"queueSession": session} if session else {})
                 push_tv_cmd({"action": "key", "code": code, **scope})
         else:
             push_tv_cmd({"action": "key", "code": code})
@@ -2151,6 +2151,16 @@ def queue_audio(key, value):
 
 def tv_player_id(state):
     return 0 if state.get("page") == "tube" and state.get("mediaType") == "audio" else 1
+
+
+def stop_scope(state):
+    # A Stop during a queue or automatic search also applies after it starts the next item.
+    for reported, command in (("tubeQueueSession", "queueSession"), ("playLoadingSession", "playLoadingSession")):
+        if state.get(reported):
+            return {command: state[reported]}
+    if state.get("page") in ("play", "tube") and state.get("playing") and state.get("playSession"):
+        return {"playSession": state["playSession"]}
+    return {}
 
 
 def pause_session(state):
@@ -4225,9 +4235,7 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
         return err(-32100, "This player is not active") if speed is None else ok({"speed": speed})
 
     if method == "Player.Stop":
-        loading_scope = {"playLoadingSession": loading_session} if loading_session else {}
-        queue_scope = {"queueSession": queue_session} if queue_session else {}
-        push_tv_cmd({"action": "key", "code": 413, **loading_scope, **queue_scope, **transport_scope})
+        push_tv_cmd({"action": "key", "code": 413, **stop_scope(state), **transport_scope})
         return ok("OK")
 
     if method == "Player.Seek":
