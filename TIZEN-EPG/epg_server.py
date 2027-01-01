@@ -772,9 +772,17 @@ def refresh_guide_files():
             remaining -= len(raw)
         return raw
 
-    ok_cz = update_lang("cz", read_guide)
-    ok_sk = update_lang("sk", read_guide)
-    return ok_cz and ok_sk
+    results = []
+    for lang in ("cz", "sk"):
+        try:
+            results.append(update_lang(lang, read_guide))
+        except Exception as exc:
+            # A failed output file or malformed feed in one region must not skip the other.
+            print(f"[{lang}] refresh failed: {exc}")
+            status[lang] = {**status.get(lang, {}), "updated": int(time.time()),
+                            "m3u_ok": False, "epg_ok": False, "error": str(exc)}
+            results.append(False)
+    return all(results)
 
 
 def update_all():

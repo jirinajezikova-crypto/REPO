@@ -431,7 +431,15 @@ Od verze 1.0.305 si IPTV.ER při kontrole uloženého LAN playlistu ověří, zd
 
 <!-- coderabbit-ai-generated-section:v1:8000378c56906bf73d10b82271ff8beb4de26115ce08ba4ad46ff4a3fa5bf7b3 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c238050f20d22adad9fdead0a4c7eb6226eca155818833ac4b6f433fff417cc8 -->
+
 Ruční požadavek na serveru (`GET /refresh`) vrací HTTP 202. Hodnota `started: true` znamená, že server spustil novou obnovu. Pokud už obnova běží nebo od posledního ručního spuštění neuplynulo 30 sekund, vrátí `started: false` a další úlohu nezařadí. Během obnovy Yatse používá poslední zveřejněný seznam a program.
+
+Pokud selže ukládání nebo jiné zpracování českého programu, server přesto zkusí slovenský program, a naopak. Nezdařená část je v `/health` označená jako neúspěšná a uvede důvod chyby. Server další obnovu zkusí znovu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 

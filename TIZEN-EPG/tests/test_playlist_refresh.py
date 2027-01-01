@@ -144,6 +144,65 @@ class PlaylistRefreshTest(unittest.TestCase):
             lock.release()
             self.assertEqual(refresh.call_count, 2)
 
+    def test_failed_czech_publication_does_not_block_slovak_refresh(self):
+        bridge.SOURCES["cz"]["epg"] = ["guide"]
+        bridge.SOURCES["sk"] = {"m3u": ["sk"], "epg": ["guide"],
+                                "m3u_out": "slk.m3u", "epg_out": "epg-sk.json", "missing_out": "missing-sk.json"}
+        names = ("One", "Two", "Three")
+        programme = "".join(
+            f'<programme channel="{name}.cz" start="20270115075820 +0000" '
+            f'stop="20270115080140 +0000"><title>Current {name}</title></programme>' for name in names)
+        xml = f"<tv>{programme}</tv>".encode()
+        calls = []
+        actual_publish = bridge.publish_guide_file
+        blocked = [True]
+
+        def fetch(url, **_kwargs):
+            calls.append(url)
+            return xml if url == "guide" else stations(*names)
+
+        def publish(filename, data):
+            if filename == "epg.json" and blocked[0]:
+                blocked[0] = False
+                raise OSError("guide output unavailable")
+            return actual_publish(filename, data)
+
+        with (patch.object(bridge.time, "time", return_value=1800000000),
+              patch.object(bridge, "fetch_bytes", side_effect=fetch),
+              patch.object(bridge, "publish_guide_file", side_effect=publish)):
+            bridge.status["cz"] = {"updated": 1, "epg_ok": True, "m3u_ok": True}
+            self.assertFalse(bridge.update_all())
+            self.assertFalse(bridge.status["cz"]["epg_ok"])
+            self.assertFalse(bridge.status["cz"]["m3u_ok"])
+            self.assertIn("guide output unavailable", bridge.status["cz"]["error"])
+            self.assertTrue(bridge.status["sk"]["epg_ok"])
+            self.assertEqual(len(json.loads(self.path.with_name("epg-sk.json").read_text())), 3)
+            self.assertEqual(calls.count("guide"), 1, "the shared guide is still downloaded only once")
+            self.assertEqual(calls.count("sk"), 1)
+            self.assertTrue(bridge.update_all())
+            self.assertTrue(bridge.status["cz"]["epg_ok"])
+            self.assertTrue(bridge.status["sk"]["epg_ok"])
+            self.assertEqual(len(json.loads(self.path.with_name("epg.json").read_text())), 3)
+
+    def test_failed_slovak_refresh_does_not_change_successful_czech_health(self):
+        bridge.SOURCES["sk"] = {"epg": []}
+        calls = []
+
+        def refresh(lang, _reader):
+            calls.append(lang)
+            if lang == "sk":
+                raise OSError("slovak output unavailable")
+            bridge.status[lang] = {"epg_ok": True, "m3u_ok": True}
+            return True
+
+        bridge.status["sk"] = {"epg_ok": True, "m3u_ok": True}
+        with patch.object(bridge, "update_lang", side_effect=refresh):
+            self.assertFalse(bridge.update_all())
+        self.assertEqual(calls, ["cz", "sk"])
+        self.assertTrue(bridge.status["cz"]["epg_ok"])
+        self.assertFalse(bridge.status["sk"]["epg_ok"])
+        self.assertIn("slovak output unavailable", bridge.status["sk"]["error"])
+
     def test_full_refresh_shares_success_and_rate_limit_without_mixing_country_priority(self):
         cfg = bridge.SOURCES
         cfg["cz"]["epg"] = ["guide-cz", "guide-sk", "limited"]
