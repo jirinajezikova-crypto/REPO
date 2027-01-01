@@ -1350,15 +1350,19 @@ def refresh_trakt_list(tab, now, epoch, cache_revision):
                 }))
         ws_list = [x for x in (ws if isinstance(ws, list) else []) if isinstance(x, dict)]
         ws_sorted = sorted(ws_list, key=lambda x: str(x.get("last_watched_at") or ""), reverse=True)
-        added_next = 0
+        added_next = attempts = 0
         for row in ws_sorted:
-            if added_next >= 3:
+            if added_next >= 3 or attempts >= 6:
                 break
             sh = row.get("show") or {}
             sid = (sh.get("ids") or {}).get("trakt")
             if not sid or sid in seen_show:
                 continue
+            seen_show.add(sid)
+            attempts += 1
             st_p, prog = list_api(f"/shows/{sid}/progress/watched?hidden=false&specials=false&count_specials=false", auth=True, timeout=8)
+            if st_p in (0, 401, 403, 429) or st_p >= 500:
+                break
             if st_p == 200 and isinstance(prog, dict) and prog.get("next_episode") and (prog.get("completed", 0) < prog.get("aired", 0)):
                 ne = prog["next_episode"]
                 out.append(normalize_trakt_item("show", sh, {

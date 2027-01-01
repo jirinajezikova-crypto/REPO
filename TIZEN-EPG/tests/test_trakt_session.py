@@ -250,6 +250,28 @@ class TraktSessionTest(unittest.TestCase):
             self.assertEqual(bridge.build_trakt_list(5)[1][0]["progress"], 51)
 
 
+    def test_next_episode_scan_is_bounded_and_stops_on_service_failure(self):
+        watched = [{"show": {"ids": {"trakt": n}}} for n in range(1, 20)]
+        movie = {"movie": {"title": "Paused film", "ids": {"trakt": 42}}, "progress": 50}
+        for status, expected_calls in ((200, 6), (503, 1)):
+            with self.subTest(status=status):
+                progress_calls = []
+                def api(path, **kwargs):
+                    if "/progress/watched?" in path:
+                        progress_calls.append(path)
+                        return status, {"completed": 1, "aired": 1}
+                    if path.startswith("/sync/watched/shows"):
+                        return 200, watched
+                    return 200, [movie] if "/playback/movies" in path else []
+                with (patch.object(bridge, 'trakt_list_mem', {}),
+                      patch.object(bridge, 'trakt_api_json', side_effect=api),
+                      patch.object(bridge, 'enrich_cs_titles', side_effect=lambda items, **kw: items),
+                      patch.object(bridge, 'enrich_trakt_images_bg')):
+                    code, rows = bridge.build_trakt_list(5, force=True)
+                    self.assertEqual(code, 200)
+                    self.assertEqual([item["n"] for item in rows], ["Paused film"])
+                    self.assertEqual(len(progress_calls), expected_calls)
+
     def test_incomplete_watchlist_refresh_keeps_snapshot_until_complete_response(self):
         now = time.time()
         saved = {"at": now - 300, "items": [{"n": "Saved movie"}, {"n": "Saved show"}]}
