@@ -68,9 +68,12 @@
 
     function xhr(method, url, body, limit, cb, maxChars) {
         var x;
-        function finish(data) {
-            x.onload = x.onerror = x.ontimeout = null;
-            cb(data, x.status);
+        function finish(data, timedOut) {
+            if (!x.onload) return;
+            var status = timedOut ? 0 : x.status;
+            if (timedOut) abortRequest(x);
+            else x.onload = x.onerror = x.ontimeout = null;
+            cb(data, status);
         }
         try {
             x = new XMLHttpRequest();
@@ -85,7 +88,8 @@
                 } catch (e) {}
                 finish(value);
             };
-            x.onerror = x.ontimeout = function () { finish(null); };
+            x.onerror = function () { finish(null); };
+            x.ontimeout = function () { finish(null, true); };
             x.send(body ? JSON.stringify(body) : null);
         } catch (e) {
             // Keep a unique, cancellable handle even when the TV cannot create XHR.

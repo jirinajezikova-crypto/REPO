@@ -2144,26 +2144,29 @@ test('a paused Android start discards queued seeks when playback stops', () => {
     assert.equal(tv.remote.getState().playing, false);
 });
 
-test('a silent Android poll is canceled and retried from its last acknowledged cursor', () => {
-    const tv = screen();
-    const polls = () => tv.requests.filter(r => r.x.url.includes('/cast/wait?'));
-    tv.flush(80);
-    tv.respond({seq: 12, cmds: []}, polls()[0]);
-    tv.flush(80);
-    const stalled = polls()[1];
-    const late = stalled.x.onload;
-    tv.flush(36000);
-    assert.equal(stalled.x.aborted, true);
-    assert.equal(polls().length, 2);
-    tv.flush(500);
-    assert.equal(polls().length, 3);
-    assert.match(polls()[2].x.url, /since=12&/);
-    stalled.x.status = 200;
-    stalled.x.responseText = JSON.stringify({seq: 99, cmds: [{cmd: {type: 'play', id: items[0].id}}]});
-    late();
-    assert.equal(tv.requests.some(r => r.x.url.includes('/api/v1/videos/')), false);
-    tv.respond({seq: 13, cmds: [{cmd: {type: 'play', id: items[1].id}}]}, polls()[2]);
-    assert.ok(tv.requests.some(r => r.x.url.includes('/api/v1/videos/' + items[1].id)));
+test('a timed-out Android poll is canceled and retried from its last acknowledged cursor', () => {
+    for (const nativeTimeout of [false, true]) {
+        const tv = screen();
+        const polls = () => tv.requests.filter(r => r.x.url.includes('/cast/wait?'));
+        tv.flush(80);
+        tv.respond({seq: 12, cmds: []}, polls()[0]);
+        tv.flush(80);
+        const stalled = polls()[1];
+        const late = stalled.x.onload;
+        if (nativeTimeout) stalled.x.ontimeout();
+        else tv.flush(36000);
+        assert.equal(stalled.x.aborted, true);
+        assert.equal(polls().length, 2);
+        tv.flush(500);
+        assert.equal(polls().length, 3);
+        assert.match(polls()[2].x.url, /since=12&/);
+        stalled.x.status = 200;
+        stalled.x.responseText = JSON.stringify({seq: 99, cmds: [{cmd: {type: 'play', id: items[0].id}}]});
+        late();
+        assert.equal(tv.requests.some(r => r.x.url.includes('/api/v1/videos/')), false);
+        tv.respond({seq: 13, cmds: [{cmd: {type: 'play', id: items[1].id}}]}, polls()[2]);
+        assert.ok(tv.requests.some(r => r.x.url.includes('/api/v1/videos/' + items[1].id)));
+    }
 });
 
 test('leaving TubeHaus cancels the Android deadline and does not schedule another poll', () => {
