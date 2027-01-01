@@ -4,10 +4,10 @@ const fs = require('node:fs');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false, traktMock = {}, series = [], captureWindowTimers = false} = {}) {
-    const nodes = new Map(), events = {}, requests = [], opened = [], audioSelections = [], subtitleSilence = [], transport = [], nativeSeeks = [];
+function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false, traktMock = {}, series = [], captureWindowTimers = false, delaySeek = false} = {}) {
+    const nodes = new Map(), events = {}, requests = [], opened = [], audioSelections = [], subtitleSilence = [], transport = [], nativeSeeks = [], seekCallbacks = [];
     const timers = new Map();
-    let timerId = 0, remote, prepared, failed, nativeListener, nativeTime = 0, currentAudio = tracks[0];
+    let timerId = 0, remote, prepared, failed, nativeListener, nativeTime = 0, nativeDuration = 120000, currentAudio = tracks[0];
     function Xhr() {
         this.open = (_method, url) => { this.url = url; };
         this.send = () => requests.push(this);
@@ -47,8 +47,8 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         }, setInterval() {}, webapis: {avplay: {
             open(url) { opened.push(url); }, setDisplayRect() {}, setListener(listener) { nativeListener = listener; },
             play() { transport.push('play'); }, pause() { transport.push('pause'); },
-            seekTo(ms, done) { nativeSeeks.push(ms); done(); },
-            getCurrentTime() { return nativeTime; }, getDuration() { return 120000; }, getState() { return 'PLAYING'; },
+            seekTo(ms, done) { nativeSeeks.push(ms); if (delaySeek) seekCallbacks.push(done); else done(); },
+            getCurrentTime() { return nativeTime; }, getDuration() { return nativeDuration; }, getState() { return 'PLAYING'; },
             prepareAsync(done, fail) { prepared = done; failed = fail; },
             getCurrentStreamInfo() { return currentAudio ? [currentAudio] : []; },
             getTotalTrackInfo() { return tracks; },
@@ -75,6 +75,8 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
     }
     vm.runInContext(fs.readFileSync(require.resolve('../legacy.js'), 'utf8'), scope);
     return {nodes, document, requests, opened, remote, audioSelections, subtitleSilence, transport, nativeSeeks, prepared() { prepared(); }, failPrepare() { failed(); }, nativeEnded() { nativeListener.onstreamcompleted(); }, nativeErrorAt(ms) { nativeTime = ms; nativeListener.onerror(); },
+        setDuration(ms) { nativeDuration = ms; },
+        finishSeek() { seekCallbacks.shift()(); },
         fireTimers(delay) {
             for (const [id, timer] of [...timers]) if (timer.delay === delay && timers.delete(id)) timer.fn();
         }, key(code) { events.keydown({keyCode: code, preventDefault() {}}); }};
@@ -789,4 +791,70 @@ test('a matching alternate series title retains its catalog artwork and Trakt ID
     assert.equal(match.state.item.id, 41);
     assert.equal(match.state.item.poster, command.poster);
     assert.equal(match.state.item.showtitle, 'Seriál');
+});
+
+function pendingTrackedResume(options = {}) {
+    const tv = openCatalog({remoteEnabled: true, remoteMode: 'search', captureWindowTimers: true, ...options});
+    tv.remote.onCmd({action: 'search', title: 'Film', year: '2020', progress: 40});
+    searchResult(tv.requests[0], [{title: 'Film 2020 1080p', href: '/film'}]);
+    tv.nodes.get('#list').children[0].onclick();
+    videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/film.mp4",label:"720p"});');
+    tv.prepared();
+    return tv;
+}
+
+test('a manual TV or Yatse seek cancels the delayed Trakt resume', () => {
+    const commands = [
+        tv => tv.key(39),
+        tv => tv.remote.onCmd({action: 'seek_sec', sec: 30}),
+        tv => tv.remote.onCmd({action: 'seek_pct', pct: 25}),
+        tv => tv.remote.onCmd({action: 'seek_delta', sec: 30}),
+    ];
+    for (const command of commands) {
+        const tv = pendingTrackedResume();
+        command(tv);
+        tv.fireTimers(240);
+        const expected = tv.nativeSeeks.slice();
+        assert.equal(expected.length, 1);
+        tv.fireTimers(1000);
+        assert.deepEqual(tv.nativeSeeks, expected);
+    }
+});
+
+test('a manual seek cancels a resume waiting for the duration', () => {
+    const tv = pendingTrackedResume();
+    tv.setDuration(0);
+    tv.fireTimers(1000);
+    tv.setDuration(120000);
+    tv.remote.onCmd({action: 'seek_sec', sec: 30});
+    tv.fireTimers(240);
+    tv.fireTimers(600);
+    assert.deepEqual(tv.nativeSeeks, [30000]);
+});
+
+test('manual seek wins even when the automatic resume seek is still in progress', () => {
+    const tv = pendingTrackedResume({delaySeek: true});
+    tv.fireTimers(1000);
+    assert.deepEqual(tv.nativeSeeks, [48000]);
+    tv.remote.onCmd({action: 'seek_sec', sec: 30});
+    tv.fireTimers(240);
+    tv.finishSeek();
+    assert.deepEqual(tv.nativeSeeks, [48000, 30000]);
+    tv.finishSeek();
+});
+
+test('pausing does not cancel a pending Trakt resume', () => {
+    const tv = pendingTrackedResume();
+    tv.key(19);
+    tv.fireTimers(1000);
+    assert.deepEqual(tv.nativeSeeks, [48000]);
+});
+
+test('an unavailable manual seek keeps the pending Trakt resume', () => {
+    const tv = pendingTrackedResume();
+    tv.setDuration(0);
+    tv.key(39);
+    tv.setDuration(120000);
+    tv.fireTimers(1000);
+    assert.deepEqual(tv.nativeSeeks, [48000]);
 });

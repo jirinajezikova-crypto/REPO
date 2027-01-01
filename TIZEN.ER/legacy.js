@@ -569,6 +569,7 @@
     function seek(delta,ratio){
         var a=values();
         if(!a.len){hint('Délka videa zatím není známá.');return}
+        clearTimeout(resumeTimer);resumeTimer=0;
         goal=Math.max(0,Math.min(Math.max(0,a.len-1),typeof ratio==='number'?ratio*a.len:(goal<0?a.t:goal)+delta));
         clearTimeout(seekTimer);seekTimer=w.setTimeout(commitSeek,240);reveal()
     }
