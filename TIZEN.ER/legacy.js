@@ -617,9 +617,11 @@
     var lastTime=0,lastLen=0,scrobbleMedia=null,scrobbleBeat=0,scrobbleRetry=0,pendingResumePct=0,resumeTimer=0,scheduledResumePct=0;
     var deferredSeeks=[], deferredSeekTimer=0;
     function values(){
-        var t=0,len=0,paused=false;
-        try{t=nativePlayer?av.getCurrentTime()/1000:vid.currentTime;len=nativePlayer?av.getDuration()/1000:vid.duration;paused=nativePlayer?av.getState()==='PAUSED':vid.paused}catch(e){}
-        t=isFinite(t)?Math.max(0,t):0;len=isFinite(len)?Math.max(0,len):0;
+        var t=lastTime,len=0,paused=false;
+        try{t=nativePlayer?av.getCurrentTime()/1000:vid.currentTime}catch(e){}
+        try{len=nativePlayer?av.getDuration()/1000:vid.duration}catch(e){}
+        try{paused=nativePlayer?av.getState()==='PAUSED':vid.paused}catch(e){}
+        t=isFinite(t)?Math.max(0,t):lastTime;len=isFinite(len)?Math.max(0,len):0;
         if(len>0){lastTime=t;lastLen=len;}
         return {t:t,len:len,paused:paused}
     }

@@ -9,6 +9,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
     const stored = new Map();
     const timers = new Map();
     let timerId = 0, remote, prepared, failed, nativeListener, nativeTime = 0, nativeDuration = 120000, durationSequence = [], currentAudio = tracks[0];
+    let nativeState = 'PLAYING', timeFails = false, durationFails = false;
     function Xhr() {
         this.open = (_method, url) => { this.url = url; };
         this.send = () => requests.push(this);
@@ -50,7 +51,9 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
             open(url) { opened.push(url); }, setDisplayRect() {}, setListener(listener) { nativeListener = listener; },
             play() { transport.push('play'); }, pause() { transport.push('pause'); },
             seekTo(ms, done) { nativeSeeks.push(ms); if (delaySeek) seekCallbacks.push(done); else done(); },
-            getCurrentTime() { return nativeTime; }, getDuration() { return durationSequence.length ? durationSequence.shift() : nativeDuration; }, getState() { return 'PLAYING'; },
+            getCurrentTime() { if (timeFails) throw Error('clock unavailable'); return nativeTime; },
+            getDuration() { if (durationFails) throw Error('duration unavailable'); return durationSequence.length ? durationSequence.shift() : nativeDuration; },
+            getState() { return nativeState; },
             prepareAsync(done, fail) { prepared = done; failed = fail; },
             getCurrentStreamInfo() { return currentAudio ? [currentAudio] : []; },
             getTotalTrackInfo() { return tracks; },
@@ -84,6 +87,9 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         timerHandle(delay) { return [...timers.values()].find(timer => timer.delay === delay)?.fn; },
         setDuration(ms) { nativeDuration = ms; },
         setTime(ms) { nativeTime = ms; },
+        setNativeState(state) { nativeState = state; },
+        failTime(value) { timeFails = value; },
+        failDuration(value) { durationFails = value; },
         setDurationSequence(values) { durationSequence = values.slice(); },
         finishSeek() { seekCallbacks.shift()(); },
         fireTimers(delay) {
@@ -92,6 +98,36 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         pageHide() { if (events['window:pagehide']) events['window:pagehide'](); },
         hide() { document.hidden = true; events.visibilitychange(); }};
 }
+
+test('PLAY.ER reads pause and duration independently when AVPlay getters fail', () => {
+    const tv = openCatalog({remoteEnabled:true});
+    tv.remote.onCmd({action:'play_url', title:'Film', url:'https://example.test/film.mp4'});
+    tv.setTime(30000);
+    tv.prepared();
+    assert.equal(tv.remote.getState().time, 30);
+    tv.setNativeState('PAUSED');
+    tv.setTime(32000);
+    tv.failDuration(true);
+    let state = tv.remote.getState();
+    assert.equal(state.paused, true, 'an unavailable duration must not hide the player pause');
+    assert.equal(state.duration, 120);
+    assert.equal(state.time, 32);
+    tv.failDuration(false);
+    tv.failTime(true);
+    tv.setDuration(180000);
+    state = tv.remote.getState();
+    assert.equal(state.paused, true, 'an unavailable clock must not hide the player pause');
+    assert.equal(state.duration, 180, 'an unavailable clock must not hide the player duration');
+    assert.equal(state.time, 30, 'retain the last valid clock reading');
+    tv.failTime(false);
+    tv.setTime(0);
+    assert.equal(tv.remote.getState().time, 0, 'a valid zero is a real seek');
+    tv.setTime(45000);
+    assert.equal(tv.remote.getState().time, 45);
+    tv.remote.onCmd({action:'play_url', title:'Jiný film', url:'https://example.test/other.mp4'});
+    tv.failTime(true);
+    assert.equal(tv.remote.getState().time, 0, 'a new stream does not inherit the previous position');
+});
 
 test('PLAY.ER keeps Yatse timeline stable when AVPlay temporarily loses duration', () => {
     const tv = openCatalog({remoteEnabled:true});
