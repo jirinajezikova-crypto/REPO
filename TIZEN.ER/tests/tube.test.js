@@ -1472,6 +1472,27 @@ test('a failed page request retains the old selection and allows retry without r
         'a changed total invalidates the neighboring page');
 });
 
+test('invalid catalogue pagination keeps the last usable page and allows a retry', () => {
+    for (const invalid of [
+        {limits:{start:28.5, end:29.5, total:60}, files:[{label:'Broken'}]},
+        {limits:{start:28, end:29, total:28}, files:[{label:'Broken'}]},
+        {limits:{start:28, end:28, total:60}, files:[]},
+    ]) {
+        const tv = screen();
+        const page = (start, end) => ({result:{limits:{start,end,total:60},
+            files:Array.from({length:end-start}, (_,i) => ({label:'Položka '+(start+i+1)}))}});
+        tv.respond(page(0,28));
+        for (let i=0; i<4; i++) tv.press(427);
+        const pending = tv.requests.at(-1);
+        tv.respond({result:invalid}, pending);
+        assert.equal(tv.nodes.get('listPosition').textContent, '22 / 60');
+        assert.match(tv.nodes.get('status').textContent, /poslední načtený seznam/);
+        tv.press(427);
+        tv.respond(page(28,56));
+        assert.equal(tv.nodes.get('listPosition').textContent, '29 / 60');
+    }
+});
+
 test('the TubeHaus catalogue has a separate deadline and ignores responses after it expires', () => {
     const tv = screen({launch: {from: 'play'}});
     const pending = tv.requests[0];

@@ -339,8 +339,13 @@
             if (!files) return lostCatalogConnection(status) ? catalogFailure() : catalogRefused();
             var limits = res.limits, start = 0, total = files.length;
             var wanted = requestedPointer;
-            if (limits && typeof limits.start === 'number' && typeof limits.total === 'number' &&
-                limits.start >= 0 && limits.start + files.length <= limits.total && limits.end === limits.start + files.length) {
+            if (limits != null) {
+                if (typeof limits !== 'object' || Array.isArray(limits) ||
+                    typeof limits.start !== 'number' || typeof limits.total !== 'number' ||
+                    limits.start < 0 || limits.total > 9007199254740991 ||
+                    Math.floor(limits.start) !== limits.start || Math.floor(limits.total) !== limits.total ||
+                    limits.start + files.length > limits.total || limits.end !== limits.start + files.length ||
+                    (!files.length && limits.start < limits.total)) return catalogFailure();
                 start = limits.start;
                 total = limits.total;
             }
