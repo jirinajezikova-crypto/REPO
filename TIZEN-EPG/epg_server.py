@@ -1285,14 +1285,27 @@ def build_trakt_list(tab, force=False):
 
 
 def refresh_trakt_list(tab, now, epoch, cache_revision):
+    incomplete = False
+
     def list_api(path, **kwargs):
-        return trakt_api_json(path, session_epoch=epoch, **kwargs)
+        nonlocal incomplete
+        status, data = trakt_api_json(path, session_epoch=epoch, **kwargs)
+        expected = dict if "/progress/watched?" in path else list
+        if status != 200 or not isinstance(data, expected):
+            incomplete = True
+        return status, data
 
     def publish(items):
         with trakt_session_lock:
             if epoch != trakt_session_epoch:
                 return 401, {"error": "Přihlášení Trakt.tv se změnilo"}
             current = trakt_list_mem.get(tab)
+            if incomplete:
+                if cache_revision == trakt_list_revision and current and now - current["at"] < 3600:
+                    return 200, current["items"]
+                if not items:
+                    return 503, {"error": "Seznam Trakt.tv není dostupný"}
+                return 200, items
             if cache_revision == trakt_list_revision and (not current or current["at"] <= now):
                 trakt_list_mem[tab] = {"at": now, "items": items}
             return 200, items

@@ -250,6 +250,27 @@ class TraktSessionTest(unittest.TestCase):
             self.assertEqual(bridge.build_trakt_list(5)[1][0]["progress"], 51)
 
 
+    def test_incomplete_watchlist_refresh_keeps_snapshot_until_complete_response(self):
+        saved = {"at": time.time() - 300, "items": [{"n": "Saved movie"}, {"n": "Saved show"}]}
+        movie = {"movie": {"title": "New movie", "ids": {"trakt": 42}}}
+        with (patch.object(bridge, 'trakt_list_mem', {7: saved}),
+              patch.object(bridge, 'trakt_api_json', side_effect=[
+                  (200, [movie]), (503, None), (200, []), (200, [])
+              ]),
+              patch.object(bridge, 'enrich_cs_titles', side_effect=lambda items, **kw: items),
+              patch.object(bridge, 'enrich_trakt_images_bg')):
+            self.assertEqual(bridge.build_trakt_list(7, force=True), (200, saved["items"]))
+            self.assertIs(bridge.trakt_list_mem[7], saved)
+            self.assertEqual(bridge.build_trakt_list(7), (200, []))
+            self.assertEqual(bridge.trakt_list_mem[7]["items"], [])
+
+    def test_recommendations_outage_does_not_cache_an_empty_list(self):
+        with (patch.object(bridge, 'trakt_list_mem', {}),
+              patch.object(bridge, 'get_trakt_session', return_value=None),
+              patch.object(bridge, 'trakt_api_json', return_value=(503, None))):
+            self.assertEqual(bridge.build_trakt_list(8)[0], 503)
+            self.assertNotIn(8, bridge.trakt_list_mem)
+
     def test_proxy_list_reads_leave_cache_intact_but_successful_writes_clear_it(self):
         cached = {"at": time.time(), "items": [{"n": "Existing list"}]}
         with (patch.object(bridge, 'trakt_list_mem', {6: cached, 7: cached}),
