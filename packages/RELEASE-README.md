@@ -10,7 +10,15 @@ Tento ZIP obsahuje nepodepsanou aplikaci pro TV a odpovídající soubory server
 2. Apps2Samsung při instalaci vytvoří nebo použije podpisový certifikát. Řiďte se pokyny aplikace a podmínkami pro aktualizaci existující instalace. Viz [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung#how-it-works).
 3. Aplikace je určena pro Tizen 2.3 a novější. V tomto prostředí nebyla instalace na skutečné TV ani kompatibilita konkrétní verze Apps2Samsung s vaší TV ověřena.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e06edd21db4ce0d4b02db7533513b677149280bd86583a2990633a4a7dfa470c -->
+
+ZIP s označením `-ticker-server-` obsahuje zkušební aplikaci pro automatické spuštění na podporovaných TV. Rozbalte jej do jiné složky než běžný ZIP. Postup zkoušky a návratu k běžné aplikaci je v `app/BUILD.md`. Obě varianty používají stejné serverové soubory.
+
 Výchozí adresa EPG serveru v aplikaci je `http://192.168.200.100:58082`. Pokud ji potřebujete změnit, upravte `TIZEN.ER/lan.js` ve zdrojovém repozitáři a vytvořte vlastní WGT podle `app/BUILD.md`.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Server
 

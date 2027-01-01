@@ -42,6 +42,34 @@ class PairWidgetTest(unittest.TestCase):
             (app / 'WIDGET.txt').write_text('../private.wgt')
             self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
 
+    def test_ticker_bundle_pairs_its_widget_and_preserves_manifest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bundle = Path(subprocess.run([sys.executable, str(ROOT / 'tools/build_release.py'),
+                                          '--out-dir', str(root), '--ticker'],
+                                         check=True, text=True, capture_output=True).stdout.strip())
+            self.assertIn('-ticker-server-', bundle.name)
+            with ZipFile(bundle) as archive:
+                widget_name = archive.read('app/WIDGET.txt').decode('ascii').strip()
+                self.assertTrue(widget_name.endswith('-ticker-unsigned.wgt'))
+                standard_name = widget_name.replace('-ticker-unsigned.wgt', '-unsigned.wgt')
+                self.assertNotIn('app/' + standard_name, archive.namelist())
+                for member in ('app/pair_tubehaus.py', 'app/WIDGET.txt', 'app/' + widget_name):
+                    archive.extract(member, root)
+            app = root / 'app'
+            (app / standard_name).write_bytes(b'wrong variant')
+            config = root / 'account.json'
+            config.write_text(json.dumps({'key': 'synthetic-ticker-key'}))
+            result = subprocess.run([sys.executable, str(app / 'pair_tubehaus.py'), '--config', str(config)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            with ZipFile(app / widget_name.replace('-unsigned.wgt', '-private.wgt')) as paired, \
+                    ZipFile(app / widget_name) as original:
+                manifest = paired.read('config.xml')
+                self.assertIn(b'http://samsung.com/category/ticker', manifest)
+                self.assertEqual(manifest, original.read('config.xml'))
+                self.assertIn(b'synthetic-ticker-key', paired.read('tube-pair.js'))
+
     def test_private_widget_uses_only_the_bridge_key_and_does_not_overwrite(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

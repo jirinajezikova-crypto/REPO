@@ -56,11 +56,20 @@ Vedle běžného balíčku je k dispozici nepodepsaný WGT s příponou `-ticker
 2. V nastavení TV hledejte volbu automatického spuštění tickeru. Pokud ji televizor nabízí, vyberte TIZEN.ER a vyzkoušejte zapnutí z pohotovostního režimu. Pro ověření sledujte obrazovku TV a stav na `/remote`.
 3. Pokud volba chybí nebo varianta nefunguje, použijte běžný WGT. Ten ticker neobsahuje.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4cbe71327af982ffa2efeafb3a1a47d5b0716528eaee858a0efee7baa686f801 -->
+
+Zkušební WGT můžete stáhnout samostatně nebo v ZIPu označeném `-ticker-server-`. ZIP rozbalte do samostatné složky, aby se nepřepsal ukazatel `app/WIDGET.txt` běžného balíčku. Pro TubeHaus použijte párování z tohoto ZIPu podle jeho `README.md`; osobní WGT si kategorii ticker ponechá. Serverové soubory obou variant jsou stejné. Pokud už máte server ze stejného vydání, kvůli tickeru jej nemusíte znovu nasazovat.
+
 Zkušební variantu sestavíte příkazem:
 
 ```sh
 python3 tools/build_wgt.py --out-dir ./packages --ticker
+python3 tools/build_release.py --out-dir ./packages --ticker
 ```
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Sestavení v Tizen Studio
 

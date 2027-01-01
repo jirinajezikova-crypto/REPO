@@ -12,7 +12,7 @@ from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 MARKER = b'var bundled = null;'
 ADDRESS = re.compile(r'^https?://(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(?::\d{1,5})?$')
 KEY = re.compile(r'^[A-Za-z0-9_-]{1,128}$')
-WIDGET_NAME = re.compile(r'^TIZEN\.ER-\d+\.\d+\.\d+-unsigned\.wgt$')
+WIDGET_NAME = re.compile(r'^TIZEN\.ER-\d+\.\d+\.\d+(?:-ticker)?-unsigned\.wgt$')
 
 
 def bundled_widget():
