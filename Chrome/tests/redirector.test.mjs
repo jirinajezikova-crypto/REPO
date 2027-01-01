@@ -248,6 +248,34 @@ test('video filtering recognizes TikTok links without hiding mixed cards or non-
     assert.equal(hidden.size, 0);
 });
 
+test('video filtering hides standalone TikTok cards even without a heading and retains mixed cards', () => {
+    const hidden=new Set(), frames=[];
+    let observe;
+    const make = urls => {
+        const card={classList:{add(){hidden.add(card);},remove(){hidden.delete(card);}},
+            querySelectorAll:selector=>selector==='a[href]'?anchors:[],
+            contains:node=>anchors.includes(node)};
+        const anchors=urls.map(href=>({href,closest:()=>card}));
+        return {card,anchors};
+    };
+    const noHeading=make(['https://www.tiktok.com/@test/video/123']);
+    const mixed=make(['https://www.tiktok.com/@test/video/456','https://youtube.com/watch?v=abcdefghijk']);
+    const youtube=make(['https://youtube.com/watch?v=abcdefghijk']);
+    const anchors=[...noHeading.anchors,...mixed.anchors,...youtube.anchors];
+    const search={contains:()=>true,querySelectorAll:selector=>selector==='a[href]'?anchors:[]};
+    const location={origin:'https://www.google.com',pathname:'/search',search:'?q=Katy&udm=vids'};
+    const context={URL,URLSearchParams,location,document:{body:{},querySelector:()=>search},
+        window:{addEventListener(){}},MutationObserver:class{constructor(cb){observe=cb;}observe(){}},
+        requestAnimationFrame:fn=>frames.push(fn)};
+    vm.runInNewContext(source('video-filter.js'),context);
+    frames.shift()();
+    assert.deepEqual(hidden,new Set([noHeading.card]));
+    location.search='?q=Katy&udm=2';
+    observe();
+    frames.shift()();
+    assert.equal(hidden.size,0);
+});
+
 test('legacy share links and fragment timestamps preserve the intended video and position', () => {
     const context = vm.createContext({URL});
     vm.runInContext(source('common.js'), context);

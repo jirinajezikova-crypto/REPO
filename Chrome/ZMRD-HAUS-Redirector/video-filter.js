@@ -34,13 +34,20 @@
         return targets.length > 0 && targets.every(isTikTok);
     }
 
+    function isStandaloneTikTokCard(card) {
+        const links = card.querySelectorAll('a[href]');
+        if (!links.length || links.length > 20) return false;
+        const targets = Array.from(links, resultUrl).filter(Boolean);
+        return targets.length > 0 && targets.every(isTikTok);
+    }
+
     let hidden = new Set();
     function scan() {
         const params = new URLSearchParams(location.search);
         const next = new Set();
         if (location.pathname === '/search' &&
             (params.get('tbm') === 'vid' || ['7', 'vids'].includes(params.get('udm')))) {
-            const search = document.querySelector('#search, #rso');
+            const search = document.querySelector('#search, #rso, #res');
             for (const heading of search?.querySelectorAll(headings) || []) {
                 const card = heading.closest(cardSelector);
                 // Keep grouped results intact if we cannot isolate one result.
@@ -48,6 +55,12 @@
                     isTikTokResult(card, heading)) {
                     next.add(card);
                 }
+            }
+            // Google also renders video cards with no h3 heading.
+            for (const anchor of search?.querySelectorAll('a[href]') || []) {
+                if (!isTikTok(resultUrl(anchor))) continue;
+                const card = anchor.closest(cardSelector);
+                if (card && search.contains(card) && isStandaloneTikTokCard(card)) next.add(card);
             }
         }
         for (const card of hidden) if (!next.has(card)) card.classList.remove(marker);

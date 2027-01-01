@@ -1,4 +1,4 @@
-ZMRD|HAUS :: REDIRECTOR 1.5.10
+ZMRD|HAUS :: REDIRECTOR 1.5.11
 SOUTH-FORK NETWORK | https://yt.south-fork.uk
 
 INSTALACE:
@@ -133,3 +133,7 @@ krátká zpráva přímo na stránce. Úspěšné odeslání stránku neruší.
 
 1.5.10: Při rychlém výběru více výsledků Google nezmění pomalejší
 načítání nastavení pořadí výběrů. Ještě neodeslané starší volby se zruší.
+
+1.5.11: Filtr TikToku rozpoznává také samostatné karty Google Videa,
+které neobsahují nadpis h3. Skupiny s jinými weby ponechává viditelné.
+Po aktualizaci obnov stránku výsledků klávesou F5.
