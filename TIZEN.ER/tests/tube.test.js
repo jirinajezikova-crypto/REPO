@@ -570,6 +570,30 @@ test('TubeHaus keeps seven row elements while moving through a large list', () =
     assert.equal(tv.requests.length, 1);
 });
 
+test('repeated OK sends one request per pending TubeHaus item and permits retry after failure', () => {
+    const tv = screen();
+    tv.respond({result: {files: [
+        {label: 'První', filetype: 'file', file: 'tizen://tube/music/likes/play/abcdefghi01'},
+        {label: 'Druhý', filetype: 'file', file: 'tizen://tube/music/likes/play/abcdefghi02'},
+    ]}});
+    tv.press(13);
+    const first = tv.requests.at(-1);
+    tv.press(13);
+    assert.equal(tv.requests.length, 2);
+    tv.press(40);
+    tv.press(13);
+    const second = tv.requests.at(-1);
+    assert.equal(tv.requests.length, 3);
+    assert.equal(second.body.params.item.file, 'tizen://tube/music/likes/play/abcdefghi02');
+    tv.respond({error: {code: -32100}}, first);
+    assert.equal(tv.nodes.get('status').textContent, 'Načítám přehrávání…');
+    tv.respond({error: {code: -32100}}, second);
+    assert.equal(tv.nodes.get('status').textContent, 'Položku nelze otevřít.');
+    tv.press(13);
+    assert.equal(tv.requests.length, 4);
+    assert.equal(tv.requests.at(-1).body.params.item.file, second.body.params.item.file);
+});
+
 test('Back restores the selected folder and cancels its unfinished request', () => {
     const tv = screen();
     tv.respond({result: {files: [

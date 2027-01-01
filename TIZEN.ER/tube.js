@@ -18,6 +18,7 @@
     var playbackKind = kind;
     var folders = [], rows = [], pointer = 0, directory = root + kind, generation = 0, rpcId = 0;
     var listRequest = null, rowsAt = null, slots = [], paintedRows = null, paintedStart = -1, paintedPointer = -1;
+    var openingItems = Object.create(null);
     var PAGE_ROWS = 7, RETURN_CACHE_MS = 30000;
     var queue = [], position = -1, playing = false, ready = false, paused = false, wantPause = false;
     var queueRepeat = 'off', shuffleOrder = null, queueGeneration = 0;
@@ -182,10 +183,14 @@
             rememberFolder(row.label);
             browse(row.file, 0);
         } else {
-            var token = generation;
+            var token = generation, file = row.file;
+            if (typeof file !== 'string' || !file || openingItems[file]) return;
+            openingItems[file] = true;
             put('status', 'Načítám přehrávání…');
-            rpc('Player.Open', {item: {file: row.file}}, function (ok) {
-                if (!ok && token === generation && !playing) put('status', 'Položku nelze otevřít.');
+            rpc('Player.Open', {item: {file: file}}, function (ok) {
+                delete openingItems[file];
+                if (!ok && token === generation && !playing && rows[pointer] && rows[pointer].file === file)
+                    put('status', 'Položku nelze otevřít.');
             });
         }
     }
