@@ -24,7 +24,7 @@ function player() {
     BASE: 'https://example.test', BANDS: [], navigator: {},
     settings: x => ({volume: 0.8, width: 100, balance: 0, speed: 1, ...x}),
     clamp: (v, min, max) => Math.min(max, Math.max(min, Number.isFinite(+v) ? +v : min)),
-    songs: rows => rows, Date,
+    songs: rows => rows.map(row => ({...row})), Date,
     chrome: {runtime: {id: 'fixture', sendMessage(message) { checkpoints.push(message); return Promise.resolve({}); },
       onMessage: {addListener(fn) { listener = fn; }}}},
   });
@@ -91,4 +91,40 @@ test('a replacement or Stop cancels a pending seek from the previous queue', () 
   assert.equal(p.audio.currentTime, 0);
   p.command('stop');
   assert.equal(p.command('state').queue.length, 0);
+});
+
+test('shuffle restores the original order and selected duplicate after the audio document closes', () => {
+  const tracks = [{id: 'abcdefghij1', title: 'First'}, {id: 'abcdefghij2', title: 'Other'},
+    {id: 'abcdefghij1', title: 'Repeated'}, {id: 'abcdefghij3', title: 'Last'}];
+  const old = player();
+  const state = old.command('playList', {queue: tracks, index: 2, fx: {shuffle: true}, paused: true});
+  const saved = JSON.parse(JSON.stringify(state)); // Chrome storage serializes the checkpoint.
+  assert.equal(saved.queue[saved.index].title, 'Repeated');
+  assert.equal(saved.originalOrder.length, tracks.length);
+
+  const resumed = player();
+  resumed.command('playList', {...saved, fx: {shuffle: true}, restore: true, paused: true});
+  const unshuffled = resumed.command('fx', {fx: {shuffle: false}});
+  assert.deepEqual(Array.from(unshuffled.queue, row => row.title), tracks.map(row => row.title));
+  assert.equal(unshuffled.index, 2);
+  assert.equal(unshuffled.queue[unshuffled.index].title, 'Repeated');
+});
+
+test('disabling shuffle while the audio document is closed restores order at the selected track', () => {
+  const old = player();
+  const saved = JSON.parse(JSON.stringify(old.command('playList', {queue, index: 1, fx: {shuffle: true}, paused: true})));
+  const resumed = player();
+  const state = resumed.command('playList', {...saved, fx: {shuffle: false}, restore: true, paused: true});
+  assert.deepEqual(Array.from(state.queue, row => row.title), ['One', 'Two']);
+  assert.equal(state.index, 1);
+});
+
+test('older or invalid checkpoints keep the saved queue playable', () => {
+  for (const originalOrder of [undefined, [0, 0], [0, 5]]) {
+    const resumed = player();
+    const state = resumed.command('playList', {queue, index: 1, originalOrder, fx: {shuffle: false}, restore: true, paused: true});
+    assert.deepEqual(Array.from(state.queue, row => row.title), ['One', 'Two']);
+    assert.equal(state.index, 1);
+    assert.equal(state.originalOrder, null);
+  }
 });

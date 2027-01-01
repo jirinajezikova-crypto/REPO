@@ -14,9 +14,11 @@ const audio = new Audio();
 audio.crossOrigin = 'anonymous';
 audio.preload = 'metadata';
 function snapshot() {
+  const positions = original && new Map(queue.map((track, i) => [track, i]));
   return {
     queue,
     index,
+    originalOrder: original ? original.map(track => positions.get(track)) : null,
     position: loadAt !== null ? loadAt : audio.currentTime || 0,
     duration: Number.isFinite(audio.duration) ? audio.duration : queue[index]?.len || 0,
     playing: !audio.paused && !audio.ended && !audio.error,
@@ -138,6 +140,12 @@ function setShuffle(on) {
     index = Math.max(0, queue.indexOf(cur));
     original = null;
   }
+}
+function restoreOriginalOrder(order) {
+  if (!Array.isArray(order) || order.length !== queue.length) return;
+  const seen = new Set();
+  if (!order.every(i => Number.isInteger(i) && i >= 0 && i < queue.length && !seen.has(i) && seen.add(i))) return;
+  original = order.map(i => queue[i]);
 }
 async function play() {
   if (graph) await graph.ctx.resume();
@@ -264,7 +272,10 @@ chrome.runtime.onMessage.addListener((m, s, reply) => {
         fx = settings(m.fx);
         queue = songs(m.queue);
         index = Math.round(clamp(m.index, 0, queue.length - 1));
-        if (fx.shuffle && !m.restore) setShuffle(true);
+        if (m.restore) {
+          restoreOriginalOrder(m.originalOrder);
+          if (!fx.shuffle) setShuffle(false);
+        } else if (fx.shuffle) setShuffle(true);
         start(index, m.position || 0, !!m.paused);
         break;
       case 'toggle':

@@ -394,7 +394,8 @@ async function player(action, p = {}) {
       position = 0;
     }
     return engine(
-      { action: 'playList', queue: saved.queue, index: i, position, fx: a.fx, epoch: d.epoch, restore: true },
+      { action: 'playList', queue: saved.queue, index: i, position, fx: a.fx, epoch: d.epoch, restore: true,
+        originalOrder: saved.originalOrder },
       true,
     );
   }
