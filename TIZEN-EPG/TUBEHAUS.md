@@ -490,7 +490,15 @@ Hudební knihovna nabízí společný žánr **TubeHaus**. Pokud si Yatse vyžá
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:2768df2ae49d29667ed6f4e89112489c0ca8d0c1476d324b3bedf5b684c1bf98 -->
+
 Samostatná **0** otevře TubeHaus z IPTV.ER nebo PLAY.ER; v TubeHaus stejná klávesa vrátí TV do části, ze které byl otevřen. V IPTV počká přibližně sekundu na případné další číslice stanice. V textovém poli zůstává 0 číslicí. Červené dál přepíná IPTV.ER a PLAY.ER.
+
+Od verze 1.0.311 můžete z webového ovladače `/remote` otevřít přímo **TUBE|HAUS MUSIC** nebo **TUBE|HAUS VIDEO**. Server rozlišuje i povel Yatse k otevření hudební nabídky a povel k otevření zdroje videoklipů TubeHaus. Pokud už v TubeHaus něco hraje, samotná volba katalogu přehrávání nepřeruší. Pro změnu katalogu můžete stisknout Stop a pak zvolit druhý katalog.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

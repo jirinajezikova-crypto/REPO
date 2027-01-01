@@ -2225,7 +2225,14 @@
         if (cmd.action === 'search' || cmd.action === 'play_url') return leave('play', cmd);
         if (cmd.action === 'nav' && cmd.target === 'toggle_tube') return leave(returnTo);
         if (cmd.action === 'nav' && (cmd.target === 'play' || cmd.target === 'iptv')) return leave(cmd.target);
-        if (cmd.action === 'nav' && cmd.target === 'tube' && !playing) return switchKind('music');
+        if (cmd.action === 'nav' && cmd.target === 'tube') {
+            if (playing || settings || searching) return;
+            var nextKind = cmd.kind === 'video' ? 'video' : 'music';
+            if ((cmd.kind === 'music' || cmd.kind === 'video') && nextKind === kind) return;
+            switchKind(nextKind);
+            remote.pushState();
+            return;
+        }
         if (cmd.action === 'notice' && !playing) put('status', cmd.text);
     }
 

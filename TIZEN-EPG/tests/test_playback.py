@@ -64,6 +64,30 @@ class PlaybackTest(unittest.TestCase):
             bridge.update_tv_state({"page": "tube", "playing": False, "stateSession": "queue-test", "stateSeq": 2})
             self.assertEqual(request("Playlist.GetProperties", playlistid=0)["size"], 0)
 
+    def test_kodi_window_routes_the_two_tubehaus_modes_without_misrouting_other_media(self):
+        with (patch.object(bridge, "tv_cmds", []), patch.object(bridge, "tv_cmd_seq", 0),
+              patch.object(bridge, "playback_intent", 0), patch.object(bridge.tubehaus, "catalog") as catalog):
+            catalog.enabled = True
+
+            def window(window, *paths):
+                result = bridge.handle_jsonrpc_one({"id": 1, "method": "GUI.ActivateWindow",
+                                                    "params": {"window": window, "parameters": list(paths)}})
+                self.assertEqual(result["result"], "OK")
+
+            window("music")
+            window("videos", "tizen://dir/tube/video/")
+            self.assertTrue(bridge.dispatch_kodi_action_or_button('ActivateWindow(Videos,"tizen://dir/tube/video/",return)'))
+            window("movies")
+            window("tvguide")
+            self.assertEqual([(cmd["target"], cmd.get("kind")) for cmd in bridge.tv_cmds],
+                             [("tube", "music"), ("tube", "video"), ("tube", "video"), ("play", None), ("iptv", None)])
+            catalog.enabled = False
+            window("videos", "tizen://dir/tube/video")
+            window("music")
+            self.assertEqual(len(bridge.tv_cmds), 5)
+            window("movies")
+            self.assertEqual(bridge.tv_cmds[-1]["target"], "play")
+
     def test_a_direct_play_er_video_has_a_current_item_and_a_single_video_playlist_entry(self):
         item = {"title": "Film", "type": "movie", "year": 2020, "plot": "Český popis",
                 "genre": ["Drama"], "rating": "86%", "poster": "https://example.test/poster.jpg"}

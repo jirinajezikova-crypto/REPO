@@ -2072,23 +2072,39 @@ def resolve_tube_queue_block(queue_id, saved, position, *, cached_only=False):
     return dict(cmd, queueId=queue_id, queueSize=len(saved[0]), queueBlockSize=tubehaus.MAX_QUEUE, continuation=True)
 
 
+def kodi_window_navigation(window, directory=""):
+    root = tubehaus.ROOT + "/"
+    path = directory.lower().strip().rstrip("/") if isinstance(directory, str) else ""
+    kind = path[len(root):].partition("/")[0] if path.startswith(root) else ""
+    if not kind and window == "musicvideos":
+        kind = "video"
+    if not kind and "music" in window:
+        kind = "music"
+    if kind in ("music", "video"):
+        if tubehaus.catalog.enabled:
+            return {"action": "nav", "target": "tube", "kind": kind}
+        return None
+    if "tv" in window or "pvr" in window:
+        return {"action": "nav", "target": "iptv"}
+    if "video" in window or "movie" in window:
+        return {"action": "nav", "target": "play"}
+    return None
+
+
 def dispatch_kodi_action_or_button(name):
     low = str(name or "").strip().lower()
     if not low:
         return False
+    if "activatewindow" in low:
+        parts = re.search(r"activatewindow\(([^,)]+)(?:,([^,)]*))?", low)
+        window, directory = (parts[1], parts[2] or "") if parts else (low, "")
+        command = kodi_window_navigation(window.strip(" \"'"), directory.strip(" \"'"))
+        if command:
+            push_tv_cmd(command)
+            return True
     m_act = re.match(r"^(?:xbmc\.)?action\(([^,)]+)", low)
     if m_act:
         low = m_act.group(1).strip()
-    if "activatewindow" in low:
-        if "music" in low and tubehaus.catalog.enabled:
-            push_tv_cmd({"action": "nav", "target": "tube"})
-            return True
-        if "tv" in low or "pvr" in low:
-            push_tv_cmd({"action": "nav", "target": "iptv"})
-            return True
-        if "video" in low or "movie" in low:
-            push_tv_cmd({"action": "nav", "target": "play"})
-            return True
     if low.startswith("playercontrol("):
         low = low[len("playercontrol("):].rstrip(")")
     if low in VOLUME_ACTIONS:
@@ -4050,14 +4066,13 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
         return ok("OK")
 
     if method == "GUI.ActivateWindow":
-        win = str(params.get("window") or "").lower()
+        win = str(params.get("window") or "").strip().lower()
+        arguments = params.get("parameters")
+        directory = arguments[0] if isinstance(arguments, list) and arguments else ""
         print(f"[jsonrpc] GUI.ActivateWindow win={win!r}")
-        if "music" in win and tubehaus.catalog.enabled:
-            push_tv_cmd({"action": "nav", "target": "tube"})
-        elif "tv" in win or "pvr" in win:
-            push_tv_cmd({"action": "nav", "target": "iptv"})
-        elif "video" in win or "movie" in win:
-            push_tv_cmd({"action": "nav", "target": "play"})
+        command = kodi_window_navigation(win, directory)
+        if command:
+            push_tv_cmd(command)
         return ok("OK")
 
     key_map = {
@@ -4704,6 +4719,7 @@ button:active{background:#50e6bf;color:#091c24}.grid{display:grid;grid-template-
 .sectionSwitch{display:block;width:100%;margin-bottom:14px;background:#274052;text-align:left}
 .sectionSwitch strong{display:inline-block;margin-right:8px;padding:4px 10px;border-radius:5px;background:#50e6bf;color:#091c24}
 .transportKeys{grid-template-columns:repeat(2,minmax(0,1fr))}
+.tubeMusic{background:#742744}.tubeVideo{background:#8b2630}
 #st{font-size:16px;color:#9eb3c7;margin-bottom:14px;min-height:20px;word-wrap:break-word;overflow-wrap:anywhere}
 #st[data-mode=iptv]{color:#a6e95f}#st[data-mode=play]{color:#ffb779}
 #st[data-mode=music]{color:#f3a1bf}#st[data-mode=video]{color:#ff9a93}
@@ -4713,6 +4729,10 @@ button:active{background:#50e6bf;color:#091c24}.grid{display:grid;grid-template-
 <h2>Tizen.ER · Ovladač a sdílení</h2>
 <div id="st" role="status">Čekám na stav TV…</div>
 <button type="button" class="sectionSwitch" onclick="switchSection()" aria-label="0: Přepnout sekci TubeHaus"><strong>0</strong> IPTV.ER / PLAY.ER ↔ TUBE|HAUS</button>
+<div class="grid transportKeys">
+<button type="button" class="tubeMusic" onclick="openTubeCatalog('music')">TUBE|HAUS MUSIC</button>
+<button type="button" class="tubeVideo" onclick="openTubeCatalog('video')">TUBE|HAUS VIDEO</button>
+</div>
 <form onsubmit="sendSearch();return false"><input id="q" aria-label="Název nebo odkaz" placeholder="Název nebo odkaz"><button class="ok">Odeslat</button></form>
 <div id="feedback" role="status"></div>
 <div id="audioStatus"></div>
@@ -4818,6 +4838,7 @@ function post(path, body, showSuccess, timeoutMs) {
 }
 function k(code) { post('/tv/cmd', {action: 'key', code}); }
 function switchSection() { post('/tv/cmd', {action: 'nav', target: 'toggle_tube'}, true); }
+function openTubeCatalog(kind) { post('/tv/cmd', {action: 'nav', target: 'tube', kind}, true); }
 function audio(action) {
     if (audioPending.length >= 40) {
         feedbackNode.textContent = 'Příliš mnoho čekajících příkazů';

@@ -205,6 +205,16 @@ test('the web section switch goes directly to TubeHaus from the IPTV programme g
     assert.deepEqual(tv.stored.tubeLaunch, {from: 'iptv', cmd: null, cast: null});
 });
 
+test('IPTV passes the requested TubeHaus catalog mode through the screen handoff', () => {
+    for (const kind of ['music', 'video']) {
+        const tv = boot(null, {cachedIds: ['First']});
+        const cmd = {action: 'nav', target: 'tube', kind};
+        tv.remote.onCmd(cmd);
+        assert.deepEqual(tv.redirects, ['tube.html']);
+        assert.deepEqual(tv.stored.tubeLaunch, {from: 'iptv', cmd, cast: null});
+    }
+});
+
 test('a newer local selection or menu cancels the pending TubeHaus shortcut', () => {
     const tv = boot(null, {cachedIds:['First','Second']});
     tv.press(48);

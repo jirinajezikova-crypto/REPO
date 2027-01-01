@@ -476,6 +476,16 @@ test('the web section switch opens TubeHaus from focused PLAY.ER search and retu
     assert.deepEqual(tube.redirects, ['play.html']);
 });
 
+test('PLAY.ER passes an explicit video selection to the TubeHaus catalog, without starting playback', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'nav', target: 'tube', kind: 'video'});
+    assert.deepEqual(tv.redirects, ['tube.html']);
+    const tube = screen({launch: JSON.parse(tv.stored.get('tubeLaunch'))});
+    assert.equal(tube.requests[0].body.params.directory, 'tizen://dir/tube/video');
+    assert.equal(tube.requests[0].body.params.media, 'video');
+    assert.equal(tube.remote.getState().playing, false);
+});
+
 test('PLAY.ER movie action uses the same key styling as series', () => {
     const tv = openCatalog();
     assert.equal(tv.nodes.get('#summary').children[3].innerHTML,

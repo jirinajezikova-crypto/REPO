@@ -2976,6 +2976,24 @@ test('local TubeHaus metadata preserves a named playlist title and artist', () =
     }
 });
 
+test('a TubeHaus catalog shortcut switches modes only while browsing and does not reset the same view', () => {
+    const tv = screen();
+    const directories = () => tv.requests.filter(req => req.body?.method === 'Files.GetDirectory');
+    const video = {action: 'nav', target: 'tube', kind: 'video'};
+    tv.remote.onCmd(video);
+    assert.equal(directories().at(-1).body.params.directory, 'tizen://dir/tube/video');
+    const count = directories().length;
+    tv.remote.onCmd(video);
+    assert.equal(directories().length, count);
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+    tv.respond({formatStreams: [progressive], lengthSeconds: 100},
+        tv.requests.findLast(req => req.x.url.includes('/api/v1/videos/')));
+    tv.remote.onCmd({...video, kind: 'music'});
+    assert.equal(tv.remote.getState().playing, true);
+    assert.equal(tv.remote.getState().mediaType, 'video');
+    assert.equal(directories().length, count);
+});
+
 test('TubeHaus suspends phone polling on pagehide and resumes at the acknowledged cursor', () => {
     const tv = screen();
     tv.flush(80);

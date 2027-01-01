@@ -108,6 +108,21 @@ test('the visible web zero sends a section switch instead of typing a digit into
     assert.equal(ui.node('st').textContent, 'TUBE|HAUS MUSIC');
 });
 
+test('web TubeHaus buttons send separate catalog commands', async () => {
+    const ui = remote();
+    await ui.reply({connected: true, page: 'iptv'});
+    for (const kind of ['music', 'video']) {
+        const click = `openTubeCatalog('${kind}')`;
+        assert.ok(html.includes(`onclick="${click}"`));
+        vm.runInContext(click, ui.box);
+        const request = ui.requests.at(-1);
+        assert.equal(request.url, '/tv/cmd');
+        assert.deepEqual(JSON.parse(request.options.body), {action: 'nav', target: 'tube', kind});
+        await ui.reply({ok: true});
+        await ui.reply({connected: true, page: 'tube', mediaType: kind === 'video' ? 'video' : 'audio'});
+    }
+});
+
 test('web audio buttons send rapid presses in order and display the reported volume', async () => {
     const ui = remote();
     await ui.reply({connected: true, page: 'play', volume: 32, muted: true});
