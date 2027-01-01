@@ -994,7 +994,7 @@ function play(html,retries){
     var continuing=typeof retries==='number';
     if(!continuing){pendingTune='';pendingNovaGroup=false;retries=0}
     cleanup(continuing);
-    var v=current(),token=seq,lastPosition=-1,firstAdvance=null,lastAdvance=null,announced=false,buffering=false;
+    var v=current(),token=seq,lastPosition=-1,firstAdvance=null,lastAdvance=null,announced=false,buffering=false,bufferGrace=true;
     activeIptvTune={station:v,source:source,fallback:sourceFallback};
     playing=true;$('main').style.display='none';
     if(document.body)document.body.style.background='transparent';
@@ -1042,7 +1042,7 @@ function play(html,retries){
     function bufferEnd(){
         if(token!==seq)return;
         // AVPlay may report buffering complete before the next playback clock update.
-        if(buffering&&lastAdvance!==null)lastAdvance=liveElapsedClock();
+        if(buffering&&lastAdvance!==null&&bufferGrace){lastAdvance=liveElapsedClock();bufferGrace=false}
         if(announced&&lastAdvance===null){clearTimeout(watch);watch=0}
         buffering=false;
         iptvBuffering=false;
@@ -1052,7 +1052,7 @@ function play(html,retries){
     function progress(position){
         if(token!==seq||!(position>0)||!isFinite(position)||position===lastPosition)return;
         if(buffering)bufferEnd();
-        lastPosition=position;lastAdvance=liveElapsedClock();
+        lastPosition=position;lastAdvance=liveElapsedClock();bufferGrace=true;
         if(firstAdvance===null){
             firstAdvance=lastAdvance;
             clearTimeout(watch);watch=setTimeout(checkProgress,LIVE_STALL_MS)

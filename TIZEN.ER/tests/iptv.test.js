@@ -1401,6 +1401,44 @@ test('IPTV lets the playback clock resume after buffering completes near the sta
     assert.equal(tv.opened.length, 2);
 });
 
+test('repeated buffer completion without playback progress cannot postpone recovery indefinitely', () => {
+    const tv = boot('First', {cachedIds: ['First'], monotonicPlayer: true});
+    tv.prepared[0].ready();
+    const listener = tv.listeners[0];
+    listener.oncurrentplaytime(3000);
+    tv.flush(15000);
+    listener.onbufferingstart();
+    listener.onbufferingcomplete();
+    tv.flush(15000);
+    assert.equal(tv.remote.getState().playing, true);
+    listener.onbufferingstart();
+    listener.onbufferingcomplete();
+    tv.flush(3000);
+    assert.equal(tv.remote.getState().playing, false);
+    tv.flush(1000);
+    assert.deepEqual(tv.opened, ['https://stream.invalid/First.m3u8', 'https://stream.invalid/First.m3u8']);
+});
+
+test('real playback progress restores the grace period for a later buffering event', () => {
+    const tv = boot('First', {cachedIds: ['First'], monotonicPlayer: true});
+    tv.prepared[0].ready();
+    const listener = tv.listeners[0];
+    listener.oncurrentplaytime(3000);
+    tv.flush(15000);
+    listener.onbufferingstart();
+    listener.onbufferingcomplete();
+    tv.flush(1000);
+    listener.oncurrentplaytime(4000);
+    tv.flush(16000);
+    listener.onbufferingstart();
+    listener.onbufferingcomplete();
+    tv.flush(17000);
+    assert.equal(tv.remote.getState().playing, true);
+    listener.oncurrentplaytime(5000);
+    tv.flush(2000);
+    assert.equal(tv.opened.length, 1);
+});
+
 test('IPTV reconnects after prolonged buffering even when AVPlay reports no playback clock', () => {
     const tv = boot('First', {cachedIds: ['First']});
     const listener = tv.listeners[0];
