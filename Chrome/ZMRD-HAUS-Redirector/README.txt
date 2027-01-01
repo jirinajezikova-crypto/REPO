@@ -1,17 +1,17 @@
-ZMRD|HAUS :: REDIRECTOR 1.0.0
+ZMRD|HAUS :: REDIRECTOR 1.2.0
 SOUTH-FORK NETWORK | https://yt.south-fork.uk
 
 INSTALACE:
 1. Rozbal ZIP do trvale slozky.
 2. Otevri chrome://extensions/ (Chromium take).
 3. Zapni Rezim pro vyvojare a zvol Nacist rozbalene.
-4. Vyber slozku ZMRD-HAUS-Chrome obsahujici manifest.json.
+4. Vyber slozku ZMRD-HAUS-Redirector obsahujici manifest.json.
 5. Vypni puvodni Tampermonkey redirector, aby se navzajem nerusily.
 6. Pripni rozsireni k liste.
 
 DNR prepisuje bezne navigace hlavniho ramce pred HTTP pozadavkem.
 SPA navigaci resi webNavigation. Sledovaci parametry se cisti na cilove strance.
-Studio, Music a vlozene prehravace v cizich strankach se nepresmerovavaji.
+Studio a vlozene prehravace v cizich strankach se nepresmerovavaji.
 Bypass URL: ?yt=1 (nebo &yt=1). Bypass panelu plati do zavreni panelu/restartu.
 Kontrola /api/p/health kazdou minutu a pri startu; fallback lze vypnout.
 Pri vypadku mezi kontrolami muze prvni navigace selhat; sitove chyby se pokouseji o navrat.
@@ -25,3 +25,8 @@ přesměrovávají při navigaci hlavní stránky. Požadavky na obrázky,
 reklamy, přihlášení a rozhraní YouTube zůstávají beze změny.
 ZIP rozbalte a složku s manifest.json načtěte přes chrome://extensions
 (Režim pro vývojáře → Načíst rozbalené). Původní kopii vypněte.
+
+1.2.0: V nabídce doplňku lze zapnout „Skrýt TikTok v Google Videích“.
+Chrome si vyžádá přístup ke Google vyhledávání na google.com, google.cz
+a google.sk. Filtr skryje rozpoznané samostatné výsledky s odkazem
+na TikTok pouze v kartě Videa. Po změně volby obnov otevřené výsledky.

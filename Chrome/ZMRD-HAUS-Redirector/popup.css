@@ -8,3 +8,4 @@ small{color:var(--muted);letter-spacing:.4px}
 button{background:#222326;color:var(--text);border:1px solid #3b3b3d;border-radius:8px;padding:8px 10px}
 button:hover,button:focus-visible{border-color:var(--gold)}
 #status{background:var(--panel);border-radius:8px;padding:8px;margin:10px 0}
+#video-filter-status{display:block;margin:4px 0 8px}

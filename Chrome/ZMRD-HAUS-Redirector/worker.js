@@ -17,7 +17,7 @@ function rulesFor(destination){
 }
 let queue=Promise.resolve();function serial(fn){const p=queue.then(fn);queue=p.catch(console.error);return p;}
 async function probe(base){try{const r=await fetch(base+'/api/p/health',{cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(1800)});const d=await r.json();return r.ok&&d&&typeof d==='object'&&!Array.isArray(d)&&d.ok!==false&&!['error','unhealthy','down','fail'].includes(String(d.status).toLowerCase());}catch{return false;}}
-async function sync(check=false){const s=await chrome.storage.local.get({until:0,online:false,checked:0,fallback:true,destination:BASE});if(check||!s.checked){const candidates=s.fallback?[BASE,LAN,FALLBACK]:[BASE];
+async function sync(check=false, failedOrigin=null){const s=await chrome.storage.local.get({until:0,online:false,checked:0,fallback:true,destination:BASE});if(check||!s.checked){const candidates=(s.fallback?destinations:[BASE]).filter(base=>base!==failedOrigin);
  const results=await Promise.all(candidates.map(probe));
  s.destination=candidates[results.indexOf(true)]||BASE;s.online=results.includes(true);s.checked=Date.now();await chrome.storage.local.set({online:s.online,checked:s.checked,destination:s.destination});}const enabled=!(s.until===-1||s.until>Date.now())&&(!s.fallback||s.online);const existing=await D.getDynamicRules();await D.updateDynamicRules({removeRuleIds:existing.map(r=>r.id),addRules:enabled?rulesFor(s.destination):[]});await chrome.action.setBadgeText({text:enabled?'ON':s.until===-1||s.until>Date.now()?'OFF':'ERR'});return {...s,enabled};}
 async function readState(){
@@ -45,7 +45,11 @@ chrome.webNavigation.onErrorOccurred.addListener(d=>{
  (async()=>{
   const previous=await chrome.storage.local.get({fallback:true,destination:BASE,until:0});
   if(!previous.fallback||previous.destination!==failed||previous.until===-1||previous.until>Date.now())return;
-  const state=await refresh(true);
+  const state=await serial(async()=>{
+   const latest=await readState();
+   // An earlier failure handler may already have changed the global routing.
+   return latest.enabled&&latest.destination===failed?sync(true,failed):latest;
+  });
   const next=state.enabled&&state.destination!==failed?convert(d.url,false,0,state.destination):null;
   const tab=await chrome.tabs.get(d.tabId);
   if(next&&(tab.url===d.url||tab.pendingUrl===d.url)){recentRetries.set(d.tabId,Date.now()+10000);await chrome.tabs.update(d.tabId,{url:next});}
