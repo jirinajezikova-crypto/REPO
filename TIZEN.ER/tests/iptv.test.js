@@ -699,6 +699,39 @@ test('IPTV scrobbling excludes time spent reconnecting from the viewing threshol
     assert.deepEqual(calls, ['lookup', 'start']);
 });
 
+test('IPTV scrobbling pauses its viewing clock during AVPlay buffering', () => {
+    const now = Date.now() / 1000, calls = [];
+    const tv = boot('First', {cachedIds: ['First'], saved: {iptvScrobble: true},
+        programs: () => [[now - 300, now + 3000, 'Series', 'S01E01']]});
+    let finishLookup;
+    Object.assign(tv.ctx.trakt, {
+        isSignedIn: () => true,
+        parseTitle: () => ({title: 'Series', season: 1, episode: 1, isSeries: true}),
+        hasEpisode: () => true,
+        resolveMedia(info, done) { calls.push('lookup'); finishLookup = () => done({...info, traktType: 'show', traktIds: {trakt: 42}}); },
+        scrobble(action, _media, _pct, done) { calls.push(action); if (done) done(true); },
+    });
+    tv.prepared[0].ready();
+    tv.ctx.iptvScrobble.startedAt -= 119000;
+    tv.listeners[0].onbufferingstart();
+    tv.flush(10000);
+    tv.ctx.tickIptvScrobble();
+    assert.deepEqual(calls, []);
+    tv.listeners[0].onbufferingstart();
+    tv.listeners[0].onbufferingcomplete();
+    tv.ctx.tickIptvScrobble();
+    assert.deepEqual(calls, [], 'ten seconds of buffering must not cross the two-minute threshold');
+    tv.flush(1000);
+    tv.ctx.tickIptvScrobble();
+    assert.deepEqual(calls, ['lookup']);
+    tv.listeners[0].onbufferingstart();
+    finishLookup();
+    assert.deepEqual(calls, ['lookup'], 'a late lookup does not start scrobbling during buffering');
+    tv.listeners[0].oncurrentplaytime(1000);
+    tv.ctx.tickIptvScrobble();
+    assert.deepEqual(calls, ['lookup', 'start']);
+});
+
 test('IPTV scrobbles an explicitly identified season-zero special', () => {
     const now = Date.now() / 1000;
     const tv = boot('First', {cachedIds: ['First'], saved: {iptvScrobble:true}, programs: () => [[now - 300, now + 3000, 'Series', 'S00E01']]});

@@ -106,7 +106,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:5233757e211651a48d0655fdbf16f49e3f80d2c86aa110a4c78cebc3d2c2bdc0 -->
 
-- Scrobbling IPTV je ve výchozím stavu vypnutý. Zapnete jej v **IPTV.ER → zelené tlačítko → Trakt.tv scrobbling v IPTV**. Dříve uložená volba se zachová. Při vypnutí se aplikace pokusí pozastavit již zahájené sledování v Traktu; může tam zůstat rozkoukaná pozice. Scrobbling PLAY.ER funguje samostatně po přihlášení k Traktu. Doba čekání na obnovení streamu se nezapočítává do sledování potřebného pro zahájení scrobblingu.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:58f99b8b11db9c836543865c32b62a6c26ae68db737800c976ec64681417d8b3 -->
+
+- Scrobbling IPTV je ve výchozím stavu vypnutý. Zapnete jej v **IPTV.ER → zelené tlačítko → Trakt.tv scrobbling v IPTV**. Dříve uložená volba se zachová. Při vypnutí se aplikace pokusí pozastavit již zahájené sledování v Traktu; může tam zůstat rozkoukaná pozice. Scrobbling PLAY.ER funguje samostatně po přihlášení k Traktu. Doba načítání a čekání na obnovení streamu se nezapočítává do sledování potřebného pro zahájení scrobblingu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

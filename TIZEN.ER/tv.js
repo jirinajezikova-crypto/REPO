@@ -839,7 +839,7 @@ function helpTV(){
 }
 
 // ---- Optional IPTV Trakt Scrobbling ----
-var iptvScrobble = null;
+var iptvScrobble = null, iptvBuffering = false;
 var IPTV_SKIP_GROUPS = { 'Zprávy':1, 'Sport':1, 'Hudba':1, 'Politika':1, 'Náboženství':1 };
 
 function finishIptvScrobble(disabling){
@@ -856,8 +856,17 @@ function finishIptvScrobble(disabling){
     else s.finish = {action: action, pct: pct};
 }
 
+function suspendIptvScrobble(){
+    if(iptvScrobble && !iptvScrobble.suspendedAt)iptvScrobble.suspendedAt=Date.now();
+}
+function resumeIptvScrobble(){
+    if(iptvScrobble && iptvScrobble.suspendedAt){
+        iptvScrobble.startedAt+=Math.max(0,Date.now()-iptvScrobble.suspendedAt);
+        iptvScrobble.suspendedAt=0;
+    }
+}
 function startIptvScrobble(snap){
-    if(!iptvReady)return;
+    if(!iptvReady||iptvBuffering)return;
     snap.resolving = true;
     var pct = Math.max(0, Math.min(100, (Date.now()/1000 - snap.progStart) / Math.max(1, snap.progStop - snap.progStart) * 100));
     trakt.scrobble('start', snap.media, pct, function(ok){
@@ -877,7 +886,7 @@ function startIptvScrobble(snap){
 }
 
 function tickIptvScrobble(){
-    if(!iptvReady || !iptvScrobbleEnabled || typeof trakt === 'undefined' || !trakt.isSignedIn()) return;
+    if(!iptvReady || iptvBuffering || !iptvScrobbleEnabled || typeof trakt === 'undefined' || !trakt.isSignedIn()) return;
     var v = current();
     if(!v || IPTV_SKIP_GROUPS[v.g]) return;
     var a = liveData(), c = a.current;
@@ -927,8 +936,9 @@ function tickIptvScrobble(){
 function cleanup(keepScrobble){
     cancelChannelStep();
     if(!keepScrobble)finishIptvScrobble();
-    else if(iptvScrobble && !iptvScrobble.suspendedAt)iptvScrobble.suspendedAt=Date.now();
+    else suspendIptvScrobble();
     iptvReady=false;
+    iptvBuffering=false;
     hideOsd();++seq;clearTimeout(watch);watch=0;clearTimeout(reconnectTimer);clearTimeout(bufferTimer);bufferTimer=0;
     $('#bufferStatus').style.display='none';
     if(nativeMode){try{av.stop()}catch(e){}try{av.close()}catch(e){}}
@@ -986,6 +996,8 @@ function play(html,retries){
     function bufferStart(){
         if(token!==seq)return;
         buffering=true;
+        iptvBuffering=true;
+        suspendIptvScrobble();
         if(!announced)return;
         if(lastAdvance===null&&!watch)watch=setTimeout(failed,LIVE_STALL_MS);
         if(bufferTimer||$('#bufferStatus').style.display==='block')return;
@@ -999,7 +1011,10 @@ function play(html,retries){
         // AVPlay may report buffering complete before the next playback clock update.
         if(buffering&&lastAdvance!==null)lastAdvance=liveElapsedClock();
         if(announced&&lastAdvance===null){clearTimeout(watch);watch=0}
-        buffering=false;clearTimeout(bufferTimer);bufferTimer=0;$('#bufferStatus').style.display='none'
+        buffering=false;
+        iptvBuffering=false;
+        if(iptvReady)resumeIptvScrobble();
+        clearTimeout(bufferTimer);bufferTimer=0;$('#bufferStatus').style.display='none'
     }
     function progress(position){
         if(token!==seq||!(position>0)||!isFinite(position)||position===lastPosition)return;
@@ -1015,10 +1030,7 @@ function play(html,retries){
         if(token!==seq||announced)return;
         announced=true;
         iptvReady=true;
-        if(iptvScrobble && iptvScrobble.suspendedAt){
-            iptvScrobble.startedAt+=Math.max(0,Date.now()-iptvScrobble.suspendedAt);
-            iptvScrobble.suspendedAt=0;
-        }
+        if(!buffering)resumeIptvScrobble();
         // Older TVs may not report a changing clock. In that case, require explicit buffering.
         if(lastAdvance===null){clearTimeout(watch);watch=0}
         if(buffering)bufferStart();
