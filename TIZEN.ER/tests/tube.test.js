@@ -1555,6 +1555,85 @@ test('TV plays tracks from the loaded page through its bridge when EPG is unreac
     }
 });
 
+test('TV keeps the rest of a saved playlist after EPG drops during opening', () => {
+    for (const kind of ['music', 'video']) {
+        const tv = screen();
+        if (kind === 'video') tv.press(403);
+        const list = kind + '/playlist/saved';
+        const dir = 'tizen://dir/tube/' + list;
+        const file = 'tizen://tube/' + list + '/play/abcdefghi01/1';
+        tv.respond({result: {files: [{label: 'Playlist', file: dir, filetype: 'directory'}]}});
+        tv.press(13);
+        tv.respond({result: {files: [{label: 'Opakovaná položka', file, filetype: 'file'}]}});
+        tv.press(13);
+        const epg = tv.requests.at(-1);
+        epg.x.status = 503;
+        epg.x.onload();
+        const bridge = tv.requests.at(-1);
+        const queueUrl = new URL(bridge.x.url);
+        assert.equal(queueUrl.pathname, '/fictional-code/tv/queue');
+        assert.equal(queueUrl.searchParams.get('view'), 'tizen://dir/tube-bridge/' + list);
+        assert.equal(queueUrl.searchParams.get('file'), file);
+        const token = 'x'.repeat(24), queueSize = 51;
+        const block = Array.from({length: 50}, (_, i) => ({id: String(i).padStart(11, '0'), title: 'Item ' + i}));
+        block[49] = {...block[49], id: 'abcdefghi01', title: 'Opakovaná položka'};
+        const response = {kind, items: block, queueId: token, position: 49, queueStart: 0, queueSize,
+            queueBlockSize: 50, continuation: false};
+        tv.remote.onCmd({action: 'tube_play', kind, items, position: 1, openTicket: epg.body.params.tizenOpenTicket});
+        assert.equal(tv.requests.at(-1), bridge, 'a delayed EPG ticket cannot overwrite the fallback');
+        tv.respond(response, bridge);
+        const format = kind === 'music' ? {adaptiveFormats: [audio]} : {formatStreams: [progressive]};
+        tv.respond(format);
+        assert.equal(tv.remote.getState().item.title, 'Opakovaná položka');
+
+        tv.complete();
+        const next = tv.requests.at(-1);
+        assert.match(next.x.url, /tv\/queue\?token=.*&position=50$/);
+        tv.respond({...response, items: [items[1]], position: 0, queueStart: 50, continuation: true}, next);
+        tv.respond(format);
+        assert.equal(tv.remote.getState().position, 50);
+        assert.equal(tv.remote.getState().item.title, 'Two');
+    }
+});
+
+test('TV falls back to the open page if the paired account does not have the playlist', () => {
+    for (const result of [409, 403, 'timeout', 'stop']) {
+        const tv = screen();
+        const dir = 'tizen://dir/tube/music/playlist/saved';
+        const file = 'tizen://tube/music/playlist/saved/play/abcdefghi01';
+        tv.respond({result: {files: [{label: 'Playlist', file: dir, filetype: 'directory'}]}});
+        tv.press(13);
+        tv.respond({result: {files: [{label: 'Položka', file, filetype: 'file'}]}});
+        tv.press(13);
+        const epg = tv.requests.at(-1);
+        tv.flush(20000);
+        assert.equal(epg.x.aborted, true);
+        const bridge = tv.requests.at(-1);
+        assert.match(bridge.x.url, /tv\/queue\?/);
+        if (result === 'stop') {
+            const late = bridge.x.onload;
+            tv.press(413);
+            assert.equal(bridge.x.aborted, true);
+            bridge.x.status = 409;
+            late();
+        } else if (result === 'timeout') {
+            tv.flush(5500);
+            assert.equal(bridge.x.aborted, true);
+        } else {
+            bridge.x.status = result;
+            bridge.x.onload();
+        }
+        const metadata = tv.requests.find(r => r.x.url.includes('/api/v1/videos/'));
+        if (result === 409 || result === 'timeout') {
+            tv.respond({adaptiveFormats: [audio]}, metadata);
+            assert.equal(tv.remote.getState().item.title, 'Položka');
+        } else {
+            assert.equal(metadata, undefined);
+            if (result === 403) assert.match(tv.nodes.get('status').textContent, /Most TV odmítl/);
+        }
+    }
+});
+
 test('TV restores a recently loaded page when reloading its catalogue fails', () => {
     const tv = screen();
     tv.respond({result: {files: [{label: 'První', filetype: 'file', file: 'tizen://tube/music/likes/play/abcdefghi01'}]}});
@@ -1583,11 +1662,15 @@ test('TV uses its playback fallback if the EPG request never completes', () => {
 
 test('TV does not replace an explicit EPG refusal with local bridge playback', () => {
     const tv = screen();
-    tv.respond({result: {files: [{label: 'První', filetype: 'file', file: 'tizen://tube/music/likes/play/abcdefghi01'}]}});
+    const dir = 'tizen://dir/tube/music/playlist/saved';
+    tv.respond({result: {files: [{label: 'Playlist', file: dir, filetype: 'directory'}]}});
+    tv.press(13);
+    tv.respond({result: {files: [{label: 'První', filetype: 'file',
+        file: 'tizen://tube/music/playlist/saved/play/abcdefghi01'}]}});
     tv.press(13);
     tv.respond({error: {code: -32602}});
     assert.match(tv.nodes.get('status').textContent, /nelze otevřít/i);
-    assert.equal(tv.requests.some(r => r.x.url.includes('/api/v1/videos/')), false);
+    assert.equal(tv.requests.some(r => r.x.url.includes('/tv/queue') || r.x.url.includes('/api/v1/videos/')), false);
 });
 
 test('an Android selection supersedes a pending local selection', () => {

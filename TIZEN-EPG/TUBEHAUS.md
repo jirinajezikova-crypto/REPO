@@ -452,7 +452,13 @@ Výchozí chování při výběru skladby nebo videoklipu z playlistu je přehr�
 
 <!-- coderabbit-ai-generated-section:v1:4d5689a97c3e7906e60b78420a2c37c2b723fcbd3c1d2857394ead8931e7245d -->
 
-Když TV nemůže kontaktovat EPG nebo na EPG TubeHaus není nastavený, může katalog otevřít přes spárovaný most ZMRD-TV. Použije jeho účet. Přímý režim nabízí uložené playlisty, hudební oblíbené a historii, video odběry a trendy i hledání. Při výběru skladby nebo klipu přehraje TV zbytek seznamu ve stejném pořadí. Tlačítkem PLAY na složce lze spustit celý seznam od začátku. Most posílá frontu po 50 položkách, takže TV nemusí držet celý seznam v paměti. Při rychlém listování nebo spuštění přehrávání použije most stejnou načtenou kopii seznamu nejvýše 15 sekund. Po uplynutí této doby načte změny při dalším požadavku. Pokud EPG vypadne až po načtení jeho katalogu, TV ještě až pět minut zachová poslední zobrazenou stránku; při přehrání z této stránky použije jen její položky. Pro celé fronty přes most aktualizujte WGT i most. Katalog a fronty otevřené přímo v Yatse dál obsluhuje EPG.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:afd376b15c6f0ff70279612b6258b6fadd1bc0c9e13f051457fb9fde76c3a079 -->
+
+Když TV nemůže kontaktovat EPG nebo na EPG TubeHaus není nastavený, může katalog otevřít přes spárovaný most ZMRD-TV. Použije jeho účet. Přímý režim nabízí uložené playlisty, hudební oblíbené a historii, video odběry a trendy i hledání. Při výběru skladby nebo klipu přehraje TV zbytek seznamu ve stejném pořadí. Tlačítkem PLAY na složce lze spustit celý seznam od začátku. Most posílá frontu po 50 položkách, takže TV nemusí držet celý seznam v paměti. Při rychlém listování nebo spuštění přehrávání použije most stejnou načtenou kopii seznamu nejvýše 15 sekund. Po uplynutí této doby načte změny při dalším požadavku. Pokud EPG vypadne až po načtení katalogu, TV ještě až pět minut zachová poslední zobrazenou stránku. Při spuštění položky z uloženého playlistu zkusí načíst jeho celou frontu přes most. Most musí ve svém účtu najít stejný playlist i vybraný výskyt skladby nebo klipu; pořadí fronty pak vychází z playlistu tohoto účtu. Pokud skladbu nebo playlist nenajde, most tuto funkci ještě nepodporuje nebo katalog neodpoví do pěti sekund, TV zkusí přehrát položky ze zobrazené stránky. Výslovné odmítnutí otevření položky ze serveru EPG se náhradní cestou neobchází. Pro celé fronty přes most aktualizujte WGT i most. Katalog a fronty otevřené přímo v Yatse dál obsluhuje EPG.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

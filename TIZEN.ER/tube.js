@@ -30,6 +30,7 @@
     var neighborPage = null;
     var slots = [], paintedRows = null, paintedStart = -1, paintedPointer = -1;
     var openTicket = '', openFile = '', openCounter = 0, localOpenRequest = null, localOpenTimer = 0;
+    var openOnBridge = false;
     var PAGE_ROWS = 7, CATALOG_PAGE_ROWS = 28, CATALOG_RESPONSE_LIMIT = 160000;
     var RETURN_CACHE_MS = 30000, STALE_VIEW_MS = 300000;
     var queue = [], position = -1, playing = false, ready = false, paused = false, wantPause = false;
@@ -432,15 +433,17 @@
             (!!cmd.queueId === (cmd.queueSize > 50));
     }
 
-    function openBridgeQueue(file, isFolder) {
+    function openBridgeQueue(file, isFolder, fallbackView) {
         var base = tubeMedia.bridgeBase(cfg.address, cfg.code), token = generation;
+        var transferLimit = fallbackView ? 5000 : 12000;
         if (!base) return put('status', 'Nastav spárovaný most TubeHaus.');
         cancelLocalOpen();
         var ticket = tubeBootAt + '-' + (++openCounter);
         openTicket = ticket;
         openFile = file;
+        openOnBridge = true;
         put('status', 'Načítám přehrávání…');
-        var url = base + '/tv/queue?view=' + encodeURIComponent(isFolder ? file : directory) +
+        var url = base + '/tv/queue?view=' + encodeURIComponent(fallbackView || (isFolder ? file : directory)) +
             '&file=' + encodeURIComponent(isFolder ? '' : file);
         function complete(cmd, status) {
             if (openTicket !== ticket || token !== generation) return;
@@ -452,15 +455,28 @@
                 markLocalIntent();
                 if (playCommand(cmd, false, false, false, base)) return;
             }
-            // Older bridges already support playing individual tracks from the visible page.
-            if (status === 404 && !isFolder && playFromLoadedPage(file)) return;
+            // A loaded EPG page remains playable if the bridge lacks this playlist or its catalog times out.
+            if (!isFolder && (status === 404 || (fallbackView && (status === 409 || lostCatalogConnection(status)))) &&
+                playFromLoadedPage(file)) return;
             put('status', status === 409 ? 'Položka už v seznamu není nebo je seznam prázdný.' :
                 status === 404 ? 'Pro přehrání celého seznamu aktualizuj most TubeHaus.' :
                 status === 401 || status === 403 ? 'Most TV odmítl spojení. Zkontroluj IP televizoru a párovací klíč.' :
                 'Frontu z mostu TubeHaus nelze načíst. [ PLAY ] ZKUSIT ZNOVU');
         }
-        localOpenRequest = xhr('GET', url, null, 12000, complete, CATALOG_RESPONSE_LIMIT);
-        localOpenTimer = setTimeout(function () { complete(null, 0); }, 13000);
+        localOpenRequest = xhr('GET', url, null, transferLimit, complete, CATALOG_RESPONSE_LIMIT);
+        localOpenTimer = setTimeout(function () { complete(null, 0); }, transferLimit + (fallbackView ? 500 : 1000));
+    }
+
+    function openWithoutEpg(file) {
+        var selected = rowAt(pointer), track = mediaParts(selected);
+        // Saved playlist IDs and track occurrences match between both catalog formats.
+        // Other collections can differ by account or catalog source.
+        if (track && selected.file === file && directory === root + track[1] &&
+            track[1].indexOf(kind + '/playlist/') === 0 && tubeMedia.bridgeBase(cfg.address, cfg.code)) {
+            openBridgeQueue(file, false, bridgeCatalogPath(directory));
+            return true;
+        }
+        return playFromLoadedPage(file);
     }
 
     function select(playFolder) {
@@ -491,7 +507,7 @@
                     put('status', message);
             }
             function timedOut() {
-                if (openTicket === ticket && localOpenRequest && playFromLoadedPage(file)) return;
+                if (openTicket === ticket && localOpenRequest && openWithoutEpg(file)) return;
                 failOpen('Přehrávání se nepodařilo potvrdit. [ PLAY ] ZKUSIT ZNOVU');
             }
             localOpenTimer = setTimeout(timedOut, 20000);
@@ -501,7 +517,7 @@
                     if (openTicket !== ticket) return;
                     localOpenRequest = null;
                     if (!ok) {
-                        if (lostCatalogConnection(status) && playFromLoadedPage(file)) return;
+                        if (lostCatalogConnection(status) && openWithoutEpg(file)) return;
                         return failOpen('Položku nelze otevřít.');
                     }
                     // RPC success only queues playback; wait for its matching TV command.
@@ -537,6 +553,7 @@
     function cancelLocalOpen() {
         openTicket = '';
         openFile = '';
+        openOnBridge = false;
         clearTimeout(localOpenTimer);
         localOpenTimer = 0;
         if (localOpenRequest) abortRequest(localOpenRequest);
@@ -544,7 +561,7 @@
     }
 
     function openSetup() {
-        if (openTicket && isBridgeCatalog(directory)) cancelLocalOpen();
+        if (openOnBridge) cancelLocalOpen();
         settings = true;
         pauseCastPoll();
         el('bridgeAddress').value = cfg.address || address;
@@ -556,7 +573,7 @@
     }
 
     function openSearch() {
-        if (openTicket && isBridgeCatalog(directory)) cancelLocalOpen();
+        if (openOnBridge) cancelLocalOpen();
         searching = true;
         show('browser', false);
         show('searchPanel', true);
@@ -1707,7 +1724,7 @@
             // Suspend the request without discarding the last acknowledged command.
             pauseCastPoll();
             if (playing) stop('');
-            else if (openTicket && isBridgeCatalog(directory)) {
+            else if (openOnBridge) {
                 cancelLocalOpen();
                 put('status', browserStatus);
             }
