@@ -12,6 +12,7 @@ import build_wgt
 ROOT = Path(__file__).resolve().parents[1]
 SERVER_FILES = (
     "docker-compose.yml",
+    "compose.tubehaus.yml",
     "epg_server.py",
     "tubehaus.py",
     "YATSE.md",

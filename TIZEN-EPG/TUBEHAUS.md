@@ -62,7 +62,24 @@ Aktualizujte službu `TIZEN-EPG`. Používá dva různé cíle:
 
 <!-- coderabbit-ai-generated-section:v1:839a8658ba1da66c529a3cdff38571af9f05f5cd6c216e07f904d826f77dbc5c -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:edf3bdc3e2dff1facabbacb8f010dcbed086bb06d37668ddee32e56e76b2da3d -->
+
+### Vlastní Docker Compose
+
+Pokud vlastní `docker-compose.yml` už má nastavené sítě a svazky, z balíčku vedle něj zkopírujte jen `compose.tubehaus.yml`. Tento volitelný doplněk předá proměnné z kroku 1 do služby `tizen-epg` a při chybějící hodnotě vypíše její název. Vlastní síť, porty a svazky zůstávají v základním souboru.
+
+```sh
+docker compose -f docker-compose.yml -f compose.tubehaus.yml config --quiet
+docker compose -f docker-compose.yml -f compose.tubehaus.yml up -d tizen-epg
+```
+
+Pokud má služba v Compose jiný klíč, upravte jej v doplňku podle svého souboru. Dál používejte stejnou dvojici souborů při změnách služby. Bez doplňku zůstává TubeHaus volitelný a EPG lze provozovat jen pro IPTV.ER a PLAY.ER.
+
 ### Diagnostika prázdné Hudby v Yatse
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Znovu načtěte hudební knihovnu v Yatse a otevřete `/health` na adrese EPG, například `http://192.168.200.100:58082/health`. Položka `tubehausMusic` uvádí poslední výsledek načtení seznamu alb:
 

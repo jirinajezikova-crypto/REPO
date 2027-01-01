@@ -1,0 +1,5 @@
+services:
+  tizen-epg:
+    environment:
+      TUBEHAUS_URL: "${TUBEHAUS_URL:?Set TUBEHAUS_URL to the TubeHaus service URL}"
+      TUBEHAUS_AUTH_FILE: "${TUBEHAUS_AUTH_FILE:?Set TUBEHAUS_AUTH_FILE to the account file path inside the container}"

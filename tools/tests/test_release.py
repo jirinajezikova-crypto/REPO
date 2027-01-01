@@ -55,7 +55,7 @@ class ReleaseArchiveTest(unittest.TestCase):
                 self.assertEqual(set(names), {
                     "README.md", "SHA256SUMS.txt", "app/BUILD.md",
                     f"app/{widget_name}",
-                    "TIZEN-EPG/docker-compose.yml", "TIZEN-EPG/epg_server.py",
+                    "TIZEN-EPG/docker-compose.yml", "TIZEN-EPG/compose.tubehaus.yml", "TIZEN-EPG/epg_server.py",
                     "TIZEN-EPG/tubehaus.py", "TIZEN-EPG/YATSE.md", "TIZEN-EPG/TUBEHAUS.md",
                     "TIZEN-EPG/iptv-art/nova.m3u",
                     "ZMRD-TV/Dockerfile", "ZMRD-TV/bridge.py", "ZMRD-TV/check.py",
@@ -87,6 +87,9 @@ class ReleaseArchiveTest(unittest.TestCase):
             self.assertEqual((server / "tubehaus.py").read_bytes(), (ROOT / "TIZEN-EPG" / "tubehaus.py").read_bytes())
             self.assertEqual((target / "app" / widget_name).read_bytes(),
                              (ROOT / "packages" / widget_name).read_bytes())
+
+            overlay = "compose.tubehaus.yml"
+            self.assertEqual((server / overlay).read_bytes(), (ROOT / "TIZEN-EPG" / overlay).read_bytes())
 
             env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=str(server))
             subprocess.run([
