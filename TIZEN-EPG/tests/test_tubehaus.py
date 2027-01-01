@@ -316,6 +316,25 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(restarted.songs, {})
         self.assertEqual(restarted.music_hints, {})
 
+    def test_missing_titles_do_not_take_the_lookup_budget_on_every_refresh(self):
+        mids = ["abcdefghi01", "abcdefghi02", "abcdefghi03"]
+        self.payloads["/api/p/yt/pl?id=my-music"]["items"] = mids
+        paths = [f"/api/v1/videos/{mid}?fast=1&fields=videoId%2Ctitle" for mid in mids]
+        self.payloads[paths[2]] = {"videoId": mids[2], "title": "Doplněný název"}
+        now = [1000]
+        with patch.object(tubehaus.time, "monotonic", side_effect=lambda: now[0]):
+            def songs():
+                return self.rpc("AudioLibrary.GetSongs")["result"]["songs"]
+            first = songs()
+            self.assertEqual([row["title"] for row in first], mids)
+            second = songs()
+            self.assertEqual([row["title"] for row in second], [*mids[:2], "Doplněný název"])
+            self.assertEqual([row["songid"] for row in first], [row["songid"] for row in second])
+            self.assertEqual([path for path, _ in self.requests if path.startswith("/api/v1/videos/")], paths)
+            self.payloads[paths[0]] = {"videoId": mids[0], "title": "Nyní dostupná"}
+            now[0] += 61
+            self.assertEqual(songs()[0]["title"], "Nyní dostupná")
+
     def test_music_album_and_tracks_lazy_and_cached(self):
         album, = self.rpc("AudioLibrary.GetAlbums")["result"]["albums"]
         self.assertEqual(album["title"], "Hudba")

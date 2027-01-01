@@ -120,6 +120,7 @@ class Catalog:
         self.cache = OrderedDict()
         self.search_cache = OrderedDict()
         self.song_metadata = OrderedDict()
+        self.song_metadata_attempts = OrderedDict()
         self.normalized_playlists = OrderedDict()
         self.music_hints = OrderedDict()
         self.songs = {}
@@ -374,6 +375,24 @@ class Catalog:
                     found[mid] = hit[1]
         return found
 
+    def _reserve_song_metadata_attempt(self, mid):
+        with self.lock:
+            now = time.monotonic()
+            if now < self.retry_after or now < self.song_metadata_attempts.get(mid, 0):
+                return False
+            self.song_metadata_attempts[mid] = now + CATALOG_FRESH_SECONDS
+            self.song_metadata_attempts.move_to_end(mid)
+            if len(self.song_metadata_attempts) > SONG_METADATA_LIMIT:
+                self.song_metadata_attempts.popitem(last=False)
+            return True
+
+    @staticmethod
+    def _song_title(info, mid):
+        if isinstance(info, dict) and info.get("videoId", mid) == mid:
+            title = text(info.get("title"))
+            return title if title != mid else ""
+        return ""
+
     def fill_song_titles(self, songs, budget=0):
         missing = []
         for index, song in enumerate(songs):
@@ -398,16 +417,16 @@ class Catalog:
                 path = SONG_DETAILS_PREFIX + mid
                 fields = {"fast": 1, "fields": "videoId,title"}
                 try:
-                    info = self.fetch(path, cached_only=True, **fields)
+                    title = self._song_title(self.fetch(path, cached_only=True, **fields), mid)
                 except Unavailable:
-                    info = None
-                    if budget:
-                        budget -= 1
-                        try:
-                            info = self.fetch(path, **fields)
-                        except Unavailable:
-                            pass
-                title = text(info.get("title")) if isinstance(info, dict) and info.get("videoId", mid) == mid else ""
+                    title = ""
+                # Keep unsuccessful lookups from repeatedly using the whole page budget.
+                if not title and budget and self._reserve_song_metadata_attempt(mid):
+                    budget -= 1
+                    try:
+                        title = self._song_title(self.fetch(path, **fields), mid)
+                    except Unavailable:
+                        pass
                 looked_up[mid] = title
             if looked_up[mid]:
                 songs[index] = dict(song, title=looked_up[mid], label=looked_up[mid])
