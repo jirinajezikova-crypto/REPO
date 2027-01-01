@@ -29,6 +29,7 @@ class TvCatalogTest(unittest.TestCase):
 
     def test_slow_upstream_body_times_out_and_next_catalog_requests_recover(self):
         slow = threading.Event()
+        slow_header = threading.Event()
         slow.set()
         payload = json.dumps({'playlists': {'songs': {'title': 'Hudba', 'music': True},
                                              'clips': {'title': 'Videa', 'music': False}}}).encode()
@@ -38,6 +39,18 @@ class TvCatalogTest(unittest.TestCase):
             def do_GET(self):
                 delayed = slow.is_set()
                 body = b'{"playlists":{}}' if delayed else payload
+                if slow_header.is_set():
+                    header = (b'HTTP/1.1 200 OK\r\nContent-Length: ' + str(len(body)).encode() +
+                              b'\r\nConnection: close\r\n\r\n')
+                    try:
+                        for byte in header[:20]:
+                            self.wfile.write(bytes([byte]))
+                            self.wfile.flush()
+                            time.sleep(.04)
+                        self.wfile.write(header[20:] + body)
+                    except (BrokenPipeError, ConnectionResetError):
+                        pass
+                    return
                 self.send_response(200)
                 self.send_header('Content-Length', str(len(body)))
                 self.end_headers()
@@ -77,6 +90,14 @@ class TvCatalogTest(unittest.TestCase):
                     self.assertLess(time.monotonic() - started, 1.5)
                     self.assertFalse(catalog.inflight)
                     slow.clear()
+                    slow_header.set()
+                    with patch.object(bridge, 'CATALOG_HEADER_TIMEOUT', .15, create=True):
+                        started = time.monotonic()
+                        with self.assertRaises(HTTPError) as failure: browse('video')
+                        with failure.exception as response: self.assertEqual(response.code, 502)
+                        self.assertLess(time.monotonic() - started, .75)
+                    self.assertFalse(catalog.inflight)
+                    slow_header.clear()
                     self.assertIn('Hudba', [row['label'] for row in browse('music')['files']])
                     self.assertIn('Videa', [row['label'] for row in browse('video')['files']])
             finally:

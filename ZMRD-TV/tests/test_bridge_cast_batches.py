@@ -37,6 +37,18 @@ class CastBatchTest(unittest.TestCase):
                 behavior = mode[0]
                 body = (b'{"seq":1,"cmds":[]}' if '/cast/wait?' in self.path else b'{"title":"Clip"}')
                 if behavior == 'wait': time.sleep(.3)
+                if behavior == 'slow_header':
+                    header = (b'HTTP/1.1 200 OK\r\nContent-Length: ' + str(len(body)).encode() +
+                              b'\r\nConnection: close\r\n\r\n')
+                    try:
+                        for byte in header[:20]:
+                            self.wfile.write(bytes([byte]))
+                            self.wfile.flush()
+                            time.sleep(.04)
+                        self.wfile.write(header[20:] + body)
+                    except (BrokenPipeError, ConnectionResetError):
+                        pass
+                    return
                 self.send_response(200)
                 self.send_header('Connection', 'close')
                 if behavior in ('chunked', 'slow_chunk_header'): self.send_header('Transfer-Encoding', 'chunked')
@@ -99,6 +111,14 @@ class CastBatchTest(unittest.TestCase):
                     with self.assertRaises(HTTPError) as failure: request(cast)
                     with failure.exception as response: self.assertEqual(response.code, 502)
                     self.assertLess(time.monotonic() - start, .75)
+                    with patch.object(bridge, 'RESPONSE_HEADER_TIMEOUT', .15, create=True):
+                        for url in (cast, metadata, post_state):
+                            with self.subTest(behavior='slow_header', url=url):
+                                mode[0] = 'slow_header'
+                                start = time.monotonic()
+                                with self.assertRaises(HTTPError) as failure: request(url)
+                                with failure.exception as response: self.assertEqual(response.code, 502)
+                                self.assertLess(time.monotonic() - start, .75)
                     # A long poll may wait for a command before sending headers.
                     mode[0] = 'wait'
                     with request(cast) as response: self.assertEqual(json.load(response)['seq'], 1)

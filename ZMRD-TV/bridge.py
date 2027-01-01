@@ -79,8 +79,10 @@ TV_CATALOG_LIMIT=10000
 TV_CATALOG_TTL=15
 TV_CATALOG_VIEWS=4
 CATALOG_BODY_TIMEOUT=5
+CATALOG_HEADER_TIMEOUT=5
 CATALOG_MAX_BYTES=4000000
 RESPONSE_BODY_TIMEOUT=10
+RESPONSE_HEADER_TIMEOUT=45
 RESPONSE_MAX_BYTES=12000000
 TV_QUEUE_BLOCK=50
 TV_QUEUE_LIMIT=4
@@ -285,6 +287,28 @@ def tv_queue_continue(token,position):
         tv_queues[token]=(kind,items,now+TV_QUEUE_TTL)
     return 200,tv_queue_block(token,kind,items,position,True)
 
+def arm_socket_deadline(sock,timeout):
+    if sock is None:return None
+    def interrupt():
+        try:sock.shutdown(socket.SHUT_RDWR)
+        except OSError:pass
+    timer=threading.Timer(timeout,interrupt)
+    timer.daemon=True
+    try:timer.start()
+    except RuntimeError as exc:raise OSError('Unable to monitor TubeHaus timeout') from exc
+    return timer
+
+def read_bounded_headers(conn,timeout):
+    sock=getattr(conn,'sock',None)
+    deadline=time.monotonic()+timeout
+    timer=arm_socket_deadline(sock,timeout)
+    try:
+        response=conn.getresponse()
+        if time.monotonic()>=deadline:raise TimeoutError('TubeHaus response headers timed out')
+        return response,sock
+    finally:
+        if timer:timer.cancel()
+
 def read_bounded_body(response,limit,timeout,sock=None):
     # A socket timeout alone does not stop a response that trickles bytes forever.
     deadline=time.monotonic()+timeout
@@ -294,12 +318,7 @@ def read_bounded_body(response,limit,timeout,sock=None):
     timer=None
     if sock is not None and getattr(response,'chunked',False):
         # HTTPResponse can block inside a slowly delivered chunk-size line.
-        def interrupt():
-            try:sock.shutdown(socket.SHUT_RDWR)
-            except OSError:pass
-        timer=threading.Timer(timeout,interrupt)
-        timer.daemon=True
-        timer.start()
+        timer=arm_socket_deadline(sock,timeout)
     try:
         while True:
             remaining=deadline-time.monotonic()
@@ -319,11 +338,10 @@ def read_catalog_body(response,sock=None):
     return read_bounded_body(response,CATALOG_MAX_BYTES,CATALOG_BODY_TIMEOUT,sock)
 
 def fetch_catalog(path):
-    conn=http.client.HTTPConnection(*UPSTREAM,timeout=5)
+    conn=http.client.HTTPConnection(*UPSTREAM,timeout=CATALOG_HEADER_TIMEOUT)
     try:
         conn.request('GET',path,headers={'Authorization':auth,'Accept-Encoding':'identity'})
-        upstream_socket=getattr(conn,'sock',None)
-        response=conn.getresponse()
+        response,upstream_socket=read_bounded_headers(conn,CATALOG_HEADER_TIMEOUT)
         if response.status!=200:raise OSError('TubeHaus catalog unavailable')
         data=read_catalog_body(response,upstream_socket)
         result=json.loads(data)
@@ -501,7 +519,7 @@ class Handler(BaseHTTPRequestHandler):
         if set(parse_qs(u.query)) - set('id key hl region list v type q local fast'.split()):return self.send_error(400)
         self.forward(path,False)
     def forward(self,path,media,body=None,compact_cast=False):
-        conn=http.client.HTTPConnection(*UPSTREAM,timeout=45)
+        conn=http.client.HTTPConnection(*UPSTREAM,timeout=RESPONSE_HEADER_TIMEOUT)
         headers={'Authorization':auth,'Accept-Encoding':'identity'}
         ran=self.headers.get('Range','').strip()
         if media and re.fullmatch(r'bytes=(?:[0-9]+-[0-9]*|-[0-9]+)',ran,re.I):
@@ -513,13 +531,11 @@ class Handler(BaseHTTPRequestHandler):
             if media and self.command=='HEAD' and 'Range' not in headers:method='HEAD'
             if body is not None:headers['Content-Type']='application/json'
             conn.request(method,path,body=body,headers=headers)
-            upstream_socket=getattr(conn,'sock',None)
-            r=conn.getresponse()
+            r,upstream_socket=read_bounded_headers(conn,RESPONSE_HEADER_TIMEOUT)
             if method=='HEAD' and r.status in (405,501):
                 conn.close()
                 conn.request('GET',path,headers=headers)
-                upstream_socket=getattr(conn,'sock',None)
-                r=conn.getresponse()
+                r,upstream_socket=read_bounded_headers(conn,RESPONSE_HEADER_TIMEOUT)
             if media and r.status==416:
                 self.send_response(416)
                 size=r.getheader('Content-Range')

@@ -568,7 +568,19 @@ Po uplynutí této doby načte změny při dalším požadavku. <!-- coderabbit-
 
 <!-- coderabbit-ai-generated-section:v1:c2269de976b055d5f84496d86f83b1e6da490e79c77d9fa82eaba650f6789df2 -->
 
-Most ukončí příliš pomalé načítání dat katalogu po pěti sekundách a odpovědí pro přehrávání po deseti sekundách. Při čekání na příkaz z telefonu se limit měří až od přijetí hlaviček odpovědi.
+Most ukončí příliš pomalé načítání dat katalogu po pěti sekundách a odpovědí pro přehrávání po deseti sekundách. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ca92a6d788c1fbc9c5ed60ab1e26ec9d9a213f1cd7149d65c1473f79f0547738 -->
+
+Při čekání na příkaz z telefonu se limit pro data měří až od přijetí hlaviček odpovědi. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:7f72dde5b9956535f1b4dda7598773be06d7b133ca534040d6a251e90e668488 -->
+
+Na hlavičky katalogu most čeká nejvýše pět sekund, u přehrávání a příkazů až 45 sekund.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

@@ -132,6 +132,34 @@ class StreamingTest(unittest.TestCase):
                     server.server_close()
                     server_thread.join(4)
 
+    def test_header_deadline_does_not_interrupt_a_progressing_media_stream(self):
+        class Upstream(BaseHTTPRequestHandler):
+            def log_message(self, *_args): pass
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header('Content-Length', '6')
+                self.end_headers()
+                for part in (b'abc', b'd', b'e', b'f'):
+                    self.wfile.write(part)
+                    self.wfile.flush()
+                    time.sleep(.08)
+
+        with ThreadingHTTPServer(('127.0.0.1', 0), Upstream) as upstream:
+            worker = threading.Thread(target=upstream.serve_forever, daemon=True)
+            worker.start()
+            handler = output_handler()
+            try:
+                with (patch.object(bridge, 'UPSTREAM', upstream.server_address),
+                      patch.object(bridge, 'auth', 'synthetic', create=True),
+                      patch.object(bridge, 'RESPONSE_HEADER_TIMEOUT', .15)):
+                    started = time.monotonic()
+                    bridge.Handler.forward(handler, '/videoplayback?fixture=1', True)
+                    self.assertGreater(time.monotonic() - started, .15)
+                    self.assertEqual(handler.wfile.getvalue(), b'abcdef')
+            finally:
+                upstream.shutdown()
+                worker.join(2)
+
     def test_direct_mp4_forwards_tail_count_and_preserves_unsatisfied_range_size(self):
         payload = b'0123456789'
         requested = []
