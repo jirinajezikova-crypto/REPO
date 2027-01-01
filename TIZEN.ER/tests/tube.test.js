@@ -4014,6 +4014,27 @@ test('Android resume before Next does not briefly resume the old track', () => {
     assert.equal(tv.remote.getState().paused, true, 'a step past the end still applies pause to the current track');
 });
 
+test('Android transport bursts apply only the final pause state on the current track', () => {
+    const tv = screen();
+    const send = (seq, cmds) => {
+        tv.flush(80);
+        tv.respond({seq, cmds: cmds.map(cmd => ({cmd}))}, tv.requests.findLast(r => r.x.url.includes('/cast/wait?')));
+    };
+    send(1, [{type: 'music', queue: [items[0].id], index: 0, paused: true}]);
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    const calls = tv.playCalls.length;
+    send(2, [{type: 'resume'}, {type: 'seek', to: 20}, {type: 'pause'}, {type: 'next'}]);
+    assert.equal(tv.playCalls.length, calls, 'a superseded resume never reaches the player');
+    tv.flush(250);
+    assert.match(tv.played.at(-1), /audio\.ts\?start=20$/);
+    assert.equal(tv.remote.getState().paused, true);
+
+    const afterSeek = tv.playCalls.length;
+    send(3, [{type: 'toggle'}, {type: 'pause'}, {type: 'toggle'}]);
+    assert.equal(tv.playCalls.length, afterSeek + 1, 'only the final resume reaches the player');
+    assert.equal(tv.remote.getState().paused, false);
+});
+
 test('Yatse and the Samsung remote keep pause through track changes and a queue block', () => {
     const tv = screen();
     const cmd = {action: 'tube_play', kind: 'video', queueId: 'q1', queueStart: 0, queueSize: 3,

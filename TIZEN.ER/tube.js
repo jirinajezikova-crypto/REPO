@@ -2159,16 +2159,14 @@
         }
         // If the batch changes tracks, apply its final intent without waking the old player.
         if (moved) return begin(target, castStartSeconds(start), pause);
+        // Keep seeks in order for the current item, but avoid transient native play/pause calls.
+        if (pause !== wantPause) setPaused(pause);
         for (i = 0; i < events.length; i++) {
-            if (castType(events[i])) castControl(events[i].cmd);
+            if (castType(events[i]) === 'seek') {
+                var cmd = events[i].cmd;
+                queueSeek(cmd.to == null ? cmd.d : cmd.to, cmd.to == null);
+            }
         }
-    }
-
-    function castControl(cmd) {
-        if (cmd.type === 'stop') return stop('');
-        if (cmd.type === 'seek') return queueSeek(cmd.to == null ? cmd.d : cmd.to, cmd.to == null);
-        if (cmd.type === 'pause' || cmd.type === 'resume' || cmd.type === 'toggle')
-            setPaused(cmd.type === 'pause' || (cmd.type === 'toggle' && !wantPause));
     }
 
     function setCastStatus(state) {
