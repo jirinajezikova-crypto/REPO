@@ -197,7 +197,15 @@ Na počítači ve stejné síti spusťte z rozbaleného balíčku (adresu upravt
 python3 TIZEN-EPG/watch_yatse.py http://192.168.200.100:58082 > yatse-health.jsonl
 ```
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:13fdfb1c8f9bda213ebb94c2742e7d8b51819ffa691e47871a6e8e983374c8e8 -->
+
 Záznam končí po 300 vzorcích (přibližně deset minut při rychlé odpovědi), případně klávesami Ctrl+C. Obsahuje čas v UTC, dostupnost serveru a údaje o hlášení TV, bez názvů přehrávaných položek nebo identifikátorů zařízení. Poznamenejte si, kdy výpadek nastal a co běželo na TV. Záznam měří dostupnost z počítače; případný výpadek omezený na telefon bude potřeba ověřit přímo v Yatse.
+
+Každý řádek obsahuje také `jsonRpc`: samostatně měří odpověď na stejný typ dotazu na aktivní přehrávače, jaký používá rozhraní Kodi. Pokud je stav `ok`, server odpověděl a `activePlayerCount: 0` znamená, že v daný okamžik nehlásil žádný aktivní přehrávač. Pokud je `/health` dostupný, ale tento dotaz selže, záznam umožní rozlišit chybu rozhraní od nedostupnosti celého serveru.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
