@@ -187,8 +187,12 @@ async function dispatchDevice(message,sender){
  pendingDevice.delete(tabId);
  const fallbackLink=pending.browserLink;
  try{
-  const result=await queueDeviceSend(pending,pending.file,state=>state.enabled&&
-   state.device.mode===pending.mode&&state.device.endpoint===pending.endpoint);
+  const result=await queueDeviceSend(pending,pending.file,async state=>{
+   if(!state.enabled||state.device.mode!==pending.mode||state.device.endpoint!==pending.endpoint)return false;
+   const tab=await chrome.tabs.get(tabId);
+   const landing=devicePage()+'#'+pending.ticket;
+   return tab.url===landing&&(!tab.pendingUrl||tab.pendingUrl===landing);
+  });
   return {message:result,fallbackLink};
  }catch(error){return {message:'Odeslání se nepodařilo: '+error.message,fallbackLink};}
 }

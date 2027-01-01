@@ -16,6 +16,7 @@ function workerFixture() {
     let tabUrl = domain + page;
     let allowed = true;
     let healthResult;
+    let rpcGate;
     let rpcResult = {id: 1, result: 'OK'};
     const credentials = {};
     const extension = 'chrome-extension://fixture/';
@@ -31,6 +32,7 @@ function workerFixture() {
             }
             if (options.method === 'POST') {
                 deliveries.push({url, ...options, payload: JSON.parse(options.body)});
+                if (rpcGate) await rpcGate;
                 return {ok: true, json: async () => rpcResult};
             }
             requests.push(url);
@@ -82,6 +84,7 @@ function workerFixture() {
         setNow: value => { now = value; },
         setAllowed: value => { allowed = value; },
         setRpcResult: value => { rpcResult = value; },
+        holdRpc: value => { rpcGate = value; },
         setHealth: value => { healthResult = value; },
         navigate: (url, frameId = 0) => {
             tabUrl = url;
@@ -426,4 +429,31 @@ test('context menu sends Google video links without opening them and rejects non
     assert.equal(feedback.pathname,'/device-send.html');
     assert.match(feedback.searchParams.get('notice'),/nevede na podporované/);
     assert.equal((await tv.message({type:'state'})).device.mode,'browser');
+});
+
+
+test('queued automatic playback is dropped when the dispatch tab leaves its status page', async () => {
+    const tv = workerFixture();
+    const popup = {url:tv.extension+'popup.html'};
+    await tv.message({type:'deviceSettings',mode:'kodi',endpoint:'http://kodi.invalid:8080'},popup);
+    let release;
+    tv.holdRpc(new Promise(resolve => { release = resolve; }));
+    const prepare = async id => {
+        tv.navigate('https://youtu.be/'+id);
+        await flushWorker();
+        const landing = new URL(tv.captured.url);
+        return tv.message({type:'deviceDispatch',ticket:landing.hash.slice(1)},
+            {url:landing.href,tab:{id:5}});
+    };
+    const first = prepare('abcdefghij1');
+    await flushWorker();
+    assert.equal(tv.deliveries.length,1);
+    const queued = prepare('abcdefghij2');
+    await flushWorker();
+    assert.equal(tv.deliveries.length,1,'second command waits for the request already in flight');
+    tv.navigate('https://example.invalid/');
+    release();
+    assert.match((await first).message,/přijat/);
+    assert.match((await queued).message,/Odeslání se nepodařilo/);
+    assert.equal(tv.deliveries.length,1,'no device request for a departed page');
 });

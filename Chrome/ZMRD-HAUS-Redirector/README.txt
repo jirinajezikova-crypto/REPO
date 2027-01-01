@@ -74,3 +74,6 @@ odeslaný odkaz nebo příkaz.
 „Poslat odkaz do Kodi“ nebo „Poslat odkaz na Samsung“. Fungují i běžné
 odkazy přesměrovávané přes vyhledávání Google. Po úspěchu zůstane
 stránka s výsledky otevřená; při chybě se zobrazí zpráva v novém panelu.
+
+1.4.6: Pokud zavřeš panel automatického odeslání nebo z něj odejdeš,
+příkaz, který ještě čeká na odeslání, se zruší.
