@@ -39,8 +39,11 @@ function playlistParser(){
     }}
 }
 function parse(s){
-    var lines=s.split(/\r?\n/),parser=playlistParser();
-    for(var i=0;i<lines.length&&parser.rows.length<5000;i++)parser.line(lines[i]);
+    var parser=playlistParser(),cursor=0,end;
+    while(cursor<s.length&&parser.rows.length<5000){
+        end=s.indexOf('\n',cursor);if(end<0)end=s.length;
+        parser.line(s.slice(cursor,end));cursor=end+1
+    }
     return parser.rows
 }
 function parsePlaylistResponse(text,x,done){

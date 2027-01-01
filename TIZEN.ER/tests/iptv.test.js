@@ -360,6 +360,28 @@ test('large playlist parsing preserves metadata, bare URLs and the 5000-station 
     assert.equal(rows[4999].id, 'Tail4997');
 });
 
+test('cached playlist parsing handles CRLF, a final unterminated row and the station limit', () => {
+    const tv = boot(null, {cachedIds:['First']});
+    const input = '#EXTM3U\r\n' +
+        '#EXTINF:-1 tvg-id="CT1.cz" group-title="News",CT1 (Czech Republic)\r\nhttps://stream.invalid/first\r\n' +
+        'https://stream.invalid/bare\r\n' +
+        playlist(...Array.from({length:4997}, (_,i) => 'Tail' + i)).replace(/\n/g, '\r\n') +
+        '#EXTINF:-1 tvg-id="Last",Last\r\nhttps://stream.invalid/last\r\n' +
+        '#EXTINF:-1 tvg-id="Ignored",Ignored\r\nhttps://stream.invalid/ignored';
+    const rows = tv.ctx.parse(input);
+    assert.equal(rows.length, 5000);
+    assert.equal(rows[0].name, 'ČT1');
+    assert.equal(rows[0].g, 'Zprávy');
+    assert.equal(rows[1].url, 'https://stream.invalid/bare');
+    assert.equal(rows.at(-1).key, 'Last');
+    const final = tv.ctx.parse('#EXTINF:-1 tvg-id="Final",Final\r\nhttps://stream.invalid/final');
+    assert.equal(final[0].key, 'Final');
+    const saved = Array.from({length:5000}, (_,i) => 'Cached' + i);
+    const fromCache = boot('Cached4999', {cachedIds:saved});
+    assert.equal(fromCache.ctx.baseRows.length, 5000);
+    assert.equal(fromCache.opened[0], 'https://stream.invalid/Cached4999.m3u8');
+});
+
 test('a large playlist without stations retains the previous list and fails cleanly', () => {
     const tv = boot(null, {cachedIds: ['First'], age: 21600001});
     const request = tv.requests[0];
