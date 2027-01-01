@@ -106,6 +106,21 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(bridge.tv_cmds[-1]["position"], 2)
         self.assertEqual(len(self.requests), 2)
 
+    def test_known_song_plays_from_saved_playlist_when_album_catalog_is_unavailable(self):
+        album, = self.rpc("AudioLibrary.GetAlbums")["result"]["albums"]
+        songs = self.rpc("AudioLibrary.GetSongs", filter={"albumid": album["albumid"]})["result"]["songs"]
+        self.catalog.cache.pop("/api/p/yt/lib")
+        before = len(self.requests)
+        self.outage.set()
+        song_id = songs[1]["songid"]
+        self.assertEqual(self.rpc("AudioLibrary.GetSongDetails", songid=song_id)["result"]["songdetails"]["title"], "Druhá")
+        self.assertEqual(self.rpc("Player.Open", item={"songid": song_id})["result"], "OK")
+        command = bridge.tv_cmds[-1]
+        self.assertEqual((command["kind"], command["position"], command["items"][1]["title"]),
+                         ("music", 1, "Druhá"))
+        self.assertEqual(len(self.requests), before)
+        self.assertEqual(self.rpc("AudioLibrary.GetSongDetails", songid=999999999)["error"]["code"], -32100)
+
     def test_files_video_and_independent_audio_queue(self):
         folders = self.rpc("Files.GetDirectory", directory="tizen://dir/tube/video")["result"]["files"]
         clip = next(f for f in folders if f["label"] == "Klipy")

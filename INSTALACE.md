@@ -26,7 +26,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:f10b85a31bc0f0f904cfb3953b841a38a54699f2f7c81799b6e0bf0c09259fdb -->
 
-Tento návod platí pro [TIZEN.ER 1.0.118 a odpovídající server](packages/TIZEN.ER-1.0.118-server-8bc7cca64c9a.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci a `TIZEN-EPG` server.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5b2c507fbaf6d4cd7d190f7440681c0e2fab264cb405af1c92d35c6c6201e650 -->
+
+Tento návod platí pro [TIZEN.ER 1.0.118 a odpovídající server](packages/TIZEN.ER-1.0.118-server-ede705195946.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci a `TIZEN-EPG` server.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

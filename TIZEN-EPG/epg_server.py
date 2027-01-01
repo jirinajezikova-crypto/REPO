@@ -2641,11 +2641,12 @@ def kodi_time_obj(sec):
 def tube_audio_selection(item):
     if not tubehaus.catalog.enabled:
         return []
-    albums = tubehaus.pick_albums(item, tubehaus.catalog.albums())
     if "songid" in item:
         cached = tubehaus.catalog.lookup_song(item["songid"])
         if cached:
             return [cached]
+    albums = tubehaus.pick_albums(item, tubehaus.catalog.albums())
+    if "songid" in item:
         for album in albums:
             for song in tubehaus.music_rows([album], kodi_image_uri):
                 if song["songid"] == item["songid"]:
