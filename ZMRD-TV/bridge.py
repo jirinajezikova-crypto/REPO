@@ -78,6 +78,8 @@ TV_CATALOG_PAGE=28
 TV_CATALOG_LIMIT=10000
 TV_CATALOG_TTL=15
 TV_CATALOG_VIEWS=4
+CATALOG_BODY_TIMEOUT=5
+CATALOG_MAX_BYTES=4000000
 TV_QUEUE_BLOCK=50
 TV_QUEUE_LIMIT=4
 TV_QUEUE_TTL=3600
@@ -281,14 +283,28 @@ def tv_queue_continue(token,position):
         tv_queues[token]=(kind,items,now+TV_QUEUE_TTL)
     return 200,tv_queue_block(token,kind,items,position,True)
 
+def read_catalog_body(response):
+    # A socket timeout alone does not stop a response that trickles bytes forever.
+    deadline=time.monotonic()+CATALOG_BODY_TIMEOUT
+    read=getattr(response,'read1',None) or response.read
+    chunks=[]
+    size=0
+    while True:
+        if time.monotonic()>=deadline:raise TimeoutError('TubeHaus catalog response timed out')
+        chunk=read(min(65536,CATALOG_MAX_BYTES+1-size))
+        if time.monotonic()>=deadline:raise TimeoutError('TubeHaus catalog response timed out')
+        if not chunk:return b''.join(chunks)
+        chunks.append(chunk)
+        size+=len(chunk)
+        if size>CATALOG_MAX_BYTES:raise ValueError('TubeHaus catalog too large')
+
 def fetch_catalog(path):
     conn=http.client.HTTPConnection(*UPSTREAM,timeout=5)
     try:
         conn.request('GET',path,headers={'Authorization':auth,'Accept-Encoding':'identity'})
         response=conn.getresponse()
         if response.status!=200:raise OSError('TubeHaus catalog unavailable')
-        data=response.read(4000001)
-        if len(data)>4000000:raise ValueError('TubeHaus catalog too large')
+        data=read_catalog_body(response)
         result=json.loads(data)
         if isinstance(result,dict) and result.get('error'):raise ValueError('Invalid TubeHaus catalog response')
         return result

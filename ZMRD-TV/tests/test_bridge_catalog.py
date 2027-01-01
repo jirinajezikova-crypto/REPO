@@ -1,7 +1,9 @@
 import hashlib
 import importlib.util
+import io
 import json
 import threading
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,6 +20,69 @@ spec.loader.exec_module(bridge)
 
 
 class TvCatalogTest(unittest.TestCase):
+    def test_catalog_body_keeps_the_existing_size_limit(self):
+        with patch.object(bridge, 'CATALOG_BODY_TIMEOUT', 30):
+            limit = bridge.CATALOG_MAX_BYTES
+            self.assertEqual(len(bridge.read_catalog_body(io.BytesIO(b'x' * limit))), limit)
+            with self.assertRaises(ValueError):
+                bridge.read_catalog_body(io.BytesIO(b'x' * (limit + 1)))
+
+    def test_slow_upstream_body_times_out_and_next_catalog_requests_recover(self):
+        slow = threading.Event()
+        slow.set()
+        payload = json.dumps({'playlists': {'songs': {'title': 'Hudba', 'music': True},
+                                             'clips': {'title': 'Videa', 'music': False}}}).encode()
+
+        class Upstream(BaseHTTPRequestHandler):
+            def log_message(self, *_args): pass
+            def do_GET(self):
+                delayed = slow.is_set()
+                body = b'{"playlists":{}}' if delayed else payload
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                try:
+                    if delayed:
+                        for byte in body:
+                            self.wfile.write(bytes([byte]))
+                            self.wfile.flush()
+                            time.sleep(.04)
+                    else:
+                        self.wfile.write(body)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+        with (ThreadingHTTPServer(('127.0.0.1', 0), Upstream) as upstream,
+              ThreadingHTTPServer(('127.0.0.1', 0), bridge.Handler) as receiver):
+            servers = (upstream, receiver)
+            workers = [threading.Thread(target=server.serve_forever, daemon=True) for server in servers]
+            for worker in workers: worker.start()
+            base = f'http://127.0.0.1:{receiver.server_port}/paired/tv/catalog'
+            def browse(kind):
+                query = urlencode({'view': bridge.TV_CATALOG_ROOT + kind, 'start': 0})
+                with urlopen(base + '?' + query, timeout=3) as response:
+                    return json.load(response)
+            catalog = bridge.TvCatalog()
+            try:
+                with (patch.object(bridge, 'loopback', object(), create=True),
+                      patch.object(bridge, 'TV', '127.0.0.1', create=True),
+                      patch.object(bridge, 'prefix', '/paired/', create=True),
+                      patch.object(bridge, 'auth', 'Basic fixture', create=True),
+                      patch.object(bridge, 'UPSTREAM', upstream.server_address),
+                      patch.object(bridge, 'CATALOG_BODY_TIMEOUT', .15, create=True),
+                      patch.object(bridge, 'tv_catalog', catalog)):
+                    started = time.monotonic()
+                    with self.assertRaises(HTTPError) as failure: browse('music')
+                    with failure.exception as response: self.assertEqual(response.code, 502)
+                    self.assertLess(time.monotonic() - started, 1.5)
+                    self.assertFalse(catalog.inflight)
+                    slow.clear()
+                    self.assertIn('Hudba', [row['label'] for row in browse('music')['files']])
+                    self.assertIn('Videa', [row['label'] for row in browse('video')['files']])
+            finally:
+                for server in servers: server.shutdown()
+                for worker in workers: worker.join(2)
+
     def test_paired_tv_catalog_and_queue_keep_modes_and_playlist_order(self):
         root = "tizen://dir/tube-bridge/"
         requests = []
