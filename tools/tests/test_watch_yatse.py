@@ -27,11 +27,14 @@ class WatchYatseTest(unittest.TestCase):
         ])
         paths = []
         rpc_requests = []
+        timeline = {"jsonrpc": "2.0", "id": 2, "result": {
+            "canseek": True, "time": {"hours": 0, "minutes": 1, "seconds": 17, "extra": "private fixture"},
+            "totaltime": {"hours": 0, "minutes": 2, "seconds": 15}}}
         rpc_replies = iter([
-            (200, {"jsonrpc": "2.0", "id": 1, "result": [{"type": "video", "title": "private fixture"}]}),
+            (200, [timeline, {"jsonrpc": "2.0", "id": 1, "result": [{"type": "video", "title": "private fixture"}]}]),
             (503, {}),
-            (200, {"jsonrpc": "2.0", "id": 1, "result": []}),
-            (200, {"jsonrpc": "2.0", "id": 1, "error": {"code": -32100, "message": "private fixture"}}),
+            (200, [{"jsonrpc": "2.0", "id": 1, "result": []}, timeline]),
+            (200, [{"jsonrpc": "2.0", "id": 1, "error": {"code": -32100, "message": "private fixture"}}, timeline]),
         ])
 
         class Handler(BaseHTTPRequestHandler):
@@ -72,11 +75,16 @@ class WatchYatseTest(unittest.TestCase):
                          {"page": "tube", "playing": True, "durationKnown": True, "sessionChanged": False})
         self.assertEqual((failure["status"], failure["httpStatus"]), ("http_error", 503))
         self.assertEqual(first["jsonRpc"]["activePlayerCount"], 1)
+        self.assertEqual(first["jsonRpc"]["timeline"], {"canSeek": True, "positionSeconds": 77, "durationSeconds": 135})
         self.assertEqual(failure["jsonRpc"]["httpStatus"], 503)
         self.assertEqual(recovered["jsonRpc"]["activePlayerCount"], 0)
+        self.assertNotIn("timeline", recovered["jsonRpc"])
         self.assertEqual(rpc_error["status"], "ok")
         self.assertEqual((rpc_error["jsonRpc"]["status"], rpc_error["jsonRpc"]["errorCode"]), ("rpc_error", -32100))
-        self.assertEqual(rpc_requests, [("/jsonrpc", {"jsonrpc": "2.0", "id": 1,
-                                                      "method": "Player.GetActivePlayers"})] * 4)
+        self.assertEqual(rpc_requests, [("/jsonrpc", [
+            {"jsonrpc": "2.0", "id": 1, "method": "Player.GetActivePlayers"},
+            {"jsonrpc": "2.0", "id": 2, "method": "Player.GetProperties",
+             "params": {"properties": ["time", "totaltime", "canseek"]}},
+        ])] * 4)
         self.assertEqual(recovered["tvBridge"]["lastStateGap"], {"durationSeconds": 24, "endedAgeSeconds": 0})
         self.assertNotIn("private fixture", run.stdout)

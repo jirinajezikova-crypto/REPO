@@ -207,7 +207,15 @@ Záznam končí po 300 vzorcích (přibližně deset minut při rychlé odpověd
 
 <!-- coderabbit-ai-generated-section:v1:14281ccd83fd287192b9dc9612654402b4360ff4aa51cd7975c264e6d1ea10cd -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:97471390a4e74ebfabf428bf0e06375da3706c289377840add3d8b4524e893f8 -->
+
 Každý řádek obsahuje také `jsonRpc`: samostatně měří odpověď na stejný typ dotazu na aktivní přehrávače, jaký používá rozhraní Kodi. Pokud je stav `ok`, server odpověděl a `activePlayerCount: 0` znamená, že v daný okamžik nehlásil žádný aktivní přehrávač. Pokud je `/health` dostupný, ale tento dotaz selže, záznam umožní rozlišit chybu rozhraní od nedostupnosti celého serveru.
+
+Pokud je aktivní přehrávač, `jsonRpc.timeline` zaznamená také polohu a délku v sekundách a údaj `canSeek`. Hodnoty pocházejí ze stejné dávky odpovědí jako počet přehrávačů. U živého IPTV je `canSeek: false` očekávané. U filmu či klipu pomůže porovnat, zda ve chvíli mizení posuvníku server stále hlásil známou délku a možnost posunu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 `tvBridge.lastAcceptedReport` přidává režim TV a informaci o posledním přijatém stavu přehrávání do záznamu. Při `connected: false` jde o poslední známý stav před výpadkem, nikoli o potvrzení, že TV stále přehrává. Odmítnutá opožděná hlášení tuto položku nepřepíšou.
 

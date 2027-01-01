@@ -76,11 +76,46 @@ def parse_players(reply):
     return {"status": "ok", "activePlayerCount": len(players)}
 
 
+def parse_playback_batch(batch):
+    if not isinstance(batch, list) or len(batch) != 2:
+        raise ValueError("Invalid playback batch")
+    by_id = {}
+    for reply in batch:
+        if (not isinstance(reply, dict) or reply.get("jsonrpc") != "2.0"
+                or type(reply.get("id")) is not int or reply["id"] not in (1, 2) or reply["id"] in by_id):
+            raise ValueError("Invalid playback reply")
+        by_id[reply["id"]] = reply
+    result = parse_players(by_id[1])
+    if not result.get("activePlayerCount"):
+        return result
+    timing = by_id[2].get("result")
+    if not isinstance(timing, dict):
+        error = by_id[2].get("error")
+        if isinstance(error, dict) and type(error.get("code")) is int:
+            result["timelineErrorCode"] = error["code"]
+        return result
+    timeline = {}
+    if type(timing.get("canseek")) is bool:
+        timeline["canSeek"] = timing["canseek"]
+    for source, target in (("time", "positionSeconds"), ("totaltime", "durationSeconds")):
+        value = timing.get(source)
+        fields = ("hours", "minutes", "seconds")
+        if isinstance(value, dict) and all(type(value.get(key)) is int and value[key] >= 0 for key in fields):
+            timeline[target] = value["hours"] * 3600 + value["minutes"] * 60 + value["seconds"]
+    if timeline:
+        result["timeline"] = timeline
+    return result
+
+
 def sample(base_url):
     health = probe(base_url + "/health", parse_health)
     request = Request(base_url + "/jsonrpc", headers={"Content-Type": "application/json"},
-                      data=b'{"jsonrpc":"2.0","id":1,"method":"Player.GetActivePlayers"}')
-    health["jsonRpc"] = probe(request, parse_players)
+                      data=json.dumps([
+                          {"jsonrpc": "2.0", "id": 1, "method": "Player.GetActivePlayers"},
+                          {"jsonrpc": "2.0", "id": 2, "method": "Player.GetProperties",
+                           "params": {"properties": ["time", "totaltime", "canseek"]}},
+                      ]).encode())
+    health["jsonRpc"] = probe(request, parse_playback_batch)
     return health
 
 

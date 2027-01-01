@@ -62,6 +62,8 @@ class PlaybackTest(unittest.TestCase):
                 before = sample_yatse(base)
                 self.assertTrue(before["tvBridge"]["connected"])
                 self.assertEqual(before["jsonRpc"]["activePlayerCount"], 1)
+                self.assertEqual(before["jsonRpc"]["timeline"],
+                                 {"canSeek": True, "positionSeconds": 32, "durationSeconds": 120})
 
                 clock.monotonic.return_value = now + bridge.TV_STATE_TTL + 2
                 report(1, page="tube", mediaType="audio", playing=True, time=33, duration=120)
@@ -69,6 +71,7 @@ class PlaybackTest(unittest.TestCase):
                 self.assertEqual(expired["status"], "ok")
                 self.assertFalse(expired["tvBridge"]["connected"])
                 self.assertEqual(expired["jsonRpc"]["activePlayerCount"], 0)
+                self.assertNotIn("timeline", expired["jsonRpc"])
 
                 report(2, page="play", playing=True, time=40, duration=120)
                 recovered = sample_yatse(base)
@@ -76,6 +79,7 @@ class PlaybackTest(unittest.TestCase):
                 self.assertEqual(recovered["tvBridge"]["lastStateGap"],
                                  {"durationSeconds": bridge.TV_STATE_TTL + 2, "endedAgeSeconds": 0})
                 self.assertEqual(recovered["jsonRpc"]["activePlayerCount"], 1)
+                self.assertEqual(recovered["jsonRpc"]["timeline"]["positionSeconds"], 40)
             finally:
                 server.shutdown()
                 runner.join(2)
