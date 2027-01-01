@@ -46,13 +46,18 @@ async function run() {
     const tv = screen({launch});
     tv.setPlayerTime(0);
 
-    async function exchange(request) {
+    async function exchange(request, status = 200) {
         const response = await fetch(wireUrl(request.x.url), {
             method: request.x.method,
             ...(request.body ? {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(request.body)} : {}),
         });
-        assert.equal(response.status, 200, new URL(request.x.url).pathname);
-        tv.respond(await response.json(), request);
+        assert.equal(response.status, status, new URL(request.x.url).pathname);
+        if (status === 200) tv.respond(await response.json(), request);
+        else {
+            request.x.status = status;
+            request.x.responseText = await response.text();
+            request.x.onload();
+        }
     }
 
     const latest = segment => tv.requests.findLast(request => request.x.url.includes(segment));
@@ -75,6 +80,18 @@ async function run() {
     assert.equal(tv.played.length, 1);
     const mediaUrl = wireUrl(tv.played[0]);
     assert.match(mediaUrl, kind === 'music' ? /\/audio\.ts\?start=1$/ : /\/join\/.*\/stream\.ts\?start=1$/);
+
+    tv.flush(80);
+    await exchange(latest('/cast/wait?'), 503);
+    tv.setPlayerTime(1500);
+    tv.flush(500);
+    const beforeRecovery = latest('/cast/state');
+    await exchange(latest('/cast/wait?'));
+    const recovered = latest('/cast/state');
+    assert.notEqual(recovered, beforeRecovery, 'recovery sends fresh state even with a duplicate command');
+    assert.equal(recovered.body.v, expectedId);
+    assert.equal(tv.played.length, 1, 'recovering cast controls never restarts playback');
+    await exchange(recovered);
 
     tv.press(413);
     await exchange(latest('/cast/state'));

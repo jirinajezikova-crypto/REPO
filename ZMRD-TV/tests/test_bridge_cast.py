@@ -85,6 +85,10 @@ class CastWireTest(unittest.TestCase):
                 query = parse_qs(path.query)
                 if path.path == "/api/p/yt/cast/wait":
                     polls.append(query)
+                    if query.get("since") == ["1"]:
+                        if len(polls) == 2:
+                            return self.send(b"{}", 503)
+                        return self.send(b'{"seq":1,"cmds":[{"cmd":{"type":"stop"}}]}')
                     return self.send(json.dumps({"seq": 1, "cmds": earlier + [{"cmd": selection.copy()}] + following}).encode())
                 if path.path.startswith("/api/v1/videos/"):
                     identifier = path.path.rsplit("/", 1)[-1]
@@ -152,12 +156,14 @@ class CastWireTest(unittest.TestCase):
                                 "node", str(ROOT / "TIZEN.ER/tests/tube-cast-wire-check.js"), base, kind, source,
                             ], check=True, capture_output=True, text=True, timeout=15)
                             self.assertEqual(metadata, [identifier])
+                            self.assertEqual([poll.pop("since") for poll in polls], [["-1"], ["1"], ["1"]])
                             self.assertEqual(polls, [{"id": [bridge.SCREEN], "tv": ["1"], "remote": ["1"],
-                                "music": ["1"], "since": ["-1"], "name": ["[ ZMRD.TV ] :: SAMSUNG"]}])
-                            self.assertEqual([row.get("v") for row in reports], [identifier, identifier, None])
-                            self.assertEqual([row["pos"] for row in reports[:2]], [1000, 1000])
+                                "music": ["1"], "name": ["[ ZMRD.TV ] :: SAMSUNG"]}] * 3)
+                            self.assertEqual([row.get("v") for row in reports], [identifier] * 3 + [None])
+                            self.assertEqual([row["pos"] for row in reports[:3]],
+                                             [1000, 1000, 2500])
                             self.assertFalse(reports[0]["playing"])
-                            self.assertEqual(reports[1]["playing"], kind == "video")
+                            self.assertEqual([r["playing"] for r in reports[1:3]], [kind == "video"] * 2)
                             self.assertEqual(reports[-1], {"id": bridge.SCREEN})
                             stream_url = json.loads(run.stdout)["mediaUrl"]
                             output = directory / f"{kind}.ts"
