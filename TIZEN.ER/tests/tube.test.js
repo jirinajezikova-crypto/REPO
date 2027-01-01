@@ -2034,6 +2034,26 @@ test('Android video sent through the existing TubeHaus receiver opens without fe
     assert.equal(tv.remote.getState().paused, true);
 });
 
+test('TubeHaus keeps the latest readable clock when AVPlay returns an invalid sample', () => {
+    for (const kind of ['music', 'video']) {
+        const tv = screen();
+        tv.remote.onCmd({action: 'tube_play', kind, items, position: 0});
+        tv.respond({adaptiveFormats: [audio], formatStreams: [progressive], lengthSeconds: 100});
+        tv.setPlayerTime(34000);
+        assert.equal(tv.remote.getState().time, 34);
+        tv.setPlayerTime(NaN);
+        assert.equal(tv.remote.getState().time, 34);
+        tv.setPlayerTime(0);
+        assert.equal(tv.remote.getState().time, 0, 'a valid zero must still be reported');
+        tv.setPlayerTime(46000);
+        assert.equal(tv.remote.getState().time, 46);
+        tv.setPlayerTime(NaN);
+        tv.remote.onCmd({action: 'tube_step', delta: 1});
+        tv.respond({adaptiveFormats: [audio], formatStreams: [progressive], lengthSeconds: 100});
+        assert.equal(tv.remote.getState().time, 0, 'another item starts with a fresh clock');
+    }
+});
+
 test('Android start position remains pending until AVPlay finishes seeking', () => {
     const tv = screen({deferSeek: true});
     tv.setPlayerTime(0);

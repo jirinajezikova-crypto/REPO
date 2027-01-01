@@ -51,6 +51,7 @@
     var bufferTimer = 0, bufferRecovery = null, BUFFER_STALL_MS = 20000;
     var STREAM_CACHE_LIMIT = 8, STREAM_CACHE_MS = 90000;
     var seekTimer = 0, seekTarget = null, activeSeek = null, seekLimit = 0, confirmedPosition = null;
+    var reportedPosition = null;
     var settings = false, searching = false, pending = null, leaving = false, hudTimer = 0, browserStatus = '';
     var detailOpen = false, loadingStatus = '';
     var bridgeProbe = null, probeDeadline = 0;
@@ -879,6 +880,7 @@
         }
         ready = false;
         confirmedPosition = null;
+        reportedPosition = null;
         source = null;
         if (avObject) avObject.style.display = 'none';
         show('stage', false);
@@ -917,7 +919,8 @@
     function currentTime() {
         if (!ready) return offset;
         var position = nativePosition();
-        return position === null ? (confirmedPosition === null ? offset : confirmedPosition) : position;
+        if (position !== null) reportedPosition = position;
+        return reportedPosition === null ? offset : reportedPosition;
     }
 
     function clock(sec) {
@@ -1254,7 +1257,7 @@
                         if (bufferRecovery && (confirmedPosition === null || current > confirmedPosition)) bufferEnd();
                         if (healthySince === null || confirmedPosition === null || current < confirmedPosition) healthySince = now;
                         else if (current > confirmedPosition && retry && now - healthySince >= 60000) retry = 0;
-                        confirmedPosition = current;
+                        reportedPosition = confirmedPosition = current;
                         schedulePlaybackPrefetch(token);
                     }
                 });
@@ -1627,6 +1630,7 @@
                     // An error can arrive before the first clock tick after a successful seek.
                     var measured = nativePosition();
                     if (measured !== null) confirmedPosition = measured;
+                    reportedPosition = measured === null ? target : measured;
                 }
                 if (seekTarget !== null && !seekTimer) {
                     // A second seek must not call into AVPlay from its native callback.
