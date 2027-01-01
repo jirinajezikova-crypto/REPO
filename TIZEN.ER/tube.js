@@ -1943,6 +1943,7 @@
                 reply.seq >= 0 && reply.seq <= 9007199254740991 && Math.floor(reply.seq) === reply.seq &&
                 Array.isArray(reply.cmds);
             if (valid) {
+                var recovering = castPollFailures > 0 || castUiStatus === 'retry';
                 castPollFailures = 0;
                 if (reply.seq < since) {
                     // TubeHaus is using a new command sequence. Register without replaying the old batch.
@@ -1954,6 +1955,7 @@
                         castCursor = reply.seq;
                         applyCastBatch(reply.cmds);
                     }
+                    if (recovering && !reply.cmds.length) reportCast(false, true);
                 }
             }
             // A proxy may return an empty long poll immediately instead of waiting.
@@ -2011,6 +2013,8 @@
             castPollFailures = 0;
             castCompact = true;
             startCastPoll();
+            // Refresh an active cast without letting a newer POST overtake one already in flight.
+            reportCast(false, true);
         });
         w.addEventListener('offline', function () {
             if (!leaving && !d.hidden && !castPageHidden && !settings && tubeMedia.bridgeBase(cfg.address, cfg.code))

@@ -4087,6 +4087,53 @@ function readyAndroidVideo(options = {}) {
     return tv;
 }
 
+test('Android receives the current TubeHaus position immediately when the TV reconnects', () => {
+    const tv = readyAndroidVideo();
+    const reports = () => tv.requests.filter(r => r.x.url.endsWith('/cast/state'));
+    const mediaCount = tv.played.length, count = reports().length;
+    tv.setPlayerTime(27000);
+    tv.disconnect();
+    tv.reconnect();
+    assert.equal(reports().length, count + 1);
+    const current = reports().at(-1);
+    assert.deepEqual([current.body.v, current.body.pos, current.body.playing], [items[0].id, 27000, true]);
+    assert.equal(tv.played.length, mediaCount, 'status recovery does not reload the video');
+    tv.respond({}, current);
+
+    tv.flush(80);
+    const poll = tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+    assert.match(poll.x.url, /since=1&/);
+    tv.respond({seq: 1, cmds: []}, poll);
+    assert.equal(reports().length, count + 1, 'an ordinary empty reply does not send another status');
+
+    tv.press(413);
+    const stopped = reports().at(-1);
+    assert.deepEqual(stopped.body, {});
+    tv.respond({}, stopped);
+    tv.reconnect();
+    assert.equal(reports().at(-1), stopped, 'idle recovery does not replay playback or Stop');
+});
+
+test('a recovering Android bridge queues the current pause behind an in-flight state report', () => {
+    const tv = readyAndroidVideo();
+    const reports = () => tv.requests.filter(r => r.x.url.endsWith('/cast/state'));
+    const poll = () => tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+    tv.flush(80);
+    tv.press(19);
+    const outstanding = reports().at(-1), count = reports().length;
+    assert.equal(outstanding.body.playing, false);
+    poll().x.status = 503;
+    poll().x.onload();
+    tv.setPlayerTime(17000);
+    tv.flush(500);
+    tv.respond({seq: 1, cmds: []}, poll());
+    assert.equal(reports().length, count, 'hold the fresh status until the old POST completes');
+    tv.respond({}, outstanding);
+    assert.equal(reports().length, count + 1);
+    const current = reports().at(-1).body;
+    assert.deepEqual([current.v, current.pos, current.playing], [items[0].id, 17000, false]);
+});
+
 test('Android selection defers an older Yatse command until the server confirms its intent', () => {
     const tv = screen();
     tv.flush(80);
