@@ -30,7 +30,7 @@ final class LiveProtocol {
                         obj("akce", options("stav", "nastavit", "zvysit", "snizit", "ztlumit", "odtlumit"), "procent", type("INTEGER")), arr("akce")),
                 tool("navigace_kodi", "Po výslovném povelu stiskne tlačítko Kodi nebo otevře doplňky, PLAY.ER, IPTV.ER, TUBE.ER či nabídku STARTER. Pro vystřižení otevře editor klipů na TV, neposílá do něj časové značky ani neukládá klip. BROADCAST otevře sdílené tituly a klipy. Pro požadavek na Telegram otevři telegram_klip: otevře pouze výběr klipu v Kodi, kde uživatel sám potvrdí odeslání do nastaveného chatu. Navigační tlačítka tiskni jen podle jednotlivých výslovných pokynů.",
                         obj("cil", options("zpet", "domu", "nahoru", "dolu", "vlevo", "vpravo", "vybrat", "kontext", "informace", "doplnky", "PLAY_ER", "IPTV_ER", "TUBE_ER", "starter", "editor_klipu", "knihovna_klipu", "broadcast", "telegram_klip", "yatse_connect")), arr("cil")),
-                tool("hudba_do_telefonu", "Po výslovném povelu jako „pošli to do telefonu“ nebo „pokračuj na telefonu“ předá právě hranou skladbu z HUDBA: YATSE CONNECT do místního přehrávače Yatse. Začne od začátku, Kodi se nevypíná. Nefunguje pro běžná videa či jinou hudbu. Ani přijetí příkazu nepotvrzuje přehrávání.",
+                tool("hudba_do_telefonu", "U žádosti o přenesení současné hudby nebo fronty do telefonu vysvětlí postup v Yatse. Nic samo nepřenáší ani nepřepíná.",
                         obj(), arr()),
                 tool("hudba_v_telefonu", "Pro hudbu v telefonu: bez argumentů otevře nabídku YATSE CONNECT v rozhovoru; s dotazem hledá hudbu; s vyber otevře nabídnutou složku nebo po výslovné žádosti přehraje nabídnutou skladbu v místním Yatse. Neovládá přehrávač Kodi. Před přehráním použij skutečný výběr z poslední odpovědi.",
                         obj("dotaz", type("STRING"), "vyber", type("STRING")), arr()),
@@ -71,7 +71,7 @@ final class LiveProtocol {
         String prompt = """
                 Mluv česky, stručně a přirozeně. Pomáháš vybírat filmy a videa pro Kodi.
                 Používej najit_obsah pro běžné hledání bez názvu doplňku. Názvy addonů od uživatele nevyžaduj.
-                Po úspěšném předání hudby do telefonu ber telefon jako výchozí cíl dalších požadavků na hudbu v tomto rozhovoru. Používej hudba_v_telefonu pro hledání, procházení i spuštění skladby. Nepoužívej znovu hudba_do_telefonu, pokud si uživatel výslovně nevyžádá právě hranou skladbu z Kodi. Výslovný požadavek na jiný cíl má přednost.
+                Pokud uživatel oznámí, že přenesl hudbu do telefonu, ber telefon jako výchozí cíl dalších požadavků na hudbu v tomto rozhovoru. Používej hudba_v_telefonu pro hledání, procházení i spuštění nové vybrané skladby. Nepoužívej jej jako náhradu požadovaného přenosu právě hrané hudby či fronty. Výslovný požadavek na jiný cíl má přednost.
                 Rozlišuj katalog, místní knihovnu a dostupné přehrávání. U nejasného požadavku se doptáš.
                 Na otázku o posledním filmu používej místní PLAY-BACK, pokud uživatel neřekl Trakt.
                 Pokud Kodi nevrátí údaje o epizodě, nevymýšlej je.

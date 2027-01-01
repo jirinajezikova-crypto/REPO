@@ -69,11 +69,9 @@ final class MediaTools {
                 : fail("Aplikace Yatse nebo její rozhraní není dostupné.");
     }
 
-    private JSONObject handoff() throws IOException, JSONException {
-        String uri = kodi.connectAudio();
-        if (uri.isEmpty()) return fail("V Kodi musí hrát skladba z HUDBA: YATSE CONNECT se zaregistrovaným síťovým zdrojem. "
-                + "Běžná videa ani místní audio z jiné sekce nelze tímto způsobem přenést.");
-        return sendToPhone(uri);
+    private JSONObject handoff() {
+        return fail("Přenos celé fronty do telefonu přes API Yatse zatím není ověřený. "
+                + "Otevři Yatse, přepni přehrávač na místní zařízení a v dialogu potvrď předání fronty.");
     }
 
     private JSONObject phoneMusic(JSONObject args) throws IOException, JSONException {

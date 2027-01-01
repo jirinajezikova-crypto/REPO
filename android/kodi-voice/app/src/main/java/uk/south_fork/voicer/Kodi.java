@@ -145,19 +145,6 @@ final class Kodi {
         }
     }
 
-    String connectAudio() throws IOException, JSONException {
-        JSONArray players = (JSONArray) call("Player.GetActivePlayers", obj());
-        JSONObject player = players.optJSONObject(0);
-        if (players.length() != 1 || player == null || !player.optString("type").equals("audio")
-                || player.optInt("playerid", -1) != 0) return "";
-        JSONObject item = ((JSONObject) call("Player.GetItem", obj("playerid", 0,
-                "properties", arr("file")))).optJSONObject("item");
-        if (item == null) return "";
-        HttpUrl audio = HttpUrl.parse(item.optString("file"));
-        if (!YatseCommands.isConnectAudio(audio, Instant.now().getEpochSecond())) return "";
-        return registeredConnectUrl(audio, connectSources()) ? audio.toString() : "";
-    }
-
     private JSONArray connectSources() throws IOException, JSONException {
         return ((JSONObject) call("Files.GetSources", obj("media", "music"))).optJSONArray("sources");
     }

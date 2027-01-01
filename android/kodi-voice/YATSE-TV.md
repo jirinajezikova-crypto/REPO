@@ -4,9 +4,21 @@
 
 ## Hudba do telefonu
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:9993bab91a70e69f103046f0f2a494e6f6e5a5461b725ac51134ec766ec390a1 -->
+
 1. V Kodi nastav v TUBE.ER funkci **HUDBA: YATSE CONNECT** a přidej její síťový zdroj do zdrojů hudby. Telefon musí mít k této adrese přístup.
-2. Spusť v Kodi jednu skladbu z tohoto zdroje. Ve VOICERu řekni „Pošli to do telefonu“.
-3. VOICER požádá Yatse s Unlockerem o nastavení místního přehrávače a přehrání skladby. Kodi přitom pokračuje. Pozice ani fronta se nepřenášejí; Yatse dostane jednu skladbu od začátku.
+2. Pokud chceš přenést současnou frontu s pozicí, otevři Yatse, přepni přehrávač na místní zařízení a v dialogu potvrď předání fronty.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:d8557c2a47487277d444d42931fc9bbf72686a4bc2a56a628791d73fb2d502fa -->
+
+3. Hlasový povel „Pošli to do telefonu“ zatím sdělí tento postup. Automatický přenos fronty přes API Yatse není potvrzený. Povel `SELECT_RENDERER` sám podle testu na zařízení jen přepíná přehrávač. V APK Yatse 12.0.0 je také nedokumentovaný textový parametr `MIGRATE`; přenos fronty a pozice pomocí něj zatím není ověřený.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 

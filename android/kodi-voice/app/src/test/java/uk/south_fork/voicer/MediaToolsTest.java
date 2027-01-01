@@ -20,27 +20,16 @@ public final class MediaToolsTest {
         @Override public boolean playLocally(String url) { audio = url; return true; }
     }
 
-    @Test public void handsOffOnlyActiveSignedAudioFromConfiguredMusicSource() throws Exception {
+    @Test public void handoffDoesNotReplaceTheQueueOrChangePlayer() throws Exception {
         try (MockWebServer server = new MockWebServer()) {
-            String origin = "http://192.168.1.22:8782";
-            String audio = audio(origin, Instant.now().getEpochSecond() + 3600, "00001-A1b2C3d4E5f");
-            enqueue(server, arr(obj("playerid", 1, "type", "video")));
-            enqueue(server, arr(obj("playerid", 0, "type", "audio")));
-            enqueue(server, obj("item", obj("file", audio)));
-            enqueue(server, obj("sources", arr(obj("file", "http://192.168.1.33:8782/tubeer-audio/"))));
-            enqueue(server, arr(obj("playerid", 0, "type", "audio")));
-            enqueue(server, obj("item", obj("file", audio)));
-            enqueue(server, obj("sources", arr(obj("file", origin + "/tubeer-audio/"))));
             Receiver receiver = new Receiver();
             MediaTools tools = new MediaTools(kodi(server), null, receiver, -1, -1);
-            assertFalse(tools.execute("hudba_do_telefonu", obj("url", audio)).getBoolean("ok"));
-            assertFalse(tools.execute("hudba_do_telefonu", obj()).getBoolean("ok"));
+            JSONObject result = tools.execute("hudba_do_telefonu", obj("url", "https://example.test/song"));
+            assertFalse(result.getBoolean("ok"));
+            assertTrue(result.getString("detail").contains("Yatse"));
             assertNull(receiver.audio);
-            JSONObject sent = tools.execute("hudba_do_telefonu", obj());
-            assertTrue(sent.getBoolean("ok"));
-            assertFalse(sent.toString().contains(origin));
-            assertEquals(audio, receiver.audio);
-            assertEquals(7, server.getRequestCount());
+            assertEquals(-1, receiver.center);
+            assertEquals(0, server.getRequestCount());
         }
     }
 
