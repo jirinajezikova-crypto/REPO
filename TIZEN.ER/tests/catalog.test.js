@@ -1412,6 +1412,58 @@ test('the saved Yatse resume position remains available for a manual retry after
     assert.deepEqual(tv.nativeSeeks, [48000]);
 });
 
+test('a premature Samsung completion resumes the same video through HTML', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    const url = 'https://example.test/clip.mp4';
+    tv.remote.onCmd({action: 'play_url', title: 'Clip', url});
+    tv.prepared();
+    tv.setTime(47000);
+    tv.nativeEnded();
+    const video = tv.nodes.get('video');
+    assert.equal(video.src, url);
+    video.currentTime = 0;
+    video.duration = 120;
+    video.onplaying();
+    assert.equal(video.currentTime, 47);
+    assert.equal(tv.remote.getState().playing, true);
+    assert.equal(tv.remote.getState().title, 'Clip');
+});
+
+test('a normal Samsung end does not retry when the clock resets or the duration is unavailable', () => {
+    for (const [time, duration] of [[119000, 120000], [0, 120000], [47000, 0]]) {
+        const tv = openCatalog({remoteEnabled: true});
+        tv.setDuration(duration);
+        tv.remote.onCmd({action: 'play_url', url: 'https://example.test/clip.mp4'});
+        tv.prepared();
+        tv.setTime(time);
+        tv.nativeEnded();
+        assert.equal(tv.remote.getState().playing, false);
+        assert.equal(tv.nodes.get('video').src, undefined);
+    }
+});
+
+test('an early HTML end saves the actual Trakt progress while a normal end saves completion', () => {
+    for (const [second, percent] of [[48, 40], [119, 100]]) {
+        const scrobbles = [];
+        const tv = openCatalog({remoteEnabled: true, traktMock: {
+            isSignedIn: () => true, getAuth: () => ({}), parseTitle: title => ({title}),
+            resolveMedia(info, done) { done({...info, traktType: 'movie', traktIds: {trakt: 42}}); },
+            scrobble(action, _media, progress) { scrobbles.push([action, progress]); },
+        }});
+        tv.remote.onCmd({action: 'play_url', title: 'Clip', url: 'https://example.test/clip.mp4'});
+        tv.failPrepare();
+        const video = tv.nodes.get('video');
+        video.duration = 120;
+        video.currentTime = 0;
+        video.onplaying();
+        video.currentTime = second;
+        video.onended();
+        assert.equal(tv.remote.getState().playing, false);
+        assert.deepEqual(scrobbles.at(-1), ['stop', percent]);
+        if (percent < 100) assert.match(tv.nodes.get('#status').textContent, /před koncem/);
+    }
+});
+
 test('PLAY.ER resumes the same video at the Samsung position after switching engines', () => {
     const tv = openCatalog({remoteEnabled: true});
     tv.remote.onCmd({action: 'play_url', title: 'Clip', url: 'https://example.test/clip.mp4'});

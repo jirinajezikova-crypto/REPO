@@ -1195,6 +1195,17 @@
             function ended() {
                 if (id !== serial) return;
                 if (!startedOnce) return playbackFailed('Video skončilo před spuštěním. Zkus jinou verzi.');
+                var position, length;
+                try { position = nativePlayer ? av.getCurrentTime() / 1000 : vid.currentTime; } catch (e) {}
+                try { length = nativePlayer ? av.getDuration() / 1000 : vid.duration; } catch (e) {}
+                if (!(length > 0 && isFinite(length))) length = lastLen;
+                // Some engines reset the clock at EOF. Treat only a positive
+                // current sample well before a known end as an interruption.
+                if (position > 0 && isFinite(position) && length > 0 &&
+                    length - position > Math.max(8, Math.min(20, length / 10))) {
+                    if (nativePlayer) return fallback(position);
+                    return playbackFailed('Přehrávání se přerušilo před koncem.');
+                }
                 stop('', true);
             }
                 function playbackFailed(message) {
@@ -1208,7 +1219,7 @@
                         next(paused, seeks);
                     }
                 }
-                function fallback() {
+                function fallback(endPosition) {
                     if (id !== serial)
                         return;
                     var resumeAt = 0, resumePaused = false;
@@ -1219,7 +1230,8 @@
                         } else {
                             resumePaused = playbackPaused();
                         }
-                        try {
+                        if (endPosition > 0) resumeAt = endPosition;
+                        else try {
                             var ms = av.getCurrentTime();
                             if (ms > 0 && isFinite(ms)) resumeAt = ms / 1000;
                         } catch (e) {}
