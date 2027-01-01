@@ -81,6 +81,24 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(episodes["episodes"], [])
         self.assertEqual(self.rpc("VideoLibrary.GetRecentlyAddedEpisodes")["episodes"], [])
 
+    def test_missing_season_is_not_invented_as_a_special(self):
+        media = {"title": "Series", "ids": {"trakt": 10}}
+        with patch.object(bridge, "csfd_poster_for_title", return_value=None):
+            missing = bridge.normalize_trakt_item("show", media, {"episode": 1})
+            special = bridge.normalize_trakt_item("show", media, {"season": 0, "episode": 2})
+        self.assertEqual(missing["season"], 0)
+        self.assertFalse(missing["seasonKnown"])
+        self.assertTrue(special["seasonKnown"])
+        bridge.trakt_list_mem[5] = {"at": bridge.time.time(), "items": [missing, special]}
+        show = self.rpc("VideoLibrary.GetTVShows")["tvshows"][0]
+        episodes = self.rpc("VideoLibrary.GetEpisodes", tvshowid=show["tvshowid"], season=0)["episodes"]
+        self.assertEqual([e["episode"] for e in episodes], [1, 2])  # Catalog special 1 and tracked special 2.
+        with patch.object(bridge, "build_trakt_list", return_value=(200, [missing, special])):
+            files = self.rpc("Files.GetDirectory", directory="tizen://dir/trakt5")["files"]
+        self.assertEqual(files[0]["filetype"], "directory")
+        self.assertEqual(files[1]["type"], "episode")
+        self.assertIn("S00E02", files[1]["label"])
+
     def test_trakt_progress_is_carried_with_the_correct_episode_only(self):
         bridge.trakt_list_mem[5] = {"at": bridge.time.time(), "items": [
             dict(self.show, season=2, episode=2, epTitle="Sequel", progress=42),

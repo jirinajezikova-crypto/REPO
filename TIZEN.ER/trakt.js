@@ -506,6 +506,7 @@ var trakt = (function () {
              traktType: type,
              traktIds: ids,
              season: extra.season || 0,
+             seasonKnown: extra.season != null && extra.season !== '',
              episode: extra.episode || 0,
              epTitle: extra.epTitle || '',
              progress: extra.progress || 0,

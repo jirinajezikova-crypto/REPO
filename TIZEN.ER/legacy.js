@@ -383,6 +383,9 @@
         if (v && typeof v.series === 'boolean') return v.series;
         return ci===4 ? !!v.series : (ci < 4 ? ci%2===1 : false);
     }
+    function hasSeriesEpisode(v){
+        return series(v) && v.seasonKnown !== false && typeof trakt !== 'undefined' && trakt.hasEpisode(v);
+    }
     function toggle(){
         var v=inCat?db[ci][cp]:(fromCat?selected:null);
         if(!v){hint('Žluté tlačítko ukládá tituly z katalogu.');return;}
@@ -1199,13 +1202,13 @@
             var h2 = add(info, 'h2', v.n);
             var origLine = (v.origTitle && v.origTitle !== v.n) ? ('   ·   ' + v.origTitle) : '';
             var score = add(info, 'span', (v.r ? '★ ' + v.r + '   ·   ' : '') + v.y + origLine);
-            var epLabel = (v.season && v.episode) ? ('   ·   S' + pad(v.season) + 'E' + pad(v.episode) + (v.epTitle ? ' — ' + v.epTitle : '')) : '';
+            var epLabel = hasSeriesEpisode(v) ? ('   ·   S' + pad(v.season) + 'E' + pad(v.episode) + (v.epTitle ? ' — ' + v.epTitle : '')) : '';
             add(info, 'div', (v.g || (v.series ? 'Seriál' : 'Film')) + epLabel);
             var plotText = v.c ? ((ci < 5 && !v.traktIds) ? 'Tvůrci a obsazení  ·  ' + v.c : v.c) : (v.g || '');
             var plot = add(summary, 'div', plotText, 'plot');
             var hit = read('recentMatches').filter(function (x) { return x.u === v.u && Date.now() - x.when < 86400000; })[0];
             var action = add(summary, 'strong', '');
-            if (ci === 5 && v.season && v.episode) {
+            if (ci === 5 && hasSeriesEpisode(v)) {
                 action.innerHTML = '<b class="keycap">[ <b class="kwhite">OK</b> ]</b> POKRAČOVAT S' + pad(v.season) + 'E' + pad(v.episode) + (v.progress ? ' (' + v.progress + ' %)' : '');
             } else if (ci === 5 && v.progress) {
                 action.innerHTML = '<b class="keycap">[ <b class="kwhite">OK</b> ]</b> POKRAČOVAT (' + v.progress + ' %)';
@@ -1387,7 +1390,7 @@
                 if(ci < 5 && storedTitle(v))b.className='star';
                 var tagTxt = '';
                 if (ci === 5) {
-                    if (v.series && v.season && v.episode) tagTxt = 'S' + pad(v.season) + 'E' + pad(v.episode) + (v.progress ? ' · ' + v.progress + '%' : ' · Další');
+                    if (hasSeriesEpisode(v)) tagTxt = 'S' + pad(v.season) + 'E' + pad(v.episode) + (v.progress ? ' · ' + v.progress + '%' : ' · Další');
                     else if (v.progress) tagTxt = v.progress + '% · ' + v.y;
                     else tagTxt = v.y;
                 } else {
@@ -1467,7 +1470,7 @@
                 var v = db[ci][cp];
                 if(!v){ci=0;cp=0;showCat();return;}
                 selected = v;
-                if (ci === 5 && v.season && v.episode) {
+                if (ci === 5 && hasSeriesEpisode(v)) {
                     season = v.season;
                     episode = v.episode;
                     pendingResumePct = v.progress || 0;
@@ -1486,7 +1489,7 @@
                     episodeMenu();
                     if (!a && v.traktIds && v.traktIds.trakt && typeof trakt !== 'undefined' && trakt.isSignedIn()) {
                         trakt.getShowNextEpisode(v.traktIds.trakt, function (ne) {
-                            if (modal === 'episode' && selected === v && ne && ne.season && ne.number) {
+                            if (modal === 'episode' && selected === v && ne && trakt.hasEpisode({season: ne.season, episode: ne.number})) {
                                 season = ne.season;
                                 episode = ne.number;
                                 episodeMenu();
@@ -1541,7 +1544,7 @@
                         if (k === 38 || k === 40) {
                             var inc = k === 38 ? 1 : -1;
                             if (part === 0) {
-                                season = Math.max(1, Math.min(99, season + inc));
+                                season = Math.max(0, Math.min(99, season + inc));
                                 episode = 1;
                             }
                             else {

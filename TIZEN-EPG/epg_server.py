@@ -1028,6 +1028,7 @@ def normalize_trakt_item(mtype, media, extra=None):
         "airedEpisodes": media.get("aired_episodes") or 0,
         "traktIds": ids,
         "season": int(extra.get("season") or 0),
+        "seasonKnown": extra.get("season") is not None and extra.get("season") != "",
         "episode": int(extra.get("episode") or 0),
         "epTitle": extra.get("epTitle") or "",
         "progress": int(extra.get("progress") or 0),
@@ -2347,7 +2348,7 @@ def build_kodi_library_items():
         item = kodi_media(raw, is_series)
         if is_series:
             entry = shows.setdefault(item["tvshowid"], item)
-            if raw.get("episode"):
+            if raw.get("episode") and raw.get("seasonKnown", True):
                 entry.setdefault("_continue", {})[(raw["season"], raw["episode"])] = raw
         else:
             entry = movies.setdefault(item["movieid"], item)
@@ -2505,7 +2506,7 @@ def kodi_episode(show, number, row, ids=None):
 def kodi_tracked_episodes(show):
     tracked = show.get("_continue", {})
     raw = show["_raw"]
-    if not tracked and raw.get("episode") and raw.get("season") is not None:
+    if not tracked and raw.get("episode") and raw.get("season") is not None and raw.get("seasonKnown", True):
         return {(raw["season"], raw["episode"]): raw}
     return tracked
 
@@ -3487,7 +3488,7 @@ def _handle_jsonrpc_one(req, open_playlist):
                 for raw in items:
                     is_series = bool(raw.get("series"))
                     entry = kodi_media(raw, is_series)
-                    if is_series and raw.get("episode"):
+                    if is_series and raw.get("episode") and raw.get("seasonKnown", True):
                         episode = kodi_episode(entry, raw["season"], {"number": raw["episode"], "title": raw.get("epTitle")})
                         episode["label"] = f"{entry['title']} · S{raw['season']:02d}E{raw['episode']:02d} · {episode['title']}"
                         files.append(kodi_file_entry(episode, "episode"))

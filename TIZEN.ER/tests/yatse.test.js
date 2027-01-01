@@ -731,3 +731,21 @@ test('a partially completed direct Trakt list is discarded after sign out', () =
     assert.equal(result.err.status, 401);
     assert.equal(result.items.length, 0);
 });
+
+test('direct Trakt playback lists distinguish missing seasons from specials', () => {
+    const fx = scrobbleFixture();
+    let result;
+    fx.trakt.loadInProgress(false, (err, items) => { result = {err, items}; });
+    fx.finish(fx.requests.find(r => r.url.includes('/trakt/list?tab=5')), 404);
+    const movies = fx.requests.find(r => r.url.includes('/sync/playback/movies'));
+    const episodes = fx.requests.find(r => r.url.includes('/sync/playback/episodes'));
+    fx.finish(movies, 200, []);
+    fx.finish(episodes, 200, [
+        {show: {title: 'Unknown', ids: {trakt: 1}}, episode: {number: 1}},
+        {show: {title: 'Special', ids: {trakt: 2}}, episode: {season: 0, number: 2}},
+    ]);
+    assert.equal(result.err, null);
+    assert.equal(result.items[0].seasonKnown, false);
+    assert.equal(result.items[1].seasonKnown, true);
+    assert.equal(result.items[1].season, 0);
+});

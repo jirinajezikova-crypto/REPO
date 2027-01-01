@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false, traktMock = {}} = {}) {
+function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false, traktMock = {}, series = []} = {}) {
     const nodes = new Map(), events = {}, requests = [], opened = [], audioSelections = [], subtitleSilence = [], transport = [];
     const timers = new Map();
     let timerId = 0, remote, prepared, failed, nativeListener, nativeTime = 0, currentAudio = tracks[0];
@@ -42,7 +42,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
     };
     const films = Array.from({length: 10}, (_, i) => ({u: '/film/' + i, n: 'Film ' + (i + 1), y: '2025'}));
     const scope = vm.createContext({
-        document, window: {libraryData: [films, [], [], []], setTimeout() {}, setInterval() {}, webapis: {avplay: {
+        document, window: {libraryData: [films, series, [], []], setTimeout() {}, setInterval() {}, webapis: {avplay: {
             open(url) { opened.push(url); }, setDisplayRect() {}, setListener(listener) { nativeListener = listener; },
             play() { transport.push('play'); }, pause() { transport.push('pause'); },
             getCurrentTime() { return nativeTime; }, getDuration() { return 120000; }, getState() { return 'PLAYING'; },
@@ -516,4 +516,75 @@ test('PLAY.ER bounds the wait for HTML playback after an AVPlay failure mid-vide
         assert.equal(video.style.display, starts ? 'block' : 'none');
         if (!starts) assert.match(tv.nodes.get('#status').textContent, /se nespustilo/);
     }
+});
+
+test('Trakt in-progress specials display and search the actual season zero episode', () => {
+    let loaded;
+    const scrobbles = [];
+    const tv = openCatalog({remoteEnabled: true, traktMock: {
+        isSignedIn: () => true,
+        getAuth: () => ({}),
+        parseTitle: () => ({title: 'Series', isSeries: true, season: 0, episode: 1}),
+        resolveMedia(info, done) { done({...info, traktType: 'show'}); },
+        scrobble(action, media) { scrobbles.push({action, season: media.season, episode: media.episode}); },
+        loadInProgress(_force, done) { loaded = done; },
+    }});
+    for (let i = 0; i < 5; i++) tv.key(39);
+    loaded(null, [{u: '/trakt/show/42', n: 'Series', y: '2020', series: true,
+        traktIds: {trakt: 42}, season: 0, episode: 1, epTitle: 'Special', progress: 40}]);
+    assert.match(tv.nodes.get('#titles').children[0].children[0].textContent, /S00E01.*40%/);
+    const summary = tv.nodes.get('#summary');
+    assert.match(summary.children[1].children[2].textContent, /S00E01.*Special/);
+    assert.match(summary.children[3].innerHTML, /POKRAČOVAT S00E01/);
+    tv.key(13);
+    assert.match(tv.requests[0].url, /\/hledej\/Series%20S00E01$/);
+    searchResult(tv.requests[0], [{title: 'Series S00E01', href: '/special'}]);
+    tv.nodes.get('#list').children[0].onclick();
+    videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/special.mp4",label:"720p"});');
+    tv.prepared();
+    assert.equal(tv.remote.getState().item.season, 0);
+    assert.equal(tv.remote.getState().item.episode, 1);
+    assert.deepEqual(scrobbles, [{action: 'start', season: 0, episode: 1}]);
+});
+
+test('the episode picker permits season zero', () => {
+    const tv = openCatalog({remoteEnabled: true, series: [{u: '/film/series', n: 'Series', y: '2020', series: true}]});
+    tv.key(39);
+    tv.key(13);
+    tv.key(37);
+    tv.key(37);
+    tv.key(40);
+    assert.equal(tv.nodes.get('#pop').children[1].textContent, 'Řada  00');
+    tv.nodes.get('#pop').children[3].onclick();
+    assert.match(tv.requests[0].url, /\/hledej\/Series%20S00E01$/);
+});
+
+test('a missing Trakt season opens the picker instead of guessing a special', () => {
+    let loaded;
+    const tv = openCatalog({remoteEnabled: true, traktMock: {
+        isSignedIn: () => true, getAuth: () => ({}),
+        loadInProgress(_force, done) { loaded = done; },
+    }});
+    for (let i = 0; i < 5; i++) tv.key(39);
+    loaded(null, [{u: '/trakt/show/43', n: 'Series', y: '2020', series: true,
+        season: 0, seasonKnown: false, episode: 1, progress: 40}]);
+    tv.key(13);
+    assert.equal(tv.requests.length, 0);
+    assert.equal(tv.nodes.get('#pop').children[1].textContent, 'Řada  01');
+});
+
+test('Trakt next episode may suggest a season zero special', () => {
+    const tv = openCatalog({remoteEnabled: true,
+        series: [{u: '/trakt/show/42', n: 'Series', y: '2020', series: true, traktIds: {trakt: 42}}],
+        traktMock: {
+            isSignedIn: () => true, getAuth: () => ({}),
+            getShowNextEpisode(_id, done) { done({season: 0, number: 2}); },
+        },
+    });
+    tv.key(39);
+    tv.key(13);
+    assert.equal(tv.nodes.get('#pop').children[1].textContent, 'Řada  00');
+    assert.equal(tv.nodes.get('#pop').children[2].textContent, 'Díl  02');
+    tv.nodes.get('#pop').children[3].onclick();
+    assert.match(tv.requests[0].url, /\/hledej\/Series%20S00E02$/);
 });
