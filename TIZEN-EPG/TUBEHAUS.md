@@ -634,7 +634,13 @@ Při procházení katalogu TV načítá po 28 položkách. Při rychlém návrat
 
 <!-- coderabbit-ai-generated-section:v1:9b6e280bdb34dd54a2ca240927243a58db01020c2705f5eeb1f4e8ee59512e49 -->
 
-Když načítání další stránky selže, vrátí poslední zobrazenou stránku i její výběr, pokud ji ještě má uloženou. Při obnově uložené volby TV po načtení provede směrové stisky obdržené během čekání. Při výpadku je použije v rámci poslední dostupné stránky.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:39f7d390ff64353e9301a27dec5d644d1fca44f555f9175337b8d6a33dfd4afd -->
+
+Když načítání další stránky selže, vrátí poslední zobrazenou stránku i její výběr, pokud ji ještě má uloženou. Při otevírání seznamu i obnově uložené volby TV po načtení provede směrové stisky obdržené během čekání, včetně čekání na záložní most. Při výpadku je použije v rámci poslední dostupné stránky.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 --> Pokud katalog neodpoví, lze zkusit načtení znovu tlačítkem OK nebo se vrátit tlačítkem ZPĚT. Přehrávač načítá nejvýše 500 položek fronty najednou. U vlastní fronty Yatse odpovídá zobrazená pozice celé frontě a přímý skok na pozici načte potřebný blok ze stejné fronty. Po aktualizaci aplikace i serveru sdílí rychlé přeskoky uvnitř stejného bloku jedno načtení a přehraje se až poslední zvolená položka.
 

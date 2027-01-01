@@ -1711,6 +1711,76 @@ test('navigation during catalogue restoration follows the relocated item', () =>
     }
 });
 
+test('navigation during initial catalogue and folder loads is applied after the page arrives', () => {
+    for (const bridge of [false, true]) {
+        const tv = bridge ? screen({lan: ''}) : screen();
+        const wrap = files => bridge ? {files} : {result: {files}};
+        const root = bridge ? 'tizen://dir/tube-bridge/' : 'tizen://dir/tube/';
+        const music = ['a', 'b', 'c'].map(id => ({label: id, filetype: 'directory', file: root + 'music/playlist/' + id}));
+        tv.press(40);
+        tv.press(40);
+        tv.respond(wrap(music));
+        assert.equal(tv.nodes.get('listPosition').textContent, '3 / 3');
+        tv.press(13);
+        tv.press(40);
+        tv.press(38);
+        tv.press(40);
+        tv.respond(wrap([{label: 'První', file: 'item-1'}, {label: 'Druhá', file: 'item-2'}]));
+        assert.equal(tv.nodes.get('listPosition').textContent, '2 / 2');
+        assert.equal(tv.nodes.get('rows').children[1].children[1].textContent, 'Druhá');
+    }
+});
+
+test('navigation after fallback starts is applied to the bridge catalogue', () => {
+    for (const restored of [false, true]) {
+        const tv = screen();
+        if (restored) {
+            tv.respond({result: {files: [{label: 'EPG', file: 'tizen://dir/tube/music/playlist/a'}]}});
+            tv.press(403);
+            tv.respond({result: {files: []}});
+            tv.advance(301000);
+            tv.press(403);
+        }
+        const epg = tv.requests.at(-1);
+        epg.x.status = 503;
+        epg.x.onload();
+        const bridge = tv.requests.at(-1);
+        assert.equal(new URL(bridge.x.url).searchParams.has('focus'), false);
+        tv.press(40);
+        tv.respond({files: [
+            {label: 'Most A', file: 'tizen://dir/tube-bridge/music/playlist/a'},
+            {label: 'Most B', file: 'tizen://dir/tube-bridge/music/playlist/b'}]}, bridge);
+        assert.equal(tv.nodes.get('listPosition').textContent, '2 / 2');
+        assert.equal(tv.nodes.get('rows').children[1].children[1].textContent, 'Most B');
+    }
+});
+
+test('initial queued navigation can cross a page and is cancelled on a mode change', () => {
+    for (const bridge of [false, true]) {
+        const tv = bridge ? screen({lan: ''}) : screen();
+        const wrap = content => bridge ? content : {result: content};
+        const page = (start, end) => wrap({limits: {start, end, total: 60},
+            files: Array.from({length: end-start}, (_, i) => ({label: 'Položka ' + (start+i+1), file: 'item-' + (start+i)}))});
+        for (let i = 0; i < 4; i++) tv.press(427);
+        tv.respond(page(0, 28));
+        const next = tv.requests.at(-1);
+        if (bridge) assert.equal(new URL(next.x.url).searchParams.get('start'), '28');
+        else assert.deepEqual(next.body.params.limits, {start: 28, end: 56});
+        tv.respond(page(28, 56), next);
+        assert.equal(tv.nodes.get('listPosition').textContent, '29 / 60');
+
+        tv.press(403);
+        const video = tv.requests.at(-1), late = video.x.onload;
+        tv.press(40);
+        tv.press(403);
+        assert.equal(video.x.aborted, true);
+        video.x.status = 200;
+        video.x.responseText = JSON.stringify(page(0, 28));
+        late();
+        assert.equal(tv.nodes.get('listPosition').textContent, '29 / 60');
+    }
+});
+
 test('navigation during restoration respects sequential list boundaries', () => {
     const tv = screen();
     const page = {result: {files: [
