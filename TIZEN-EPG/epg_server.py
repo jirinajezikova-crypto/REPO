@@ -4917,13 +4917,15 @@ class Handler(BaseHTTPRequestHandler):
                 return
             with open(fpath, "rb") as f:
                 body = f.read()
-            version = hashlib.sha256(body).hexdigest() if fname.endswith(".m3u") else None
+            version_header = ("X-Playlist-Version" if fname.endswith(".m3u") else
+                              "X-Guide-Version" if path in ("/epg.json", "/epg-sk.json") else None)
+            version = hashlib.sha256(body).hexdigest() if version_header else None
             # A query parameter lets the TV validate its own cache without a CORS preflight.
             unchanged = version is not None and qs.get("version") == [version]
             self.send_response(204 if unchanged else 200)
             if version is not None:
-                self.send_header("X-Playlist-Version", version)
-                self.send_header("Access-Control-Expose-Headers", "X-Playlist-Version")
+                self.send_header(version_header, version)
+                self.send_header("Access-Control-Expose-Headers", version_header)
             if not unchanged:
                 self.send_header("Content-Type", ctype)
                 self.send_header("Content-Length", str(len(body)))

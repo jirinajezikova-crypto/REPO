@@ -98,6 +98,32 @@ class PlaylistRefreshTest(unittest.TestCase):
             self.assertNotEqual(current, version)
             self.assertEqual(fetch(base), (200, current, replacement))
 
+    def test_server_guide_version_only_reuses_matching_czech_or_slovak_data(self):
+        feeds = {"epg.json": b'{"CZ":[[1,2,"Programme"]]}',
+                 "epg-sk.json": b'{"SK":[[1,2,"Programme"]]}'}
+        for name, data in feeds.items():
+            bridge.atomic_write(name, data)
+        with bridge.Server(("127.0.0.1", 0), bridge.Handler) as server:
+            serving = threading.Thread(target=server.serve_forever, daemon=True)
+            serving.start()
+            self.addCleanup(serving.join, 2)
+            self.addCleanup(server.shutdown)
+            base = f"http://127.0.0.1:{server.server_port}/"
+
+            def fetch(path):
+                with urllib.request.urlopen(base + path, timeout=2) as response:
+                    self.assertEqual(response.headers.get("Access-Control-Expose-Headers"), "X-Guide-Version")
+                    return response.status, response.headers.get("X-Guide-Version"), response.read()
+
+            cz_status, cz_version, cz_body = fetch("epg.json")
+            self.assertEqual((cz_status, cz_body), (200, feeds["epg.json"]))
+            self.assertRegex(cz_version, r"^[0-9a-f]{64}$")
+            self.assertEqual(fetch(f"epg.json?version={cz_version}"), (204, cz_version, b""))
+            sk_status, sk_version, sk_body = fetch(f"epg-sk.json?version={cz_version}")
+            self.assertEqual((sk_status, sk_body), (200, feeds["epg-sk.json"]))
+            self.assertNotEqual(sk_version, cz_version)
+            self.assertEqual(fetch(f"epg-sk.json?version={sk_version}"), (204, sk_version, b""))
+
     def test_manual_refresh_cooldown_does_not_block_a_later_refresh_or_survive_start_failure(self):
         lock = threading.Lock()
         now = [100]

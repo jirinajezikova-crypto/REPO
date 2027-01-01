@@ -25,6 +25,7 @@ function fixture({playing = true, rejectGuide = () => false, failFirstRequest = 
             throw Error('network unavailable');
         }
         this.open = (_method, url) => { this.url = url; this.readyState = 1; };
+        this.getResponseHeader = name => this.headers?.[name] ?? null;
         this.send = () => requests.push(this);
         this.abort = () => { this.aborted = true; };
     }
@@ -216,6 +217,74 @@ test('EPG is available immediately but large storage writes wait until IPTV stop
     assert.equal(fx.writes.filter(key => key === 'epg').length, 1);
     assert.equal(JSON.parse(fx.storage.get('checked')), receivedAt);
     assert.equal(JSON.parse(fx.storage.get('epgUrl')), 'http://epg.invalid/epg.json');
+});
+
+test('unchanged LAN EPG reuses the active programme data without parsing or writing it again', () => {
+    const fx = fixture();
+    const url = 'http://epg.invalid/epg.json', version = 'a'.repeat(64);
+    fx.ctx.updateGuide(true);
+    assert.equal(fx.requests[0].url, url, 'programmes from local storage do not have a RAM validator');
+    fx.requests[0].headers = {'X-Guide-Version': version};
+    fx.respond(guideAt(fx.now()));
+    const data = fx.ctx.guide, index = fx.ctx.guideNorm;
+    const bodyParses = () => fx.parses.filter(bytes => bytes > 100).length;
+    const before = bodyParses();
+    fx.advance(60000);
+    fx.ctx.updateGuide(true);
+    const request = fx.requests.at(-1);
+    assert.equal(request.url, url + '?version=' + version);
+    request.headers = {'X-Guide-Version': version};
+    fx.respond('', {status: 204});
+    assert.equal(fx.ctx.guide, data);
+    assert.equal(fx.ctx.guideNorm, index);
+    assert.equal(bodyParses(), before);
+    assert.equal(fx.writes.includes('epg'), false);
+    assert.match(fx.ctx.epgStatus, /jen RAM/);
+    assert.equal(fx.ctx.guideRamChecked, fx.now());
+    assert.equal(fx.requests.length, 2, 'no public fallback was needed');
+    fx.ctx.playing = false;
+    fx.ctx.scheduleGuideSave();
+    fx.advance(2000);
+    assert.equal(fx.writes.filter(key => key === 'epg').length, 1, 'save the guide once when idle');
+});
+
+test('a new guide source or a rollback server cannot reuse the old validator', () => {
+    const fx = fixture({playing: false});
+    const cz = 'http://epg.invalid/epg.json', sk = 'http://epg.invalid/epg-sk.json';
+    const czVersion = 'a'.repeat(64), skVersion = 'b'.repeat(64);
+    fx.ctx.updateGuide(true);
+    assert.equal(fx.requests[0].url, cz);
+    fx.requests[0].headers = {'X-Guide-Version': czVersion};
+    fx.respond(guideAt(fx.now(), 'Czech'));
+    fx.ctx.source = 'http://epg.invalid/slk.m3u';
+    fx.ctx.updateGuide(true);
+    assert.equal(fx.requests.at(-1).url, sk);
+    fx.requests.at(-1).headers = {'X-Guide-Version': skVersion};
+    fx.respond(guideAt(fx.now(), 'Slovak'));
+    fx.ctx.updateGuide(true);
+    assert.equal(fx.requests.at(-1).url, sk + '?version=' + skVersion);
+    fx.respond(guideAt(fx.now(), 'Legacy server'));
+    assert.equal(fx.ctx.guide.A[0][2], 'Legacy serverA');
+    fx.ctx.updateGuide(true);
+    assert.equal(fx.requests.at(-1).url, sk);
+});
+
+test('a cached guide that expires during validation tries another feed', () => {
+    const fx = fixture({playing: false});
+    const url = 'http://epg.invalid/epg.json', version = 'a'.repeat(64);
+    fx.ctx.updateGuide(true);
+    assert.equal(fx.requests[0].url, url);
+    fx.requests[0].headers = {'X-Guide-Version': version};
+    const data = guideAt(fx.now());
+    Object.values(data).forEach(rows => { rows[0][1] = fx.now() / 1000 + 1; });
+    fx.respond(data);
+    fx.ctx.updateGuide(true);
+    assert.equal(fx.requests.at(-1).url, url + '?version=' + version);
+    fx.advance(2000);
+    fx.requests.at(-1).headers = {'X-Guide-Version': version};
+    fx.respond('', {status: 204});
+    assert.match(fx.requests.at(-1).url, /epg-cz\.xml\.gz$/);
+    assert.notEqual(fx.ctx.guideRamChecked, fx.now(), 'expired guide is not marked as fresh');
 });
 
 test('EPG refresh while stopped retains immediate persistence and quota fallback', () => {

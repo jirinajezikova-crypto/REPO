@@ -155,7 +155,8 @@ function trimDb(db,maxEnd){
     }
     return out;
 }
-var pendingGuideSave=null,guideSaveTimer=0,guideRamChecked=0,guideRamUrl='',cancelGuideUpdate=null,deferGuideForPlayback=null;
+var pendingGuideSave=null,guideSaveTimer=0,guideRamChecked=0,guideRamUrl='',guideRamVersion='',guideRamSaved=false;
+var cancelGuideUpdate=null,deferGuideForPlayback=null;
 function pauseExternalGuide(){
     if(deferGuideForPlayback)deferGuideForPlayback()
 }
@@ -169,14 +170,16 @@ function persistGuide(snapshot){
     if(saved){save('checked',snapshot.at);save('epgUrl',snapshot.url);save('epgAliases',snapshot.aliases)}
     return saved
 }
-function acceptGuide(data,aliases,url){
+function acceptGuide(data,aliases,url,version){
     guide=data;epgAliases=aliases;rebuildIndex();
     var snapshot={data:data,aliases:aliases,url:url,at:Date.now()};
-    guideRamChecked=snapshot.at;guideRamUrl=url;
+    // Storage may only fit a trimmed guide. The version applies to the full RAM snapshot.
+    guideRamChecked=snapshot.at;guideRamUrl=url;guideRamVersion=version||'';guideRamSaved=false;
     clearTimeout(guideSaveTimer);guideSaveTimer=0;
     if(typeof playing!=='undefined'&&playing){pendingGuideSave=snapshot;return false}
     pendingGuideSave=null;
-    return persistGuide(snapshot)
+    guideRamSaved=persistGuide(snapshot);
+    return guideRamSaved
 }
 function scheduleGuideSave(){
     if(!pendingGuideSave||guideSaveTimer)return;
@@ -185,6 +188,7 @@ function scheduleGuideSave(){
         if(!pendingGuideSave||(typeof playing!=='undefined'&&playing)||(typeof swapping!=='undefined'&&swapping))return;
         var snapshot=pendingGuideSave;pendingGuideSave=null;
         if(persistGuide(snapshot)&&guide===snapshot.data){
+            guideRamSaved=true;
             epgStatus=epgStatus.replace(', jen RAM','');
             if(typeof statusBar==='function')statusBar()
         }
@@ -254,7 +258,7 @@ function updateGuide(force){
         epgStatus=priorStatus;
         if(typeof statusBar==='function')statusBar()
     }
-    function finish(ok,reason,srcName,ramOnly){
+    function finish(ok,reason,srcName,ramOnly,unchanged){
         if(cancelled)return;
         busy=false;cancelGuideUpdate=deferGuideForPlayback=null;
         retryAfter=Date.now()+(ok?1800000:(hasFuturePrograms()?1800000:300000));
@@ -265,10 +269,10 @@ function updateGuide(force){
             epgStatus='EPG nedostupn\u00e9'+(reason?' ('+reason+')':'');
         }
         if(typeof statusBar==='function')statusBar();
-        if(typeof panel==='function')panel();
-        if(ok&&typeof renderEpg==='function')renderEpg();
+        if(!unchanged&&typeof panel==='function')panel();
+        if(ok&&!unchanged&&typeof renderEpg==='function')renderEpg();
         if(force&&typeof notice==='function'){
-            notice(ok?'TV program aktualizov\u00e1n ('+srcName+', '+count+' stanic'+(ramOnly?', jen v RAM':'')+')':'TV program se nepoda\u0159ilo na\u010d\u00edst'+(reason?': '+reason:''));
+            notice(unchanged?'TV program se nezm\u011bnil.':ok?'TV program aktualizov\u00e1n ('+srcName+', '+count+' stanic'+(ramOnly?', jen v RAM':'')+')':'TV program se nepoda\u0159ilo na\u010d\u00edst'+(reason?': '+reason:''));
         }
     }
     function tryNext(reason){
@@ -276,7 +280,10 @@ function updateGuide(force){
         if(urlIndex>=urls.length)return finish(false,lastReason);
         var url=urls[urlIndex++],srcTag=guideHost(url),isJson=/\.json(?:[?#]|$)/i.test(url);
         // Allow automatic refresh from our compact LAN feed. Public guides can be large XML/gzip files.
-        var autoExternal=!force&&!(LAN_EPG_BASE&&(url===LAN_EPG_BASE+'/epg.json'||url===LAN_EPG_BASE+'/epg-sk.json'));
+        var isLan=LAN_EPG_BASE&&(url===LAN_EPG_BASE+'/epg.json'||url===LAN_EPG_BASE+'/epg-sk.json');
+        var versionPattern=/^[0-9a-f]{64}$/;
+        var versionSent=isLan&&url===guideRamUrl&&guideRamVersion&&hasFuturePrograms()?guideRamVersion:'';
+        var autoExternal=!force&&!isLan;
         if(autoExternal&&typeof playing!=='undefined'&&playing)return defer();
         deferGuideForPlayback=autoExternal?defer:null;
         var x,ended=false,timeoutMs=isJson?15000:90000;
@@ -298,13 +305,23 @@ function updateGuide(force){
             clearTimeout(requestTimer);requestTimer=0;
             x.onload=x.onerror=x.ontimeout=null;
             if(isJson){
+                var version='';
+                if(isLan)try{version=x.getResponseHeader('X-Guide-Version')||''}catch(e){}
+                if(!versionPattern.test(version))version='';
+                if(x.status===204&&versionSent&&version===versionSent){
+                    if(!hasFuturePrograms())return failUrl('program vypr\u0161el');
+                    guideRamChecked=Date.now();
+                    if(pendingGuideSave)pendingGuideSave.at=guideRamChecked;
+                    ended=true;cleanupReq(x);
+                    return finish(true,'',srcTag,!guideRamSaved,true)
+                }
                 if(x.status!==200||!x.responseText)return failUrl(x.status?'HTTP '+x.status:'pr\u00e1zdn\u00e1 odpov\u011b\u010f');
                 return parseGuideJSON(x.responseText,function(){return !cancelled&&!ended&&activeReq===x},function(error,data){
                     if(error)return failUrl('neplatn\u00fd JSON');
                     if(!data||typeof data!=='object')return failUrl('pr\u00e1zdn\u00fd JSON');
                     var jk=Object.keys(data);
                     if(jk.length<3)return failUrl('pr\u00e1zdn\u00e9 EPG ('+jk.length+' stanic)');
-                    var jSaved=acceptGuide(data,{},url);
+                    var jSaved=acceptGuide(data,{},url,version);
                     ended=true;cleanupReq(x);
                     finish(true,'',srcTag,!jSaved)
                 });
@@ -454,7 +471,7 @@ function updateGuide(force){
         };
         // Some older WebKit requests stay pending without calling ontimeout.
         requestTimer=setTimeout(function(){failUrl('\u010dasov\u00fd limit')},timeoutMs+1000);
-        try{x.open('GET',url,true);if(!isJson)x.responseType='arraybuffer';x.timeout=timeoutMs;x.send()}catch(e){failUrl('s\u00ed\u0165 nedostupn\u00e1')}
+        try{x.open('GET',url+(versionSent?'?version='+versionSent:''),true);if(!isJson)x.responseType='arraybuffer';x.timeout=timeoutMs;x.send()}catch(e){failUrl('s\u00ed\u0165 nedostupn\u00e1')}
     }
     tryNext('');
 }

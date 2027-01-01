@@ -398,7 +398,15 @@ Od verze 1.0.305 si IPTV.ER při kontrole uloženého LAN playlistu ověří, zd
 
 Ruční požadavek na serveru (`GET /refresh`) vrací HTTP 202. Hodnota `started: true` znamená, že server spustil novou obnovu. Pokud už obnova běží nebo od posledního ručního spuštění neuplynulo 30 sekund, vrátí `started: false` a další úlohu nezařadí. Během obnovy Yatse používá poslední zveřejněný seznam a program.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c82e596961bf3de8d3d69592a6bbeb19d4caddd8bebfd020f58f75409534b684 -->
+
 Pokud se TV program nebo seznam stanic bez programu nezměnil, server příslušný soubor nepřepíše. Čas poslední kontroly sledujte přes `updated` a úspěch přes `epg_ok` v části `cz` nebo `sk` na `/health`. Čas změny souboru označuje poslední změnu jeho obsahu.
+
+Od verze 1.0.306 si IPTV.ER při další kontrole může ponechat český nebo slovenský LAN program, který už má v paměti. Pokud se obsah nezměnil, server znovu neposílá data a TV je nemusí zpracovat. Při změně zdroje, po restartu aplikace nebo se starším serverem zůstává běžné načtení programu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
