@@ -205,6 +205,7 @@ var trakt = (function () {
                     }
                     cb(null, { status: x.status, data: data });
                 };
+                if (opts.onRequest) opts.onRequest(x);
                 x.send(body);
             } catch (e) {
                 cb({ status: 0, error: 'Požadavek selhal' }, null);
@@ -308,6 +309,7 @@ var trakt = (function () {
                 auth: requireAuth,
                 optionalAuth: !!opts.optionalAuth,
                 keepLan: opts.keepLan,
+                onRequest: opts.onRequest,
                 timeout: opts.timeout || 15000,
                 cancelled: cancelled
             }, function (netErr, res) {
@@ -546,16 +548,31 @@ var trakt = (function () {
     }
 
     function getArtwork(item, cb, cancelled) {
-        var ids = (item && item.traktIds) || {}, id = ids.trakt || ids.slug;
-        if (!id || (item.traktType !== 'movie' && item.traktType !== 'show')) return cb(null);
+        var ids = (item && item.traktIds) || {}, id = ids.trakt || ids.slug, current = null, stopped = false;
+        function cancel() {
+            stopped = true;
+            if (!current) return;
+            current.onload = current.onerror = current.ontimeout = null;
+            try { current.abort(); } catch (e) {}
+            current = null;
+        }
+        function isCancelled() { return stopped || (cancelled && cancelled()); }
+        if (!id || (item.traktType !== 'movie' && item.traktType !== 'show')) {
+            cb(null);
+            return cancel;
+        }
         var path = '/' + (item.traktType === 'show' ? 'shows' : 'movies') + '/' + encodeURIComponent(id);
         api('GET', path + '?extended=images', null, {
-            auth: false, timeout: 8000, keepLan: true, cancelled: cancelled
+            auth: false, timeout: 8000, keepLan: true, cancelled: isCancelled,
+            onRequest: function (request) { current = request; }
         }, function (err, data) {
+            current = null;
+            if (stopped) return;
             if (err) return cb(null);
             var art = readArtwork(data);
             cb(art.poster || art.fanart ? art : null);
         });
+        return cancel;
     }
 
     function getCzTranslation(item, cb) {

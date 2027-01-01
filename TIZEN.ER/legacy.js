@@ -1630,7 +1630,7 @@
     var db = w.libraryData.slice(0, 4).concat([[], [], [], [], []]);
     var ci = 0, cp = 0, inCat = false, fromCat = false, season = 1, episode = 1, part = 0, modal = '', maxP = 1080, extra = null, delay = 0, selected = null, year = '', fallbacks = [], normalFooter = el('footer').innerHTML;
     var cat = el('#catalog'), titles = el('#titles'), pop = el('#pop'), summary = el('#summary'), limit = el('#limit');
-    var catCounter = null, detailRevision = 0, CAT_PAGE_SIZE = 7;
+    var catCounter = null, detailRevision = 0, detailArtRequest = null, detailArtImage = null, CAT_PAGE_SIZE = 7;
     var traktLoading = {}, traktErr = {}, traktLoaded = {};
     var TAB_NAMES = ['Nejlepší filmy', 'Nejlepší seriály', 'Populární filmy', 'Populární seriály', '★ Moje oblíbené', 'Trakt: Rozkoukáno', 'Trakt: Oblíbené', 'Trakt: Watchlist', 'Trakt: Doporučené'];
     try {
@@ -1646,7 +1646,15 @@
     setLimit();
     function add(n, tag, text, id) { var a = d.createElement(tag); a.textContent = text; if (id)
         a.id = id; n.appendChild(a); return a; }
-        function quiet() { detailRevision++; clearTimeout(delay); if (extra) {
+        function quiet() { detailRevision++; clearTimeout(delay);
+            if (detailArtRequest) { detailArtRequest(); detailArtRequest = null; }
+            if (detailArtImage) {
+                var img = detailArtImage;
+                detailArtImage = null;
+                img.onload = img.onerror = null;
+                try { img.removeAttribute('src'); } catch (e) { try { img.src = ''; } catch (ignored) {} }
+            }
+            if (extra) {
             extra.onload = extra.onerror = null;
             extra.abort();
             extra = null;
@@ -1713,17 +1721,22 @@
                     }
                     tried.push(url);
                     var img = new Image();
+                    detailArtImage = img;
                     img.onload = function () {
+                        if (detailArtImage === img) detailArtImage = null;
                         if (!stillSelected()) return;
                         cover.innerHTML = '';
                         cover.appendChild(img);
                     };
-                    img.onerror = function () { showArt(urls, missing); };
+                    img.onerror = function () {
+                        if (detailArtImage === img) detailArtImage = null;
+                        showArt(urls, missing);
+                    };
                     img.src = url;
                 }
                 showArt([localArt, v.poster, v.fanart], function () {
-                    if (!v.traktIds || typeof trakt === 'undefined') return;
-                    trakt.getArtwork(v, function (art) {
+                    if (!v.traktIds || typeof trakt === 'undefined' || typeof trakt.getArtwork !== 'function') return;
+                    detailArtRequest = trakt.getArtwork(v, function (art) {
                         if (!art || !stillSelected()) return;
                         v.poster = art.poster || v.poster;
                         v.fanart = art.fanart || v.fanart;

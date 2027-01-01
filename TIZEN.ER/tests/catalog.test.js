@@ -947,12 +947,17 @@ function watchlistFixture({deferRefresh=false, artwork, Image, posters=[]}={}) {
 test('PLAY.ER requests missing Trakt artwork for the selected title and ignores a late result', () => {
     const requests = [], images = [];
     const {tv} = watchlistFixture({
-        artwork: (item, cb) => requests.push({id:item.traktIds.trakt, cb}),
+        artwork: (item, cb) => {
+            const request = {id:item.traktIds.trakt, cb, aborted:false};
+            requests.push(request);
+            return () => { request.aborted = true; };
+        },
         Image: function () { images.push(this); },
     });
     tv.fireTimers(650);
     assert.deepEqual(requests.map(r => r.id), [1]);
     tv.key(40);
+    assert.equal(requests[0].aborted, true);
     tv.fireTimers(650);
     assert.deepEqual(requests.map(r => r.id), [1,2]);
     requests[0].cb({poster:'https://images.example/first.jpg'});
@@ -961,6 +966,23 @@ test('PLAY.ER requests missing Trakt artwork for the selected title and ignores 
     assert.equal(images[0].src, 'https://images.example/second.jpg');
     images[0].onerror();
     assert.equal(images[1].src, 'https://images.example/second-wide.jpg');
+    images[1].onload();
+    assert.equal(tv.nodes.get('#summary').children[0].children[0], images[1]);
+});
+
+test('PLAY.ER cancels an unfinished poster image when selection changes', () => {
+    const images = [];
+    const {tv} = watchlistFixture({
+        posters:['https://images.example/first.jpg', 'https://images.example/second.jpg'],
+        Image: function () { this.removeAttribute = name => { if (name === 'src') this.removed = true; }; images.push(this); },
+    });
+    tv.fireTimers(650);
+    const late = images[0].onload;
+    tv.key(40);
+    assert.equal(images[0].removed, true);
+    assert.equal(images[0].onload, null);
+    late();
+    tv.fireTimers(650);
     images[1].onload();
     assert.equal(tv.nodes.get('#summary').children[0].children[0], images[1]);
 });

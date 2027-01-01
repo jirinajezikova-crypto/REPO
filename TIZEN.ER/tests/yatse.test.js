@@ -198,6 +198,7 @@ function scrobbleFixture(timers = {clearTimeout() {}}) {
         this.open = (method, url) => { this.method = method; this.url = url; };
         this.setRequestHeader = (key, value) => { this.headers[key] = value; };
         this.send = body => { this.body = body && JSON.parse(body); requests.push(this); };
+        this.abort = () => { this.aborted = true; };
     }
     const ctx = vm.createContext({localStorage, XMLHttpRequest: Xhr, ...timers});
     loadScript('trakt.js', ctx);
@@ -1610,6 +1611,24 @@ test('missing title artwork does not disable the Trakt list server', () => {
     assert.equal(artwork, null);
     fx.trakt.loadInProgress(false, () => {});
     assert.ok(fx.requests.some(r => r.url.includes('/trakt/list?tab=5')));
+});
+
+test('artwork lookup cancels both proxy and direct requests without processing late replies', () => {
+    for (const fallback of [false, true]) {
+        const fx = scrobbleFixture();
+        let callbacks = 0;
+        const cancel = fx.trakt.getArtwork({traktType:'movie',traktIds:{trakt:7}}, () => callbacks++);
+        if (fallback) fx.finish(fx.requests[0], 404);
+        const pending = fx.requests.at(-1), late = pending.onload;
+        cancel();
+        assert.equal(pending.aborted, true);
+        assert.equal(pending.onload, null);
+        pending.status = 200;
+        pending.responseText = JSON.stringify({images:{poster:['img.example/late.jpg']}});
+        late();
+        assert.equal(callbacks, 0);
+        assert.equal(fx.requests.length, fallback ? 2 : 1);
+    }
 });
 
 test('malformed LAN and direct replies cannot replace a complete Trakt list', () => {

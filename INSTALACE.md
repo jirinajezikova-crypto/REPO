@@ -610,7 +610,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:c8828a38db3130efeea01f218d748136747b8fc1f2ec6e24b056c493f25ad0f7 -->
 
-Stáhněte [TIZEN.ER 1.0.357 pro TV a server](packages/TIZEN.ER-1.0.357-server-72df36992f01.zip). V ZIPu najdete WGT ve složce `app`, soubory serveru v `TIZEN-EPG` a zdroje mostu v `ZMRD-TV`. Pokud už používáte server ze společného balíčku 1.0.356, stačí aktualizovat WGT na TV. Pro přímé odesílání z Chrome na Samsung potřebujete nejméně TIZEN.ER 1.0.342 a odpovídající EPG server. Zachovejte vlastní Compose, `.env` a data.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0867bc833ed59533bb75757599e98c5f20ec6d40a1e8ac4e32a66da40d603fc3 -->
+
+Stáhněte [TIZEN.ER 1.0.358 pro TV a server](packages/TIZEN.ER-1.0.358-server-255e62ac099f.zip). V ZIPu najdete WGT ve složce `app`, soubory serveru v `TIZEN-EPG` a zdroje mostu v `ZMRD-TV`. Pokud už používáte server ze společného balíčku 1.0.357, stačí aktualizovat WGT na TV. Pro přímé odesílání z Chrome na Samsung potřebujete nejméně TIZEN.ER 1.0.342 a odpovídající EPG server. Zachovejte vlastní Compose, `.env` a data.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -1391,7 +1397,13 @@ Při aktualizaci zazálohujte stávající `docker-compose.yml`, `.env` a adres�
 
 <!-- coderabbit-ai-generated-section:v1:571315073dda1c43ddbdf5109c32731070b28e43f1d60967001c42ea2a0d77dc -->
 
-2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.357-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:d459a6acd85fc35e988c1efd88e0865ba6475738dd91ae1dadd6c16e8c6fb4d3 -->
+
+2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.358-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
