@@ -757,15 +757,18 @@
                 // Never close or reopen the native player inside its own callback.
                 setTimeout(handleFormatFailure, 0);
             }
-            duration = length || duration;
-            if (seekTarget !== null) {
-                // Apply a seek queued during metadata loading before opening AVPlay.
-                offset = Math.floor(seekTarget);
-                seekTarget = null;
-                clearTimeout(seekTimer);
-                seekTimer = 0;
+            function applyOpeningSeek() {
+                if (seekTarget !== null) {
+                    offset = Math.floor(seekTarget);
+                    seekTarget = null;
+                    clearTimeout(seekTimer);
+                    seekTimer = 0;
+                }
+                if (duration) offset = Math.min(offset, Math.max(0, Math.floor(duration - 1)));
             }
-            if (duration) offset = Math.min(offset, Math.max(0, Math.floor(duration - 1)));
+            duration = length || duration;
+            applyOpeningSeek();
+            var openedAt = offset;
             try {
                 if (!avObject) {
                     var object = d.createElement('object');
@@ -816,6 +819,9 @@
                     setTimeout(function () {
                         if (!currentFormat() || ready) return;
                         clearTimeout(prepareLimit);
+                        // A seek can arrive between opening the stream and preparing AVPlay.
+                        applyOpeningSeek();
+                        if (format.joined && offset !== openedAt) return begin(index, offset, wantPause, false, retry);
                         try {
                             av.play();
                             var initialPosition = source.joined ? 0 : offset;

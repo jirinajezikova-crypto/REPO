@@ -265,7 +265,13 @@ Na TV otevřete obrazovku **TubeHaus · Hudba a videoklipy** v TIZEN.ER a nastav
 
 <!-- coderabbit-ai-generated-section:v1:5e53dcc9f5769c4ec236822cde95318d5f5ac25ced0f6c12a20d96ed4a1a287c -->
 
-Příchozí klip přejde přímo k načtení streamu a nečeká na katalog. Hudební fronta z telefonu se přehrává jako zvuk. Když most doručí několik přeskoků najednou, TV načte jen výslednou skladbu. Telefon dostává stav přehrávání, může pozastavit, pokračovat, posunout pozici nebo přehrávání ukončit. Pokud se již rozběhnutý stream přeruší, TV jednou obnoví adresu a zkusí navázat na poslední potvrzenou pozici. Stejně postupuje, když přehrávač nahlásí konec výrazně dřív, než odpovídá známé délce skladby nebo videa. Stop nebo nová volba pokus zruší. Po aktualizaci TV aplikace i serveru se nová volba z Androidu oznamuje serveru souběžně s načítáním streamu. Opožděné příkazy z Yatse TV před použitím ověří, aby nepřepsaly novější výběr. Pokud po Androidu ihned zvolíte položku dálkovým ovladačem TV, odešle se po dokončení předchozího oznámení; čekání lze zrušit tlačítkem Stop.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:11e3ff400a549bf633e4d7a5452be3fe38b7227826299f5e73f556ec67dfe8d7 -->
+
+Příchozí klip přejde přímo k načtení streamu a nečeká na katalog. Hudební fronta z telefonu se přehrává jako zvuk. Když most doručí několik přeskoků najednou, TV načte jen výslednou skladbu. Telefon dostává stav přehrávání, může pozastavit, pokračovat, posunout pozici nebo přehrávání ukončit. Posun z telefonu během přípravy streamu se použije při startu spolu s posledním příkazem k pauze nebo pokračování. Pokud se již rozběhnutý stream přeruší, TV jednou obnoví adresu a zkusí navázat na poslední potvrzenou pozici. Stejně postupuje, když přehrávač nahlásí konec výrazně dřív, než odpovídá známé délce skladby nebo videa. Stop nebo nová volba pokus zruší. Po aktualizaci TV aplikace i serveru se nová volba z Androidu oznamuje serveru souběžně s načítáním streamu. Opožděné příkazy z Yatse TV před použitím ověří, aby nepřepsaly novější výběr. Pokud po Androidu ihned zvolíte položku dálkovým ovladačem TV, odešle se po dokončení předchozího oznámení; čekání lze zrušit tlačítkem Stop.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

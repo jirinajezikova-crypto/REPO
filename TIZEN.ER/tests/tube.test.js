@@ -1427,6 +1427,49 @@ test('Android start position remains pending until AVPlay finishes seeking', () 
     assert.equal(tv.remote.getState().time, 60);
 });
 
+test('an Android seek received during AVPlay preparation overrides the initial video position', () => {
+    const tv = screen({deferPrepare: true, deferSeek: true});
+    const poll = () => tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[0].id, t: 18}}]}, poll());
+    tv.respond({formatStreams: [progressive], lengthSeconds: 100},
+        tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/')));
+    tv.flush(80);
+    tv.respond({seq: 2, cmds: [{cmd: {type: 'seek', to: 60}}, {cmd: {type: 'seek', d: 7}},
+        {cmd: {type: 'pause'}}]}, poll());
+
+    tv.prepareCallbacks[0]();
+    tv.flush(0);
+    tv.flush(250);
+    assert.deepEqual(tv.seeks, [67000]);
+    assert.equal(tv.remote.getState().time, 67);
+    assert.equal(tv.remote.getState().paused, true);
+    assert.equal(tv.played.length, 1);
+});
+
+test('an Android seek received during preparation does not play a joined audio stream at the old position', () => {
+    const tv = screen({deferPrepare: true});
+    const poll = () => tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'music', queue: [items[0].id], index: 0, t: 18}}]}, poll());
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100},
+        tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/')));
+    assert.match(tv.played[0], /audio\.ts\?start=18$/);
+    tv.flush(80);
+    tv.respond({seq: 2, cmds: [{cmd: {type: 'seek', to: 67}}, {cmd: {type: 'pause'}}]}, poll());
+
+    tv.prepareCallbacks[0]();
+    tv.flush(0);
+    assert.deepEqual(tv.playCalls, []);
+    assert.match(tv.played[1], /audio\.ts\?start=67$/);
+    tv.prepareCallbacks[1]();
+    tv.flush(0);
+    tv.flush(250);
+    assert.deepEqual(tv.playCalls.map(call => call.url), [tv.played[1]]);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 1);
+    assert.equal(tv.remote.getState().paused, true);
+});
+
 test('a paused Android start discards queued seeks when playback stops', () => {
     const tv = screen({deferSeek: true});
     tv.setPlayerTime(0);
