@@ -23,6 +23,28 @@ test('music stays audio even when TubeHaus also returns video representations', 
     assert.equal(ctx.tubeMedia.bridgeBase('http://example.test:58081', '../bad'), '');
 });
 
+test('a silent stream lookup stops promptly and its response cannot replace a newer track', () => {
+    const tv = screen();
+    const play = {action: 'tube_play', kind: 'video', position: 0, items};
+    tv.remote.onCmd(play);
+    const old = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+    const late = old.x.onload;
+    tv.flush(19000);
+    assert.equal(old.x.aborted, true);
+    assert.match(tv.nodes.get('status').textContent, /Most TubeHaus neodpovídá/);
+
+    tv.remote.onCmd({...play, position: 1});
+    const current = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+    assert.match(current.x.url, /abcdefghi02/);
+    old.x.status = 200;
+    old.x.responseText = JSON.stringify({formatStreams: [progressive]});
+    late();
+    assert.equal(tv.played.length, 0);
+    tv.respond({formatStreams: [progressive]}, current);
+    assert.equal(tv.played.length, 1);
+    assert.equal(tv.remote.getState().item.title, 'Two');
+});
+
 test('music accepts an alternative AAC-LC track and prefers itag 140 when present', () => {
     const ctx=vm.createContext({});
     load(ctx, 'tube-media.js');

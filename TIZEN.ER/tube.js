@@ -36,6 +36,7 @@
     var blockPending = false, blockTarget = -1, blockRequested = -1;
     var tubeBootAt = Date.now();
     var serial = 0, request = null, timeout = 0, prepareLimit = 0, source = null, offset = 0, duration = 0, streamCache = [];
+    var streamLookupTimer = 0;
     var STREAM_CACHE_LIMIT = 8, STREAM_CACHE_MS = 90000;
     var seekTimer = 0, seekTarget = null, activeSeek = null, seekLimit = 0;
     var settings = false, searching = false, pending = null, leaving = false, hudTimer = 0, browserStatus = '';
@@ -334,7 +335,7 @@
 
     function playableFolder(row) {
         return row && row.filetype === 'directory' && typeof row.file === 'string' &&
-            /^tizen:\/\/dir\/tube\/(?:music\/(?:playlist\/[\w-]{1,128}|mix\/[\w-]{1,128}|likes|recent|recommended)|video\/(?:playlist\/[\w-]{1,128}|feed|trending))\/?$/.test(row.file);
+            /^tizen:\/\/dir\/tube\/(?:music\/(?:(?:playlist|mix|album)\/[\w-]{1,128}|likes|recent|recommended)|video\/(?:playlist\/[\w-]{1,128}|feed|trending))\/?$/.test(row.file);
     }
 
     function select(playFolder) {
@@ -387,7 +388,7 @@
         var row = rowAt(pointer), artist = row && row.artist, meta = [];
         if (!row) return closeDetail();
         var media = row.filetype !== 'directory' &&
-            /^tizen:\/\/tube\/(?:music|video)\/(?:(?:playlist|mix)\/[\w-]{1,128}|likes|recent|feed|trending|search)\/play\/([A-Za-z0-9_-]{11})(?:\/[0-9]{1,6})?(?:\?[^#]*)?$/.exec(row.file);
+            /^tizen:\/\/tube\/(?:music|video)\/(?:(?:playlist|mix|album)\/[\w-]{1,128}|likes|recent|feed|trending|search)\/play\/([A-Za-z0-9_-]{11})(?:\/[0-9]{1,6})?(?:\?[^#]*)?$/.exec(row.file);
         put('detailArtLabel', row.filetype === 'directory' ? 'SLOŽKA' : kind === 'video' ? 'VIDEO' : 'HUDBA');
         paintArtwork('detailArtImage', row.filetype === 'directory' ? row.coverId : media && media[1]);
         if (Array.isArray(artist)) artist = artist.filter(Boolean).join(' / ');
@@ -506,6 +507,8 @@
         blockRequested = -1;
         clearTimeout(timeout);
         clearTimeout(prepareLimit);
+        clearTimeout(streamLookupTimer);
+        streamLookupTimer = 0;
         clearTimeout(hudTimer);
         clearTimeout(seekTimer);
         clearTimeout(seekLimit);
@@ -693,7 +696,7 @@
             put('title', row.title);
             put('artist', row.artist);
         }
-        function fail(status) {
+        function fail(status, message) {
             if (token !== serial) return;
             forgetStream(row.id, streamKind);
             var denied = status === 401 || status === 403;
@@ -716,7 +719,7 @@
                 return;
             }
             stop(denied ? 'Most TV odmítl spojení. Zkontroluj IP televizoru a párovací klíč.' :
-                'Stream není dostupný nebo nemá podporovaný formát.');
+                message || 'Stream není dostupný nebo nemá podporovaný formát.');
         }
         timeout = setTimeout(fail, 45000);
         function openStream(format, length, backup) {
@@ -816,8 +819,11 @@
             } catch (e) { streamFailed(); }
         }
         if (cached) return openStream(entry.format, entry.length);
-        request = xhr('GET', base + '/api/v1/videos/' + row.id + '?local=true&fast=1', null, 18000, function (info, status) {
-            if (token !== serial) return;
+        var lookupMs = 18000;
+        var lookup = xhr('GET', base + '/api/v1/videos/' + row.id + '?local=true&fast=1', null, lookupMs, function (info, status) {
+            if (token !== serial || request !== lookup) return;
+            clearTimeout(streamLookupTimer);
+            streamLookupTimer = 0;
             request = null;
             var format = status === 200 && info ? tubeMedia.selectFormat(info, playbackKind) : null;
             if (!format && status === 200 && playbackKind === 'music' &&
@@ -831,6 +837,12 @@
             applyCastMetadata(entry);
             openStream(format, length);
         });
+        request = lookup;
+        // Keep the network phase bounded separately from AVPlay preparation.
+        streamLookupTimer = setTimeout(function () {
+            if (request === lookup && token === serial)
+                fail(0, 'Most TubeHaus neodpovídá. [ PLAY ] ZKUSIT ZNOVU');
+        }, lookupMs + 1000);
     }
 
     function loadQueueBlock(target) {

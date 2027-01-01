@@ -13,13 +13,12 @@ from collections import OrderedDict, deque
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 
 PLAYLIST_ID = re.compile(r"[\w-]{1,128}", re.ASCII)
-MUSIC_PLAYLIST_ID = re.compile(r"HP[\w-]+", re.ASCII)
 MEDIA_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 SEEDED_MIX = re.compile(r"RDAMVM([A-Za-z0-9_-]{11})")
 ROOT = "tizen://dir/tube"
 PLAY_ROOT = "tizen://tube"
 MAX_QUEUE = 500
-SOURCES = "playlist|likes|recent|feed|trending|search|mix"
+SOURCES = "playlist|likes|recent|feed|trending|search|mix|album"
 RETRY_DELAY = 15
 CATALOG_SLOT_TIMEOUT = 5
 CATALOG_FRESH_SECONDS = 60
@@ -90,8 +89,8 @@ def split_path(path):
 
 
 def valid_collection(kind, source, pid, query):
-    return ((source in ("playlist", "mix")) == bool(pid) and (source == "search") == bool(query) and
-            (source != "mix" or kind == "music"))
+    return ((source in ("playlist", "mix", "album")) == bool(pid) and (source == "search") == bool(query) and
+            (source not in ("mix", "album") or kind == "music"))
 
 
 def search_rows(data):
@@ -499,8 +498,8 @@ class Catalog:
             if not PLAYLIST_ID.fullmatch(pid) or not isinstance(row, dict):
                 continue
             declared = row.get("music")
-            # The TubeHaus music client uses HP IDs for older entries without an explicit flag.
-            music = bool(MUSIC_PLAYLIST_ID.fullmatch(pid)) if declared is None else declared in (True, 1, "1", "true")
+            # IDs alone do not distinguish music from video playlists.
+            music = declared in (True, 1, "1", "true")
             if music != (kind == "music"):
                 continue
             rows.append({"id": pid, "albumid": media_id("tube-album", pid),
@@ -514,6 +513,9 @@ class Catalog:
         if source == "playlist" and pid and PLAYLIST_ID.fullmatch(pid):
             data = self.fetch("/api/p/yt/pl", id=pid, cached_only=cached_only)
             return self._playlist_view(kind, pid, data, preserve_repeats)
+        elif kind == "music" and source == "album" and pid and PLAYLIST_ID.fullmatch(pid):
+            data = self.fetch("/api/p/yt/music/album", id=pid, hl="cs", region="CZ", cached_only=cached_only)
+            items = (data.get("songs") or data.get("tracks")) if isinstance(data, dict) else None
         elif kind == "music" and source == "mix" and pid and PLAYLIST_ID.fullmatch(pid):
             seed = SEEDED_MIX.fullmatch(pid)
             params = {"list": pid}
@@ -573,6 +575,19 @@ class Catalog:
                 title = "Mix podle: " + seed["title"] if seed["title"] != seed["id"] else "Mix podle posledního poslechu"
                 return [mix_folder("RDAMVM" + seed["id"], title, seed["id"])]
         return []
+
+    def recent_music_albums(self, *, cached_only=False):
+        data = self.fetch("/api/p/yt/mstate", cached_only=cached_only)
+        opened = data.get("opened") if isinstance(data, dict) else None
+        albums = {}
+        for entry in opened if isinstance(opened, list) else []:
+            if not isinstance(entry, dict) or entry.get("kind") != "album":
+                continue
+            pid = text(entry.get("id"), 129)
+            if PLAYLIST_ID.fullmatch(pid):
+                albums.setdefault(pid, {"file": path_for("music", "album", pid), "filetype": "directory",
+                                        "label": text(entry.get("title")) or "Hudební album", "type": "unknown"})
+        return list(albums.values())
 
     def hides_repeats(self, kind, source):
         return self.unique_music_playlists and kind == "music" and source == "playlist"
@@ -841,13 +856,16 @@ def directory(path, image, *, compact=False, cached_only=False):
         return folder_art(catalog.discover_music(cached_only=cached_only), image, compact)
     if catalog.enabled and base.rstrip("/") == ROOT + "/music/recommended" and not query:
         return folder_art(catalog.recommended_music(cached_only=cached_only), image, compact)
+    if catalog.enabled and base.rstrip("/") == ROOT + "/music/recent-albums" and not query:
+        return catalog.recent_music_albums(cached_only=cached_only)
     match = directory_parts(base)
     if not catalog.enabled or not match:
         return []
     kind, source, pid = match.groups()
     if not source:
-        extras = ((("recommended", "Pro tebe · hudební mix"),) + MUSIC_STATE_COLLECTIONS +
-                  (("discover", "Objevit · hudební mixy"),) if kind == "music"
+        extras = ((("recommended", "Rychlý výběr"), ("recent", "Poslechnout znovu"),
+                   ("recent-albums", "Nedávná alba"), ("likes", "Oblíbené"),
+                   ("discover", "Objevit · hudební mixy")) if kind == "music"
                   else (("feed", "Odběry"), ("trending", "Trendy")))
         folders = [{"file": path_for(kind, source), "filetype": "directory", "label": title,
                     "type": "unknown"} for source, title in extras]
