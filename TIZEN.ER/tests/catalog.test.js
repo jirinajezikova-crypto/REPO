@@ -4,8 +4,8 @@ const fs = require('node:fs');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false, traktMock = {}, series = []} = {}) {
-    const nodes = new Map(), events = {}, requests = [], opened = [], audioSelections = [], subtitleSilence = [], transport = [];
+function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false, traktMock = {}, series = [], captureWindowTimers = false} = {}) {
+    const nodes = new Map(), events = {}, requests = [], opened = [], audioSelections = [], subtitleSilence = [], transport = [], nativeSeeks = [];
     const timers = new Map();
     let timerId = 0, remote, prepared, failed, nativeListener, nativeTime = 0, currentAudio = tracks[0];
     function Xhr() {
@@ -42,9 +42,12 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
     };
     const films = Array.from({length: 10}, (_, i) => ({u: '/film/' + i, n: 'Film ' + (i + 1), y: '2025'}));
     const scope = vm.createContext({
-        document, window: {libraryData: [films, series, [], []], setTimeout() {}, setInterval() {}, webapis: {avplay: {
+        document, window: {libraryData: [films, series, [], []], setTimeout(fn, delay) {
+            if (captureWindowTimers) { timers.set(++timerId, {fn, delay}); return timerId; }
+        }, setInterval() {}, webapis: {avplay: {
             open(url) { opened.push(url); }, setDisplayRect() {}, setListener(listener) { nativeListener = listener; },
             play() { transport.push('play'); }, pause() { transport.push('pause'); },
+            seekTo(ms, done) { nativeSeeks.push(ms); done(); },
             getCurrentTime() { return nativeTime; }, getDuration() { return 120000; }, getState() { return 'PLAYING'; },
             prepareAsync(done, fail) { prepared = done; failed = fail; },
             getCurrentStreamInfo() { return currentAudio ? [currentAudio] : []; },
@@ -71,7 +74,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         vm.runInContext(fs.readFileSync(require.resolve('../yatse.js'), 'utf8'), scope);
     }
     vm.runInContext(fs.readFileSync(require.resolve('../legacy.js'), 'utf8'), scope);
-    return {nodes, document, requests, opened, remote, audioSelections, subtitleSilence, transport, prepared() { prepared(); }, failPrepare() { failed(); }, nativeEnded() { nativeListener.onstreamcompleted(); }, nativeErrorAt(ms) { nativeTime = ms; nativeListener.onerror(); },
+    return {nodes, document, requests, opened, remote, audioSelections, subtitleSilence, transport, nativeSeeks, prepared() { prepared(); }, failPrepare() { failed(); }, nativeEnded() { nativeListener.onstreamcompleted(); }, nativeErrorAt(ms) { nativeTime = ms; nativeListener.onerror(); },
         fireTimers(delay) {
             for (const [id, timer] of [...timers]) if (timer.delay === delay && timers.delete(id)) timer.fn();
         }, key(code) { events.keydown({keyCode: code, preventDefault() {}}); }};
@@ -587,4 +590,58 @@ test('Trakt next episode may suggest a season zero special', () => {
     assert.equal(tv.nodes.get('#pop').children[2].textContent, 'Díl  02');
     tv.nodes.get('#pop').children[3].onclick();
     assert.match(tv.requests[0].url, /\/hledej\/Series%20S00E02$/);
+});
+
+function playTrackedResult(item, title) {
+    let loaded;
+    const tv = openCatalog({remoteEnabled: true, captureWindowTimers: true, traktMock: {
+        isSignedIn: () => true, getAuth: () => ({}),
+        resolveMedia(_info, done) { done(null); },
+        loadInProgress(_force, done) { loaded = done; },
+    }});
+    for (let i = 0; i < 5; i++) tv.key(39);
+    loaded(null, [item]);
+    tv.key(13);
+    if (item.series && item.seasonKnown === false) tv.nodes.get('#pop').children[3].onclick();
+    searchResult(tv.requests[0], [{title, href: '/result'}]);
+    tv.nodes.get('#list').children[0].onclick();
+    videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/result.mp4",label:"720p"});');
+    tv.prepared();
+    tv.fireTimers(1000);
+    return tv.nativeSeeks;
+}
+
+test('Trakt resume seeks only the matching film or episode chosen on TV', () => {
+    const show = {u: '/trakt/show/1', n: 'Series', y: '2020', series: true,
+        season: 2, episode: 1, progress: 40};
+    assert.deepEqual(playTrackedResult(show, 'Series S02E01 CZ 1080p'), [48000]);
+    assert.deepEqual(playTrackedResult(show, 'Series S02E02 CZ 1080p'), []);
+    assert.deepEqual(playTrackedResult(show, 'Other S02E01 CZ 1080p'), []);
+    const translated = {...show, n: 'Seriál', origTitle: 'Series', alt: 'Alternative'};
+    assert.deepEqual(playTrackedResult(translated, 'Alternative S02E01 CZ'), [48000]);
+    const movie = {u: '/trakt/movie/2', n: 'Film', y: '2020', series: false, progress: 40};
+    assert.deepEqual(playTrackedResult(movie, 'Film 2020 1080p'), [48000]);
+    assert.deepEqual(playTrackedResult(movie, 'Film 2 2020 1080p'), []);
+    assert.deepEqual(playTrackedResult(movie, 'Film 2021 1080p'), []);
+});
+
+test('Trakt resume does not guess which episode an unknown season belongs to', () => {
+    const show = {u: '/trakt/show/3', n: 'Series', y: '2020', series: true,
+        season: 0, seasonKnown: false, episode: 1, progress: 40};
+    assert.deepEqual(playTrackedResult(show, 'Series S01E01 CZ'), []);
+});
+
+test('Yatse resume still seeks only a matching selected result', () => {
+    function play(title) {
+        const tv = openCatalog({remoteEnabled: true, remoteMode: 'search', captureWindowTimers: true});
+        tv.remote.onCmd({action: 'search', title: 'Film', year: '2020', progress: 40});
+        searchResult(tv.requests[0], [{title, href: '/result'}]);
+        tv.nodes.get('#list').children[0].onclick();
+        videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/result.mp4",label:"720p"});');
+        tv.prepared();
+        tv.fireTimers(1000);
+        return tv.nativeSeeks;
+    }
+    assert.deepEqual(play('Film 2020 1080p'), [48000]);
+    assert.deepEqual(play('Film 2 2020 1080p'), []);
 });

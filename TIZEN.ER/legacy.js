@@ -480,6 +480,19 @@
             if (remoteSearch && remoteSearch.progress > 0 && yatse.canAutoplay(remoteSearch, v)) {
                 pendingResumePct = remoteSearch.progress;
                 remoteSearch.progress = 0;
+            } else if (!remoteSearch && pendingResumePct) {
+                var target = fromCat && selected && {
+                    title: selected.csTitle || selected.n,
+                    altTitle: selected.origTitle || selected.alt,
+                    year: selected.y,
+                    isSeries: series(selected), season: Number(season), episode: Number(episode)
+                };
+                var matches = target && yatse.canAutoplay(target, v);
+                if (!matches && target && selected.alt && selected.alt !== target.altTitle) {
+                    target.altTitle = selected.alt;
+                    matches = yatse.canAutoplay(target, v);
+                }
+                if (!matches) pendingResumePct = 0;
             }
             play(urls[best], automatic, onUnavailable);
         }, onUnavailable);
@@ -1477,7 +1490,7 @@
                     lookup(true);
                     return;
                 }
-                pendingResumePct = (ci === 5 && v.progress) ? v.progress : 0;
+                pendingResumePct = (ci === 5 && !series(v) && v.progress) ? v.progress : 0;
                 if (series(v)) {
                     season = episode = 1;
                     var a = read('episodes').filter(function (x) { return x.u === v.u; })[0];
