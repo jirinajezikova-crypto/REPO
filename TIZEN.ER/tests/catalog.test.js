@@ -44,7 +44,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
     };
     const films = Array.from({length: 10}, (_, i) => ({u: '/film/' + i, n: 'Film ' + (i + 1), y: '2025'}));
     const scope = vm.createContext({
-        document, window: {libraryData: [films, series, [], []], setTimeout(fn, delay) {
+        document, window: {libraryData: [films, series, [], []], addEventListener(name, fn) { events['window:' + name] = fn; }, setTimeout(fn, delay) {
             if (captureWindowTimers) { timers.set(++timerId, {fn, delay}); return timerId; }
         }, setInterval() {}, webapis: {avplay: {
             open(url) { opened.push(url); }, setDisplayRect() {}, setListener(listener) { nativeListener = listener; },
@@ -87,8 +87,37 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         finishSeek() { seekCallbacks.shift()(); },
         fireTimers(delay) {
             for (const [id, timer] of [...timers]) if (timer.delay === delay && timers.delete(id)) timer.fn();
-        }, key(code) { events.keydown({keyCode: code, preventDefault() {}}); }};
+        }, key(code) { events.keydown({keyCode: code, preventDefault() {}}); },
+        pageHide() { if (events['window:pagehide']) events['window:pagehide'](); },
+        hide() { document.hidden = true; events.visibilitychange(); }};
 }
+
+test('PLAY.ER cancels automatic search on pagehide or visibility loss and ignores its late result', () => {
+    for (const hide of ['pageHide', 'hide']) {
+        const tv = openCatalog({remoteEnabled:true});
+        tv.remote.onCmd({action:'search', title:'Movie', allowAutoplay:true});
+        const request = tv.requests[0];
+        assert.ok(tv.remote.getState().playLoadingSession);
+        tv[hide]();
+        assert.equal(request.aborted, true);
+        assert.equal(tv.remote.getState().playLoadingSession, '');
+        searchResult(request, [{title:'Movie', href:'/late'}]);
+        assert.equal(tv.requests.length, 1);
+        assert.deepEqual(tv.opened, []);
+    }
+});
+
+test('PLAY.ER stops active playback on pagehide', () => {
+    const tv = openCatalog({remoteEnabled:true});
+    tv.remote.onCmd({action:'play_url', title:'Film', url:'https://example.test/film.mp4'});
+    assert.equal(tv.remote.getState().playing, true);
+    const late = tv.preparedHandle();
+    tv.pageHide();
+    assert.equal(tv.remote.getState().playing, false);
+    late();
+    assert.equal(tv.remote.getState().playing, false);
+    assert.deepEqual(tv.transport, []);
+});
 
 test('PLAY.ER zero opens TubeHaus except while typing a search', () => {
     const typing = openCatalog({remoteEnabled: true});

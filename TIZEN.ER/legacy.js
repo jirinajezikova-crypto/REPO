@@ -1413,8 +1413,16 @@
         w.tizen.tvinputdevice.registerKey(k);
     }
     catch (e) { } });
-    d.addEventListener('visibilitychange', function () { if (d.hidden && playing)
-        stop(); });
+    function suspendPlayback() {
+        if (playing) stop();
+        else if (remoteSearch && remoteSearch.autoPending) {
+            cancel();
+            endAutoLoading(remoteSearch, false);
+            msg.textContent = 'Automatické přehrávání bylo přerušeno.';
+        }
+    }
+    d.addEventListener('visibilitychange', function () { if (d.hidden) suspendPlayback(); });
+    if (w.addEventListener) w.addEventListener('pagehide', suspendPlayback);
     var bootAt = Date.now();
     var db = w.libraryData.slice(0, 4).concat([[], [], [], [], []]);
     var ci = 0, cp = 0, inCat = false, fromCat = false, season = 1, episode = 1, part = 0, modal = '', maxP = 1080, extra = null, delay = 0, selected = null, year = '', fallbacks = [], normalFooter = el('footer').innerHTML;
