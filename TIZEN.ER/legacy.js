@@ -34,13 +34,15 @@
         if(x)try{x.abort();}catch(e){}
     }
     function isLocalPath(path){return typeof path==='string'&&/^\/(?!\/)/.test(path)&&!/\\/.test(path)}
-    function get(path,done,onMissing){
+    function get(path,done,onMissing,onError){
         cancel();
         if(!isLocalPath(path)){msg.textContent='Neplatný odkaz.';endAutoLoading(remoteSearch,false);return;}
         var id=netId;
         function error(text){
             if(netId!==id)return;
-            cancel();endAutoLoading(remoteSearch,false);msg.textContent=text+'   ·   [ INFO ] ÚČET    [ MODRÉ ] KATALOG';
+            cancel();
+            if(onError && onError())return;
+            endAutoLoading(remoteSearch,false);msg.textContent=text+'   ·   [ INFO ] ÚČET    [ MODRÉ ] KATALOG';
             if(!rows.length)tabs[1].focus();
         }
         function send(auth){
@@ -201,7 +203,7 @@
                     'Bez výsledků. Uprav název nebo otevři katalog.';
             if (!rows.length && remote && remote.episode && next)
                 msg.textContent = 'Na této straně není přesný díl. [ CH + ] DALŠÍ STRANA';
-        });
+        }, null, function () { return restoreEpisodeResults(remote); });
     }
     function local(key) { endAutoLoading(remoteSearch,false); remoteSearch = null; leaveCat(); fromCat = false; pendingResumePct = 0; cancel(); rows = read(key); mode = key === 'fav' ? 'Oblíbené' : 'Historie'; pos = 0; draw(); }
     function openAccount(){

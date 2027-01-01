@@ -471,6 +471,27 @@ test('an exhausted alternate episode search restores the previous manual results
     assert.match(tv.requests[2].url, /\/manual$/);
 });
 
+test('a failed alternate episode request restores manual choices', () => {
+    for (const failure of ['http', 'timeout']) {
+        const tv = openCatalog({remoteEnabled: true, remoteMode: 'auto'});
+        tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+        searchResult(tv.requests[0], [{title: 'Alternate wording S02E01', href: '/manual'}]);
+        const retry = tv.requests[1];
+        assert.match(retry.url, /Series%202x01$/);
+        if (failure === 'http') {
+            retry.status = 503;
+            retry.onload();
+        } else {
+            retry.ontimeout();
+        }
+        assert.equal(tv.remote.getState().playLoadingSession, '');
+        assert.deepEqual(tv.opened, []);
+        assert.equal(tv.nodes.get('#list').children.length, 1);
+        tv.nodes.get('#list').children[0].onclick();
+        assert.match(tv.requests[2].url, /\/manual$/);
+    }
+});
+
 test('manual back paging does not automatically skip forward and search mode does not autoplay', () => {
     const tv = openCatalog({remoteEnabled: true, remoteMode: 'search'});
     tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
