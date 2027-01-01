@@ -115,7 +115,9 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
     vm.runInContext(fs.readFileSync(require.resolve('../tv.js'), 'utf8'), ctx);
     return {ctx, opened, prepared, played, htmlPlayed, htmlCleanup, listeners, requests, nodes, stored, remote, buffers, playerCalls, redirects,
         reports: () => reports, guideSaveSchedules: () => guideSaveSchedules, shiftWallClock(ms) { wallOffset += ms; },
-        press: (keyCode, repeat = false) => handlers.keydown({keyCode, repeat, preventDefault() {}}), pageHide() { if (handlers.pagehide) handlers.pagehide(); }, flush(delay) {
+        press: (keyCode, repeat = false) => handlers.keydown({keyCode, repeat, preventDefault() {}}), pageHide() { if (handlers.pagehide) handlers.pagehide(); },
+        hide() { ctx.document.hidden = true; if (handlers.visibilitychange) handlers.visibilitychange(); },
+        foreground() { ctx.document.hidden = false; if (handlers.visibilitychange) handlers.visibilitychange(); }, flush(delay) {
         now += delay;
         for (const [id, timer] of [...timers].sort(([, a], [, b]) => a.at - b.at)) {
             if (timer.at <= now && timers.delete(id)) timer.fn();
@@ -146,6 +148,52 @@ test('IPTV stops playback on pagehide without a visibility event and ignores lat
         assert.equal(tv.opened.length, openCount);
         assert.equal(tv.htmlPlayed.length, htmlCount);
         assert.equal(tv.remote.getState().playing, false);
+    }
+});
+
+test('hiding IPTV cancels pending Yatse tunes and allows a fresh selection on return', () => {
+    for (const event of ['hide', 'pageHide']) for (const wasPlaying of [false, true]) {
+        const tv = boot(wasPlaying ? 'First' : null, {cachedIds: ['First']});
+        if (wasPlaying) tv.prepared[0].ready();
+        tv.remote.onCmd({action: 'tune', key: 'Target'});
+        assert.equal(tv.remote.getState().iptvTunePending, true);
+        const reports = tv.reports();
+        tv[event]();
+        assert.equal(tv.remote.getState().iptvTunePending, false);
+        assert.equal(tv.remote.getState().playing, false);
+        assert.ok(tv.reports() > reports, 'the cancelled selection updates the remote state');
+        tv.respond('First', 'Target');
+        assert.deepEqual(tv.opened, wasPlaying ? ['https://stream.invalid/First.m3u8'] : []);
+        tv.foreground();
+        tv.remote.onCmd({action: 'tune', key: 'Target'});
+        assert.equal(tv.opened.at(-1), 'https://stream.invalid/Target.m3u8');
+    }
+});
+
+test('hiding IPTV with an unfinished channel number applies a deferred playlist update', () => {
+    const tv = boot(null, {cachedIds: ['First']});
+    tv.press(49);
+    tv.ctx.fetchList('https://custom.invalid/stations.m3u', true);
+    tv.respond('New');
+    assert.equal(tv.ctx.current().key, 'First');
+    tv.pageHide();
+    assert.equal(tv.ctx.current().key, 'New');
+    tv.flush(1100);
+    assert.deepEqual(tv.opened, []);
+});
+
+test('hiding IPTV cancels pending numeric tune and TubeHaus shortcut', () => {
+    for (const event of ['hide', 'pageHide']) for (const key of [48, 49]) {
+        const tv = boot(null, {cachedIds: ['First']});
+        tv.press(key);
+        tv[event]();
+        tv.flush(1100);
+        assert.deepEqual(tv.opened, []);
+        assert.deepEqual(tv.redirects, []);
+        tv.foreground();
+        tv.press(49);
+        tv.flush(1100);
+        assert.deepEqual(tv.opened, ['https://stream.invalid/First.m3u8']);
     }
 });
 

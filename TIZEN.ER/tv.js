@@ -1327,7 +1327,16 @@ document.addEventListener('keydown',function(e){
         channelTrackKeys[code]=index?428:427
     }catch(e){}
 });
-function suspendIptvPage(){pendingLiveReturn=null;if(playing)stop()}
+function suspendIptvPage(){
+    var cancelledTune=!!pendingTune,hadNumber=!!jump;
+    pendingTune='';pendingLiveReturn=null;
+    cancelNumberTune();cancelChannelStep();
+    if(playing)stop();
+    else{
+        if(hadNumber)flush();
+        if(cancelledTune)reportIptvState()
+    }
+}
 document.addEventListener('visibilitychange',function(){if(document.hidden)suspendIptvPage()});
 if(window.addEventListener)window.addEventListener('pagehide',suspendIptvPage);
 var legacyNovaSource=source==='builtin:nova';
