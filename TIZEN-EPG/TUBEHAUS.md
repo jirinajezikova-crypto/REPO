@@ -267,11 +267,13 @@ Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původ
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:5237e6bce7889a0acf1ed7d24cdf4acaf3d6c4a0cf268e0e92d6d4c04bf7c3fb -->
+<!-- coderabbit-ai-generated-section:v1:8f538a10bcdb1e1f83fef091533387880c3336d2e1bdae1d6c56eb580a97a95c -->
 
 3. V Yatse znovu načtěte knihovnu existujícího hostitele. V **Hudba → Alba** najdete hudební playlisty jako kolekce skladeb. Pokud účet nemá žádný hudební playlist, server zde nabídne **Oblíbené · TubeHaus** a **Nedávné · TubeHaus**, pokud obsahují skladby. V **Soubory → TUBEHAUS : Hudba** jsou obě kolekce dostupné i při existujících playlistech. **TUBEHAUS : Videa** v Souborech obsahuje video playlisty, odběry a trendy. Oba zdroje v Souborech EPG přidává automaticky, také vedle ČSFD, Traktu a IPTV v seznamu zdrojů videa. Ruční přidání zdroje není podmínkou pro Hudba → Alba.
 
    **Objevit · hudební mixy** v hudebních Souborech i na TV nabízí generované playlisty z hudební sekce TubeHaus. Načítají se teprve při otevření složky a přehrávají se jako hudba. Nepřidávají se do uložených alb a nezobrazují se mezi videoklipy.
+
+   **Pro tebe · hudební mix** vytvoří nabídku podle poslední platné položky v historii poslechu, případně podle oblíbené skladby. Původní skladbu nezopakuje a nabízí nanejvýš 20 tipů. Bez historie i oblíbených zůstane složka prázdná. Mix se nevkládá do Alb ani do Videa.
 
 
 <!-- /coderabbit-ai-generated:v1 -->

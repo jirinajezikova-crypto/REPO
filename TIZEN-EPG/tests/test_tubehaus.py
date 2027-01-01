@@ -433,6 +433,33 @@ class TubeHausTest(unittest.TestCase):
         reply = self.rpc("Files.GetDirectory", directory="tizen://dir/tube/music/mix/RDsample")
         self.assertEqual([row["label"] for row in reply["result"]["files"]], ["Objev"])
 
+    def test_personalized_mix_uses_recent_music_or_likes_without_changing_saved_albums(self):
+        music = "tizen://dir/tube/music"
+        state = "/api/p/yt/mstate"
+        recent, liked, suggestion = "abcdefghi01", "abcdefghi02", "abcdefghi04"
+        self.payloads[state] = {"recent": [{"id": recent, "title": "Naposledy"}], "likes": [{"id": liked, "title": "Líbí"}]}
+        for seed in (recent, liked):
+            endpoint = f"/api/p/yt/music/mix?list=RDAMVM{seed}&v={seed}&hl=cs&region=CZ"
+            self.payloads[endpoint] = {"songs": [{"id": seed}, {"id": suggestion, "title": "Tip"}]}
+        albums = self.rpc("AudioLibrary.GetAlbums")["result"]["albums"]
+        root = self.rpc("Files.GetDirectory", directory=music)["result"]["files"]
+        self.assertIn(music + "/recommended", [row["file"] for row in root])
+        self.assertEqual(self.requests, [("/api/p/yt/lib", True)])
+        for seed, title in ((recent, "Naposledy"), (liked, "Líbí")):
+            folder, = self.rpc("Files.GetDirectory", directory=music + "/recommended")["result"]["files"]
+            self.assertEqual(folder["label"], "Mix podle: " + title)
+            self.assertEqual(folder["file"], music + "/mix/RDAMVM" + seed)
+            track, = self.rpc("Files.GetDirectory", directory=folder["file"])["result"]["files"]
+            self.assertEqual(track["title"], "Tip")
+            self.assertEqual(self.requests[-1][0], f"/api/p/yt/music/mix?list=RDAMVM{seed}&v={seed}&hl=cs&region=CZ")
+            self.assertEqual(self.rpc("Player.Open", item={"file": track["file"]})["result"], "OK")
+            self.assertEqual((bridge.tv_cmds[-1]["kind"], bridge.tv_cmds[-1]["items"][0]["id"]), ("music", suggestion))
+            self.assertEqual(self.rpc("Player.Open", item={"path": music + "/recommended"})["result"], "OK")
+            self.assertEqual(bridge.tv_cmds[-1]["items"][0]["id"], suggestion)
+            self.payloads[state]["recent"] = []
+            self.catalog.cache.pop(state)
+        self.assertEqual(self.rpc("AudioLibrary.GetAlbums")["result"]["albums"], albums)
+
     def test_music_album_filter_matches_tracks_from_the_selected_artist(self):
         self.payloads["/api/p/yt/lib"]["playlists"]["other"] = {"title": "Další", "music": True}
         self.payloads["/api/p/yt/pl?id=other"] = {"items": [

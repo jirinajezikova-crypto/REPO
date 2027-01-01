@@ -15,6 +15,7 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 PLAYLIST_ID = re.compile(r"[\w-]{1,128}", re.ASCII)
 MUSIC_PLAYLIST_ID = re.compile(r"HP[\w-]+", re.ASCII)
 MEDIA_ID = re.compile(r"[A-Za-z0-9_-]{11}")
+SEEDED_MIX = re.compile(r"RDAMVM([A-Za-z0-9_-]{11})")
 ROOT = "tizen://dir/tube"
 PLAY_ROOT = "tizen://tube"
 MAX_QUEUE = 500
@@ -514,11 +515,19 @@ class Catalog:
             data = self.fetch("/api/p/yt/pl", id=pid, cached_only=cached_only)
             return self._playlist_view(kind, pid, data, preserve_repeats)
         elif kind == "music" and source == "mix" and pid and PLAYLIST_ID.fullmatch(pid):
+            seed = SEEDED_MIX.fullmatch(pid)
+            params = {"list": pid}
+            if seed:
+                params["v"] = seed[1]
             try:
-                data = self.fetch("/api/p/yt/music/mix", list=pid, hl="cs", region="CZ", cached_only=cached_only)
+                data = self.fetch("/api/p/yt/music/mix", **params, hl="cs", region="CZ", cached_only=cached_only)
             except Unavailable:
+                if seed:
+                    raise
                 data = None
             items = search_rows(data)
+            if seed:
+                return [row for row in self._normalize_entries(items) if row["id"] != seed[1]][:20]
             if not items:
                 data = self.fetch("/api/v1/playlists/" + pid, cached_only=cached_only)
                 items = data.get("videos") if isinstance(data, dict) else None
@@ -551,6 +560,19 @@ class Catalog:
                     mixes.setdefault(pid, text(entry.get("title")) or "Hudební mix")
         return [{"file": path_for("music", "mix", pid), "filetype": "directory", "label": title, "type": "unknown"}
                 for pid, title in mixes.items()]
+
+    def recommended_music(self, *, cached_only=False):
+        data = self.fetch("/api/p/yt/mstate", cached_only=cached_only)
+        if not isinstance(data, dict):
+            return []
+        for source in ("recent", "likes"):
+            rows = self._normalize_entries(data.get(source))
+            if rows:
+                seed = rows[0]
+                title = "Mix podle: " + seed["title"] if seed["title"] != seed["id"] else "Mix podle posledního poslechu"
+                return [{"file": path_for("music", "mix", "RDAMVM" + seed["id"]), "filetype": "directory",
+                         "label": title, "type": "unknown"}]
+        return []
 
     def hides_repeats(self, kind, source):
         return self.unique_music_playlists and kind == "music" and source == "playlist"
@@ -781,6 +803,9 @@ def directory_parts(path):
 
 def play_folder(path, *, cached_only=False):
     base, query = split_path(path)
+    if catalog.enabled and base.rstrip("/") == ROOT + "/music/recommended" and not query:
+        folders = catalog.recommended_music(cached_only=cached_only)
+        return play_folder(folders[0]["file"], cached_only=cached_only) if folders else None
     match = directory_parts(base)
     if not catalog.enabled or not match:
         return None
@@ -797,12 +822,15 @@ def directory(path, image, *, compact=False, cached_only=False):
     base, query = split_path(path)
     if catalog.enabled and base.rstrip("/") == ROOT + "/music/discover" and not query:
         return catalog.discover_music(cached_only=cached_only)
+    if catalog.enabled and base.rstrip("/") == ROOT + "/music/recommended" and not query:
+        return catalog.recommended_music(cached_only=cached_only)
     match = directory_parts(base)
     if not catalog.enabled or not match:
         return []
     kind, source, pid = match.groups()
     if not source:
-        extras = (MUSIC_STATE_COLLECTIONS + (("discover", "Objevit · hudební mixy"),) if kind == "music"
+        extras = ((("recommended", "Pro tebe · hudební mix"),) + MUSIC_STATE_COLLECTIONS +
+                  (("discover", "Objevit · hudební mixy"),) if kind == "music"
                   else (("feed", "Odběry"), ("trending", "Trendy")))
         folders = [{"file": path_for(kind, source), "filetype": "directory", "label": title,
                     "type": "unknown"} for source, title in extras]
