@@ -718,6 +718,7 @@ test('Google results send linked videos and unambiguous thumbnails without chang
     const thumb = {closest:selector=>selector.startsWith('img') ? thumb : selector.startsWith('.Mjj') ? card : null};
     const context = vm.createContext({
         URL, URLSearchParams, atob,
+        clearTimeout(){}, setTimeout(){},
         location:{href:page,assign(value){navigated=value;}},
         window:{addEventListener(name,fn,capture){ if(name==='click'&&capture)click=fn; }},
         chrome:{
@@ -749,6 +750,53 @@ test('Google results send linked videos and unambiguous thumbnails without chang
     changed({keepGoogleResults:{newValue:false}},'local');
     assert.equal(event(title).prevented,undefined);
     assert.equal(sent.length,2);
+});
+
+test('Google results display only the latest send error without replaying uncertain commands', async () => {
+    const page='https://www.google.com/search?udm=vids&q=test', url='https://youtu.be/abcdefghijk';
+    const calls=[], pending=[], notices=[], timers=new Map();
+    let click, seq=0, navigated;
+    const doc={
+        body:{appendChild(node){notices.push(node);node.parentNode=this;},
+            removeChild(node){node.parentNode=null;}},
+        createElement(){return {style:{},setAttribute(name,value){this[name]=value;}};}
+    };
+    const context=vm.createContext({
+        URL, URLSearchParams, atob, document:doc,
+        location:{href:page,assign(value){navigated=value;}},
+        window:{addEventListener(name,fn){if(name==='click')click=fn;}},
+        setTimeout(fn){timers.set(++seq,fn);return seq;},
+        clearTimeout(id){timers.delete(id);},
+        chrome:{
+            storage:{local:{get:async defaults=>({...defaults,keepGoogleResults:true,device:{mode:'kodi'}})},
+                onChanged:{addListener(){}}},
+            runtime:{sendMessage(message){
+                calls.push(message);
+                return new Promise((resolve,reject)=>pending.push({resolve,reject}));
+            }}
+        }
+    });
+    for(const script of ['common.js','device.js','google-connect.js'])vm.runInContext(source(script),context);
+    await flushWorker();
+    const anchor={href:url}, target={closest:selector=>selector==='a[href]'?anchor:null};
+    const send=()=>click({target,isTrusted:true,button:0,preventDefault(){},stopImmediatePropagation(){}});
+    send();
+    send();
+    pending[0].resolve({handled:true,notice:'Old failure'});
+    await flushWorker();
+    assert.equal(notices.length,0,'a previous response must not cover a newer selection');
+    pending[1].resolve({handled:true,notice:'Kodi neodpovídá'});
+    await flushWorker();
+    assert.equal(notices.length,1);
+    assert.equal(notices[0].textContent,'Kodi neodpovídá');
+    assert.equal(notices[0].role,'alert');
+    assert.equal(navigated,undefined);
+    send();
+    pending[2].reject(Error('Connection closed'));
+    await flushWorker();
+    assert.match(notices.at(-1).textContent,/Odeslání se nepodařilo/);
+    assert.equal(navigated,undefined,'an uncertain send must not navigate or replay the video');
+    assert.equal(calls.length,3);
 });
 
 test('Kodi controls read volume and timeline, then seek only if the same item is still playing', async () => {

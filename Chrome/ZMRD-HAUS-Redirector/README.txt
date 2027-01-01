@@ -1,4 +1,4 @@
-ZMRD|HAUS :: REDIRECTOR 1.5.8
+ZMRD|HAUS :: REDIRECTOR 1.5.9
 SOUTH-FORK NETWORK | https://yt.south-fork.uk
 
 INSTALACE:
@@ -127,3 +127,6 @@ udm=vids. Samostatný výsledek TikToku skryje i tehdy, když jeho odkaz
 není přímo v nadpisu. Výsledky kombinující více webů zůstanou vidět.
 Po aktualizaci zkontroluj volbu „Skrýt TikTok v Google Videích“
 a otevřené výsledky obnov klávesou F5.
+
+1.5.9: Pokud odeslání videa z výsledků Google selže, zobrazí se
+krátká zpráva přímo na stránce. Úspěšné odeslání stránku neruší.
