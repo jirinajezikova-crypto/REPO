@@ -27,7 +27,7 @@ CATALOG_MAX_BYTES = 4_000_000
 CATALOG_CACHE_LIMIT = 256
 SEARCH_CACHE_LIMIT = 32
 RESPONSE_RETRY_LIMIT = 64
-NORMALIZED_PLAYLIST_LIMIT = 64
+NORMALIZED_COLLECTION_LIMIT = 64
 NORMALIZED_TRACK_LIMIT = 12000
 SONG_METADATA_LIMIT = 256
 MUSIC_HINT_TTL = 600
@@ -93,6 +93,24 @@ def valid_collection(kind, source, pid, query):
             (source not in ("mix", "album", "artist") or kind == "music"))
 
 
+def endpoint_for(path, params):
+    return path + ("?" + urllib.parse.urlencode(params) if params else "")
+
+
+def collection_request(source, pid):
+    if source in ("likes", "recent"):
+        return "/api/p/yt/mstate", {}
+    if not pid or not PLAYLIST_ID.fullmatch(pid):
+        return None
+    if source == "playlist":
+        return "/api/p/yt/pl", {"id": pid}
+    if source in ("album", "artist"):
+        return "/api/p/yt/music/" + source, {"id": pid, "hl": "cs", "region": "CZ"}
+    if source == "mix" and (seed := SEEDED_MIX.fullmatch(pid)):
+        return "/api/p/yt/music/mix", {"list": pid, "v": seed[1], "hl": "cs", "region": "CZ"}
+    return None
+
+
 def search_rows(data):
     if isinstance(data, list):
         return data
@@ -127,7 +145,7 @@ class Catalog:
         self.search_cache = OrderedDict()
         self.song_metadata = OrderedDict()
         self.song_metadata_attempts = OrderedDict()
-        self.normalized_playlists = OrderedDict()
+        self.normalized_collections = OrderedDict()
         self.music_hints = OrderedDict()
         self.songs = {}
         self.inflight = {}
@@ -236,11 +254,15 @@ class Catalog:
             if size > CATALOG_MAX_BYTES:
                 raise ValueError("TubeHaus catalog too large")
 
+    def _cache_for(self, path):
+        if path.startswith(SONG_DETAILS_PREFIX):
+            return self.song_metadata
+        return self.search_cache if path in SEARCH_PATHS else self.cache
+
     def fetch(self, path, *, cached_only=False, **params):
         now = time.monotonic()
-        endpoint = path + ("?" + urllib.parse.urlencode(params) if params else "")
-        cache = (self.song_metadata if path.startswith(SONG_DETAILS_PREFIX) else
-                 self.search_cache if path in SEARCH_PATHS else self.cache)
+        endpoint = endpoint_for(path, params)
+        cache = self._cache_for(path)
         with self.lock:
             pair = cache.get(endpoint)
             retry_deadline, response_reason = self.response_retry.get(endpoint, (0, None))
@@ -354,27 +376,33 @@ class Catalog:
         return result
 
     def _remember(self, endpoint, result):
-        search = endpoint.partition("?")[0] in SEARCH_PATHS
-        metadata = endpoint.startswith(SONG_DETAILS_PREFIX)
-        cache = self.song_metadata if metadata else self.search_cache if search else self.cache
+        cache = self._cache_for(endpoint.partition("?")[0])
+        search = cache is self.search_cache
+        metadata = cache is self.song_metadata
         with self.lock:
             if endpoint not in cache:
+                evicted = None
                 if metadata:
                     if len(cache) >= SONG_METADATA_LIMIT:
                         cache.popitem(last=False)
                 elif search and len(cache) >= SEARCH_CACHE_LIMIT:
-                    cache.popitem(last=False)
+                    evicted, _ = cache.popitem(last=False)
                 elif len(self.cache) + len(self.search_cache) >= CATALOG_CACHE_LIMIT:
                     if self.search_cache:
-                        self.search_cache.popitem(last=False)
+                        evicted, _ = self.search_cache.popitem(last=False)
                     elif search:
                         return
                     else:
                         evicted, _ = self.cache.popitem(last=False)
-                        self.normalized_playlists.pop(evicted, None)
-            self.normalized_playlists.pop(endpoint, None)
+                if evicted:
+                    self._invalidate_track_views(evicted)
+            self._invalidate_track_views(endpoint)
             cache[endpoint] = (time.monotonic(), result)
             cache.move_to_end(endpoint)
+
+    def _invalidate_track_views(self, endpoint):
+        for source in ("playlist", "likes", "recent", "album", "artist", "mix"):
+            self.normalized_collections.pop((endpoint, source), None)
 
     def _delay_retry(self, reason):
         with self.lock:
@@ -489,20 +517,8 @@ class Catalog:
             # A successfully refreshed source supersedes previously returned details.
             # Missing source data alone still allows the existing outage fallback.
             parts = song["file"][len(PLAY_ROOT) + 1:].split("/")
-            if parts[1] == "playlist":
-                endpoint = "/api/p/yt/pl?id=" + parts[2]
-            elif parts[1] == "album":
-                endpoint = "/api/p/yt/music/album?id=" + parts[2] + "&hl=cs&region=CZ"
-            elif parts[1] == "mix":
-                # The playback path records the seed so an already queued mix survives a new listen.
-                seed = SEEDED_MIX.fullmatch(parts[2])
-                endpoint = (f"/api/p/yt/music/mix?list={parts[2]}&v={seed[1]}&hl=cs&region=CZ"
-                            if seed else "")
-                current = self.search_cache.get(endpoint)
-                return (None, song["albumid"]) if current and current[0] > seen else (song, None)
-            else:
-                endpoint = "/api/p/yt/mstate"  # Likes and recent tracks share this source.
-            current = self.cache.get(endpoint)
+            request = collection_request(parts[1], parts[2])
+            current = self._cache_for(request[0]).get(endpoint_for(*request)) if request else None
             if current and current[0] > seen:
                 return None, song["albumid"]
             return song, None
@@ -527,32 +543,20 @@ class Catalog:
         return sorted(rows, key=lambda row: (-row["updated"], row["title"].casefold(), row["id"]))
 
     def entries(self, kind, source, pid=None, query="", *, cached_only=False, preserve_repeats=False):
-        if source == "playlist" and pid and PLAYLIST_ID.fullmatch(pid):
-            data = self.fetch("/api/p/yt/pl", id=pid, cached_only=cached_only)
-            return self._playlist_view(kind, pid, data, preserve_repeats)
-        elif kind == "music" and source in ("album", "artist") and pid and PLAYLIST_ID.fullmatch(pid):
-            data = self.fetch("/api/p/yt/music/" + source, id=pid, hl="cs", region="CZ", cached_only=cached_only)
-            items = (data.get("songs") or data.get("tracks")) if isinstance(data, dict) else None
-        elif kind == "music" and source == "mix" and pid and PLAYLIST_ID.fullmatch(pid):
-            seed = SEEDED_MIX.fullmatch(pid)
-            params = {"list": pid}
-            if seed:
-                params["v"] = seed[1]
+        request = collection_request(source, pid) if kind == "music" or source == "playlist" else None
+        if request:
+            path, params = request
+            data = self.fetch(path, cached_only=cached_only, **params)
+            return self._track_view(kind, source, pid, endpoint_for(path, params), data, preserve_repeats)
+        if kind == "music" and source == "mix" and pid and PLAYLIST_ID.fullmatch(pid):
             try:
-                data = self.fetch("/api/p/yt/music/mix", **params, hl="cs", region="CZ", cached_only=cached_only)
+                data = self.fetch("/api/p/yt/music/mix", list=pid, hl="cs", region="CZ", cached_only=cached_only)
             except Unavailable:
-                if seed:
-                    raise
                 data = None
             items = search_rows(data)
-            if seed:
-                return unique_playlist_tracks([row for row in self._normalize_entries(items) if row["id"] != seed[1]])[:20]
             if not items:
                 data = self.fetch("/api/v1/playlists/" + pid, cached_only=cached_only)
                 items = data.get("videos") if isinstance(data, dict) else None
-        elif kind == "music" and source in ("likes", "recent"):
-            data = self.fetch("/api/p/yt/mstate", cached_only=cached_only)
-            items = data.get(source) if isinstance(data, dict) else []
         elif kind == "video" and source in ("feed", "trending"):
             data = (self.fetch("/api/p/yt/feed", cached_only=cached_only) if source == "feed" else
                     self.fetch("/api/v1/trending", region="CZ", cached_only=cached_only))
@@ -563,8 +567,7 @@ class Catalog:
             items = search_rows(data)
         else:
             return []
-        rows = self._normalize_entries(items)
-        return unique_playlist_tracks(rows) if kind == "music" and source in ("recent", "likes", "album", "artist") else rows
+        return self._normalize_entries(items)
 
     def discover_music(self, *, cached_only=False):
         data = self.fetch("/api/p/yt/topic", key="music", hl="cs", region="CZ", cached_only=cached_only)
@@ -636,33 +639,42 @@ class Catalog:
     def hides_repeats(self, kind, source):
         return self.unique_music_playlists and kind == "music" and source == "playlist"
 
-    def _playlist_view(self, kind, pid, data, preserve_repeats=False):
-        rows = self._playlist_entries(pid, data)
-        return unique_playlist_tracks(rows) if self.hides_repeats(kind, "playlist") and not preserve_repeats else rows
+    def _track_view(self, kind, source, pid, endpoint, data, preserve_repeats=False):
+        rows = self._collection_tracks(source, pid, endpoint, data)
+        return unique_playlist_tracks(rows) if self.hides_repeats(kind, source) and not preserve_repeats else rows
 
-    def _playlist_entries(self, pid, data):
-        endpoint = "/api/p/yt/pl?id=" + pid  # PLAYLIST_ID allows only URL-safe characters.
+    def _collection_tracks(self, source, pid, endpoint, data):
+        cache = self._cache_for(endpoint.partition("?")[0])
+        key = (endpoint, source)
         with self.lock:
-            current = self.cache.get(endpoint)
-            hit = self.normalized_playlists.get(endpoint)
+            current = cache.get(endpoint)
+            hit = self.normalized_collections.get(key)
             if current and current[1] is data and hit is not None:
-                self.normalized_playlists.move_to_end(endpoint)
+                self.normalized_collections.move_to_end(key)
                 return hit
-        rows = self._normalize_entries(data.get("items") if isinstance(data, dict) else [])
+        if source == "mix":
+            seed = SEEDED_MIX.fullmatch(pid)[1]
+            rows = unique_playlist_tracks([row for row in self._normalize_entries(search_rows(data)) if row["id"] != seed])[:20]
+        elif source in ("album", "artist"):
+            rows = unique_playlist_tracks(self._normalize_entries(data.get("songs") or data.get("tracks"))) if isinstance(data, dict) else []
+        else:
+            rows = self._normalize_entries(data.get("items" if source == "playlist" else source) if isinstance(data, dict) else [])
+            if source != "playlist":
+                rows = unique_playlist_tracks(rows)
         if len(rows) > NORMALIZED_TRACK_LIMIT:
             return rows
         with self.lock:
-            current = self.cache.get(endpoint)
+            current = cache.get(endpoint)
             if current and current[1] is data:
-                hit = self.normalized_playlists.get(endpoint)
+                hit = self.normalized_collections.get(key)
                 if hit is not None:
                     return hit
-                total = sum(map(len, self.normalized_playlists.values()))
-                while self.normalized_playlists and (len(self.normalized_playlists) >= NORMALIZED_PLAYLIST_LIMIT or
-                                                     total + len(rows) > NORMALIZED_TRACK_LIMIT):
-                    _, old = self.normalized_playlists.popitem(last=False)
+                total = sum(map(len, self.normalized_collections.values()))
+                while self.normalized_collections and (len(self.normalized_collections) >= NORMALIZED_COLLECTION_LIMIT or
+                                                       total + len(rows) > NORMALIZED_TRACK_LIMIT):
+                    _, old = self.normalized_collections.popitem(last=False)
                     total -= len(old)
-                self.normalized_playlists[endpoint] = rows
+                self.normalized_collections[key] = rows
         return rows
 
     @staticmethod
@@ -745,18 +757,20 @@ class Catalog:
         with self.lock:
             now = time.monotonic()
             for index, album in enumerate(albums):
-                pid = album["id"]
-                if album.get("source", "playlist") == "playlist" and pid and PLAYLIST_ID.fullmatch(pid):
-                    endpoint = "/api/p/yt/pl?id=" + pid
-                    pair = self.cache.get(endpoint)
+                source, pid = album.get("source", "playlist"), album["id"]
+                request = collection_request(source, pid)
+                if request:
+                    endpoint = endpoint_for(*request)
+                    cache = self._cache_for(request[0])
+                    pair = cache.get(endpoint)
                     if pair and now - pair[0] < CATALOG_FRESH_SECONDS:
-                        self.cache.move_to_end(endpoint)
-                        fresh[index] = pair[1]
+                        cache.move_to_end(endpoint)
+                        fresh[index] = (source, pid, endpoint, pair[1])
                         continue
                 cold.append(index)
         results = [None] * len(albums)
-        for index, data in fresh.items():
-            results[index] = self._playlist_view("music", albums[index]["id"], data)
+        for index, args in fresh.items():
+            results[index] = self._track_view("music", *args)
         if len(cold) == 1:
             results[cold[0]] = read(albums[cold[0]])
         elif cold:

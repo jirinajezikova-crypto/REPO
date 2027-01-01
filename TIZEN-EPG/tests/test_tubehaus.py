@@ -923,6 +923,34 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(self.requests[len(upstream):], [(endpoint, True)])
         self.assertEqual([row["title"] for row in refreshed if row["album"] == "Second"], ["Refreshed"])
 
+    def test_cached_history_albums_and_quick_picks_reuse_tracks_and_need_no_workers(self):
+        seed, album = "abcdefghi01", "MPREfixture"
+        mix_path = f"/api/p/yt/music/mix?list=RDAMVM{seed}&v={seed}&hl=cs&region=CZ"
+        album_path = f"/api/p/yt/music/album?id={album}&hl=cs&region=CZ"
+        self.payloads["/api/p/yt/mstate"] = {
+            "recent": [{"id": seed, "title": "History"}],
+            "likes": [{"id": "abcdefghi04", "title": "Favorite"}],
+            "opened": [{"id": album, "kind": "album", "title": "Album"}],
+        }
+        self.payloads[mix_path] = {"songs": [{"id": "abcdefghi05", "title": "Suggestion"}]}
+        self.payloads[album_path] = {"tracks": [{"id": "abcdefghi06", "title": "Album track"}]}
+        first = self.rpc("AudioLibrary.GetSongs")["result"]
+        self.assertTrue({"Favorite", "Suggestion", "Album track"}.issubset(row["title"] for row in first["songs"]))
+        upstream = list(self.requests)
+        with (patch.object(tubehaus, "ThreadPoolExecutor", side_effect=AssertionError("no parallel I/O needed")),
+              patch.object(self.catalog, "_normalize_entries", wraps=self.catalog._normalize_entries) as normalize):
+            self.assertEqual(self.rpc("AudioLibrary.GetSongs")["result"], first)
+            self.assertIn("artists", self.rpc("AudioLibrary.GetArtists")["result"])
+            self.assertEqual(self.requests, upstream)
+            self.assertFalse(any(call.args[0] in (self.payloads[mix_path]["songs"], self.payloads[album_path]["tracks"])
+                                 for call in normalize.call_args_list))
+            _, saved = self.catalog.search_cache[mix_path]
+            self.catalog.search_cache[mix_path] = (tubehaus.time.monotonic() - 61, saved)
+            self.payloads[mix_path]["songs"][0]["title"] = "Updated suggestion"
+            refreshed = self.rpc("AudioLibrary.GetSongs")["result"]["songs"]
+            self.assertIn("Updated suggestion", [row["title"] for row in refreshed])
+        self.assertEqual(self.requests[len(upstream):], [(mix_path, True)])
+
     def test_cache_keeps_recently_used_entries_in_both_pools(self):
         for name in ("one", "two", "three"):
             self.payloads[f"/api/p/yt/pl?id={name}"] = {"items": [{"id": "abcdefghi01", "title": name}]}
