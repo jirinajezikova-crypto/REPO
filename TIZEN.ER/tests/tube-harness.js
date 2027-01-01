@@ -7,7 +7,7 @@ function load(context, file) {
 }
 
 function screen({paired = true, launch = null, deferSeek = false, rejectFirstFormat = false, random,
-    avAvailable = true, deferPrepare = false, lan = 'http://epg.invalid:58082', failRemote = false} = {}) {
+    avAvailable = true, deferPrepare = false, lan = 'http://epg.invalid:58082', failRemote = false, missingRemote = false} = {}) {
     const nodes = new Map(), requests = [], played = [], seeks = [], seekCallbacks = [], redirects = [], reports = [], listeners = {}, timers = new Map();
     const nativeScripts = [], prepareCallbacks = [], playCalls = [];
     let preparing = false;
@@ -81,6 +81,7 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
         setTimeout: (fn, delay) => { timers.set(++timerId, {fn, delay}); return timerId; },
         clearTimeout: id => timers.delete(id), setInterval: () => 1,
     });
+    if (missingRemote) { delete ctx.trakt; ctx.LAN_EPG_BASE = lan; }
     load(ctx, 'tube-media.js');
     load(ctx, 'tube.js');
     return {nodes, body: d.body, played, seeks, seekCallbacks, redirects, requests, remote, reports, storage, nativeScripts, prepareCallbacks, playCalls,

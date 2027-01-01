@@ -811,18 +811,35 @@ test('TubeHaus mode switching and Back work without AVPlay, the catalogue server
     assert.equal(tv.avAccesses(), 0);
 });
 
+test('TubeHaus can browse and play locally when the Yatse module was not loaded', () => {
+    const tv = screen({missingRemote: true});
+    assert.equal(tv.requests[0].x.url, 'http://epg.invalid:58082/jsonrpc');
+    assert.equal(tv.requests[0].body.method, 'Files.GetDirectory');
+    tv.respond({result: {files: [{label: 'Music', filetype: 'directory', file: 'tizen://dir/tube/music/likes'}]}});
+    tv.press(13);
+    assert.equal(tv.requests.at(-1).body.params.directory, 'tizen://dir/tube/music/likes');
+    tv.press(48);
+    assert.deepEqual(tv.redirects, ['index.html']);
+
+    const playback = screen({missingRemote: true, launch: {cmd: {action: 'tube_play', kind: 'music', items, position: 0}}});
+    playback.respond({adaptiveFormats: [audio]});
+    assert.match(playback.played[0], /audio\.ts/);
+});
+
 test('the TubeHaus rescue controls can return to the source page even if the player script never starts', () => {
     const redirects = [];
     const status = {}, back = {};
-    let keydown, timeout;
-    const ctx = vm.createContext({window: {}, location: {replace: url => redirects.push(url)},
+    let keydown, timeout, onError;
+    const ctx = vm.createContext({window: {addEventListener(_kind, callback) { onError = callback; }}, location: {replace: url => redirects.push(url)},
         document: {getElementById: id => id === 'status' ? status : back,
             addEventListener: (_name, cb) => { keydown = cb; }},
         localStorage: {getItem: () => JSON.stringify({from: 'play'})},
         setTimeout: cb => { timeout = cb; return 1; }, clearTimeout() {}});
     load(ctx, 'tube-boot.js');
+    onError({filename: 'file:///one/tube.js?opaque=data', lineno: 14, message: 'not for display'});
     timeout();
-    assert.match(status.textContent, /nepodařilo spustit/);
+    assert.match(status.textContent, /nepodařilo spustit \(tube.js:14\)/);
+    assert.doesNotMatch(status.textContent, /opaque|not for display/);
     keydown({keyCode: 10009, preventDefault() {}});
     assert.deepEqual(redirects, ['play.html']);
 });

@@ -11,7 +11,14 @@
         try { return JSON.parse(localStorage.getItem(key) || 'null') || fallback; }
         catch (e) { return fallback; }
     }
-    var lan = trakt.getLanBase(), root = 'tizen://dir/tube/', idPattern = /^[A-Za-z0-9_-]{11}$/;
+    // Browsing and local playback are independent of the Kodi/Trakt runtime.
+    var remote = typeof trakt === 'object' && trakt && typeof trakt.startRemote === 'function' &&
+        typeof trakt.stopRemote === 'function' && typeof trakt.pushState === 'function' ? trakt : {
+            startRemote: function () {}, stopRemote: function () {}, pushState: function () {}
+        };
+    var lan = typeof LAN_EPG_BASE === 'string' ? LAN_EPG_BASE.replace(/\/+$/, '') :
+        typeof remote.getLanBase === 'function' ? remote.getLanBase() : '';
+    var root = 'tizen://dir/tube/', idPattern = /^[A-Za-z0-9_-]{11}$/;
     var cfg = read('tubeBridge', {}), launch = read('tubeLaunch', {}), returnTo = launch.from === 'play' ? 'play' : 'iptv';
     try { localStorage.removeItem('tubeLaunch'); } catch (e) {}
     var kind = launch.cmd && launch.cmd.kind === 'video' ? 'video' : 'music';
@@ -500,7 +507,7 @@
         position = -1;
         show('browser', !settings);
         put('status', message || browserStatus);
-        trakt.pushState();
+        remote.pushState();
         // Leave a failed launch visible. OK or a mode change can load the catalog on demand.
         if (!message && !skipCatalog) resumeCatalog();
     }
@@ -554,7 +561,7 @@
     function setPaused(value) {
         wantPause = value;
         if (!ready || !av) {
-            if (playing) trakt.pushState();
+            if (playing) remote.pushState();
             return;
         }
         try {
@@ -568,7 +575,7 @@
             wantPause = paused;
         }
         reveal();
-        trakt.pushState();
+        remote.pushState();
         reportCast(false);
     }
 
@@ -637,7 +644,7 @@
         paused = false;
         wantPause = pause;
         loadingStatus = 'Načítám stream';
-        trakt.pushState();
+        remote.pushState();
         show('browser', false);
         show('stage', true);
         if (cached) applyCastMetadata(entry);
@@ -671,7 +678,7 @@
                 var retryToken = serial;
                 show('stage', true);
                 reveal();
-                trakt.pushState();
+                remote.pushState();
                 reportCast(false, true);
                 timeout = setTimeout(function () {
                     if (retryToken === serial && playing) begin(index, requestedTime(), wantPause, true, 1);
@@ -798,14 +805,14 @@
             Math.floor(target / queueBlockSize) === Math.floor(blockRequested / queueBlockSize)))) {
             if (target === blockTarget) return;
             blockTarget = target;
-            trakt.pushState();
+            remote.pushState();
             return reveal();
         }
         clearPlayer();
         blockPending = true;
         blockRequested = blockTarget = target;
         var token = serial;
-        trakt.pushState();
+        remote.pushState();
         reveal();
         request = rpc('TubeHaus.GetQueueBlock', {queueId: queueId, position: target}, function (next) {
             if (token !== serial) return;
@@ -832,7 +839,7 @@
         if (mode === 'cycle') mode = queueRepeat === 'off' ? 'all' : queueRepeat === 'all' ? 'one' : 'off';
         if (mode !== 'off' && mode !== 'all' && mode !== 'one') return;
         queueRepeat = mode;
-        trakt.pushState();
+        remote.pushState();
         reveal();
     }
 
@@ -850,7 +857,7 @@
                 shuffleOrder[k] = swap;
             }
         } else shuffleOrder = null;
-        trakt.pushState();
+        remote.pushState();
         reveal();
     }
 
@@ -875,7 +882,7 @@
             var pendingIndex = pendingTarget - queueStart;
             if (queue[pendingIndex]) return begin(pendingIndex, 0, wantPause);
             blockTarget = pendingTarget;
-            trakt.pushState();
+            remote.pushState();
             return reveal();
         }
         if (end && !castPlaying && queueRepeat === 'one') return begin(position, 0, false);
@@ -896,7 +903,7 @@
         if (!ready && (!source || !source.joined)) {
             // Stream resolution or AVPlay preparation can finish using the new position.
             offset = target;
-            trakt.pushState();
+            remote.pushState();
             reportCast(false, true);
             return;
         }
@@ -918,7 +925,7 @@
                     return;
                 }
                 reveal();
-                trakt.pushState();
+                remote.pushState();
                 reportCast(false);
             }
             seekLimit = setTimeout(done, 7500);
@@ -947,7 +954,7 @@
             seekTimer = 0;
             commitSeek();
         }, 250);
-        trakt.pushState();
+        remote.pushState();
         reportCast(false, true);
         reveal();
     }
@@ -1000,7 +1007,7 @@
         endCast(false);
         generation++;
         cancelBrowse();
-        trakt.stopRemote();
+        remote.stopRemote();
         clearPlayer();
         var dest = page === 'play' ? 'play.html' : 'index.html';
         if (cmd && (cmd.action === 'tune' || cmd.action === 'search' || cmd.action === 'play_url')) {
@@ -1339,7 +1346,7 @@
             title: item && item.title || '', item: item, show: '', channel: '', channelKey: ''};
     }};
     if (w.tubeBootReady) w.tubeBootReady();
-    try { trakt.startRemote(remoteOptions); } catch (e) {}
+    try { remote.startRemote(remoteOptions); } catch (e) {}
     if (!deferCatalog) browse(directory, 0);
     if (launch.cmd) onCommand(launch.cmd);
     resumeCatalog();
