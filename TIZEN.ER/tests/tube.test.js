@@ -48,7 +48,8 @@ test('a capable bridge extracts music from the smallest explicitly AAC progressi
     assert.equal(ctx.tubeMedia.selectFormat({formatStreams:[small]}, 'music'), null);
 });
 
-function screen({paired = true, launch = null, deferSeek = false, rejectFirstFormat = false, random} = {}) {
+function screen({paired = true, launch = null, deferSeek = false, rejectFirstFormat = false, random,
+    avAvailable = true, lan = 'http://epg.invalid:58082', failRemote = false} = {}) {
     const nodes = new Map(), requests = [], played = [], seeks = [], seekCallbacks = [], redirects = [], reports = [], listeners = {}, timers = new Map();
     let timerId = 0, now = Date.now(), failRequest = false, failPreparation = false, playerTime = 30000;
     function element() {
@@ -86,13 +87,14 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
             else if (done) done();
         },
     };
-    let remote;
+    let remote, avAccesses = 0;
     const ctx = vm.createContext({
         Math: random ? Object.assign(Object.create(Math), {random}) : Math,
         Date: class extends Date { static now() { return now; } },
-        document: d, window: {webapis: {avplay: av}},
-        trakt: {getLanBase: () => 'http://epg.invalid:58082',
-            startRemote(opts) { remote = opts; }, stopRemote() {}, pushState() { if (remote) reports.push(remote.getState()); }},
+        document: d, window: {get webapis() { avAccesses++; return avAvailable ? {avplay: av} : undefined; }},
+        trakt: {getLanBase: () => lan,
+            startRemote(opts) { if (failRemote) throw Error('TV remote unavailable'); remote = opts; },
+            stopRemote() {}, pushState() { if (remote) reports.push(remote.getState()); }},
         localStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value),
             removeItem: key => storage.delete(key)},
         location: {replace: url => redirects.push(url)}, XMLHttpRequest: Xhr,
@@ -102,6 +104,7 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
     load(ctx, 'tube-media.js');
     load(ctx, 'tube.js');
     return {nodes, body: d.body, played, seeks, seekCallbacks, redirects, requests, remote, reports, storage,
+        avAccesses: () => avAccesses, enableAv() { avAvailable = true; },
         hide() { d.hidden = true; listeners.visibilitychange(); },
         advance(ms) { now += ms; },
         setPlayerTime(ms) { playerTime = ms; },
@@ -131,7 +134,7 @@ test('music with progressive AAC stays on its item and opens audio-only from the
     assert.match(tv.played.at(-1), /\/audio\.ts\?start=0$/);
     assert.equal(tv.remote.getState().item.title, 'One');
     assert.equal(tv.remote.getState().mediaType, 'audio');
-    assert.equal(tv.nodes.get('avplayer').style.display, 'none');
+    assert.equal(tv.nodes.get('avHost').children[0].style.display, 'none');
     assert.equal(tv.requests.filter(r=>r.x.url.includes('/videos/abcdefghi02?')).length,0);
 });
 
@@ -752,6 +755,60 @@ test('the TV Back button returns to PLAY.ER while the TubeHaus catalog is stalle
     assert.equal(tv.requests[0].body.method, 'Files.GetDirectory');
     tv.press(10009);
     assert.deepEqual(tv.redirects, ['play.html']);
+});
+
+test('TubeHaus mode switching and Back work without AVPlay, the catalogue server, or Yatse polling', () => {
+    const tv = screen({avAvailable: false, lan: '', failRemote: true, launch: {from: 'play'}});
+    assert.equal(tv.requests.length, 0);
+    assert.match(tv.nodes.get('status').textContent, /není nastaven/);
+    assert.equal(tv.nodes.has('avHost'), false, 'opening the catalogue does not create a native player');
+    tv.press(403);
+    assert.equal(tv.body.className, 'tube-video');
+    tv.press(48);
+    assert.deepEqual(tv.redirects, ['play.html']);
+    assert.equal(tv.avAccesses(), 0);
+});
+
+test('the TubeHaus rescue controls can return to the source page even if the player script never starts', () => {
+    const redirects = [];
+    const status = {}, back = {};
+    let keydown, timeout;
+    const ctx = vm.createContext({window: {}, location: {replace: url => redirects.push(url)},
+        document: {getElementById: id => id === 'status' ? status : back,
+            addEventListener: (_name, cb) => { keydown = cb; }},
+        localStorage: {getItem: () => JSON.stringify({from: 'play'})},
+        setTimeout: cb => { timeout = cb; return 1; }, clearTimeout() {}});
+    load(ctx, 'tube-boot.js');
+    timeout();
+    assert.match(status.textContent, /nepodařilo spustit/);
+    keydown({keyCode: 10009, preventDefault() {}});
+    assert.deepEqual(redirects, ['play.html']);
+});
+
+test('TubeHaus waits briefly for a late AVPlay library and still lets Stop cancel the wait', () => {
+    for (const stop of [false, true]) {
+        const tv = screen({avAvailable: false});
+        tv.remote.onCmd({action: 'tube_play', kind: 'video', position: 0, items});
+        tv.respond({formatStreams: [progressive], lengthSeconds: 90});
+        assert.equal(tv.played.length, 0);
+        assert.equal(tv.nodes.has('avHost'), false);
+        if (stop) tv.press(413);
+        tv.enableAv();
+        tv.flush(250);
+        assert.equal(tv.played.length, stop ? 0 : 1);
+        assert.equal(tv.remote.getState().playing, !stop);
+    }
+});
+
+test('a missing Samsung playback library times out and leaves TubeHaus responsive', () => {
+    const tv = screen({avAvailable: false});
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', position: 0, items});
+    tv.respond({formatStreams: [progressive]});
+    for (let n = 0; n < 16; n++) tv.flush(250);
+    assert.equal(tv.remote.getState().playing, false);
+    assert.match(tv.nodes.get('status').textContent, /AVPlay není dostupný/);
+    tv.press(10009);
+    assert.deepEqual(tv.redirects, ['index.html']);
 });
 
 test('TubeHaus keeps seven row elements while moving through a large list', () => {

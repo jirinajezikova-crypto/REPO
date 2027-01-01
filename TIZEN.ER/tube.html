@@ -60,14 +60,13 @@ body.tube-video #hud{background:rgba(27,16,18,.96);border-top-color:#ff7770}
 body.tube-video #hud progress::-webkit-progress-value{background:#ff7770}
 body.tube-video input:focus,body.tube-video button:focus{border-color:#ff7770}
 </style>
-<script src="$WEBAPIS/webapis/webapis.js"></script>
 </head>
 <body class="tube-music">
 <main id="browser">
   <header id="sectionName">TUBE|HAUS MUSIC</header>
   <nav><span id="music">TUBE|HAUS MUSIC</span><span id="video">TUBE|HAUS VIDEO</span></nav>
   <span id="listPosition" aria-label="Pozice v seznamu"></span>
-  <div id="status" role="status"></div><div id="rows"></div>
+  <div id="status" role="status">Načítám TubeHaus…</div><button id="tubeBootBack" type="button">Zpět do IPTV.ER / PLAY.ER</button><div id="rows"></div>
   <footer class="modeHints"><span class="hintLeft">[↑↓] VÝBĚR　[OK] OTEVŘÍT　[0] ZPĚT DO IPTV / PLAY　[INFO] DETAIL　[CH ±] STRÁNKA　[←→] REŽIM</span><span class="hintRight">[<b style="color:#ff7770">ČERVENÉ</b>] HUDBA / VIDEO　[<b style="color:#52e393">ZELENÉ</b>] MOST　[<b style="color:#80b5ff">MODRÉ</b>] HLEDAT</span></footer>
 </main>
 <section id="itemDetail">
@@ -92,7 +91,7 @@ body.tube-video input:focus,body.tube-video button:focus{border-color:#ff7770}
   <p id="setupStatus" role="status"></p>
   <footer>[ ↑ ↓ ] POLE　 [ OK ] ULOŽIT　 [ ZPĚT ] ZAVŘÍT</footer>
 </section>
-<object id="avplayer" type="application/avplayer"></object>
+<div id="avHost"></div>
 <section id="stage"><div id="cover" aria-hidden="true"></div><h1 id="title"></h1><p id="artist"></p></section>
 <div id="hud">
   <div id="hudPosition"></div><div id="hudStatus" role="status"></div>
@@ -100,6 +99,7 @@ body.tube-video input:focus,body.tube-video button:focus{border-color:#ff7770}
   <footer class="modeHints"><span class="hintLeft">[ OK ] PAUZA　 [ ← → ] POSUN　 [ ↑ ↓ ] PŘEDCHOZÍ / DALŠÍ　 [ 0 ] IPTV / PLAY　 [ ZPĚT ] STOP</span><span class="hintRight">[ <b style="color:#ff7770">ČERVENÉ</b> ] HUDBA / VIDEO</span></footer>
   <div id="hudQueueModes"></div>
 </div>
-<script src="lan.js"></script><script src="trakt.js"></script><script src="tube-media.js"></script><script src="tube.js"></script>
+<script src="tube-boot.js"></script><script src="lan.js"></script><script src="trakt.js"></script><script src="tube-media.js"></script><script src="tube.js"></script>
+<script async src="$WEBAPIS/webapis/webapis.js"></script>
 </body>
 </html>

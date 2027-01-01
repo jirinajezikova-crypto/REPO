@@ -1,6 +1,6 @@
 'use strict';
 (function () {
-    var d = document, w = window, av = w.webapis && w.webapis.avplay;
+    var d = document, w = window, av = null, avObject = null, avWait = 0;
     function el(id) { return d.getElementById(id); }
     function put(id, value) {
         var node = el(id), label = value || '';
@@ -188,6 +188,11 @@
         var age = saved && saved.at !== null ? Date.now() - saved.at : -1;
         if (age >= 0 && age < RETURN_CACHE_MS) {
             showRows(saved.rows, selected, saved.at);
+            return;
+        }
+        if (!lan) {
+            showRows([], 0, null);
+            put('status', 'Server TIZEN-EPG není nastaven. [ ZPĚT / 0 ] NÁVRAT');
             return;
         }
         rows = [];
@@ -397,6 +402,7 @@
         clearTimeout(hudTimer);
         clearTimeout(seekTimer);
         clearTimeout(seekLimit);
+        clearTimeout(avWait);
         seekTimer = 0;
         seekTarget = activeSeek = null;
         if (request) {
@@ -410,7 +416,7 @@
         }
         ready = false;
         source = null;
-        show('avplayer', false);
+        if (avObject) avObject.style.display = 'none';
         show('stage', false);
         show('hud', false);
     }
@@ -538,8 +544,9 @@
     function begin(index, start, pause, refreshStream, retryCount) {
         clearPlayer();
         var row = queue[index], base = tubeMedia.bridgeBase(cfg.address, cfg.code);
-        if (!row || !idPattern.test(row.id) || !base || !av) return stop('Přehrávání vyžaduje Samsung AVPlay a spárovaný most.');
+        if (!row || !idPattern.test(row.id) || !base) return stop('Přehrávání vyžaduje spárovaný most a platnou položku.');
         var token = serial, retry = retryCount || 0, lastPosition = null, healthySince = 0;
+        var avChecks = 0;
         var streamKind = playbackKind, entry = refreshStream ? null : findStream(row.id, streamKind), cached = !!entry;
         position = index;
         duration = mediaDuration(row.duration);
@@ -593,6 +600,16 @@
         }
         timeout = setTimeout(fail, 45000);
         function openStream(format, length) {
+            if (token !== serial) return;
+            // The optional Samsung script must never hold up entering or browsing this screen.
+            if (!av) {
+                try { av = w.webapis && w.webapis.avplay; } catch (e) {}
+                if (!av) {
+                    if (++avChecks >= 16) return stop('Samsung AVPlay není dostupný. [ ZPĚT / 0 ] NÁVRAT');
+                    avWait = setTimeout(function () { openStream(format, length); }, 250);
+                    return;
+                }
+            }
             source = format;
             function currentFormat() { return token === serial && source === format; }
             function streamFailed() {
@@ -614,10 +631,18 @@
             }
             if (duration) offset = Math.min(offset, Math.max(0, Math.floor(duration - 1)));
             try {
+                if (!avObject) {
+                    var object = d.createElement('object');
+                    object.id = 'avplayer';
+                    object.type = 'application/avplayer';
+                    object.style.display = 'none';
+                    el('avHost').appendChild(object);
+                    avObject = object;
+                }
                 av.open(base + source.path + (source.joined ? '?start=' + offset : ''));
                 if (playbackKind === 'video') {
                     av.setDisplayRect(0, 0, 1920, 1080);
-                    show('avplayer', true);
+                    avObject.style.display = 'block';
                 }
                 av.setListener({
                     onstreamcompleted: function () { setTimeout(function () {
@@ -1160,7 +1185,7 @@
 
     d.addEventListener('keydown', function (e) {
         var code = e.keyCode;
-        if (settings && d.activeElement.tagName === 'INPUT' && [27,38,40,461,10009].indexOf(code) === -1) return;
+        if (settings && d.activeElement && d.activeElement.tagName === 'INPUT' && [27,38,40,461,10009].indexOf(code) === -1) return;
         if (searching && [13,27,461,10009,65376].indexOf(code) === -1) return;
         e.preventDefault();
         if (!e.repeat || [37,38,39,40,427,428].indexOf(code) !== -1) key(code);
@@ -1172,7 +1197,7 @@
         } else startCastPoll();
     });
     ['ColorF0Red','ColorF1Green','ColorF2Yellow','ColorF3Blue','ChannelUp','ChannelDown','MediaPlay','MediaPause','MediaPlayPause',
-        'MediaStop','MediaRewind','MediaFastForward','Info'].forEach(function (name) {
+        'MediaStop','MediaRewind','MediaFastForward','Info','0'].forEach(function (name) {
         try { w.tizen.tvinputdevice.registerKey(name); } catch (e) {}
     });
     el('music').onclick = function () { switchKind('music'); };
@@ -1181,7 +1206,7 @@
         paintPlayer();
         if (castPlaying && Date.now() - castReportedAt >= 4000) reportCast(false);
     }, 1000);
-    trakt.startRemote({syncTrakt: false, onCmd: onCommand, getState: function () {
+    var remoteOptions = {syncTrakt: false, onCmd: onCommand, getState: function () {
         var row = queue[position], item = ready && row ? {
             type: playbackKind === 'music' ? 'song' : 'musicvideo', id: row.libraryId || 0, title: row.title,
             artist: row.artist ? [row.artist] : [], thumb: row.thumb || tubeThumbnail(row.id), duration: duration
@@ -1196,7 +1221,9 @@
             tubeCanShuffle: canShuffle(), tubeShuffled: canShuffle() && !!shuffleOrder,
             tubeCanRepeat: playing && !castPlaying, tubeRepeat: playing && !castPlaying ? queueRepeat : 'off', duration: duration,
             title: item && item.title || '', item: item, show: '', channel: '', channelKey: ''};
-    }});
+    }};
+    if (w.tubeBootReady) w.tubeBootReady();
+    try { trakt.startRemote(remoteOptions); } catch (e) {}
     browse(directory, 0);
     if (launch.cmd) onCommand(launch.cmd);
     startCastPoll();
