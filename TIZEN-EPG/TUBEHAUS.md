@@ -271,7 +271,13 @@ Na TV v TIZEN.ER jednou otevřete **TUBE|HAUS MUSIC** nebo **TUBE|HAUS VIDEO** a
 
 <!-- coderabbit-ai-generated-section:v1:f94a182e88ad689ac0ff6fd41d1c40112905686c86308b2ca5b5447ff3864c2b -->
 
-Od verze 1.0.303 aplikace po probuzení obnoví příjem i v případě, že TV neoznámí návrat sítě. Pokud TIZEN.ER po probuzení znovu běží, můžete poslat skladbu nebo klip z telefonu i při otevřené obrazovce IPTV.ER nebo PLAY.ER. Pokud se nová obrazovka TubeHaus otevře skrytá, předaný výběr z telefonu nebo Yatse počká na její zobrazení. Po 30 sekundách se čekající výběr již nespustí; nový výběr z telefonu bude fungovat dál.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:22f773a80c4ee5a153c6f0b1109fee357a9adc27bf1d61cc55f5f3a2fd64fe8b -->
+
+Od verze 1.0.303 aplikace po probuzení obnoví příjem i v případě, že TV neoznámí návrat sítě. Pokud TIZEN.ER po probuzení znovu běží, můžete poslat skladbu nebo klip z telefonu i při otevřené obrazovce IPTV.ER nebo PLAY.ER. Pokud se nová obrazovka TubeHaus otevře skrytá, předaný výběr z telefonu nebo Yatse počká na její zobrazení. Po 30 sekundách se čekající výběr již nespustí; nový výběr z telefonu bude fungovat dál. Novější výběr, hledání nebo Stop odložený povel zruší.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

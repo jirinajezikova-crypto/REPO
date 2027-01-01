@@ -3630,6 +3630,91 @@ test('TubeHaus starts a deferred launch when the TV becomes visible without an e
     assert.equal(tv.remote.getState().playing, true);
 });
 
+test('a new TubeHaus command wins before the hidden startup handoff is applied', () => {
+    for (const origin of ['android', 'yatse']) for (const action of ['selection', 'stop', 'remote-stop']) {
+        const launch = origin === 'android' ? {cast: {seq: 7, at: Date.now(),
+            events: [{cmd: {type: 'play', id: items[0].id}}]}} :
+            {cmd: {action: 'tube_play', kind: 'video', items: [items[0]], position: 0}};
+        const tv = screen({hidden: true, launch});
+        tv.setHidden(false);
+        if (action === 'selection') tv.remote.onCmd({action: 'tube_play', kind: 'video', items: [items[1]], position: 0});
+        else if (action === 'remote-stop') tv.remote.onCmd({action: 'key', code: 413});
+        else tv.press(413);
+        tv.tick();
+        const streams = tv.requests.filter(r => r.x.url.includes('/api/v1/videos/'));
+        assert.equal(streams.length, action === 'selection' ? 1 : 0);
+        if (action === 'selection') assert.match(streams[0].x.url, /abcdefghi02/);
+        if (origin === 'android') {
+            tv.flush(80);
+            const poll = tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+            assert.match(poll.x.url, /since=7&/);
+        }
+    }
+});
+
+test('TubeHaus search replaces a deferred handoff and Play can explicitly start it', () => {
+    const launch = {cmd: {action: 'tube_play', kind: 'video', items: [items[0]], position: 0}};
+    const searching = screen({hidden: true, launch});
+    searching.setHidden(false);
+    searching.remote.onCmd({action: 'tube_search', query: 'nový'});
+    searching.tick();
+    assert.equal(searching.requests.some(r => r.x.url.includes('/api/v1/videos/')), false);
+    assert.match(searching.requests.find(r => r.body && r.body.method === 'Files.GetDirectory').body.params.directory, /search\?q=/);
+    const playback = screen({hidden: true, launch});
+    playback.setHidden(false);
+    playback.press(415);
+    const streams = playback.requests.filter(r => r.x.url.includes('/api/v1/videos/'));
+    assert.equal(streams.length, 1);
+    playback.respond({formatStreams: [progressive]}, streams[0]);
+    assert.equal(playback.remote.getState().paused, false);
+});
+
+test('an invalid TubeHaus selection does not cancel a deferred valid handoff', () => {
+    const tv = screen({hidden: true, launch: {cmd: {action: 'tube_play', kind: 'video', items: [items[0]], position: 0}}});
+    tv.setHidden(false);
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items: [{id: 'invalid'}], position: 0});
+    tv.tick();
+    const streams = tv.requests.filter(r => r.x.url.includes('/api/v1/videos/'));
+    assert.equal(streams.length, 1);
+    assert.match(streams[0].x.url, /abcdefghi01/);
+});
+
+test('TubeHaus online recovery starts pending Android handoff before polling newer controls', () => {
+    const tv = screen({hidden: true, launch: {cast: {seq: 7, at: Date.now(),
+        events: [{cmd: {type: 'play', id: items[0].id}}]}}});
+    tv.setHidden(false);
+    tv.reconnect();
+    const media = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+    assert.ok(media);
+    tv.flush(80);
+    const poll = tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+    assert.match(poll.x.url, /since=7&/);
+    tv.respond({seq: 8, cmds: [{cmd: {type: 'pause'}}]}, poll);
+    tv.respond({formatStreams: [progressive]}, media);
+    assert.equal(tv.remote.getState().paused, true);
+    tv.tick();
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 1);
+});
+
+test('a newer Android selection replaces a handoff started during online recovery', () => {
+    const tv = screen({hidden: true, launch: {cast: {seq: 7, at: Date.now(),
+        events: [{cmd: {type: 'play', id: items[0].id}}]}}});
+    tv.setHidden(false);
+    tv.reconnect();
+    const old = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+    tv.flush(80);
+    const poll = tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+    tv.respond({seq: 8, cmds: [{cmd: {type: 'play', id: items[1].id}}]}, poll);
+    const current = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+    assert.equal(old.x.aborted, true);
+    assert.match(current.x.url, /abcdefghi02/);
+    tv.respond({formatStreams: [progressive]}, current);
+    tv.tick();
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 2);
+    tv.flush(80);
+    assert.match(tv.requests.findLast(r => r.x.url.includes('/cast/wait?')).x.url, /since=8&/);
+});
+
 test('hiding TubeHaus cancels pending EPG opens and ignores their delayed commands', () => {
     for (const kind of ['music', 'video']) for (const event of ['hide', 'pageHide']) for (const acknowledged of [false, true]) {
         const tv = screen();

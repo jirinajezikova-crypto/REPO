@@ -59,7 +59,9 @@
     var settings = false, searching = false, pending = null, leaving = false, hudTimer = 0, browserStatus = '';
     var detailOpen = false, loadingStatus = '';
     var bridgeProbe = null, probeDeadline = 0;
-    var castRequest = null, castTimer = 0, castDeadline = 0, castCursor = -1, castPlaying = false, castPageHidden = false;
+    var castRequest = null, castTimer = 0, castDeadline = 0,
+        castCursor = launchCast && tubeMedia.bridgeBase(cfg.address, cfg.code) ? launchCast.seq : -1,
+        castPlaying = false, castPageHidden = false;
     var castPollFailures = 0, castUiStatus = '', castCompact = true, castLegacySince = 0, castWakeWatch = null;
     var castLabels = {unpaired: 'Telefon: nastav most', connecting: 'Telefon: ověřuji příjem',
         ready: 'Telefon: příjem připraven', retry: 'Telefon: obnovuji příjem',
@@ -598,6 +600,7 @@
     }
 
     function switchKind(next) {
+        discardInitialLaunch();
         var sourceRoot = isBridgeCatalog(directory) ? bridgeRoot : root;
         if (next === kind) {
             folders = [];
@@ -788,6 +791,7 @@
     }
 
     function openSetup() {
+        discardInitialLaunch();
         cancelEpgRecovery();
         cancelTitleLookup();
         if (openOnBridge) cancelLocalOpen();
@@ -802,6 +806,7 @@
     }
 
     function openSearch() {
+        discardInitialLaunch();
         cancelEpgRecovery();
         cancelTitleLookup();
         if (openOnBridge) cancelLocalOpen();
@@ -823,6 +828,7 @@
     function search(query) {
         query = String(query || '').trim().slice(0, 100);
         if (!query) return;
+        discardInitialLaunch();
         closeDetail();
         if (playing) stop('', false, true);
         if (settings) closeSetup();
@@ -2265,6 +2271,9 @@
 
     function reconnectCast() {
         if (leaving || d.hidden || castPageHidden || settings) return;
+        applyInitialLaunch();
+        if (leaving || d.hidden || castPageHidden || settings) return;
+        resumeCatalog();
         // Replace a long poll on the former connection; keep the last consumed command.
         pauseCastPoll();
         castPollFailures = 0;
@@ -2299,6 +2308,11 @@
     function key(code) {
         var back = code === 27 || code === 10009 || code === 461;
         var playKey = code === 415 || code === 10252;
+        if (launchPending && (code === 13 || playKey)) return applyInitialLaunch();
+        if (launchPending && [27,37,38,39,40,48,403,404,406,413,427,428,457,461,10009].indexOf(code) !== -1) {
+            discardInitialLaunch();
+            if ([38,40,413,427,428,457].indexOf(code) !== -1) resumeCatalog();
+        }
         if (!settings && !searching && code === 48) return leave(returnTo);
         if (!settings && !searching && playing && code === 403) {
             var nextKind = playbackKind === 'music' ? 'video' : 'music';
@@ -2375,7 +2389,9 @@
         if (cmd.action === 'tube_play') {
             if (cmd.openTicket && cmd.openTicket !== openTicket) return;
             if (!cmd.continuation) cancelLocalOpen();
-            return playCommand(cmd);
+            var started = playCommand(cmd);
+            if (started || pending === cmd) discardInitialLaunch();
+            return started;
         }
         if (cmd.action === 'tube_search') return search(cmd.query);
         if (cmd.action === 'tube_shuffle') return setShuffle(cmd.mode);
@@ -2399,6 +2415,7 @@
         if (cmd.action === 'nav' && (cmd.target === 'play' || cmd.target === 'iptv')) return leave(cmd.target);
         if (cmd.action === 'nav' && cmd.target === 'tube') {
             if (playing || settings || searching) return;
+            if (launchPending) { discardInitialLaunch(); resumeCatalog(); }
             var nextKind = cmd.kind === 'video' ? 'video' : 'music';
             if ((cmd.kind === 'music' || cmd.kind === 'video') && nextKind === kind) return recoverEpgCatalog();
             switchKind(nextKind);
@@ -2507,13 +2524,20 @@
         });
     }, 40);
     try { remote.startRemote(remoteOptions); } catch (e) {}
+    function discardInitialLaunch() {
+        if (!launchPending) return;
+        launchPending = false;
+        launch.cmd = null;
+        launchCast = null;
+        startCastPoll();
+    }
     function applyInitialLaunch() {
         if (!launchPending || leaving || d.hidden || castPageHidden) return;
         launchPending = false;
         var now = Date.now();
         if (launch.cmd && now >= tubeBootAt && now - tubeBootAt < 30000) onCommand(launch.cmd);
         if (!leaving && launchCast && tubeMedia.bridgeBase(cfg.address, cfg.code)) {
-            castCursor = launchCast.seq;
+            castCursor = Math.max(castCursor, launchCast.seq);
             if (now >= launchCast.at && now - launchCast.at < 30000) applyCastBatch(launchCast.events);
         }
         launch.cmd = null;
