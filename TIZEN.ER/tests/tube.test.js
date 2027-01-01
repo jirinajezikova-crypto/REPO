@@ -891,13 +891,15 @@ test('TubeHaus waits briefly for a late AVPlay library and still lets Stop cance
     }
 });
 
-test('a failed AVPlay script can be loaded again after Stop and a new Play', () => {
+test('a rejected AVPlay script explains the failure promptly and allows a new Play', () => {
     const tv = screen({avAvailable: false});
     const play = {action: 'tube_play', kind: 'music', position: 0, items};
     tv.remote.onCmd(play);
     tv.respond({adaptiveFormats: [audio]});
     tv.nativeScripts[0].onerror();
-    tv.press(413);
+    tv.flush(250);
+    assert.match(tv.nodes.get('status').textContent, /knihovna se nenačetla/);
+    assert.equal(tv.nativeScripts.length, 0);
     tv.remote.onCmd(play);
     assert.equal(tv.nativeScripts.length, 1);
     tv.enableAv();
@@ -905,13 +907,26 @@ test('a failed AVPlay script can be loaded again after Stop and a new Play', () 
     assert.match(tv.played[0], /\/audio\.ts\?start=0$/);
 });
 
-test('a missing Samsung playback library times out and leaves TubeHaus responsive', () => {
+test('a silent Samsung playback library times out and is retried for the next clip', () => {
     const tv = screen({avAvailable: false});
-    tv.remote.onCmd({action: 'tube_play', kind: 'video', position: 0, items});
+    const play = {action: 'tube_play', kind: 'video', position: 0, items};
+    tv.remote.onCmd(play);
     tv.respond({formatStreams: [progressive]});
+    const abandoned = tv.nativeScripts[0];
+    const lateError = abandoned.onerror;
     for (let n = 0; n < 16; n++) tv.flush(250);
     assert.equal(tv.remote.getState().playing, false);
-    assert.match(tv.nodes.get('status').textContent, /AVPlay není dostupný/);
+    assert.match(tv.nodes.get('status').textContent, /knihovna neodpověděla/);
+    assert.deepEqual(tv.nativeScripts, []);
+    tv.remote.onCmd(play);
+    assert.equal(tv.nativeScripts.length, 1, 'reuse cached metadata but start a fresh native load');
+    assert.notEqual(tv.nativeScripts[0], abandoned);
+    lateError();
+    assert.equal(tv.nativeScripts.length, 1);
+    tv.enableAv();
+    tv.flush(250);
+    assert.equal(tv.remote.getState().playing, true);
+    tv.press(413);
     tv.press(10009);
     assert.deepEqual(tv.redirects, ['index.html']);
 });

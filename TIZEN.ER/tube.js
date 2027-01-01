@@ -454,16 +454,19 @@
         }
     };
 
+    function removeAvScript(script) {
+        if (!script || avScript !== script) return;
+        avScript = null;
+        script.onerror = null;
+        if (script.parentNode) script.parentNode.removeChild(script);
+    }
+
     function loadAvScript() {
         if (avScript) return;
         var script = d.createElement('script');
         script.async = true;
         script.src = '$WEBAPIS/webapis/webapis.js';
-        script.onerror = function () {
-            if (avScript !== script) return;
-            avScript = null;
-            if (script.parentNode) script.parentNode.removeChild(script);
-        };
+        script.onerror = function () { removeAvScript(script); };
         avScript = script;
         try { d.head.appendChild(script); }
         catch (e) { script.onerror(); }
@@ -696,7 +699,12 @@
                 try { var api = w.webapis; av = api && api.avplay; } catch (e) {}
                 if (!av) {
                     if (!avChecks) loadAvScript();
-                    if (++avChecks >= 16) return stop('Samsung AVPlay není dostupný. [ ZPĚT / 0 ] NÁVRAT');
+                    if (!avScript) return stop('Samsung AVPlay není dostupný: knihovna se nenačetla. [ ZPĚT / 0 ] NÁVRAT');
+                    if (++avChecks >= 16) {
+                        // Some TVs never signal a script error or expose AVPlay. Let the next Play retry.
+                        removeAvScript(avScript);
+                        return stop('Samsung AVPlay není dostupný: knihovna neodpověděla. [ ZPĚT / 0 ] NÁVRAT');
+                    }
                     setLoadingStatus('Čekám na přehrávač TV');
                     avWait = setTimeout(function () { openStream(format, length, backup); }, 250);
                     return;

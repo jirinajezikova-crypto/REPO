@@ -639,8 +639,8 @@
         panel.className=focusIndex<0?'timelineFocus':'';
         for(var i=0;i<buttons.length;i++)buttons[i].className=focusIndex===i?'active':'';
         el('#tip').innerHTML=focusIndex<0
-        ?'<b class="keycap">[ ← → ]</b> ±60 S　 <b class="keycap">[ OK ]</b> PAUZA　 <b class="keycap">[ ↓ ]</b> TLAČÍTKA　 <b class="keycap">[ 0 ]</b> TUBE|HAUS　 <b class="keycap">[ ZPĚT ]</b> UKONČIT　 <b class="keycap">[ <b class="kyellow">ŽLUTÉ</b> ]</b> STOPY'
-        :'<b class="keycap">[ ← → ]</b> VÝBĚR　 <b class="keycap">[ OK ]</b> POTVRDIT　 <b class="keycap">[ ↑ ]</b> ČASOVÁ OSA　 <b class="keycap">[ 0 ]</b> TUBE|HAUS　 <b class="keycap">[ ZPĚT ]</b> UKONČIT　 <b class="keycap">[ <b class="kyellow">ŽLUTÉ</b> ]</b> STOPY';
+        ?'<span class="hintLeft"><b class="keycap">[ ← → ]</b> ±60 S　 <b class="keycap">[ OK ]</b> PAUZA　 <b class="keycap">[ ↓ ]</b> TLAČÍTKA　 <b class="keycap">[ 0 ]</b> TUBE|HAUS　 <b class="keycap">[ ZPĚT ]</b> UKONČIT</span><span class="hintRight"><b class="keycap">[ <b class="kyellow">ŽLUTÉ</b> ]</b> STOPY</span>'
+        :'<span class="hintLeft"><b class="keycap">[ ← → ]</b> VÝBĚR　 <b class="keycap">[ OK ]</b> POTVRDIT　 <b class="keycap">[ ↑ ]</b> ČASOVÁ OSA　 <b class="keycap">[ 0 ]</b> TUBE|HAUS　 <b class="keycap">[ ZPĚT ]</b> UKONČIT</span><span class="hintRight"><b class="keycap">[ <b class="kyellow">ŽLUTÉ</b> ]</b> STOPY</span>';
     }
     function hidePanel(){visible=false;focusIndex=-1;panel.className='';clearInterval(clockTimer);clearTimeout(hideTimer);panel.style.display='none'}
     function reveal(){
