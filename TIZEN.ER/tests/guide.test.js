@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function fixture({playing = true, rejectGuide = () => false} = {}) {
+function fixture({playing = true, rejectGuide = () => false, failFirstRequest = false} = {}) {
     let now = Date.UTC(2026, 0, 1), timerId = 0;
     const requests = [], timers = new Map(), writes = [], serializations = [], parses = [];
     const initial = {Old: [[now / 1000 - 60, now / 1000 + 3600, 'Old guide']]};
@@ -20,6 +20,10 @@ function fixture({playing = true, rejectGuide = () => false} = {}) {
         removeItem: key => storage.delete(key),
     };
     function Xhr() {
+        if (failFirstRequest) {
+            failFirstRequest = false;
+            throw Error('network unavailable');
+        }
         this.open = (_method, url) => { this.url = url; this.readyState = 1; };
         this.send = () => requests.push(this);
         this.abort = () => { this.aborted = true; };
@@ -335,4 +339,33 @@ test('automatic EPG uses the LAN feed during IPTV and defers public fallback unt
     assert.match(explicit.url, /epg-cz\.xml\.gz$/);
     fx.ctx.pauseExternalGuide();
     assert.equal(explicit.aborted, undefined, 'an explicit update is still allowed while watching');
+});
+
+test('EPG switches sources after a silent request and ignores its late reply', () => {
+    const fx = fixture({playing: false});
+    fx.storage.set('epgCustom', JSON.stringify('https://custom.invalid/guide.json'));
+    fx.ctx.updateGuide(true);
+    const stalled = fx.requests[0], late = stalled.onload;
+    fx.advance(15999);
+    assert.equal(fx.requests.length, 1);
+    fx.advance(1);
+    assert.equal(stalled.aborted, true);
+    assert.equal(fx.requests[1].url, 'http://epg.invalid/epg.json');
+    assert.equal(fx.ctx.guide.Old[0][2], 'Old guide');
+    fx.respond(guideAt(fx.now(), 'Fresh'));
+    stalled.status = 200;
+    stalled.responseText = JSON.stringify(guideAt(fx.now(), 'Stale'));
+    late();
+    assert.equal(fx.ctx.guide.A[0][2], 'FreshA');
+    assert.equal(fx.ctx.busy, false);
+});
+
+test('failure to create an EPG request does not leave the guide stuck loading', () => {
+    const fx = fixture({playing: false, failFirstRequest: true});
+    fx.storage.set('epgCustom', JSON.stringify('https://custom.invalid/guide.json'));
+    fx.ctx.updateGuide(true);
+    assert.equal(fx.requests[0].url, 'http://epg.invalid/epg.json');
+    fx.respond(guideAt(fx.now()));
+    assert.equal(fx.ctx.busy, false);
+    assert.equal(fx.ctx.guide.A[0][2], 'CurrentA');
 });

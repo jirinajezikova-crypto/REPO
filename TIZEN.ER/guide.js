@@ -239,12 +239,14 @@ function updateGuide(force){
     if(!force&&knownSrc&&age>=0&&age<14400000&&hasFuturePrograms())return;
     var priorStatus=epgStatus;
     busy=true;epgStatus='EPG se na\u010d\u00edt\u00e1\u2026';if(typeof statusBar==='function')statusBar();
-    var activeReq=null,urlIndex=0,lastReason='',cancelled=false;
+    var activeReq=null,requestTimer=0,urlIndex=0,lastReason='',cancelled=false;
     function cleanupReq(x){
         if(!x)return;
+        if(activeReq===x){
+            clearTimeout(requestTimer);requestTimer=0;activeReq=null
+        }
         x.onload=x.onerror=x.ontimeout=null;
         try{if(x.readyState&&x.readyState<4)x.abort();}catch(e){}
-        if(activeReq===x)activeReq=null;
     }
     cancelGuideUpdate=function(){cancelled=true;cleanupReq(activeReq);busy=false;cancelGuideUpdate=deferGuideForPlayback=null};
     function defer(){
@@ -277,7 +279,8 @@ function updateGuide(force){
         var autoExternal=!force&&!(LAN_EPG_BASE&&(url===LAN_EPG_BASE+'/epg.json'||url===LAN_EPG_BASE+'/epg-sk.json'));
         if(autoExternal&&typeof playing!=='undefined'&&playing)return defer();
         deferGuideForPlayback=autoExternal?defer:null;
-        var x=activeReq=new XMLHttpRequest(),ended=false;
+        var x,ended=false,timeoutMs=isJson?15000:90000;
+        try{x=activeReq=new XMLHttpRequest()}catch(e){return tryNext(srcTag+': s\u00ed\u0165 nedostupn\u00e1')}
         var bytes=null,inf=null,plainDecode=null;
         function failUrl(why){
             if(ended||activeReq!==x)return;
@@ -292,6 +295,7 @@ function updateGuide(force){
         x.ontimeout=function(){failUrl('\u010dasov\u00fd limit')};
         x.onload=function(){
             if(ended||activeReq!==x)return;
+            clearTimeout(requestTimer);requestTimer=0;
             x.onload=x.onerror=x.ontimeout=null;
             if(isJson){
                 if(x.status!==200||!x.responseText)return failUrl(x.status?'HTTP '+x.status:'pr\u00e1zdn\u00e1 odpov\u011b\u010f');
@@ -448,7 +452,9 @@ function updateGuide(force){
             }
             step();
         };
-        try{x.open('GET',url,true);if(!isJson)x.responseType='arraybuffer';x.timeout=isJson?15000:90000;x.send()}catch(e){failUrl('s\u00ed\u0165 nedostupn\u00e1')}
+        // Some older WebKit requests stay pending without calling ontimeout.
+        requestTimer=setTimeout(function(){failUrl('\u010dasov\u00fd limit')},timeoutMs+1000);
+        try{x.open('GET',url,true);if(!isJson)x.responseType='arraybuffer';x.timeout=timeoutMs;x.send()}catch(e){failUrl('s\u00ed\u0165 nedostupn\u00e1')}
     }
     tryNext('');
 }
