@@ -2718,6 +2718,31 @@ test('TV selection proceeds when Android intent notification is unsupported', ()
     assert.equal(tv.requests.filter(r => r.body && r.body.method === 'Player.Open').length, 1);
 });
 
+test('a silent Android intent does not block a TV selection or revive it after Stop', () => {
+    for (const stopped of [false, true]) {
+        const tv = screen();
+        tv.respond({result: {files: [{label: 'Skladba', filetype: 'file',
+            file: 'tizen://tube/music/likes/play/abcdefghi01'}]}});
+        tv.flush(80);
+        tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[1].id}}]},
+            tv.requests.findLast(r => r.x.url.includes('/cast/wait?')));
+        const intent = tv.requests.findLast(r => r.x.url.endsWith('/tv/intent'));
+        const late = intent.x.onload;
+        tv.press(413);
+        tv.press(13);
+        if (stopped) tv.press(413);
+        const opens = () => tv.requests.filter(r => r.body && r.body.method === 'Player.Open');
+        assert.equal(opens().length, 0);
+        tv.flush(5000);
+        assert.equal(intent.x.aborted, true);
+        assert.equal(opens().length, stopped ? 0 : 1);
+        intent.x.status = 200;
+        intent.x.responseText = JSON.stringify({ok: true, epoch: 'old'});
+        late();
+        assert.equal(opens().length, stopped ? 0 : 1);
+    }
+});
+
 test('only the latest TV selection is sent after an Android notification', () => {
     const tv = screen();
     tv.respond({result: {files: [

@@ -44,6 +44,7 @@
     var castPollFailures = 0;
     var castReports = Object.create(null), castReportedAt = 0;
     var localIntent = null, localIntentCounter = 0, intentRequest = null, intentAck = '', intentAckEpoch = '', intentWaiters = [];
+    var intentDeadline = 0;
     var remoteIntentEpoch = '', remoteIntentVersion = 0;
     var address = lan.replace(/:\d+\/?$/, '').replace(/\/+$/, '') + ':58081';
 
@@ -83,9 +84,20 @@
     }
 
     function registerLocalIntent() {
-        if (!lan || !localIntent || intentRequest) return;
-        var token = localIntent, active = xhr('POST', lan + '/tv/intent', {intent: token}, 4000, function (reply, status) {
+        if (!lan || !localIntent || intentRequest || leaving) return;
+        var token = localIntent, waitMs = 4000;
+        var active = xhr('POST', lan + '/tv/intent', {intent: token}, waitMs, completeIntent);
+        intentRequest = active;
+        intentDeadline = setTimeout(function () {
             if (intentRequest !== active) return;
+            abortRequest(active);
+            completeIntent(null, 0);
+        }, waitMs + 1000);
+
+        function completeIntent(reply, status) {
+            if (intentRequest !== active) return;
+            clearTimeout(intentDeadline);
+            intentDeadline = 0;
             intentRequest = null;
             if (token !== localIntent) return registerLocalIntent();
             intentAck = status === 200 && reply && reply.ok === true ? token : '';
@@ -93,8 +105,7 @@
             var callbacks = intentWaiters;
             intentWaiters = [];
             callbacks.forEach(function (callback) { callback(!!intentAck); });
-        });
-        intentRequest = active;
+        }
     }
 
     function markLocalIntent() {
@@ -1025,6 +1036,11 @@
     function leave(page, cmd) {
         if (leaving) return;
         leaving = true;
+        clearTimeout(intentDeadline);
+        intentDeadline = 0;
+        if (intentRequest) abortRequest(intentRequest);
+        intentRequest = null;
+        intentWaiters = [];
         closeDetail();
         cancelLocalOpen();
         stopCastPoll();
