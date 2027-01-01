@@ -1740,6 +1740,24 @@ test('IPTV reconnects after prolonged buffering even when AVPlay reports no play
     assert.deepEqual(tv.htmlPlayed, [tv.opened[0]], 'a second stall goes to the web fallback');
 });
 
+test('IPTV checks the native clock before reconnecting when buffering never delivered a progress event', () => {
+    const tv = boot('First', {cachedIds: ['First']});
+    let clock = 0;
+    tv.ctx.window.webapis.avplay.getCurrentTime = () => clock;
+    tv.prepared[0].ready();
+    tv.listeners[0].onbufferingstart();
+    tv.flush(1500);
+    clock = 17000;
+    tv.flush(16500);
+    assert.equal(tv.remote.getState().playing, true);
+    assert.equal(tv.opened.length, 1);
+    assert.equal(tv.nodes.get('#bufferStatus').style.display, 'none');
+    tv.flush(18000);
+    assert.equal(tv.remote.getState().playing, false, 'recovery still runs when the sampled clock stops');
+    tv.flush(1000);
+    assert.equal(tv.opened.length, 2);
+});
+
 test('IPTV clears the buffering deadline when a clockless player resumes', () => {
     const tv = boot('First', {cachedIds: ['First']});
     tv.prepared[0].ready();

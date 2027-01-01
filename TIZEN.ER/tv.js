@@ -1056,14 +1056,20 @@ function play(html,retries){
         if(nativeMode)play(true,retries);
         else stop('Stanici nelze přehrát. Zkus jinou stanici nebo obnov playlist.')
     }
+    function readLivePosition(){
+        try{
+            var measured=nativeMode?av.getCurrentTime():webSourceActive?vid.currentTime:null;
+            if(typeof measured==='number'&&isFinite(measured)&&measured>=0)return measured
+        }catch(e){}
+        return null
+    }
     function checkProgress(){
         if(token!==seq)return;
         var remaining=LIVE_STALL_MS-(liveElapsedClock()-lastAdvance);
         if(remaining<=0){
             // Some players keep advancing even when they stop sending time events.
-            var measured=null;
-            try{measured=nativeMode?av.getCurrentTime():webSourceActive?vid.currentTime:null}catch(e){}
-            if(typeof measured==='number'&&isFinite(measured)&&measured>lastPosition)progress(measured);
+            var measured=readLivePosition();
+            if(measured!==null&&measured>lastPosition)progress(measured);
             remaining=LIVE_STALL_MS-(liveElapsedClock()-lastAdvance)
         }
         if(remaining>0)watch=setTimeout(checkProgress,remaining);
@@ -1075,7 +1081,15 @@ function play(html,retries){
         iptvBuffering=true;
         suspendIptvScrobble();
         if(!announced)return;
-        if(lastAdvance===null&&!watch)watch=setTimeout(failed,LIVE_STALL_MS);
+        if(lastAdvance===null&&!watch){
+            var atBufferStart=readLivePosition();
+            watch=setTimeout(function(){
+                if(token!==seq||!buffering)return;
+                var measured=readLivePosition();
+                if(atBufferStart!==null&&measured!==null&&measured>atBufferStart)progress(measured);
+                else failed()
+            },LIVE_STALL_MS)
+        }
         if(bufferTimer||$('#bufferStatus').style.display==='block')return;
         bufferTimer=setTimeout(function(){
             bufferTimer=0;
