@@ -395,7 +395,15 @@ Pokud při přehrávání TV déle než 20 sekund hlásí načítání a čas se
 
 <!-- coderabbit-ai-generated-section:v1:445b8446bb2b0ad4dcf8ebfee18e4d1b0302fe7480da18973c45120d4add45ce -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:107c926cda3b13110057efe89f3615736f2508c215114bb878a250247fcefecc -->
+
 Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původního seznamu. Při odchodu z obrazovky TubeHaus aplikace ukončí její čekání na příkazy; IPTV.ER a PLAY.ER pak při nastaveném mostu čekají na nový výběr z telefonu. Při otevření nastavení mostu TV pozastaví příjem a po zavření naváže od poslední přijaté pozice, pokud most příkazy dosud uchovává. Po změně adresy nebo párování začne nové spojení.
+
+Od verze 1.0.349 TV zruší čekající ověření příkazu z Yatse, pokud mezitím přijde novější volba, stisknete Stop nebo obrazovka přejde do pozadí. Opožděná odpověď pak starou položku nespustí. Pokud server na ověření vůbec neodpoví, TV požadavek po uplynutí limitu ukončí.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

@@ -70,6 +70,7 @@
     var localIntent = null, localIntentCounter = 0, intentRequest = null, intentAck = '', intentAckEpoch = '', intentWaiters = [];
     var intentDeadline = 0;
     var remoteIntentEpoch = '', remoteIntentVersion = 0;
+    var remoteIntentCheck = null, remoteIntentDeadline = 0;
     var address = lan.replace(/:\d+\/?$/, '').replace(/\/+$/, '') + ':58081';
 
     function xhr(method, url, body, limit, cb, maxChars) {
@@ -140,22 +141,46 @@
         }
     }
 
+    function cancelRemoteVerification() {
+        clearTimeout(remoteIntentDeadline);
+        remoteIntentDeadline = 0;
+        if (remoteIntentCheck) abortRequest(remoteIntentCheck);
+        remoteIntentCheck = null;
+        intentWaiters = [];
+    }
+
     function markLocalIntent() {
+        cancelRemoteVerification();
         localIntent = tubeBootAt + '-' + (++localIntentCounter);
         intentAck = '';
         intentAckEpoch = '';
-        intentWaiters = [];
         registerLocalIntent();
     }
 
     function verifyRemoteIntent(cmd) {
         var token = localIntent, epoch = typeof cmd.intentEpoch === 'string' ? cmd.intentEpoch : '';
+        function current() {
+            return token === localIntent && !leaving && !d.hidden && !castPageHidden &&
+                epoch === remoteIntentEpoch && cmd.intentVersion === remoteIntentVersion;
+        }
         function verify() {
-            if (token !== localIntent || leaving || epoch !== remoteIntentEpoch || cmd.intentVersion !== remoteIntentVersion) return;
-            xhr('POST', lan + '/tv/intent/validate', {intent: token, version: cmd.intentVersion, epoch: epoch}, 4000, function (reply, status) {
-                if (token === localIntent && !leaving && epoch === remoteIntentEpoch && cmd.intentVersion === remoteIntentVersion &&
-                    status === 200 && reply && reply.ok === true) onCommand(cmd, true);
-            });
+            if (!current() || remoteIntentCheck) return;
+            var waitMs = 4000;
+            var active = xhr('POST', lan + '/tv/intent/validate',
+                {intent: token, version: cmd.intentVersion, epoch: epoch}, waitMs, completeVerification);
+            remoteIntentCheck = active;
+            // Some TV engines never call the native XHR timeout handler.
+            remoteIntentDeadline = setTimeout(function () {
+                if (remoteIntentCheck === active) cancelRemoteVerification();
+            }, waitMs + 1000);
+
+            function completeVerification(reply, status) {
+                if (remoteIntentCheck !== active) return;
+                remoteIntentCheck = null;
+                clearTimeout(remoteIntentDeadline);
+                remoteIntentDeadline = 0;
+                if (current() && status === 200 && reply && reply.ok === true) onCommand(cmd, true);
+            }
         }
         if (intentAck === token) verify();
         else { intentWaiters.push(function (ok) { if (ok) verify(); }); registerLocalIntent(); }
@@ -2010,7 +2035,7 @@
         intentDeadline = 0;
         if (intentRequest) abortRequest(intentRequest);
         intentRequest = null;
-        intentWaiters = [];
+        cancelRemoteVerification();
         closeDetail();
         cancelLocalOpen();
         stopCastPoll();
@@ -2145,7 +2170,10 @@
             }
         }
         if (!castPlaying) return;
-        if (events.some(function (event) { return castType(event) === 'stop'; })) return stop('');
+        if (events.some(function (event) { return castType(event) === 'stop'; })) {
+            cancelRemoteVerification();
+            return stop('');
+        }
         var target = position, start = 0, pause = wantPause, moved = false;
         for (i = 0; i < events.length; i++) {
             type = castType(events[i]);
@@ -2325,6 +2353,7 @@
     function key(code) {
         var back = code === 27 || code === 10009 || code === 461;
         var playKey = code === 415 || code === 10252;
+        if (code === 413) cancelRemoteVerification();
         if (launchPending && (code === 13 || playKey)) return applyInitialLaunch();
         if (launchPending && [27,37,38,39,40,48,403,404,406,413,427,428,457,461,10009].indexOf(code) !== -1) {
             discardInitialLaunch();
@@ -2357,7 +2386,8 @@
             return;
         }
         if (playing) {
-            if (back || code === 413) return stop('');
+            if (back) { cancelRemoteVerification(); return stop(''); }
+            if (code === 413) return stop('');
             if (code === 19 || code === 415 || code === 13 || code === 10252) return setPaused(code === 19 || (code !== 415 && !wantPause));
             if (code === 37 || code === 39 || code === 412 || code === 417) return queueSeek(code === 37 || code === 412 ? -15 : 15, true);
             if (code === 38 || code === 40 || code === 427 || code === 428) return step(code === 38 || code === 428 ? -1 : 1, false);
@@ -2394,8 +2424,13 @@
             (cmd.queueSession && cmd.queueSession !== queueSession())) return;
         if (typeof cmd.intentVersion === 'number') {
             var epoch = typeof cmd.intentEpoch === 'string' ? cmd.intentEpoch : '';
-            if (!verified && epoch !== remoteIntentEpoch) { remoteIntentEpoch = epoch; remoteIntentVersion = 0; }
+            if (!verified && epoch !== remoteIntentEpoch) {
+                cancelRemoteVerification();
+                remoteIntentEpoch = epoch;
+                remoteIntentVersion = 0;
+            }
             if (epoch !== remoteIntentEpoch || cmd.intentVersion < remoteIntentVersion) return;
+            if (cmd.intentVersion > remoteIntentVersion) cancelRemoteVerification();
             remoteIntentVersion = cmd.intentVersion;
         }
         if (!verified && localIntent !== null && typeof cmd.intentVersion === 'number' &&
@@ -2457,6 +2492,7 @@
     function suspendTube() {
         cancelEpgRecovery();
         cancelTitleLookup();
+        cancelRemoteVerification();
         // Suspend the request without discarding the last acknowledged command.
         pauseCastPoll();
         if (playing) stop('');
