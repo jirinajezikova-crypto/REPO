@@ -1231,6 +1231,7 @@ function handleKey(k, repeat, e){
 document.addEventListener('keydown',function(e){if(swapping)e.preventDefault();else handleKey(e.keyCode,e.repeat,e)});
 ['ChannelUp','ChannelDown','ColorF0Red','ColorF1Green','ColorF2Yellow','ColorF3Blue','Guide','Info','MediaStop','MediaPlay','MediaRewind','MediaFastForward','0','1','2','3','4','5','6','7','8','9'].forEach(function(k){try{window.tizen.tvinputdevice.registerKey(k)}catch(e){}});
 document.addEventListener('visibilitychange',function(){if(document.hidden&&playing)stop()});
+if(window.addEventListener)window.addEventListener('pagehide',function(){if(playing)stop()});
 var legacyNovaSource=source==='builtin:nova';
 if(legacyNovaSource){
     source=cached&&typeof cached.url==='string'&&/^https?:\/\//i.test(cached.url)?cached.url:urls[0];

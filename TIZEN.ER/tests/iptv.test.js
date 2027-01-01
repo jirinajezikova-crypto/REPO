@@ -85,7 +85,8 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
             },
             addEventListener(event, handler) { handlers[event] = handler; }, createElement: node, createTextNode: text => ({nodeValue: text}),
         },
-        window: {webapis: {avplay}, performance: monotonicPlayer ? {now: () => now - initial} : undefined}, location: {hash: (key || saved.remoteTune) ? '#remote=1' : '', replace: url => redirects.push(url)},
+        window: {webapis: {avplay}, performance: monotonicPlayer ? {now: () => now - initial} : undefined,
+            addEventListener(event, handler) { handlers[event] = handler; }}, location: {hash: (key || saved.remoteTune) ? '#remote=1' : '', replace: url => redirects.push(url)},
         LAN_EPG_BASE: 'http://epg.invalid', builtin: playlist('First'),
         load: guide.load, save: guide.save,
         epgStatus: '', mapping: {}, epgPrograms: programs, updateGuide() {}, scheduleGuideSave() { guideSaveSchedules++; }, novaPlaylist: nova,
@@ -103,7 +104,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
     vm.runInContext(fs.readFileSync(require.resolve('../tv.js'), 'utf8'), ctx);
     return {ctx, opened, prepared, played, htmlPlayed, htmlCleanup, listeners, requests, nodes, stored, remote, buffers, playerCalls, redirects,
         reports: () => reports, guideSaveSchedules: () => guideSaveSchedules, shiftWallClock(ms) { wallOffset += ms; },
-        press: keyCode => handlers.keydown({keyCode, preventDefault() {}}), flush(delay) {
+        press: keyCode => handlers.keydown({keyCode, preventDefault() {}}), pageHide() { if (handlers.pagehide) handlers.pagehide(); }, flush(delay) {
         now += delay;
         for (const [id, timer] of [...timers].sort(([, a], [, b]) => a.at - b.at)) {
             if (timer.at <= now && timers.delete(id)) timer.fn();
@@ -115,6 +116,27 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         request.onload();
     }};
 }
+
+test('IPTV stops playback on pagehide without a visibility event and ignores late player callbacks', () => {
+    for (const html of [false, true]) {
+        const tv = boot('First', {cachedIds:['First', 'Second']});
+        if (html) {
+            tv.prepared[0].fail();
+            tv.ctx.vid.onplaying();
+        } else tv.prepared[0].ready();
+        assert.equal(tv.remote.getState().playing, true);
+        const late = html ? tv.ctx.vid.onerror : tv.listeners[0].onerror;
+        const openCount = tv.opened.length, htmlCount = tv.htmlPlayed.length;
+        tv.press(38);
+        tv.pageHide();
+        assert.equal(tv.remote.getState().playing, false);
+        late();
+        tv.flush(20000);
+        assert.equal(tv.opened.length, openCount);
+        assert.equal(tv.htmlPlayed.length, htmlCount);
+        assert.equal(tv.remote.getState().playing, false);
+    }
+});
 
 test('tuning aborts the automatic public guide request and idle IPTV can retry it after Stop', () => {
     const tv = boot(null, {cachedIds: ['First'], actualGuide: true});
