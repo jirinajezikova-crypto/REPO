@@ -270,6 +270,17 @@ def atomic_write(filename, content_bytes):
     os.replace(tmp, path)
 
 
+def publish_guide_file(filename, payload):
+    # Keeping the file identity lets Yatse reuse the parsed programme snapshot.
+    try:
+        with open(os.path.join(DATA_DIR, filename), "rb") as stream:
+            if stream.read(len(payload) + 1) == payload:
+                return
+    except OSError:
+        pass
+    atomic_write(filename, payload)
+
+
 def read_json_file(filename, default):
     path = os.path.join(DATA_DIR, filename)
     if not os.path.exists(path):
@@ -701,8 +712,8 @@ def update_lang(lang, read_guide=download_guide):
 
     if fresh_enough:
         payload = json.dumps(merged, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        atomic_write(cfg["epg_out"], payload)
-        atomic_write(cfg["missing_out"], json.dumps(missing, ensure_ascii=False, indent=2).encode("utf-8"))
+        publish_guide_file(cfg["epg_out"], payload)
+        publish_guide_file(cfg["missing_out"], json.dumps(missing, ensure_ascii=False, indent=2).encode("utf-8"))
         info["epg_ok"] = True
         info["channels"] = len(merged)
         info["missing_count"] = len(missing)

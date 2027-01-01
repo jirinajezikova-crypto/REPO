@@ -151,6 +151,49 @@ class PlaylistRefreshTest(unittest.TestCase):
             self.assertEqual(calls.count("limited"), 2, "the next refresh retries the source")
             self.assertEqual(calls.count("guide-sk"), 2)
 
+    def test_identical_guide_refresh_keeps_the_loaded_snapshot_but_reports_success(self):
+        bridge.SOURCES["cz"]["epg"] = ["guide"]
+        clock = [1800000000]
+        labels = ["Original"]
+        second_source = [stations("Three")]
+        guide_path = self.path.with_name("epg.json")
+        missing_path = self.path.with_name("missing.json")
+
+        def guide(_lang, _url):
+            rows = "".join(
+                f'<programme channel="{name}.cz" start="20270115075820 +0000" stop="20270115080140 +0000">'
+                f'<title>{labels[0]} {name}</title></programme>'
+                for name in ("One", "Two", "Three")
+            )
+            return f"<tv>{rows}</tv>".encode()
+
+        def fetch(url, **_):
+            return stations("One", "Two") if url == "first" else second_source[0]
+
+        with (patch.object(bridge.time, "time", side_effect=lambda: clock[0]),
+              patch.object(bridge, "fetch_bytes", side_effect=fetch)):
+            self.assertTrue(bridge.update_lang("cz", guide))
+            snapshot = bridge.load_lan_epg()
+            old_guide = bridge.file_fingerprint(guide_path)
+            old_missing = bridge.file_fingerprint(missing_path)
+            clock[0] += 30
+            self.assertTrue(bridge.update_lang("cz", guide))
+            self.assertIs(bridge.load_lan_epg(), snapshot)
+            self.assertEqual(bridge.file_fingerprint(guide_path), old_guide)
+            self.assertEqual(bridge.file_fingerprint(missing_path), old_missing)
+            self.assertEqual(bridge.status["cz"]["updated"], clock[0])
+
+            second_source[0] = stations("Three", "Extra")
+            self.assertTrue(bridge.update_lang("cz", guide))
+            self.assertIs(bridge.load_lan_epg(), snapshot)
+            self.assertEqual(json.loads(missing_path.read_text()), [{"id": "Extra.cz@SD", "name": "Extra"}])
+            self.assertNotEqual(bridge.file_fingerprint(missing_path), old_missing)
+
+            labels[0] = "Updated"
+            self.assertTrue(bridge.update_lang("cz", guide))
+            self.assertIsNot(bridge.load_lan_epg(), snapshot)
+            self.assertEqual(bridge.load_lan_epg()["One.cz"][0][2], "Updated One")
+
     def test_epg_rate_limit_defers_only_the_affected_source_until_retry_after(self):
         clock = [1000]
         url = "https://guide.invalid/limited.xml.gz"
