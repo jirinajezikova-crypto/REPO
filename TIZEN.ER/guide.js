@@ -155,7 +155,7 @@ function trimDb(db,maxEnd){
     }
     return out;
 }
-var pendingGuideSave=null,guideSaveTimer=0,guideRamChecked=0,guideRamUrl='';
+var pendingGuideSave=null,guideSaveTimer=0,guideRamChecked=0,guideRamUrl='',cancelGuideUpdate=null;
 function persistGuide(snapshot){
     var data=snapshot.data,now=snapshot.at/1000;
     var saved=save('epg',data)||save('epg',trimDb(data,now+64800))||save('epg',trimDb(data,now+28800))||save('epg',trimDb(data,now+14400))||save('epg',trimDb(data,now+7200));
@@ -179,7 +179,7 @@ function scheduleGuideSave(){
     if(!pendingGuideSave||guideSaveTimer)return;
     guideSaveTimer=setTimeout(function(){
         guideSaveTimer=0;
-        if(!pendingGuideSave||(typeof playing!=='undefined'&&playing))return;
+        if(!pendingGuideSave||(typeof playing!=='undefined'&&playing)||(typeof swapping!=='undefined'&&swapping))return;
         var snapshot=pendingGuideSave;pendingGuideSave=null;
         if(persistGuide(snapshot)&&guide===snapshot.data){
             epgStatus=epgStatus.replace(', jen RAM','');
@@ -187,23 +187,65 @@ function scheduleGuideSave(){
         }
     },2000)
 }
+function parseGuideJSON(text,active,done){
+    var begin=0,end=text.length;
+    function whitespace(c){return c===' '||c==='\t'||c==='\r'||c==='\n'}
+    while(begin<end&&whitespace(text.charAt(begin)))begin++;
+    while(end>begin&&whitespace(text.charAt(end-1)))end--;
+    if(text.length<65536||text.charAt(begin)!=='{'||text.charAt(end-1)!=='}'){
+        var parsed;
+        try{parsed=JSON.parse(text)}catch(e){return done(true)}
+        return done(false,parsed)
+    }
+    var result={},i=begin+1,limitEnd=end-1,part=i,depth=0,inString=false,escaped=false,parts=0;
+    function add(stop){
+        var member=JSON.parse('{'+text.slice(part,stop)+'}'),keys=Object.keys(member);
+        if(keys.length!==1)throw Error('invalid member');
+        Object.defineProperty(result,keys[0],{value:member[keys[0]],writable:true,enumerable:true,configurable:true});
+        parts++
+    }
+    function step(){
+        if(!active())return;
+        try{
+            var limit=Math.min(i+32768,limitEnd),c;
+            for(;i<limit;i++){
+                c=text.charAt(i);
+                if(inString){
+                    if(escaped)escaped=false;
+                    else if(c==='\\')escaped=true;
+                    else if(c==='"')inString=false
+                }else if(c==='"')inString=true;
+                else if(c==='{'||c==='[')depth++;
+                else if(c==='}'||c===']'){if(--depth<0)throw Error('invalid nesting')}
+                else if(c===','&&depth===0){add(i);part=i+1}
+            }
+            if(i<limitEnd){setTimeout(step,8);return}
+            if(inString||depth!==0)throw Error('incomplete JSON');
+            if(parts||text.slice(part,limitEnd).trim())add(limitEnd)
+        }catch(e){return done(true)}
+        done(false,result)
+    }
+    step()
+}
 function updateGuide(force){
+    if(busy){if(!force||!cancelGuideUpdate)return;cancelGuideUpdate()}
     var urls=getGuideUrls();
     var checked=guideRamChecked||Number(load('checked',0))||0,lastUrl=guideRamUrl||load('epgUrl','');
     var age=Date.now()-checked,knownSrc=urls.indexOf(lastUrl)>=0;
-    if(busy)return;
     if(!force&&Date.now()<retryAfter)return;
     if(!force&&knownSrc&&age>=0&&age<14400000&&hasFuturePrograms())return;
     busy=true;epgStatus='EPG se na\u010d\u00edt\u00e1\u2026';if(typeof statusBar==='function')statusBar();
-    var activeReq=null,urlIndex=0,lastReason='';
+    var activeReq=null,urlIndex=0,lastReason='',cancelled=false;
     function cleanupReq(x){
         if(!x)return;
         x.onload=x.onerror=x.ontimeout=null;
         try{if(x.readyState&&x.readyState<4)x.abort();}catch(e){}
         if(activeReq===x)activeReq=null;
     }
+    cancelGuideUpdate=function(){cancelled=true;cleanupReq(activeReq);busy=false;cancelGuideUpdate=null};
     function finish(ok,reason,srcName,ramOnly){
-        busy=false;
+        if(cancelled)return;
+        busy=false;cancelGuideUpdate=null;
         retryAfter=Date.now()+(ok?1800000:(hasFuturePrograms()?1800000:300000));
         var count=Object.keys(guide||{}).length;
         if(ok){
@@ -239,14 +281,15 @@ function updateGuide(force){
             x.onload=x.onerror=x.ontimeout=null;
             if(isJson){
                 if(x.status!==200||!x.responseText)return failUrl(x.status?'HTTP '+x.status:'pr\u00e1zdn\u00e1 odpov\u011b\u010f');
-                var data;
-                try{data=JSON.parse(x.responseText);}catch(je){return failUrl('neplatn\u00fd JSON');}
-                if(!data||typeof data!=='object')return failUrl('pr\u00e1zdn\u00fd JSON');
-                var jk=Object.keys(data);
-                if(jk.length<3)return failUrl('pr\u00e1zdn\u00e9 EPG ('+jk.length+' stanic)');
-                var jSaved=acceptGuide(data,{},url);
-                ended=true;cleanupReq(x);
-                return finish(true,'',srcTag,!jSaved);
+                return parseGuideJSON(x.responseText,function(){return !cancelled&&!ended&&activeReq===x},function(error,data){
+                    if(error)return failUrl('neplatn\u00fd JSON');
+                    if(!data||typeof data!=='object')return failUrl('pr\u00e1zdn\u00fd JSON');
+                    var jk=Object.keys(data);
+                    if(jk.length<3)return failUrl('pr\u00e1zdn\u00e9 EPG ('+jk.length+' stanic)');
+                    var jSaved=acceptGuide(data,{},url);
+                    ended=true;cleanupReq(x);
+                    finish(true,'',srcTag,!jSaved)
+                });
             }
             if(x.status!==200||!x.response)return failUrl(x.status?'HTTP '+x.status:'pr\u00e1zdn\u00e1 odpov\u011b\u010f');
             if(x.response.byteLength>70000000)return failUrl('p\u0159\u00edli\u0161 velk\u00fd soubor');
@@ -358,7 +401,7 @@ function updateGuide(force){
             }
             function step(){
                 try{
-                    if(ended)return;
+                    if(ended||cancelled)return;
                     var isPlaying=typeof playing!=='undefined'&&playing;
                     var chunkLen=isPlaying?16384:32768;
                     var end=Math.min(block+chunkLen,bytes.length),last=end===bytes.length;

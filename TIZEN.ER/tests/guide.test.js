@@ -6,7 +6,7 @@ const vm = require('node:vm');
 
 function fixture({playing = true, rejectGuide = () => false} = {}) {
     let now = Date.UTC(2026, 0, 1), timerId = 0;
-    const requests = [], timers = new Map(), writes = [], serializations = [];
+    const requests = [], timers = new Map(), writes = [], serializations = [], parses = [];
     const initial = {Old: [[now / 1000 - 60, now / 1000 + 3600, 'Old guide']]};
     const storage = new Map([['epg', JSON.stringify(initial)], ['checked', JSON.stringify(now - 60000)],
         ['epgUrl', JSON.stringify('http://epg.invalid/epg.json')], ['epgAliases', '{}']]);
@@ -26,7 +26,8 @@ function fixture({playing = true, rejectGuide = () => false} = {}) {
     }
     const ctx = vm.createContext({
         Date: class extends Date { static now() { return now; } },
-        JSON: {parse: JSON.parse, stringify(value) { if (value && value.A) serializations.push(value); return JSON.stringify(value); }},
+        JSON: {parse(value) { parses.push(String(value).length); return JSON.parse(value); },
+            stringify(value) { if (value && value.A) serializations.push(value); return JSON.stringify(value); }},
         localStorage, seed: initial, mapping: {A: 'A', B: 'B', C: 'C'},
         LAN_EPG_BASE: 'http://epg.invalid', source: 'http://epg.invalid/ces.m3u', playing,
         XMLHttpRequest: Xhr,
@@ -34,7 +35,7 @@ function fixture({playing = true, rejectGuide = () => false} = {}) {
         clearTimeout(id) { timers.delete(id); },
     });
     vm.runInContext(fs.readFileSync(require.resolve('../guide.js'), 'utf8'), ctx);
-    return {ctx, storage, requests, writes, serializations, initial, now: () => now,
+    return {ctx, storage, requests, writes, serializations, parses, initial, now: () => now,
         respond(body, {status = 200, request = requests.at(-1), xml = false} = {}) {
             request.status = status;
             request.readyState = 4;
@@ -52,6 +53,141 @@ function fixture({playing = true, rejectGuide = () => false} = {}) {
 function guideAt(now, title = 'Current') {
     return Object.fromEntries(['A', 'B', 'C'].map(id => [id, [[now / 1000 - 60, now / 1000 + 3600, title + id]]]));
 }
+
+function largeGuide(now) {
+    const row = title => [[now / 1000 - 60, now / 1000 + 3600, title]];
+    const special = 'Žluťoučký \\" {[,]} \\u0041 ' + 'x'.repeat(24000);
+    const part = (key, value) => JSON.stringify(key) + ':' + JSON.stringify(value);
+    return '{' + [part('A', row('old')), part('__proto__', row(special)), part('A', row(special + ' replacement')),
+        part('B', row(special)), part('C', row(special))].join(',') + '}';
+}
+
+function drainGuide(fx) {
+    for (let i = 0; fx.ctx.busy && i < 100; i++) fx.advance(10);
+    assert.equal(fx.ctx.busy, false, 'guide parsing completed');
+}
+
+test('large EPG JSON yields between pieces and publishes the complete original object', () => {
+    const fx = fixture(), text = largeGuide(fx.now()), expected = JSON.parse(text);
+    fx.ctx.updateGuide(true);
+    fx.respond(text);
+    assert.equal(fx.ctx.busy, true);
+    assert.equal(fx.ctx.guide.Old[0][2], 'Old guide', 'partial data is not published');
+    drainGuide(fx);
+    assert.deepEqual(JSON.parse(JSON.stringify(fx.ctx.guide)), expected);
+    assert.ok(Math.max(...fx.parses) < text.length / 2, 'the entire large response is not parsed in one call');
+    assert.equal(fx.serializations.length, 0, 'no guide is serialized during playback');
+});
+
+test('malformed large EPG falls back without publishing partial station data', () => {
+    const fx = fixture(), good = largeGuide(fx.now());
+    fx.ctx.updateGuide(true);
+    fx.respond(good.slice(0, -1) + ',}');
+    for (let i = 0; fx.requests.length < 2 && i < 100; i++) fx.advance(10);
+    assert.equal(fx.requests.length, 2);
+    assert.equal(fx.ctx.guide.Old[0][2], 'Old guide');
+    const xml = '<tv>' + ['A', 'B', 'C'].map(id =>
+        `<programme channel="${id}" start="20260101000000 +0000" stop="20260101010000 +0000"><title>${id}</title></programme>`).join('') + '</tv>';
+    fx.respond(xml, {xml: true});
+    assert.equal(fx.ctx.guide.A[0][2], 'A');
+});
+
+test('large JSON preserves an escape sequence split across processing chunks', () => {
+    const fx = fixture(), prefix = '{"A":[[1,2,"';
+    const text = prefix + 'x'.repeat(32768 - prefix.length) + '\\' + '"quoted"]],"B":[[1,2,"' +
+        'y'.repeat(40000) + '"]],"C":[[1,2,"end"]]}';
+    const expected = JSON.parse(text);
+    fx.ctx.updateGuide(true);
+    fx.respond(text);
+    drainGuide(fx);
+    assert.deepEqual(JSON.parse(JSON.stringify(fx.ctx.guide)), expected);
+});
+
+test('large JSON keeps numeric and prototype-like station names and nested values', () => {
+    const fx = fixture(), data = Object.create(null), long = 'Řetězec, "quoted" \\ [ ] { } '.repeat(2600);
+    data['12'] = [[1, 2, long, {flags: [true, null, false]}]];
+    data['constructor'] = [[3, 4, long]];
+    data['__proto__'] = [[5, 6, long]];
+    data['A'] = [[7, 8, long]];
+    const text = JSON.stringify(data);
+    fx.ctx.updateGuide(true);
+    fx.respond(text);
+    drainGuide(fx);
+    assert.deepEqual(JSON.parse(JSON.stringify(fx.ctx.guide)), JSON.parse(text));
+    assert.equal(Object.hasOwn(fx.ctx.guide, '__proto__'), true);
+});
+
+test('large non-object JSON retains the original parsing behavior', () => {
+    const fx = fixture(), data = [[1, 2, 'A'.repeat(24000)], [1, 2, 'B'.repeat(24000)], [1, 2, 'C'.repeat(24000)]];
+    fx.ctx.updateGuide(true);
+    fx.respond(JSON.stringify(data));
+    assert.equal(fx.ctx.busy, false);
+    assert.deepEqual(JSON.parse(JSON.stringify(fx.ctx.guide)), data);
+});
+
+test('large malformed JSON variants never replace the old guide', () => {
+    const good = largeGuide(Date.UTC(2026, 0, 1));
+    for (const text of [good.replace(':', '::'), good.replace('"B":', ',"B":'), good.slice(0, -1) + ']}']) {
+        const fx = fixture();
+        fx.ctx.updateGuide(true);
+        fx.respond(text);
+        for (let i = 0; fx.requests.length < 2 && i < 100; i++) fx.advance(10);
+        assert.equal(fx.requests.length, 2);
+        assert.equal(fx.ctx.guide.Old[0][2], 'Old guide');
+    }
+});
+
+test('changing EPG source during large parsing supersedes the old response', () => {
+    const fx = fixture();
+    fx.ctx.updateGuide(true);
+    fx.respond(largeGuide(fx.now()));
+    assert.equal(fx.ctx.busy, true);
+    fx.storage.set('epgCustom', JSON.stringify('https://custom.invalid/new.json'));
+    fx.ctx.updateGuide(true);
+    assert.equal(fx.requests.length, 2);
+    assert.equal(fx.requests[1].url, 'https://custom.invalid/new.json');
+    fx.respond(guideAt(fx.now(), 'New'));
+    fx.advance(1000);
+    assert.equal(fx.ctx.guide.A[0][2], 'NewA');
+    assert.equal(fx.ctx.busy, false);
+});
+
+test('forced source changes cancel in-flight requests and XML processing', () => {
+    for (const stage of ['request', 'xml']) {
+        const fx = fixture();
+        fx.ctx.updateGuide(true);
+        const first = fx.requests[0], late = first.onload;
+        if (stage === 'xml') {
+            fx.respond('{invalid');
+            fx.respond('<tv><!--' + 'x'.repeat(40000) + '--></tv>', {xml: true});
+        }
+        fx.storage.set('epgCustom', JSON.stringify('https://custom.invalid/new.json'));
+        fx.ctx.updateGuide(true);
+        if (stage === 'request') assert.equal(first.aborted, true);
+        const current = fx.requests.at(-1);
+        assert.equal(current.url, 'https://custom.invalid/new.json');
+        late();
+        fx.respond(guideAt(fx.now(), 'New'), {request: current});
+        fx.advance(1000);
+        assert.equal(fx.ctx.guide.A[0][2], 'NewA');
+        assert.equal(fx.ctx.busy, false);
+    }
+});
+
+test('deferred EPG storage does not block switching away from IPTV', () => {
+    const fx = fixture();
+    fx.ctx.updateGuide(true);
+    fx.respond(guideAt(fx.now()));
+    fx.ctx.playing = false;
+    fx.ctx.swapping = true;
+    fx.ctx.scheduleGuideSave();
+    fx.advance(2000);
+    assert.deepEqual(JSON.parse(fx.storage.get('epg')), fx.initial);
+    fx.ctx.swapping = false;
+    fx.ctx.scheduleGuideSave();
+    fx.advance(2000);
+    assert.equal(JSON.parse(fx.storage.get('epg')).A[0][2], 'CurrentA');
+});
 
 test('EPG is available immediately but large storage writes wait until IPTV stops', () => {
     const fx = fixture(), receivedAt = fx.now();
