@@ -274,7 +274,9 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(self.catalog.music_health(), {"state": "empty", "albums": 0})
         self.assertEqual(self.requests, [("/api/p/yt/lib", True), ("/api/p/yt/mstate", True)])
 
-    def test_operator_check_reports_music_without_names_or_tv(self):
+    def test_operator_check_reports_music_even_if_the_first_album_is_empty(self):
+        self.payloads["/api/p/yt/lib"]["playlists"]["empty"] = {"title": "First", "music": True, "updated": 1}
+        self.payloads["/api/p/yt/pl?id=empty"] = {"items": []}
         script = Path(bridge.__file__).with_name("check_tubehaus.py")
         with bridge.Server(("127.0.0.1", 0), bridge.Handler) as server:
             runner = threading.Thread(target=server.serve_forever, daemon=True)
@@ -285,9 +287,11 @@ class TubeHausTest(unittest.TestCase):
                 self.assertEqual(ready.returncode, 0, ready.stderr)
                 result = json.loads(ready.stdout)
                 self.assertEqual(result["state"], "ready")
-                self.assertEqual(result["albums"], 1)
-                self.assertEqual(result["songsInFirstAlbum"], 3)
-                self.assertEqual(result["artistsInFirstAlbum"], 2)
+                self.assertEqual(result["albums"], 2)
+                self.assertEqual(result["songs"], 3)
+                self.assertEqual(result["artists"], 2)
+                self.assertTrue(result["musicInSharedFiles"])
+                self.assertTrue(result["videoInSharedFiles"])
                 self.assertNotIn("Interpret", ready.stdout)
                 self.assertNotIn("Jedna", ready.stdout)
                 self.assertEqual(bridge.tv_cmds, [])

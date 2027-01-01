@@ -89,7 +89,13 @@ Ze složky `TIZEN-EPG` v rozbaleném balíčku spusťte na serveru nebo na jiné
 python3 check_tubehaus.py http://192.168.200.100:58082
 ```
 
-Zadejte adresu EPG. Kontrola vrací počet alb a počet skladeb a interpretů v prvním albu nebo důvod chyby. Nepřehrává obsah ani nevypisuje názvy skladeb a přihlašovací údaje. Sama volá hudební JSON-RPC metody, a proto se objeví v diagnostice posledních požadavků.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:961659801f4b81891787ad7df9db54fe85d6e632e1bcb42a2915c829f4141fe6 -->
+
+Zadejte adresu EPG. Kontrola vrací dostupnost zdrojů hudby a videa v Souborech a počet alb, skladeb a interpretů v celé hudební knihovně nebo důvod chyby. Nepřehrává obsah ani nevypisuje názvy skladeb a přihlašovací údaje. Sama volá hudební JSON-RPC metody, a proto se objeví v diagnostice posledních požadavků.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
