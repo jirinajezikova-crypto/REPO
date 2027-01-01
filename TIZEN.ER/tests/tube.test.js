@@ -2791,6 +2791,49 @@ test('local TubeHaus metadata preserves a named playlist title and artist', () =
     }
 });
 
+test('TubeHaus suspends phone polling on pagehide and resumes at the acknowledged cursor', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq:10, cmds:[]}, tv.requests.findLast(r => r.x.url.includes('/cast/wait?')));
+    tv.flush(80);
+    const old = tv.requests.findLast(r => r.x.url.includes('/cast/wait?')), late = old.x.onload;
+    tv.pageHide();
+    assert.equal(old.x.aborted, true);
+    old.x.status = 200;
+    old.x.responseText = JSON.stringify({seq:11, cmds:[{cmd:{type:'play', id:items[0].id}}]});
+    late();
+    tv.reconnect();
+    tv.flush(80);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/cast/wait?')).length, 2);
+    assert.equal(tv.requests.some(r => r.x.url.includes('/api/v1/videos/')), false);
+    tv.pageShow();
+    tv.flush(80);
+    const resumed = tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+    assert.match(resumed.x.url, /since=10/);
+    tv.respond({seq:11, cmds:[{cmd:{type:'play', id:items[0].id}}]}, resumed);
+    assert.ok(tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/' + items[0].id)));
+});
+
+test('TubeHaus stops active playback on pagehide even without a visibility event', () => {
+    const tv = screen();
+    tv.remote.onCmd({action:'tube_play', kind:'video', items:[items[0]], position:0});
+    tv.respond({formatStreams:[progressive]}, tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/')));
+    assert.equal(tv.remote.getState().playing, true);
+    tv.pageHide();
+    assert.equal(tv.remote.getState().playing, false);
+});
+
+test('a deferred catalog waits for both page visibility and pageshow before loading', () => {
+    const tv = screen({launch:{cmd:{action:'tube_play', kind:'video', items:[items[0]], position:0}}});
+    assert.equal(tv.requests.some(r => r.body && r.body.method === 'Files.GetDirectory'), false);
+    tv.pageHide();
+    tv.hide();
+    tv.pageShow();
+    assert.equal(tv.requests.some(r => r.body && r.body.method === 'Files.GetDirectory'), false);
+    tv.foreground();
+    assert.equal(tv.requests.filter(r => r.body && r.body.method === 'Files.GetDirectory').length, 1);
+});
+
 test('returning to a TubeHaus list fills ID-only rows without changing named duplicates', () => {
     for (const kind of ['music', 'video']) {
         const tv = screen({launch: {cmd: {kind}}});

@@ -52,7 +52,7 @@
     var settings = false, searching = false, pending = null, leaving = false, hudTimer = 0, browserStatus = '';
     var detailOpen = false, loadingStatus = '';
     var bridgeProbe = null, probeDeadline = 0;
-    var castRequest = null, castTimer = 0, castDeadline = 0, castCursor = -1, castPlaying = false;
+    var castRequest = null, castTimer = 0, castDeadline = 0, castCursor = -1, castPlaying = false, castPageHidden = false;
     var castPollFailures = 0, castUiStatus = '', castCompact = true, castLegacySince = 0;
     var castLabels = {unpaired: 'Telefon: nastav most', connecting: 'Telefon: ověřuji příjem',
         ready: 'Telefon: příjem připraven', retry: 'Telefon: obnovuji příjem',
@@ -359,7 +359,7 @@
     }
 
     function resumeCatalog() {
-        if (deferCatalog && !playing && !settings && !leaving) browse(directory, 0);
+        if (deferCatalog && !playing && !settings && !leaving && !d.hidden && !castPageHidden) browse(directory, 0);
     }
 
     function showRows(result, selected, loadedAt, start, total, message) {
@@ -1817,7 +1817,7 @@
     function pollCast() {
         castTimer = 0;
         var base = tubeMedia.bridgeBase(cfg.address, cfg.code);
-        if (castRequest || !base || leaving || d.hidden || settings) return;
+        if (castRequest || !base || leaving || d.hidden || castPageHidden || settings) return;
         var waitMs = 35000, since = castCursor, started = Date.now();
         if (!castCompact && (started < castLegacySince || started - castLegacySince >= 60000)) castCompact = true;
         var requestedCompact = castCompact;
@@ -1841,7 +1841,7 @@
                 castCompact = false;
                 castLegacySince = Date.now();
                 setCastStatus('retry');
-                if (!leaving && !d.hidden && !settings) castTimer = setTimeout(pollCast, 80);
+                if (!leaving && !d.hidden && !castPageHidden && !settings) castTimer = setTimeout(pollCast, 80);
                 return;
             }
             var valid = status === 200 && reply && typeof reply.seq === 'number' &&
@@ -1875,7 +1875,7 @@
                     delay = 5000;
                 }
             }
-            if (!leaving && !d.hidden && !settings) castTimer = setTimeout(pollCast, delay);
+            if (!leaving && !d.hidden && !castPageHidden && !settings) castTimer = setTimeout(pollCast, delay);
         }
     }
 
@@ -1902,7 +1902,7 @@
     }
 
     function startCastPoll() {
-        if (castTimer || castRequest || settings || leaving || d.hidden) return;
+        if (castTimer || castRequest || settings || leaving || d.hidden || castPageHidden) return;
         if (!tubeMedia.bridgeBase(cfg.address, cfg.code)) return setCastStatus('unpaired');
         setCastStatus('connecting');
         castTimer = setTimeout(pollCast, 80);
@@ -1910,7 +1910,7 @@
 
     if (typeof w.addEventListener === 'function') {
         w.addEventListener('online', function () {
-            if (leaving || d.hidden || settings) return;
+            if (leaving || d.hidden || castPageHidden || settings) return;
             // Replace a long poll on the former connection; keep the last consumed command.
             pauseCastPoll();
             castPollFailures = 0;
@@ -1918,8 +1918,20 @@
             startCastPoll();
         });
         w.addEventListener('offline', function () {
-            if (!leaving && !d.hidden && !settings && tubeMedia.bridgeBase(cfg.address, cfg.code))
+            if (!leaving && !d.hidden && !castPageHidden && !settings && tubeMedia.bridgeBase(cfg.address, cfg.code))
                 setCastStatus('retry');
+        });
+        w.addEventListener('pagehide', function () {
+            castPageHidden = true;
+            if (!leaving) suspendTube();
+        });
+        w.addEventListener('pageshow', function () {
+            var wasHidden = castPageHidden;
+            castPageHidden = false;
+            if (wasHidden && !leaving && !d.hidden) {
+                resumeCatalog();
+                startCastPoll();
+            }
         });
     }
 
@@ -2034,16 +2046,18 @@
         e.preventDefault();
         if (!e.repeat || [37,38,39,40,427,428].indexOf(code) !== -1) key(code);
     });
+    function suspendTube() {
+        // Suspend the request without discarding the last acknowledged command.
+        pauseCastPoll();
+        if (playing) stop('');
+        else if (openOnBridge) {
+            cancelLocalOpen();
+            put('status', browserStatus);
+        }
+    }
     d.addEventListener('visibilitychange', function () {
-        if (d.hidden) {
-            // Suspend the request without discarding the last acknowledged command.
-            pauseCastPoll();
-            if (playing) stop('');
-            else if (openOnBridge) {
-                cancelLocalOpen();
-                put('status', browserStatus);
-            }
-        } else startCastPoll();
+        if (d.hidden) suspendTube();
+        else { resumeCatalog(); startCastPoll(); }
     });
     el('music').onclick = function () { switchKind('music'); };
     el('video').onclick = function () { switchKind('video'); };

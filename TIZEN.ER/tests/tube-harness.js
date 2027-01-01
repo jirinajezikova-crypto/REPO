@@ -103,6 +103,8 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
         foreground() { d.hidden = false; dispatch('visibilitychange'); },
         reconnect() { dispatch('online'); },
         disconnect() { dispatch('offline'); },
+        pageHide() { dispatch('pagehide'); },
+        pageShow() { dispatch('pageshow'); },
         advance(ms) { now += ms; },
         setPlayerTime(ms) { playerTime = ms; },
         failNextRequest() { failRequest = true; },
