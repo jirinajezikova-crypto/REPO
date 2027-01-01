@@ -399,8 +399,37 @@ class PlaybackTest(unittest.TestCase):
                 server.shutdown()
                 runner.join(2)
 
+    def test_tv_poll_command_age_uses_elapsed_time_despite_wall_clock_changes(self):
+        now = bridge.time.monotonic()
+        with (patch.object(bridge, "time", wraps=bridge.time) as clock,
+              patch.object(bridge, "tv_cmds", []), patch.object(bridge, "tv_cmd_seq", 4),
+              bridge.Server(("127.0.0.1", 0), bridge.Handler) as server):
+            clock.time.return_value = 1000
+            clock.monotonic.return_value = now
+            runner = threading.Thread(target=server.serve_forever, daemon=True)
+            runner.start()
+
+            def poll():
+                path = f"http://127.0.0.1:{server.server_port}/tv/poll?since=4&epoch={bridge.tv_epoch}"
+                with urllib.request.urlopen(path, timeout=2) as response:
+                    return json.load(response)
+
+            try:
+                command = bridge.push_tv_cmd({"action": "key", "code": 415})
+                clock.time.return_value = 2000
+                clock.monotonic.return_value = now + 1
+                self.assertEqual(poll()["cmds"], [command])
+                self.assertEqual(command["ts"], 1000)
+                clock.time.return_value = 500
+                clock.monotonic.return_value = now + bridge.TV_COMMAND_TTL
+                self.assertEqual(poll(), {"seq": 5, "epoch": bridge.tv_epoch, "cmds": []})
+            finally:
+                server.shutdown()
+                runner.join(2)
+
     def test_reconnect_poll_skips_expired_commands_without_waiting_for_new_input(self):
-        expired = {"seq": 7, "ts": bridge.time.time() - bridge.TV_COMMAND_TTL - 1, "action": "key", "code": 413}
+        expired = {"seq": 7, "ts": bridge.time.time() - bridge.TV_COMMAND_TTL - 1, "action": "key", "code": 413,
+                   "_queued_at": bridge.time.monotonic() - bridge.TV_COMMAND_TTL - 1}
         with (patch.object(bridge, "tv_cmds", [expired]), patch.object(bridge, "tv_cmd_seq", 7),
               patch.object(bridge.tv_cond, "wait", return_value=False) as wait,
               bridge.Server(("127.0.0.1", 0), bridge.Handler) as server):

@@ -1941,11 +1941,18 @@ def push_tv_cmd(cmd):
             entry.update(intentVersion=playback_intent, intentEpoch=tv_epoch, tvLocalIntent=tv_local_intent)
         entry["seq"] = tv_cmd_seq
         entry["ts"] = time.time()
-        tv_cmds.append(entry)
+        tv_cmds.append(dict(entry, _queued_at=time.monotonic()))
         if len(tv_cmds) > 40:
             del tv_cmds[:-20]
         tv_cond.notify_all()
         return entry
+
+
+def pending_tv_commands(since):
+    # Called under tv_cond. Keep the public wall-clock timestamp for older clients.
+    cutoff = time.monotonic() - TV_COMMAND_TTL
+    return [{key: value for key, value in cmd.items() if key != "_queued_at"}
+            for cmd in tv_cmds if cmd["seq"] > since and cmd["_queued_at"] > cutoff]
 
 
 def start_tube_queue(cmd, files):
@@ -4688,13 +4695,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not reconnecting or baseline is not None:
                     if baseline is not None:
                         since = baseline
-                    cutoff = time.time() - TV_COMMAND_TTL
-                    pending = [c for c in tv_cmds if c["seq"] > since and c["ts"] > cutoff]
+                    pending = pending_tv_commands(since)
                     # A client behind only expired commands can catch up immediately.
                     if not pending and not reconnecting and since == tv_cmd_seq:
                         tv_cond.wait(timeout=TV_COMMAND_TTL)
-                        cutoff = time.time() - TV_COMMAND_TTL
-                        pending = [c for c in tv_cmds if c["seq"] > since and c["ts"] > cutoff]
+                        pending = pending_tv_commands(since)
                 result = {"seq": tv_cmd_seq, "epoch": tv_epoch, "cmds": pending}
                 if baseline is not None:
                     result["baseline"] = baseline
