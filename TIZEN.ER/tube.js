@@ -1831,9 +1831,20 @@
         seek(target);
     }
 
+    function seekNumber(value) {
+        if ((typeof value !== 'number' && typeof value !== 'string') ||
+            (typeof value === 'string' && !value.trim())) return null;
+        var numeric = Number(value);
+        return isFinite(numeric) ? numeric : null;
+    }
+
     function queueSeek(value, relative) {
         if (!playing || blockPending) return;
-        seekTarget = Math.max(0, (relative ? requestedTime() : 0) + (Number(value) || 0));
+        var delta = seekNumber(value);
+        if (delta === null) return;
+        var target = (relative ? requestedTime() : 0) + delta;
+        if (!isFinite(target)) return;
+        seekTarget = Math.max(0, target);
         if (duration) seekTarget = Math.min(seekTarget, Math.max(0, duration - 1));
         watchBuffering();
         clearTimeout(seekTimer);
@@ -2002,8 +2013,10 @@
     function castType(event) { return event && event.cmd && event.cmd.type; }
 
     function castStartAfterSeek(start, cmd) {
-        var relative = cmd.to == null, value = Number(relative ? cmd.d : cmd.to);
-        return isFinite(value) ? Math.max(0, (relative ? start : 0) + value) : start;
+        var relative = cmd.to == null, value = seekNumber(relative ? cmd.d : cmd.to);
+        if (value === null) return start;
+        var target = (relative ? start : 0) + value;
+        return isFinite(target) ? Math.max(0, target) : start;
     }
 
     function castStartSeconds(start) { return Math.min(604799, Math.floor(start)); }

@@ -317,7 +317,15 @@ Od verze 1.0.303 aplikace po probuzení obnoví příjem i v případě, že TV 
 
 <!-- coderabbit-ai-generated-section:v1:1af025c613ea7ea3a3fbad6343c3d2d243f6bb6277d4a2c5968157302d8b56e9 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:62add6a38bc18bcbac8b53c7ab81ef06c451fadbc4c114fca525035a87539cc0 -->
+
 Příchozí klip přejde přímo k načtení streamu a nečeká na katalog. Hudební fronta z telefonu se přehrává jako zvuk. Když most doručí několik přeskoků najednou, TV načte jen výslednou skladbu. Telefon dostává stav přehrávání, může pozastavit, pokračovat, posunout pozici nebo přehrávání ukončit. TV předá Yatse název, interpreta a obrázek nové položky už během přípravy streamu, jakmile je zná. Přehrávání se v Yatse ohlásí až po spuštění přehrávače na TV. Posun z telefonu během přípravy streamu se použije při startu spolu s posledním příkazem k pauze nebo pokračování. <!-- coderabbit-ai-generated:v1 -->
+
+Od verze 1.0.320 TV ignoruje neplatné příkazy posunu z telefonu. Poslední platnou polohu tím nepřepíše.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:33ce56596b8739c31f2b289e8e33c6ac9de135b3463b5ea2449de16144e0580e -->
 

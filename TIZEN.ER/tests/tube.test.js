@@ -4787,6 +4787,34 @@ test('an Android seek near the end survives EOF and keeps the phone pause state'
     assert.equal(tv.remote.getState().paused, true);
 });
 
+test('invalid Android seeks cannot erase the latest valid playback position', () => {
+    const tv = readyAndroidVideo();
+    const poll = () => tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+    tv.flush(80);
+    tv.respond({seq: 2, cmds: [{cmd: {type: 'seek', to: 40}},
+        {cmd: {type: 'seek', to: 'not-a-position'}}, {cmd: {type: 'seek', d: 'Infinity'}},
+        {cmd: {type: 'seek'}}]}, poll());
+    assert.equal(tv.remote.getState().time, 40);
+    tv.flush(250);
+    assert.deepEqual(tv.seeks, [40000]);
+    tv.flush(80);
+    tv.respond({seq: 3, cmds: [{cmd: {type: 'seek', to: '45'}}]}, poll());
+    tv.flush(250);
+    assert.deepEqual(tv.seeks, [40000, 45000], 'a numeric string remains supported');
+});
+
+test('invalid Android seeks after a selection do not replace its start time', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[0].id, t: 23}},
+        {cmd: {type: 'seek', to: ''}}, {cmd: {type: 'seek', to: false}},
+        {cmd: {type: 'seek', d: 'Infinity'}}]}, tv.requests.findLast(r => r.x.url.includes('/cast/wait?')));
+    assert.equal(tv.remote.getState().time, 23);
+    tv.respond({formatStreams: [progressive], lengthSeconds: 100},
+        tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/')));
+    assert.deepEqual(tv.seeks, [23000]);
+});
+
 test('rapid Android seeks coalesce reports while retaining the latest position', () => {
     const tv = readyAndroidVideo();
     tv.flush(80);
