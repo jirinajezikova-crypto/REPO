@@ -206,6 +206,47 @@ class PlaybackTest(unittest.TestCase):
             self.assertEqual(playing["art"]["fanart"], playing["thumbnail"])
             lookup.assert_not_called()
 
+    def test_kodi_now_playing_uses_the_same_artwork_for_item_and_cover(self):
+        fallback = "https://art.test/csfd.jpg"
+        fanart = "https://art.test/background.jpg"
+        with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "csfd_poster_for_title", return_value=fallback) as lookup):
+            def rpc(method, **params):
+                return bridge.handle_jsonrpc_one({"id": 1, "method": method, "params": params})["result"]
+
+            for state, expected in (({"page": "play", "type": "episode", "title": "Film", "showtitle": "Seriál"}, fallback),
+                                    ({"page": "tube", "type": "musicvideo", "title": "Klip", "fanart": fanart}, fanart)):
+                item_state = {k: v for k, v in state.items() if k != "page"}
+                bridge.update_tv_state({"page": state["page"], "playing": True, "mediaType": "video",
+                                        "title": state["title"], "item": item_state})
+                rpc("XBMC.GetInfoLabels", labels=["VideoPlayer.Title"])
+                self.assertEqual(lookup.call_count, 0)
+                item = rpc("Player.GetItem", playerid=1)["item"]
+                cover = rpc("XBMC.GetInfoLabels", labels=["VideoPlayer.Cover"])["VideoPlayer.Cover"]
+                self.assertEqual(cover, bridge.kodi_image_uri(expected))
+                self.assertEqual(item["thumbnail"], cover)
+                self.assertEqual(item["art"]["fanart"], cover)
+                if state["page"] == "play":
+                    self.assertEqual(lookup.call_count, 2)
+                    self.assertEqual(lookup.call_args.args, ("Seriál",))
+                    lookup.reset_mock()
+            lookup.assert_not_called()
+
+    def test_delayed_reads_for_the_previous_player_do_not_return_the_new_player(self):
+        with patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None):
+            def rpc(method, **params):
+                return bridge.handle_jsonrpc_one({"id": 1, "method": method, "params": params})
+
+            for player_id, page, media_type, item_type in ((0, "tube", "audio", "song"), (1, "play", "video", "movie")):
+                item = {"type": item_type, "title": "Aktuální položka", "poster": "https://art.test/poster.jpg"}
+                bridge.update_tv_state({"page": page, "mediaType": media_type, "playing": True, "item": item})
+                for method in ("Player.GetItem", "Player.GetProperties"):
+                    self.assertEqual(rpc(method, playerid=1 - player_id)["error"]["code"], -32100)
+                    self.assertEqual(rpc(method, playerid="0")["error"]["code"], -32602)
+                    self.assertIn("result", rpc(method, playerid=player_id))
+                    self.assertIn("result", rpc(method))
+                self.assertEqual(rpc("Player.GetItem", playerid=player_id)["result"]["item"]["type"], item_type)
+
     def test_iptv_artwork_exposes_playlist_logos_and_serves_png_fallback_without_an_upstream(self):
         channels = [
             {"num": 1, "name": "Sport", "key": "sport", "epg": "sport", "logo": "https://example.test/sport.png"},

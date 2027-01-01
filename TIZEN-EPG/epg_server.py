@@ -1520,6 +1520,16 @@ def kodi_image_uri(url):
     return "image://" + urllib.parse.quote(u, safe="") + "/"
 
 
+def kodi_playback_art(item, title, page):
+    poster_url = item.get("poster")
+    if not poster_url and page == "play":
+        poster_url = csfd_poster_for_title(item.get("showtitle") or title, year=item.get("year"))
+    poster = kodi_image_uri(poster_url)
+    thumb = kodi_image_uri(item.get("thumb"))
+    fanart = kodi_image_uri(item.get("fanart")) or poster or thumb
+    return {key: url for key, url in {"poster": poster, "thumb": thumb or poster or fanart, "fanart": fanart}.items() if url}
+
+
 def decode_kodi_image_path(path):
     raw = str(path or "")
     for prefix in ("/image/", "/images/", "image/", "images/"):
@@ -3408,9 +3418,13 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
             artist = " / ".join(str(value) for value in artist if value)
         if not isinstance(artist, str):
             artist = ""
-        poster = kodi_image_uri(item.get("poster"))
-        thumb = kodi_image_uri(item.get("thumb")) or poster
-        video_cover = (poster or thumb) if not audio else ""
+        music_cover = video_cover = ""
+        if item and ("musicplayer.cover" if audio else "videoplayer.cover") in requested:
+            art = kodi_playback_art(item, t, state.get("page"))
+            if audio:
+                music_cover = art.get("thumb", "")
+            else:
+                video_cover = art.get("poster") or art.get("thumb", "")
         channel = active_iptv_channel(state) if requested & {"videoplayer.cover", "player.title", "videoplayer.title"} else None
         if channel and requested & {"player.title", "videoplayer.title"}:
             programme, _ = lan_programme_now(channel)
@@ -3427,7 +3441,7 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
             "musicplayer.title": item.get("title") or "" if audio else "",
             "musicplayer.artist": artist if audio else "",
             "musicplayer.album": item.get("album") or "" if audio else "",
-            "musicplayer.cover": thumb if audio else "",
+            "musicplayer.cover": music_cover,
             "videoplayer.cover": video_cover,
         }
         return ok({lb: vals.get(str(lb).lower(), "") for lb in labels})
@@ -3489,13 +3503,15 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
     active_id = 0 if audio else 1
     active_type = "audio" if audio else "video"
     transport_scope = {}
-    if method in ("Player.PlayPause", "Player.Stop", "Player.Seek", "Player.GoTo") and "playerid" in params:
+    is_transport = method in ("Player.PlayPause", "Player.Stop", "Player.Seek", "Player.GoTo")
+    if (is_transport or method in ("Player.GetItem", "Player.GetProperties")) and "playerid" in params:
         player_id = params["playerid"]
         if type(player_id) is not int or player_id not in (0, 1):
             return err(-32602, "Invalid player ID")
-        if player_id != active_id:
+        if player_id != active_id and (is_transport or has_player):
             return err(-32100, "This player is not active")
-        transport_scope["playerId"] = player_id
+        if is_transport:
+            transport_scope["playerId"] = player_id
 
     if method == "Player.GetActivePlayers":
         return ok([{"playerid": active_id, "playertype": "internal", "type": active_type}] if has_player else [])
@@ -3595,14 +3611,9 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
             result["label"] = result["title"]
             year = str(item.get("year") or "")
             result["year"] = int(year) if year.isdigit() else 0
-            poster_url = item.get("poster")
-            if not poster_url and state.get("page") != "tube":
-                poster_url = csfd_poster_for_title(item.get("showtitle") or title, year=year)
-            poster = kodi_image_uri(poster_url)
-            thumb = kodi_image_uri(item.get("thumb"))
-            fanart = kodi_image_uri(item.get("fanart")) or poster or thumb
-            result.update(thumbnail=poster or thumb, fanart=fanart,
-                          art={k: v for k, v in {"poster": poster, "thumb": thumb or poster, "fanart": fanart}.items() if v})
+            art = kodi_playback_art(item, title, state.get("page"))
+            thumbnail = art.get("thumb", "") if audio else art.get("poster") or art.get("thumb", "")
+            result.update(thumbnail=thumbnail, fanart=art.get("fanart", ""), art=art)
             if result["type"] == "episode":
                 for key in ("poster", "fanart"):
                     if key in result["art"]:

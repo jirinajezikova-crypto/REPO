@@ -105,7 +105,13 @@
 
 ## Stav přehrávání v Yatse
 
-Aplikace posílá stav průběžně ze všech tří obrazovek. Opožděná zpráva ze stejné relace nepřepíše novější obrazovku. Pokud TV 20 sekund nic neohlásí, server přestane zobrazovat poslední přehrávanou položku. Po návratu aplikace se přehrávání znovu zobrazí podle čerstvého stavu.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:dfe5739952d14581157528ae81c875717618c263bf78a9dcf3eb6e81eeef0cd7 -->
+
+Aplikace posílá stav průběžně ze všech tří obrazovek. Opožděná zpráva ze stejné relace nepřepíše novější obrazovku. Pokud TV 20 sekund nic neohlásí, server přestane zobrazovat poslední přehrávanou položku. Po návratu aplikace se přehrávání znovu zobrazí podle čerstvého stavu. Detail přehrávané položky a obal přehrávače používají stejný výběr grafiky. Po přepnutí mezi hudbou a videem se opožděný dotaz na předchozí přehrávač nespojí s novou položkou.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Místní ověření
 
