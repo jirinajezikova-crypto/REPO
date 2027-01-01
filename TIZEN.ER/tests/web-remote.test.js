@@ -19,9 +19,10 @@ function remote() {
         return nodes.get(id);
     };
     let poll;
-    let counter = 0;
+    let counter = 0, now = Date.now();
     const box = vm.createContext({
         document: {getElementById: node}, AbortController,
+        Date: class extends Date { static now() { return now; } },
         fetch: (url, options) => new Promise(resolve => requests.push({url, options, resolve})),
         setInterval: callback => { poll = callback; },
         setTimeout: callback => { timers.set(++counter, callback); return counter; },
@@ -29,6 +30,7 @@ function remote() {
     });
     vm.runInContext(script, box);
     return {node, box, requests, poll,
+        advance(ms) { now += ms; },
         timeout() { for (const [id, run] of [...timers]) if (timers.delete(id)) run(); },
         async reply(data, request = requests.at(-1), status = 200) {
             request.resolve({ok: status >= 200 && status < 300, status, json: async () => data});
@@ -123,6 +125,61 @@ test('web TubeHaus buttons send separate catalog commands', async () => {
     }
 });
 
+test('rapid web navigation, OK, section changes and plain text reach the server in click order', async () => {
+    const ui = remote();
+    await ui.reply({connected: true, page: 'iptv'});
+    ui.box.k(40);
+    ui.box.k(13);
+    ui.box.openTubeCatalog('video');
+    ui.box.audio('mute');
+    ui.node('q').value = 'Klip';
+    ui.box.sendSearch();
+    const commands = () => ui.requests.filter(r => r.options?.method === 'POST');
+    const sequence = [
+        ['/tv/cmd', {action: 'key', code: 40}, {ok: true}],
+        ['/tv/cmd', {action: 'key', code: 13}, {ok: true}],
+        ['/tv/cmd', {action: 'nav', target: 'tube', kind: 'video'}, {ok: true}],
+        ['/jsonrpc', {jsonrpc: '2.0', id: 1, method: 'Input.ExecuteAction', params: {action: 'mute'}}, {result: 'OK'}],
+        ['/jsonrpc', {jsonrpc: '2.0', id: 1, method: 'Input.SendText', params: {text: 'Klip'}}, {result: 'OK'}],
+    ];
+    for (const [i, [path, body, result]] of sequence.entries()) {
+        assert.equal(commands().length, i + 1, 'send the next command only after the previous acknowledgement');
+        const active = commands()[i];
+        assert.equal(active.url, path);
+        assert.deepEqual(JSON.parse(active.options.body), body);
+        await ui.reply(result, active);
+    }
+    assert.equal(commands().length, sequence.length);
+});
+
+test('web navigation timeout drops the waiting OK and never retries the uncertain request', async () => {
+    const ui = remote();
+    await ui.reply({connected: true, page: 'iptv'});
+    ui.box.k(40);
+    const first = ui.requests.at(-1);
+    ui.box.k(13);
+    ui.timeout();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(first.options.signal.aborted);
+    assert.match(ui.node('feedback').textContent, /nepodařilo odeslat/);
+    await ui.reply({ok: true}, first);
+    assert.equal(ui.requests.filter(r => r.url === '/tv/cmd').length, 1);
+    ui.box.k(413);
+    assert.deepEqual(JSON.parse(ui.requests.at(-1).options.body), {action: 'key', code: 413});
+});
+
+test('an expired pending action is dropped even if an earlier web command is acknowledged', async () => {
+    const ui = remote();
+    await ui.reply({connected: true, page: 'iptv'});
+    ui.box.k(40);
+    const first = ui.requests.at(-1);
+    ui.box.k(13);
+    ui.advance(4100);
+    await ui.reply({ok: true}, first);
+    assert.equal(ui.requests.filter(r => r.url === '/tv/cmd').length, 1);
+    assert.match(ui.node('feedback').textContent, /vypršely/);
+});
+
 test('web audio buttons send rapid presses in order and display the reported volume', async () => {
     const ui = remote();
     await ui.reply({connected: true, page: 'play', volume: 32, muted: true});
@@ -173,4 +230,18 @@ test('a slow share can finish without the audio command timeout', async () => {
     assert.equal(ui.node('feedback').textContent, '');
     await ui.reply({ok: true}, request);
     assert.equal(ui.node('feedback').textContent, 'Příkaz odeslán');
+});
+
+test('resolving a share does not block later web navigation', async () => {
+    const ui = remote();
+    await ui.reply({connected: true, page: 'play'});
+    ui.node('q').value = 'https://moviebase.app/movie/46838';
+    ui.box.sendSearch();
+    const share = ui.requests.at(-1);
+    ui.box.k(413);
+    const stop = ui.requests.at(-1);
+    assert.notEqual(share, stop);
+    assert.deepEqual(JSON.parse(stop.options.body), {action: 'key', code: 413});
+    await ui.reply({ok: true}, stop);
+    await ui.reply({ok: false}, share);
 });

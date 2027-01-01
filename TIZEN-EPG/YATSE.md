@@ -360,7 +360,15 @@ Pokud server neobdržel čerstvý stav TV, ovladač čeká a nabídne otevření
 
 <!-- coderabbit-ai-generated-section:v1:503c33f4641524130bf4fc048daa567081ef0a5c3712d863362ea9c1f7648dc4 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:27536289fe5b50817303862112e6a5100026d0bfcbd58866abb8df9ada1375a5 -->
+
 Samostatné tlačítko **0** nahoře pod stavem TV otevře TubeHaus přímo z PLAY.ER nebo IPTV.ER, i když je otevřené hledání nebo program. Pokud už jste v TubeHaus, vrátí vás do části, ze které jste přišli. **STOP** ukončí přehrávání a **PLAY** ho spustí nebo obnoví. Tlačítka **VOL −**, **MUTE** a **VOL +** ovládají systémový zvuk TV. Stav hlasitosti se aktualizuje podle hlášení TV; při výpadku spojení se příkazy čekající za neúspěšným povelem zahodí.
+
+Webový ovladač odesílá stisky tlačítek a textové hledání v pořadí, v jakém jste je zadali. Pokud se některý povel nepotvrdí nebo čekání trvá příliš dlouho, čekající stisky se zahodí. Sdílený odkaz se může načítat souběžně, takže mezitím dál funguje například Stop.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

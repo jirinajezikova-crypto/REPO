@@ -4759,7 +4759,8 @@ const statusNode = document.getElementById('st');
 const feedbackNode = document.getElementById('feedback');
 const audioNode = document.getElementById('audioStatus');
 let stateRevision = 0, commandRevision = 0, statePending = false;
-let audioPending = [], audioSending = false;
+let controlPending = [], controlSending = false;
+const CONTROL_TIMEOUT_MS = 4000;
 function readJson(response) {
     if (!response.ok) throw Error('HTTP ' + response.status);
     return response.json();
@@ -4811,7 +4812,7 @@ function refresh() {
     fetch('/tv/state', controller ? {cache: 'no-store', signal: controller.signal} : {cache: 'no-store'})
         .then(readJson).then(finish, () => finish(null));
 }
-function post(path, body, showSuccess, timeoutMs) {
+function post(path, body, showSuccess, timeoutMs, refreshAfter = true) {
     const revision = ++commandRevision;
     feedbackNode.textContent = '';
     const controller = timeoutMs && typeof AbortController === 'function' ? new AbortController() : null;
@@ -4829,40 +4830,52 @@ function post(path, body, showSuccess, timeoutMs) {
             if (!result || (path === '/jsonrpc' ? result.result !== 'OK' : result.ok !== true))
                 throw Error('Command rejected');
             if (revision === commandRevision && showSuccess) feedbackNode.textContent = 'Příkaz odeslán';
-            refresh();
+            if (refreshAfter) refresh();
             return true;
         }).catch(() => {
             if (revision === commandRevision) feedbackNode.textContent = 'Příkaz se nepodařilo odeslat';
             return false;
         }).then(ok => { clearTimeout(timer); return ok; });
 }
-function k(code) { post('/tv/cmd', {action: 'key', code}); }
-function switchSection() { post('/tv/cmd', {action: 'nav', target: 'toggle_tube'}, true); }
-function openTubeCatalog(kind) { post('/tv/cmd', {action: 'nav', target: 'tube', kind}, true); }
-function audio(action) {
-    if (audioPending.length >= 40) {
+function queueControl(path, body, showSuccess = false) {
+    if (controlPending.length >= 40) {
         feedbackNode.textContent = 'Příliš mnoho čekajících příkazů';
         return;
     }
-    audioPending.push(action);
-    sendAudio();
+    controlPending.push({path, body, showSuccess, queuedAt: Date.now()});
+    sendControl();
 }
-function sendAudio() {
-    if (audioSending || !audioPending.length) return;
-    audioSending = true;
-    const action = audioPending.shift();
-    post('/jsonrpc', {jsonrpc: '2.0', id: 1, method: 'Input.ExecuteAction', params: {action}}, false, 4000).then(ok => {
-        audioSending = false;
-        if (!ok) audioPending = [];
-        else sendAudio();
+function sendControl() {
+    if (controlSending || !controlPending.length) return;
+    const command = controlPending.shift();
+    const age = Date.now() - command.queuedAt;
+    if (age < 0 || age >= CONTROL_TIMEOUT_MS) {
+        // A trailing OK may depend on directions that are no longer safe to apply.
+        controlPending = [];
+        feedbackNode.textContent = 'Čekající příkazy vypršely';
+        refresh();
+        return;
+    }
+    controlSending = true;
+    post(command.path, command.body, command.showSuccess, CONTROL_TIMEOUT_MS, false).then(ok => {
+        controlSending = false;
+        if (!ok) controlPending = [];
+        else if (controlPending.length) sendControl();
+        else refresh();
     });
+}
+function k(code) { queueControl('/tv/cmd', {action: 'key', code}); }
+function switchSection() { queueControl('/tv/cmd', {action: 'nav', target: 'toggle_tube'}, true); }
+function openTubeCatalog(kind) { queueControl('/tv/cmd', {action: 'nav', target: 'tube', kind}, true); }
+function audio(action) {
+    queueControl('/jsonrpc', {jsonrpc: '2.0', id: 1, method: 'Input.ExecuteAction', params: {action}});
 }
 function sendSearch() {
     const value = document.getElementById('q').value.trim();
     if (!value) return;
     if (/(?:https?:\/\/|^tizen:\/\/)/i.test(value))
         post('/tv/cmd', {action: 'share', uri: value}, true);
-    else post('/jsonrpc', {jsonrpc: '2.0', id: 1, method: 'Input.SendText', params: {text: value}}, true);
+    else queueControl('/jsonrpc', {jsonrpc: '2.0', id: 1, method: 'Input.SendText', params: {text: value}}, true);
 }
 setInterval(refresh, 3000);
 refresh();
