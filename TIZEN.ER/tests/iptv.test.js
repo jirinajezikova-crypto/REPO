@@ -51,6 +51,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
             throw Error('network unavailable');
         }
         this.open = (method, url) => { this.url = url; this.readyState = 1; };
+        this.getResponseHeader = name => this.headers?.[name] ?? null;
         this.abort = () => { this.aborted = true; };
         this.send = () => requests.push(this);
     }
@@ -1090,6 +1091,46 @@ test('opening IPTV.ER refreshes an expired, empty or unrelated cached playlist',
     assert.equal(boot(null, {cachedIds: ['Known'], age: 7 * 3600000}).requests.length, 1);
     assert.equal(boot(null, {cachedIds: []}).requests.length, 1);
     assert.equal(boot(null, {cachedIds: ['Known'], cacheUrl: 'https://old.invalid/playlist'}).requests.length, 1);
+});
+
+test('an unchanged LAN playlist refresh sends only a version and preserves the displayed rows', () => {
+    const version = 'a'.repeat(64), lan = 'http://epg.invalid/ces.m3u';
+    const tv = boot(null, {saved: {cache: {url: lan, s: playlist('First', 'Second'), version},
+        playlistChecked: Date.now() - 7 * 3600000}, storageFail: ['cache']});
+    const checked = tv.stored.playlistChecked;
+    const request = tv.requests[0], current = tv.ctx.current();
+    assert.equal(request.url, lan + '?version=' + version);
+    request.status = 204;
+    request.responseText = '';
+    request.headers = {'X-Playlist-Version': version};
+    request.onload();
+    assert.equal(tv.ctx.current(), current, 'the unchanged playlist is not rebuilt');
+    assert.ok(tv.stored.playlistChecked > checked, 'only the freshness stamp needs writing');
+    assert.equal(tv.ctx.playlistIsFresh(lan), true);
+    assert.equal(tv.requests.length, 1);
+    tv.press(13);
+    assert.deepEqual(tv.opened, ['https://stream.invalid/First.m3u8']);
+});
+
+test('a LAN server that ignores the playlist version can still send changed rows', () => {
+    const version = 'b'.repeat(64), lan = 'http://epg.invalid/ces.m3u';
+    const tv = boot(null, {saved: {cache: {url: lan, s: playlist('First'), version}}});
+    assert.equal(tv.requests[0].url, lan + '?version=' + version);
+    tv.respond('New');
+    assert.equal(tv.ctx.current().key, 'New');
+    tv.ctx.fetchList(lan, true);
+    assert.equal(tv.requests.at(-1).url, lan, 'a legacy response cannot validate a future cached list');
+});
+
+test('a changed LAN playlist updates the cached version alongside the new rows', () => {
+    const before = 'a'.repeat(64), after = 'b'.repeat(64), lan = 'http://epg.invalid/ces.m3u';
+    const tv = boot(null, {saved: {cache: {url: lan, s: playlist('First'), version: before}}});
+    tv.requests[0].headers = {'X-Playlist-Version': after};
+    tv.respond('Second');
+    assert.equal(tv.ctx.current().key, 'Second');
+    assert.equal(tv.stored.cache.version, after);
+    tv.ctx.fetchList(lan, true);
+    assert.equal(tv.requests.at(-1).url, lan + '?version=' + after);
 });
 
 test('IPTV channel rows are reused when paging, stay selectable, and hide unused slots', () => {

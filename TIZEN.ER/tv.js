@@ -20,7 +20,7 @@ var rebufferOptions=[6,10,'tv',4],iptvRebuffer=load('iptv.rebuffer.seconds',6);
 if(rebufferOptions.indexOf(iptvRebuffer)<0)iptvRebuffer=6;
 var pendingTune='',pendingLiveReturn=null,sourceFallback=false,requestUrl='',playlistMaxAge=21600000;
 var playlistRamChecked=Number(load('playlistChecked',0)),pendingPlaylistSave=null,playlistSaveTimer=0;
-var parsedCacheRef=null,parsedCacheRows=null;
+var parsedCacheRef=null,parsedCacheRows=null,persistedPlaylist=cached;
 var playlistParseTimer=0,playlistRequestTimer=0;
 var channelStep=-1,channelStepTimer=0,channelsByGroup=Object.create(null);
 var labels={General:'Všeobecné',Movies:'Filmy',Kids:'Dětské',Documentary:'Dokumenty',Music:'Hudba',News:'Zprávy',Sports:'Sport',Travel:'Cestování',Undefined:'Ostatní',Cooking:'Vaření',Entertainment:'Zábava',Religious:'Náboženství',Legislative:'Politika',Outdoor:'Příroda'};
@@ -199,7 +199,8 @@ function novaChannels(offset){
 }
 function apply(a,url,fallback){
     var keep=source===url,old=keep&&current()?current().key:load('last',''),cat=keep?groups[group]:null;
-    source=url;sourceFallback=fallback===true;baseRows=a.slice();
+    // The base list is read-only. Keep its identity so validation can skip rebuilding the screen.
+    source=url;sourceFallback=fallback===true;baseRows=a;
     var nova=novaEnabled?novaChannels(baseRows.length):[];
     all=baseRows.concat(nova);groups=['Vše','★ Oblíbené'];channelsByGroup=Object.create(null);
     function addGroup(v){
@@ -274,11 +275,17 @@ function playlistIsFresh(url){
     return checked>0&&age>=0&&age<playlistMaxAge
 }
 function persistPlaylist(snapshot){
-    if(save('cache',snapshot.data))save('playlistChecked',snapshot.at)
+    if(persistedPlaylist===snapshot.data||save('cache',snapshot.data)){
+        persistedPlaylist=snapshot.data;save('playlistChecked',snapshot.at)
+    }
 }
-function rememberPlaylist(url,text,parsed){
-    cached={url:url,s:text};playlistRamChecked=Date.now();
+function rememberPlaylist(url,text,parsed,version){
+    cached={url:url,s:text,version:version};
     parsedCacheRef=cached;parsedCacheRows=parsed;
+    markPlaylistCurrent()
+}
+function markPlaylistCurrent(){
+    playlistRamChecked=Date.now();
     var snapshot={data:cached,at:playlistRamChecked};
     clearTimeout(playlistSaveTimer);playlistSaveTimer=0;
     if(playing||swapping){pendingPlaylistSave=snapshot;return}
@@ -311,6 +318,9 @@ function fetchList(url,manual){
     if(manual){pendingTune='';pendingLiveReturn=null;pendingNovaGroup=false}
     cancelListRequest();
     var x=null,timeoutMs=20000;
+    var versionPattern=/^[0-9a-f]{64}$/;
+    var cacheVersion=url===lanPl&&cached&&cached.url===url&&typeof cached.s==='string'&&
+        typeof cached.version==='string'&&versionPattern.test(cached.version)?cached.version:'';
     requestUrl=url;refresh='Načítám seznam';statusBar();
     function fail(){
         if(request!==x)return;
@@ -319,30 +329,41 @@ function fetchList(url,manual){
         pendingTune='';pendingLiveReturn=null;playlistRetry=Date.now()+300000;refresh='Uložený seznam';statusBar();
         notice('Playlist se nepodařilo načíst. '+(status?'HTTP '+status:'Zkontroluj připojení nebo HTTPS.'))
     }
+    function accept(a,text,version,unchanged){
+        if(x!==request)return;
+        if(!a.length)return fail();
+        request=null;playlistRetry=Date.now()+playlistMaxAge;refresh='Aktuální seznam';
+        if(!unchanged||load('source','')!==url)save('source',url);
+        if(unchanged)markPlaylistCurrent();else rememberPlaylist(url,text,a,version);
+        var tune=pendingTune,resume=pendingLiveReturn;pendingTune='';pendingLiveReturn=null;
+        if(tune&&!swapping){
+            if(hasChannel(a,tune)){
+                tuneKnown(tune,[a,url]);return
+            }
+            notice('Stanice není ve vybraném playlistu.')
+        }
+        if(unchanged&&source===url&&!sourceFallback&&a===baseRows){
+            deferred=null;statusBar();if(manual)notice('Playlist se nezměnil.');return
+        }
+        if(playing||menu||jump){deferred=[a,url];if(manual)notice('Playlist aktualizován ('+a.length+' stanic)');return}apply(a,url);
+        if(resume&&!swapping&&!document.hidden&&hasChannel(a,resume.key)){selectBookmark(resume);return play()}
+        if(manual)notice('Playlist aktualizován ('+a.length+' stanic)')
+    }
     try{x=request=new XMLHttpRequest()}catch(e){return fail()}
     x.onerror=x.ontimeout=fail;x.onload=function(){
         if(x!==request)return;
         clearTimeout(playlistRequestTimer);playlistRequestTimer=0;
-        x.onload=x.onerror=x.ontimeout=null;if(x.status!==200||x.responseText.length>6000000||/#EXT-X-(TARGETDURATION|STREAM-INF)/.test(x.responseText))return fail();
-        parsePlaylistResponse(x.responseText,x,function(a){
-            if(x!==request)return;
-            if(!a.length)return fail();
-            request=null;playlistRetry=Date.now()+playlistMaxAge;refresh='Aktuální seznam';save('source',url);rememberPlaylist(url,x.responseText,a);
-            var tune=pendingTune,resume=pendingLiveReturn;pendingTune='';pendingLiveReturn=null;
-            if(tune&&!swapping){
-                if(hasChannel(a,tune)){
-                    tuneKnown(tune,[a,url]);return
-                }
-                notice('Stanice není ve vybraném playlistu.')
-            }
-            if(playing||menu||jump){deferred=[a,url];if(manual)notice('Playlist aktualizován ('+a.length+' stanic)');return}apply(a,url);
-            if(resume&&!swapping&&!document.hidden&&hasChannel(a,resume.key)){selectBookmark(resume);return play()}
-            if(manual)notice('Playlist aktualizován ('+a.length+' stanic)')
-        })
+        x.onload=x.onerror=x.ontimeout=null;
+        var version='';
+        if(url===lanPl)try{version=x.getResponseHeader('X-Playlist-Version')||''}catch(e){}
+        if(x.status===204&&cacheVersion&&version===cacheVersion)return accept(cachedPlaylistRows(url),'',version,true);
+        if(x.status!==200||x.responseText.length>6000000||/#EXT-X-(TARGETDURATION|STREAM-INF)/.test(x.responseText))return fail();
+        if(!versionPattern.test(version))version='';
+        parsePlaylistResponse(x.responseText,x,function(a){accept(a,x.responseText,version,false)})
     };
     // On older WebKit the configured XHR timeout can fail to fire.
     playlistRequestTimer=setTimeout(fail,timeoutMs+1000);
-    try{x.open('GET',url,true);x.timeout=timeoutMs;x.send()}catch(e){fail()}
+    try{x.open('GET',url+(cacheVersion?'?version='+cacheVersion:''),true);x.timeout=timeoutMs;x.send()}catch(e){fail()}
 }
 var deferred=null;
 function flush(){

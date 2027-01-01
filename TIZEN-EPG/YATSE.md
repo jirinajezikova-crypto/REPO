@@ -382,7 +382,15 @@ Po aktualizaci z verze 1.0.39 nebo starší jednou obnovte TV program v Yatse. N
 
 <!-- coderabbit-ai-generated-section:v1:7f3c4d63a8ecd3cc068449c85fefe164543426eea08d7b069b70fbeeebf5fc74 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4ca043f13d38ac2de9f86a115c7ff8388768e19bf0e76bce5d6afd42f12c5927 -->
+
 Při výpadku zdroje playlistu server dál používá poslední uložený seznam. Po obnově všech zdrojů se seznam aktualizuje. Na nové instalaci lze při prvním spuštění použít i částečný seznam.
+
+Od verze 1.0.305 si IPTV.ER při kontrole uloženého LAN playlistu ověří, zda se seznam změnil. Pokud má server stejný obsah, TV ho znovu nestahuje ani nepřekresluje stabilní seznam. Pro tuto úsporu aktualizujte aplikaci i TIZEN-EPG; při kombinaci se starší verzí se playlist nadále stáhne běžným způsobem.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Ruční požadavek na serveru (`GET /refresh`) vrací HTTP 202. Hodnota `started: true` znamená, že server spustil novou obnovu. Pokud už obnova běží nebo od posledního ručního spuštění neuplynulo 30 sekund, vrátí `started: false` a další úlohu nezařadí. Během obnovy Yatse používá poslední zveřejněný seznam a program.
 

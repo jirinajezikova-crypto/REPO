@@ -72,6 +72,32 @@ class PlaylistRefreshTest(unittest.TestCase):
                 serving.join(3)
             self.assertEqual(downloads, ["cz", "sk"])
 
+    def test_server_playlist_version_skips_only_an_unchanged_body(self):
+        original, replacement = stations("Old"), stations("New")
+        bridge.atomic_write(self.path.name, original)
+        with bridge.Server(("127.0.0.1", 0), bridge.Handler) as server:
+            serving = threading.Thread(target=server.serve_forever, daemon=True)
+            serving.start()
+            self.addCleanup(serving.join, 2)
+            self.addCleanup(server.shutdown)
+            base = f"http://127.0.0.1:{server.server_port}/ces.m3u"
+
+            def fetch(url):
+                with urllib.request.urlopen(url, timeout=2) as response:
+                    self.assertEqual(response.headers.get("Access-Control-Expose-Headers"), "X-Playlist-Version")
+                    return response.status, response.headers.get("X-Playlist-Version"), response.read()
+
+            status, version, body = fetch(base)
+            self.assertEqual((status, body), (200, original))
+            self.assertRegex(version or "", r"^[0-9a-f]{64}$")
+            bridge.atomic_write(self.path.name, original)
+            self.assertEqual(fetch(f"{base}?version={version}"), (204, version, b""))
+            bridge.atomic_write(self.path.name, replacement)
+            status, current, body = fetch(f"{base}?version={version}")
+            self.assertEqual((status, body), (200, replacement))
+            self.assertNotEqual(current, version)
+            self.assertEqual(fetch(base), (200, current, replacement))
+
     def test_manual_refresh_cooldown_does_not_block_a_later_refresh_or_survive_start_failure(self):
         lock = threading.Lock()
         now = [100]

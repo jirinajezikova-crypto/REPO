@@ -4906,12 +4906,20 @@ class Handler(BaseHTTPRequestHandler):
                 return
             with open(fpath, "rb") as f:
                 body = f.read()
-            self.send_response(200)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(body)))
+            version = hashlib.sha256(body).hexdigest() if fname.endswith(".m3u") else None
+            # A query parameter lets the TV validate its own cache without a CORS preflight.
+            unchanged = version is not None and qs.get("version") == [version]
+            self.send_response(204 if unchanged else 200)
+            if version is not None:
+                self.send_header("X-Playlist-Version", version)
+                self.send_header("Access-Control-Expose-Headers", "X-Playlist-Version")
+            if not unchanged:
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(body)))
             self.send_cors()
             self.end_headers()
-            self.wfile.write(body)
+            if not unchanged:
+                self.wfile.write(body)
             return
 
         if path.startswith("/image/") or path.startswith("/images/"):
