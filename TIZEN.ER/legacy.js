@@ -620,7 +620,7 @@
         return (t>=3600?Math.floor(t/3600)+':':'')+digits(Math.floor(t/60)%60)+':'+digits(t%60)
     }
     var lastTime=0,lastLen=0,scrobbleMedia=null,scrobbleBeat=0,scrobbleRetry=0,pendingResumePct=0,resumeTimer=0,scheduledResumePct=0;
-    var lastPaused=false;
+    var lastPaused=false, nativeSeekClock=null, SEEK_CLOCK_GRACE_MS=1500;
     var deferredSeeks=[], deferredSeekTimer=0;
     function playbackPaused(){
         try{
@@ -635,13 +635,24 @@
     function values(){
         // An engine can still expose the previous source's clock until the new one is ready.
         if(!ready)return {t:lastTime,len:lastLen,paused:startupPaused};
-        var t=lastTime,len=0;
-        try{t=nativePlayer?av.getCurrentTime()/1000:vid.currentTime}catch(e){}
+        var t=lastTime,len=0,clockRead=false;
+        try{
+            var sample=nativePlayer?av.getCurrentTime():vid.currentTime;
+            if(typeof sample==='number'&&isFinite(sample)){
+                t=Math.max(0,nativePlayer?sample/1000:sample);clockRead=true;
+            }
+        }catch(e){}
         try{len=nativePlayer?av.getDuration()/1000:vid.duration}catch(e){}
-        t=isFinite(t)?Math.max(0,t):lastTime;len=isFinite(len)?Math.max(0,len):0;
+        len=isFinite(len)?Math.max(0,len):0;
         // With no duration, a zero clock can be a transient AVPlay sample.
-        if(t>0||len>0)lastTime=t;
+        if(clockRead&&(t>0||len>0))lastTime=t;
         if(len>0)lastLen=len;
+        // A seek may be acknowledged before AVPlay starts reporting its new clock.
+        if(nativeSeekClock){
+            var wait=Date.now()-nativeSeekClock.at;
+            if(wait<0||wait>=SEEK_CLOCK_GRACE_MS||(clockRead&&Math.abs(t-nativeSeekClock.target)<=2))nativeSeekClock=null;
+            else t=nativeSeekClock.target;
+        }
         return {t:t,len:len,paused:playbackPaused()}
     }
     function currentPct(){
@@ -671,6 +682,7 @@
         hideTimer=w.setTimeout(function auto(){if(!playing)return;if(values().paused||busySeek||goal>=0){hideTimer=w.setTimeout(auto,1000);return}hidePanel()},5000)
     }
     function resetPanel(){
+        nativeSeekClock=null;
         closeTrackPanel();hidePanel();recentTrackSelection={};lastPauseRequest=null;ready=false;goal=-1;busySeek=false;seekId++;clearTimeout(seekTimer);clearTimeout(seekLimit);clearTimeout(timer);clearTimeout(resumeTimer);clearTimeout(deferredSeekTimer);scheduledResumePct=0;hud.style.display='none'
     }
     function queueSeekCommit(delay){
@@ -683,6 +695,7 @@
         function done(error){
             if(token!==seekId)return;
             seekId++;clearTimeout(seekLimit);busySeek=false;
+            if(!error&&nativePlayer)nativeSeekClock={target:target,at:Date.now()};
             // Let AVPlay leave its callback before sending a newer queued target.
             if(goal!==target){queueSeekCommit(0);return}
             goal=-1;
@@ -1241,7 +1254,8 @@
                         } else {
                             resumePaused = playbackPaused();
                         }
-                        if (endPosition > 0) resumeAt = endPosition;
+                        if (nativeSeekClock) resumeAt = values().t;
+                        else if (endPosition > 0) resumeAt = endPosition;
                         else try {
                             var ms = av.getCurrentTime();
                             if (ms > 0 && isFinite(ms)) resumeAt = ms / 1000;

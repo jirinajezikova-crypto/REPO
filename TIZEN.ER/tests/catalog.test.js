@@ -9,6 +9,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
     const nodes = new Map(), events = {}, requests = [], opened = [], audioSelections = [], subtitleSilence = [], transport = [], nativeSeeks = [], seekCallbacks = [], redirects = [];
     const stored = new Map();
     const timers = new Map();
+    let now = Date.now();
     let timerId = 0, remote, prepared, failed, nativeListener, nativeTime = 0, nativeDuration = 120000, durationSequence = [], currentAudio = tracks[0];
     let nativeState = 'PLAYING', stateFails = false, timeFails = false, durationFails = false;
     let readCurrentStreams = () => currentAudio ? [currentAudio] : [];
@@ -61,6 +62,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
     };
     const films = Array.from({length: 10}, (_, i) => ({u: '/film/' + i, n: 'Film ' + (i + 1), y: '2025'}));
     const scope = vm.createContext({
+        Date: class extends Date { static now() { return now; } },
         document, window: {libraryData: [films, series, [], []], addEventListener(name, fn) { events['window:' + name] = fn; },
             removeEventListener(name, fn) { if (events['window:' + name] === fn) delete events['window:' + name]; }, setTimeout(fn, delay) {
             if (captureWindowTimers) { timers.set(++timerId, {fn, delay}); return timerId; }
@@ -118,6 +120,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         nativeErrorAt(ms) { nativeTime = ms; emitNative(nativeListener.onerror); },
         preparedHandle() { return prepared; },
         timerHandle(delay) { return [...timers.values()].find(timer => timer.delay === delay)?.fn; },
+        advanceClock(ms) { now += ms; },
         setDuration(ms) { nativeDuration = ms; },
         setTime(ms) { nativeTime = ms; },
         setNativeState(state) { nativeState = state; },
@@ -2102,6 +2105,50 @@ test('PLAY.ER drains rapid mixed seeks outside the native seek callback', () => 
         tv.finishSeek();
         assert.equal(tv.remote.getState().time, 130);
         assert.equal(tv.remote.getState().seekPending, false);
+    }
+});
+
+test('confirmed native seek keeps Yatse at the target while the Samsung clock catches up', () => {
+    const tv = startingTrackedResume({delaySeek: true});
+    tv.prepared();
+    tv.setDuration(600000);
+    tv.setTime(10000);
+    tv.remote.onCmd({action: 'seek_sec', sec: 70, playSession: tv.remote.getState().playSession});
+    tv.fireTimers(240);
+    tv.finishSeek();
+    assert.equal(tv.remote.getState().time, 70);
+    assert.equal(tv.remote.getState().seekPending, false);
+
+    tv.key(417);
+    tv.fireTimers(240);
+    assert.deepEqual(tv.nativeSeeks, [70000, 130000], 'the next jump uses the acknowledged position');
+    tv.finishSeek();
+    tv.failTime(true);
+    assert.equal(tv.remote.getState().time, 130);
+    tv.failTime(false);
+    tv.setTime(129000);
+    assert.equal(tv.remote.getState().time, 129, 'the fresh native position supersedes the target');
+});
+
+test('a native seek clock hold expires, follows playback to HTML fallback, or is skipped on failure', () => {
+    for (const outcome of ['expiry', 'fallback', 'failure']) {
+        const tv = startingTrackedResume({delaySeek: true});
+        tv.prepared();
+        tv.setTime(10000);
+        tv.remote.onCmd({action: 'seek_sec', sec: 70, playSession: tv.remote.getState().playSession});
+        tv.fireTimers(240);
+        tv.finishSeek(true, outcome === 'failure');
+        assert.equal(tv.remote.getState().time, outcome === 'failure' ? 10 : 70);
+        if (outcome === 'fallback') {
+            tv.nativeErrorAt(10000);
+            const video = tv.nodes.get('video');
+            video.duration = 120;
+            video.onplaying();
+            assert.equal(video.currentTime, 70);
+        } else if (outcome === 'expiry') {
+            tv.advanceClock(1500);
+            assert.equal(tv.remote.getState().time, 10, 'a clock that never catches up eventually wins');
+        }
     }
 });
 
