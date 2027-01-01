@@ -5,10 +5,10 @@ const deviceAddress = document.getElementById('device-address');
 const deviceUser = document.getElementById('device-user');
 const devicePassword = document.getElementById('device-password');
 const deviceStatus = document.getElementById('device-status');
+const sendStatus = document.getElementById('send-status');
 const deviceSave = document.getElementById('device-save');
 const deviceTest = document.getElementById('device-test');
 const deviceClear = document.getElementById('device-clear');
-const deviceForm = document.getElementById('device-fields');
 
 let savedProfiles = {};
 let sending = false;
@@ -30,9 +30,9 @@ for (const [mode, button] of Object.entries(sendButtons)) {
             let time;
             try { time = (await chrome.tabs.sendMessage(current.id,{type:'time'}))?.time; } catch {}
             const reply = await send({type:'deviceSendNow',mode,url:current.url,time,tabId:current.id});
-            deviceStatus.textContent = reply.message;
+            sendStatus.textContent = reply.message;
         } catch (error) {
-            deviceStatus.textContent = error.message;
+            sendStatus.textContent = error.message;
         } finally {
             sending = false;
             updateSendButtons();
@@ -41,7 +41,11 @@ for (const [mode, button] of Object.entries(sendButtons)) {
 }
 
 function loadDeviceFields() {
-    deviceForm.hidden = deviceMode.value === 'browser';
+    const tv = deviceMode.value === 'tv';
+    deviceAddress.placeholder = tv ? 'http://192.168.1.10:58082' : 'http://192.168.1.10:8080';
+    document.getElementById('device-hint').textContent = tv
+        ? 'Použij adresu TIZEN-EPG. Přihlášení platí do ukončení Chrome.'
+        : 'Zapni webový server Kodi. Přihlášení platí do ukončení Chrome.';
     deviceAddress.value = savedProfiles[deviceMode.value] || '';
     deviceUser.value = '';
     devicePassword.value = '';
@@ -49,7 +53,7 @@ function loadDeviceFields() {
 }
 deviceMode.addEventListener('change', loadDeviceFields);
 send({type:'state'}).then(state => {
-    deviceMode.value = state.device.mode;
+    deviceMode.value = state.device.mode === 'tv' ? 'tv' : 'kodi';
     savedProfiles = state.deviceProfiles;
     loadDeviceFields();
     updateSendButtons();
@@ -61,15 +65,15 @@ async function useDevice(type) {
     deviceSave.disabled = deviceTest.disabled = deviceMode.disabled = true;
     try {
         const mode = deviceMode.value;
-        const device = mode === 'browser' ? null : deviceEndpoint(deviceAddress.value);
+        const device = deviceEndpoint(deviceAddress.value);
         if (device && !await chrome.permissions.request({origins:[device.permission]})) {
             throw Error('Přístup k zařízení nebyl povolen.');
         }
         const endpoint = device?.endpoint || '';
-        const state = await send({type,mode,endpoint,user:deviceUser.value,
+        const state = await send({type,mode,endpoint,profileOnly:true,user:deviceUser.value,
             password:devicePassword.value,clearCredentials:deviceClear.checked});
         if (type === 'deviceProbe') {
-            deviceStatus.textContent = mode !== 'tv' ? 'Kodi odpovídá. Nastavení ulož tlačítkem Uložit cíl.'
+            deviceStatus.textContent = mode !== 'tv' ? 'Kodi odpovídá. Nastavení ulož tlačítkem Uložit zařízení.'
                 : state.tvConnected === true ? 'TIZEN-EPG odpovídá a aplikace TV se hlásí.'
                 : state.tvConnected === false ? 'TIZEN-EPG odpovídá, ale aplikace TV se nehlásí. Otevři TIZEN.ER v televizi.'
                 : 'Adresa odpovídá na JSON-RPC, stav TV se nepodařilo zjistit.';
@@ -79,7 +83,7 @@ async function useDevice(type) {
         if (endpoint) savedProfiles[mode] = endpoint;
         updateSendButtons();
         loadDeviceFields();
-        deviceStatus.textContent = 'Cíl uložen.';
+        deviceStatus.textContent = 'Zařízení uloženo. Nahoře ho můžeš vybrat jako automatický cíl.';
     } catch (error) {
         deviceStatus.textContent = error.message;
     } finally {

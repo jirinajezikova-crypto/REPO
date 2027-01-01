@@ -107,7 +107,7 @@ chrome.contextMenus.onClicked.addListener(info=>{
   chrome.tabs.create({url:devicePage()+'?'+query}).catch(console.error);
  });
 });
-chrome.runtime.onMessage.addListener((m,s,reply)=>{(async()=>{if(m.type==='state')return readState();if(m.type==='deviceSettings')return saveDevice(m,s);if(m.type==='deviceProbe')return probeDevice(m,s);if(m.type==='deviceDispatch')return dispatchDevice(m,s);if(m.type==='deviceSendNow')return sendDeviceNow(m,s);if(m.type==='probe')return refresh(true);if(m.type==='mode')return setMode(m.until);if(m.type==='fallback')return serial(async()=>{await chrome.storage.local.set({fallback:!!m.value});return sync(true);});if(m.type==='tab'){const tabId=m.tabId??s.tab?.id;if(!Number.isInteger(tabId)||tabId<0)throw Error('Chybí panel');const id=100000+tabId;const old=await D.getSessionRules();const active=old.some(r=>r.id===id);if(!m.read)await D.updateSessionRules({removeRuleIds:[id],addRules:active?[]:[{id,priority:20,action:{type:'allow'},condition:{tabIds:[tabId],resourceTypes:['main_frame'],requestDomains:hosts}}]});return {bypass:m.read?active:!active};}if(m.type==='spa'){const tabId=s.tab?.id;if(!Number.isInteger(tabId))return;const state=await readState();const bypass=(await D.getSessionRules()).some(r=>r.id===100000+tabId);const current=await chrome.tabs.get(tabId);if(state.enabled&&state.device.mode==='browser'&&!bypass&&current.url===m.url&&!new URL(m.url).searchParams.has('yt')){const u=convert(m.url,false,0,state.destination);if(u&&u!==m.url)await chrome.tabs.update(tabId,{url:u});}return {};}})().then(reply,e=>reply({error:String(e)}));return true;});
+chrome.runtime.onMessage.addListener((m,s,reply)=>{(async()=>{if(m.type==='state')return readState();if(m.type==='deviceSettings')return saveDevice(m,s);if(m.type==='routeTarget')return setRouteTarget(m,s);if(m.type==='deviceProbe')return probeDevice(m,s);if(m.type==='deviceDispatch')return dispatchDevice(m,s);if(m.type==='deviceSendNow')return sendDeviceNow(m,s);if(m.type==='probe')return refresh(true);if(m.type==='mode')return setMode(m.until);if(m.type==='fallback')return serial(async()=>{await chrome.storage.local.set({fallback:!!m.value});return sync(true);});if(m.type==='tab'){const tabId=m.tabId??s.tab?.id;if(!Number.isInteger(tabId)||tabId<0)throw Error('Chybí panel');const id=100000+tabId;const old=await D.getSessionRules();const active=old.some(r=>r.id===id);if(!m.read)await D.updateSessionRules({removeRuleIds:[id],addRules:active?[]:[{id,priority:20,action:{type:'allow'},condition:{tabIds:[tabId],resourceTypes:['main_frame'],requestDomains:hosts}}]});return {bypass:m.read?active:!active};}if(m.type==='spa'){const tabId=s.tab?.id;if(!Number.isInteger(tabId))return;const state=await readState();const bypass=(await D.getSessionRules()).some(r=>r.id===100000+tabId);const current=await chrome.tabs.get(tabId);if(state.enabled&&state.device.mode==='browser'&&!bypass&&current.url===m.url&&!new URL(m.url).searchParams.has('yt')){const u=convert(m.url,false,0,state.destination);if(u&&u!==m.url)await chrome.tabs.update(tabId,{url:u});}return {};}})().then(reply,e=>reply({error:String(e)}));return true;});
 chrome.tabs.onRemoved.addListener(id=>D.updateSessionRules({removeRuleIds:[100000+id]}).catch(console.error));
 function saveDevice(message,sender){
  if(sender.url!==chrome.runtime.getURL('popup.html'))throw Error('Nastavení je dostupné jen z nabídky doplňku.');
@@ -137,7 +137,25 @@ function saveDevice(message,sender){
    profiles[mode]=device.endpoint;
   }
   await chrome.storage.session.set({credentialsByTarget,deviceCredentials:{}});
-  await chrome.storage.local.set({device,deviceProfiles:profiles});
+  const active=message.profileOnly&&previous.device.mode!==mode?previous.device:device;
+  await chrome.storage.local.set({device:active,deviceProfiles:profiles});
+  return sync(false);
+ });
+}
+
+function setRouteTarget(message,sender){
+ if(sender.url!==chrome.runtime.getURL('popup.html'))throw Error('Cíl lze změnit jen z nabídky doplňku.');
+ const mode=message.mode;
+ if(!['browser','kodi','tv'].includes(mode))throw Error('Neplatný cíl přehrávání.');
+ return serial(async()=>{
+  const state=await readState();
+  const endpoint=state.deviceProfiles[mode]||'';
+  if(mode!=='browser'){
+   if(!endpoint)throw Error('Nejdřív ulož adresu zařízení.');
+   if(!await chrome.permissions.contains({origins:[deviceEndpoint(endpoint).permission]}))
+    throw Error('Chrome nemá přístup k cíli. Povol přístup v nastavení zařízení.');
+  }
+  await chrome.storage.local.set({device:{mode,endpoint},deviceProfiles:state.deviceProfiles});
   return sync(false);
  });
 }

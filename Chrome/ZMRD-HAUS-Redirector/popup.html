@@ -1,13 +1,89 @@
-<!doctype html><html lang="cs"><meta charset="utf-8"><title>ZMRD|HAUS</title><link rel="stylesheet" href="popup.css"><body><header>▶ ZMRD<span>|</span>HAUS<small>SOUTH-FORK NETWORK · 1.4</small></header><div id="status" role="status">Načítám…</div><button id="switch">Přepnout server (s časem)</button><button id="new">Otevřít druhý server v novém panelu</button><button id="copy">Kopírovat URL druhého serveru</button><hr><button id="tab">Bypass tohoto panelu</button><button id="pause">Pozastavit na 5 minut</button><button id="off">Vypnout natrvalo</button><button id="on">Zapnout přesměrování</button><hr><label><input id="fallback" type="checkbox"> Automatický fallback</label><button id="probe">Ověřit dostupnost serveru</button><hr><div id="device-send-controls">
-<button id="send-kodi" disabled>Poslat do Kodi</button>
-<button id="send-tv" disabled>Poslat na Samsung</button>
-</div><label>Cíl po kliknutí
-<select id="device-mode"><option value="browser">TubeHaus v prohlížeči</option><option value="kodi">Kodi</option><option value="tv">Samsung TV · TIZEN-EPG</option></select></label>
-<div id="device-fields" hidden>
-<label>Adresa serveru <input id="device-address" type="url" placeholder="http://192.168.1.10:8080"></label>
-<label>Uživatel <input id="device-user" autocomplete="off"></label>
-<label>Heslo <input id="device-password" type="password" autocomplete="off"></label>
-<small>Přihlašovací údaje jsou volitelné a platí do restartu Chrome.</small>
-<label><input id="device-clear" type="checkbox"> Zapomenout přihlášení</label><button id="device-test" disabled>Ověřit spojení</button></div>
-<button id="device-save" disabled>Uložit cíl</button><small id="device-status" role="status"></small>
-<hr><label><input id="hide-tiktok" type="checkbox" disabled> Skrýt TikTok v Google Videích</label><small id="video-filter-status" role="status"></small><small>Alt+Y: YouTube · Alt+T: TubeHaus</small><script src="common.js"></script><script src="popup.js"></script><script src="device.js"></script><script src="device-settings.js"></script><script src="video-filter-settings.js"></script></body></html>
+<!doctype html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ZMRD|HAUS :: REDIRECTOR</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand">
+      <img src="brand48.png" alt="">
+      <div><h1>ZMRD<span>|</span>HAUS</h1><small>VIDEO · REDIRECTOR <span id="extension-version"></span></small></div>
+    </div>
+  </header>
+  <div class="connection"><span id="status" role="status">Načítám…</span></div>
+  <details open id="connect-box">
+    <summary>CONNECT <small id="route-label">[ CHROME ]</small></summary>
+    <div class="inside">
+      <label class="switch"><input id="auto-route" type="checkbox" disabled> Automaticky po kliknutí na odkaz</label>
+      <label class="field">Zařízení
+        <select id="route-target" aria-label="Automatický cíl CONNECT" disabled>
+          <option value="browser">[ CHROME ] :: TUBEHAUS</option>
+          <option value="kodi" disabled>[ KODI ]</option>
+          <option value="tv" disabled>[ SAMSUNG ] :: TIZEN.ER</option>
+        </select>
+      </label>
+      <p id="route-hint" class="hint">Při zapnutí stačí kliknout na odkaz na video nebo skladbu.</p>
+      <div class="selectrow">
+        <button id="send-kodi" type="button" disabled>▶ Poslat do Kodi</button>
+        <button id="send-tv" type="button" disabled>▶ Poslat na TV</button>
+      </div>
+      <p id="send-status" class="hint" role="status"></p>
+      <details id="device-box">
+        <summary>NASTAVENÍ ZAŘÍZENÍ</summary>
+        <div class="inside">
+          <label class="field">Zařízení
+            <select id="device-mode">
+              <option value="kodi">[ KODI ]</option>
+              <option value="tv">[ SAMSUNG ] :: TIZEN.ER</option>
+            </select>
+          </label>
+          <div id="device-fields">
+            <label class="field">Adresa<input id="device-address" type="url" placeholder="http://192.168.1.10:8080"></label>
+            <label class="field">Uživatel<input id="device-user" autocomplete="off"></label>
+            <label class="field">Heslo<input id="device-password" type="password" autocomplete="off"></label>
+            <p class="hint" id="device-hint">Volitelné přihlášení platí do ukončení Chrome.</p>
+            <label class="switch"><input id="device-clear" type="checkbox"> Zapomenout přihlášení</label>
+          </div>
+          <div class="selectrow">
+            <button id="device-test" type="button" disabled>Ověřit spojení</button>
+            <button id="device-save" type="button" disabled>Uložit zařízení</button>
+          </div>
+          <p id="device-status" class="hint" role="status"></p>
+        </div>
+      </details>
+    </div>
+  </details>
+  <details>
+    <summary>ODKAZ A PANEL</summary>
+    <div class="inside">
+      <button id="switch" class="wide" type="button">⇄ Přepnout YouTube / TubeHaus</button>
+      <button id="new" class="wide" type="button">▣ Otevřít v novém panelu</button>
+      <button id="copy" class="wide" type="button">Kopírovat druhý odkaz</button>
+      <div class="selectrow">
+        <button id="tab" type="button">Vynechat tento panel</button>
+        <button id="pause" type="button">Ⅱ Pauza na 5 minut</button>
+      </div>
+    </div>
+  </details>
+  <details>
+    <summary>NASTAVENÍ REDIRECTORU</summary>
+    <div class="inside">
+      <label class="switch"><input id="fallback" type="checkbox"> Automatická záloha TubeHaus</label>
+      <button id="probe" type="button">↻ Ověřit server TubeHaus</button>
+      <label class="switch"><input id="hide-tiktok" type="checkbox" disabled> Skrýt TikTok v Google Videích</label>
+      <p id="video-filter-status" class="hint" role="status"></p>
+    </div>
+  </details>
+  <footer><span>Alt+Y · YouTube / Alt+T · TubeHaus</span><span>yt.south-fork.uk</span></footer>
+</main>
+<script src="common.js"></script>
+<script src="popup.js"></script>
+<script src="device.js"></script>
+<script src="device-settings.js"></script>
+<script src="video-filter-settings.js"></script>
+</body>
+</html>

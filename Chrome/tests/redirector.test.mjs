@@ -479,3 +479,54 @@ test('an in-flight Kodi request does not delay sending to Samsung', async () => 
     assert.deepEqual(urls,['http://kodi.invalid:8080/jsonrpc','http://epg.invalid:58082/jsonrpc']);
     assert.equal(tv.captured.newTab,undefined);
 });
+
+test('CONNECT popup saves devices separately, then enables automatic Kodi sends with one switch', async () => {
+    const tv = workerFixture();
+    const popup = {url:tv.extension+'popup.html'};
+    await tv.message({type:'mode',until:-1});
+    await tv.message({type:'deviceSettings',mode:'kodi',endpoint:'http://kodi.invalid:8080',profileOnly:true},popup);
+    assert.equal((await tv.message({type:'state'})).device.mode,'browser');
+    const elements = new Map();
+    function element(id) {
+        if (!elements.has(id)) elements.set(id,{
+            value:'',textContent:'',options:['browser','kodi','tv'].map(value=>({value})),
+            parentElement:{classList:{toggle(){},add(){}}},
+            addEventListener(name,fn){this[name]=fn;}
+        });
+        return elements.get(id);
+    }
+    const context=vm.createContext({
+        URL, document:{getElementById:element},
+        chrome:{
+            tabs:{query:async()=>[{id:5}]},
+            runtime:{getManifest:()=>({version:'1.5.0'}),sendMessage:message=>tv.message(message,popup)}
+        }
+    });
+    vm.runInContext(source('popup.js'),context);
+    await flushWorker();
+    assert.equal(element('auto-route').checked,false);
+    const target=element('route-target');
+    assert.equal(target.options[1].disabled,false);
+    assert.equal(target.options[2].disabled,true);
+    target.value='kodi';
+    await target.change();
+    assert.equal(element('route-label').textContent,'[ KODI ]');
+    assert.equal((await tv.message({type:'state'})).enabled,false);
+    const automatic=element('auto-route');
+    automatic.checked=true;
+    await automatic.change();
+    assert.match(element('status').textContent,/\[ KODI \].*AUTOMATICKY/);
+
+    tv.navigate('https://youtu.be/abcdefghijk?t=18');
+    await flushWorker();
+    const landing=new URL(tv.captured.url);
+    await tv.message({type:'deviceDispatch',ticket:landing.hash.slice(1)},{url:landing.href,tab:{id:5}});
+    assert.equal(tv.deliveries.length,1);
+    assert.equal(tv.deliveries[0].payload.params.item.file,'https://yt.south-fork.uk/watch?t=18&v=abcdefghijk');
+    automatic.checked=false;
+    await automatic.change();
+    assert.equal((await tv.message({type:'state'})).device.mode,'kodi','turning off preserves the target');
+    tv.navigate('https://youtu.be/abcdefghij2');
+    await flushWorker();
+    assert.equal(tv.deliveries.length,1);
+});

@@ -80,3 +80,10 @@ příkaz, který ještě čeká na odeslání, se zruší.
 
 1.4.7: Kodi a Samsung na různých adresách odesílají povely nezávisle.
 Pomalá odpověď jednoho zařízení tak nezdrží povel pro druhé.
+
+1.5.0: Nabídka má vzhled a symboly MUSIC CONNECT. V části CONNECT
+vyber uložené zařízení a zapni „Automaticky po kliknutí na odkaz“.
+Každý další podporovaný odkaz se odešle na vybraný cíl bez potvrzení.
+Adresy se ukládají v části Nastavení zařízení. Uložení adresy nemění
+výběr automatického cíle. Tlačítka „Poslat do Kodi“ a „Poslat na TV“
+zůstávají dostupná i při vypnuté automatice.
