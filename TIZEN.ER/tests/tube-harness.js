@@ -107,6 +107,8 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
         rejectNextTransport(method) { brokenTransport = method; },
         complete() { playerListener.onstreamcompleted(); this.flush(0); },
         progress(ms) { playerListener.oncurrentplaytime(ms); },
+        bufferingStart() { playerListener.onbufferingstart?.(); this.flush(0); },
+        bufferingComplete() { playerListener.onbufferingcomplete?.(); this.flush(0); },
         failPlayback() { playerListener.onerror('PLAYER_ERROR'); this.flush(0); },
         press(code) { dispatch('keydown', {keyCode: code, preventDefault() {}}); }, flush(delay) {
         for (const [id, timer] of Array.from(timers)) if (timer.delay === delay && timers.delete(id)) timer.fn();

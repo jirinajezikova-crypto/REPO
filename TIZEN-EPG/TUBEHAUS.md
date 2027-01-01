@@ -279,7 +279,15 @@ Na TV otevřete obrazovku **TubeHaus · Hudba a videoklipy** v TIZEN.ER a nastav
 
 <!-- coderabbit-ai-generated-section:v1:8f5cfe653b2706306ae0e9ec5ef876b2df5b629d19ead7b75034a44b380eb231 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e20b15f9375f5f983d54ec86a7219c6ac46c0eaba5bc11aaf12cd913afcd9894 -->
+
 Příchozí klip přejde přímo k načtení streamu a nečeká na katalog. Hudební fronta z telefonu se přehrává jako zvuk. Když most doručí několik přeskoků najednou, TV načte jen výslednou skladbu. Telefon dostává stav přehrávání, může pozastavit, pokračovat, posunout pozici nebo přehrávání ukončit. Posun z telefonu během přípravy streamu se použije při startu spolu s posledním příkazem k pauze nebo pokračování. Pokud se již rozběhnutý stream přeruší, TV jednou obnoví adresu a zkusí navázat na poslední potvrzenou pozici. Stejně postupuje, když přehrávač nahlásí konec výrazně dřív, než odpovídá známé délce skladby nebo videa. Pokud stream vypadne hned po posunu, TV naváže na pozici potvrzenou po posunu. Stop nebo nová volba pokus zruší. Po aktualizaci TV aplikace i serveru se nová volba z Androidu oznamuje serveru souběžně s načítáním streamu. Opožděné příkazy z Yatse TV před použitím ověří, aby nepřepsaly novější výběr. Pokud po Androidu ihned zvolíte položku dálkovým ovladačem TV, odešle se po dokončení předchozího oznámení; čekání lze zrušit tlačítkem Stop.
+
+Pokud při přehrávání TV déle než 20 sekund hlásí načítání a čas se neposouvá, aplikace zkusí jednou obnovit stejný stream. Během pauzy a při posunu se tato kontrola nespouští.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

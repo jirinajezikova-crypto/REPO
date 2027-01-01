@@ -37,6 +37,7 @@
     var tubeBootAt = Date.now();
     var serial = 0, request = null, timeout = 0, prepareLimit = 0, source = null, offset = 0, duration = 0, streamCache = [];
     var streamLookupTimer = 0;
+    var bufferTimer = 0, bufferRecovery = null, BUFFER_STALL_MS = 20000;
     var STREAM_CACHE_LIMIT = 8, STREAM_CACHE_MS = 90000;
     var seekTimer = 0, seekTarget = null, activeSeek = null, seekLimit = 0, confirmedPosition = null;
     var settings = false, searching = false, pending = null, leaving = false, hudTimer = 0, browserStatus = '';
@@ -547,8 +548,27 @@
         catch (e) { script.onerror(); }
     }
 
+    function stopBufferWatch() {
+        clearTimeout(bufferTimer);
+        bufferTimer = 0;
+    }
+
+    function isBufferingUnpaused() {
+        return bufferRecovery && ready && !paused && activeSeek === null && seekTarget === null;
+    }
+
+    function watchBuffering() {
+        if (!isBufferingUnpaused()) return stopBufferWatch();
+        if (!bufferTimer) bufferTimer = setTimeout(function () {
+            bufferTimer = 0;
+            if (isBufferingUnpaused()) bufferRecovery();
+        }, BUFFER_STALL_MS);
+    }
+
     function clearPlayer() {
         serial++;
+        stopBufferWatch();
+        bufferRecovery = null;
         blockPending = false;
         blockTarget = -1;
         blockRequested = -1;
@@ -619,7 +639,8 @@
         if (!row || !playing) return;
         var mode = playbackKind === 'music' ? 'Hudba' : 'Videoklip';
         var status = blockPending ? 'Načítám další část fronty' :
-            !ready ? loadingStatus : (seekTarget !== null || activeSeek !== null) ? 'Posun' : paused ? 'Pozastaveno' : 'Přehrává se';
+            !ready ? loadingStatus : (seekTarget !== null || activeSeek !== null) ? 'Posun' :
+            paused ? 'Pozastaveno' : bufferRecovery ? 'Načítám další data' : 'Přehrává se';
         put('hudStatus', mode + ' · ' + status);
         var repeatLabel = queueRepeat === 'one' ? 'jedna položka' : queueRepeat === 'all' ? 'celá fronta' : 'vypnuto';
         put('hudQueueModes', castPlaying ? '' : (canShuffle() ?
@@ -644,7 +665,7 @@
         show('hud', true);
         paintPlayer();
         clearTimeout(hudTimer);
-        if (playbackKind === 'video' && ready && !paused) hudTimer = setTimeout(function () { show('hud', false); }, 5000);
+        if (playbackKind === 'video' && ready && !paused && !bufferRecovery) hudTimer = setTimeout(function () { show('hud', false); }, 5000);
     }
 
     function setPaused(value) {
@@ -663,6 +684,7 @@
             // Toggle again from the applied state if AVPlay rejected the command.
             wantPause = paused;
         }
+        watchBuffering();
         reveal();
         remote.pushState();
         reportCast(false);
@@ -836,6 +858,18 @@
             duration = length || duration;
             applyOpeningSeek();
             var openedAt = offset;
+            function showBufferStatus() {
+                // Leave AVPlay's callback before reading the native clock to paint the HUD.
+                setTimeout(function () {
+                    if (currentFormat() && ready) reveal();
+                }, 0);
+            }
+            function bufferEnd() {
+                if (!currentFormat() || !bufferRecovery) return;
+                bufferRecovery = null;
+                stopBufferWatch();
+                showBufferStatus();
+            }
             try {
                 if (!avObject) {
                     var object = d.createElement('object');
@@ -851,6 +885,13 @@
                     avObject.style.display = 'block';
                 }
                 av.setListener({
+                    onbufferingstart: function () {
+                        if (!currentFormat() || !ready || bufferRecovery) return;
+                        bufferRecovery = function () { fail(0, 'Stream přestal posílat data.'); };
+                        watchBuffering();
+                        showBufferStatus();
+                    },
+                    onbufferingcomplete: bufferEnd,
                     onstreamcompleted: function () {
                         if (!ready) return streamFailed();
                         setTimeout(function () {
@@ -873,6 +914,7 @@
                     oncurrentplaytime: function (ms) {
                         if (!currentFormat() || !ready || !(ms > 0) || !isFinite(ms)) return;
                         var current = offset + ms / 1000, now = Date.now();
+                        if (bufferRecovery && (confirmedPosition === null || current > confirmedPosition)) bufferEnd();
                         if (healthySince === null || confirmedPosition === null || current < confirmedPosition) healthySince = now;
                         else if (current > confirmedPosition && retry && now - healthySince >= 60000) retry = 0;
                         confirmedPosition = current;
@@ -1074,6 +1116,7 @@
                     }, 0);
                     return;
                 }
+                watchBuffering();
                 reveal();
                 remote.pushState();
                 reportCast(false);
@@ -1100,6 +1143,7 @@
         if (!playing || blockPending) return;
         seekTarget = Math.max(0, (relative ? requestedTime() : 0) + (Number(value) || 0));
         if (duration) seekTarget = Math.min(seekTarget, Math.max(0, duration - 1));
+        watchBuffering();
         clearTimeout(seekTimer);
         seekTimer = setTimeout(function () {
             seekTimer = 0;

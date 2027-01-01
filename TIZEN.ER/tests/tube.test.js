@@ -2264,6 +2264,72 @@ test('Yatse is notified while a queue block loads and remains stopped after canc
 });
 
 
+test('a sustained AVPlay buffering event resumes the same Android audio at its last confirmed position', () => {
+    const tv = screen();
+    const metadata = () => tv.requests.filter(r => r.x.url.includes('/api/v1/videos/'));
+    const reports = () => tv.requests.filter(r => r.x.url.endsWith('/cast/state'));
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'music', queue: items.map(item => item.id), index: 0, t: 15}}]});
+    tv.respond({}, reports().at(-1));
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100}, metadata().at(-1));
+    tv.respond({}, reports().at(-1));
+    tv.progress(20000);
+    tv.setPlayerTime(20000);
+    tv.bufferingStart();
+    assert.match(tv.nodes.get('hudStatus').textContent, /Načítám další data/);
+    tv.progress(20000); // A repeated clock tick does not mean playback has resumed.
+    tv.flush(20000);
+    assert.match(tv.nodes.get('hudStatus').textContent, /Obnovuji přehrávání/);
+    assert.equal(reports().at(-1).body.pos, 35000);
+    assert.equal(reports().at(-1).body.ended, false);
+    tv.flush(1000);
+    assert.equal(metadata().length, 2);
+    assert.match(metadata().at(-1).x.url, /videos\/abcdefghi01\?/);
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100}, metadata().at(-1));
+    assert.match(tv.played.at(-1), /audio\.ts\?start=35$/);
+
+    tv.progress(2000);
+    tv.bufferingStart();
+    tv.flush(20000);
+    tv.flush(1000);
+    assert.equal(metadata().length, 2, 'a second sustained stall stops instead of restarting again');
+    assert.equal(tv.remote.getState().playing, false);
+    assert.match(tv.nodes.get('status').textContent, /Stream přestal posílat data/);
+});
+
+test('normal buffering, pause and Stop do not trigger a playback restart', () => {
+    for (const recover of [tv => tv.bufferingComplete(), tv => tv.progress(21000)]) {
+        const tv = screen();
+        tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+        tv.respond({formatStreams: [progressive], lengthSeconds: 100});
+        tv.progress(20000);
+        tv.bufferingStart();
+        recover(tv);
+        tv.flush(0);
+        tv.flush(20000);
+        tv.flush(1000);
+        assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 1);
+        assert.match(tv.nodes.get('hudStatus').textContent, /Přehrává se/);
+    }
+
+    const tv = screen();
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+    tv.respond({formatStreams: [progressive], lengthSeconds: 100});
+    tv.progress(20000);
+    tv.bufferingStart();
+    tv.press(19);
+    tv.flush(20000);
+    tv.flush(1000);
+    assert.equal(tv.remote.getState().paused, true);
+    tv.press(415);
+    assert.match(tv.nodes.get('hudStatus').textContent, /Načítám další data/);
+    tv.press(413);
+    tv.flush(20000);
+    tv.flush(1000);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 1);
+    assert.equal(tv.remote.getState().playing, false);
+});
+
 test('a premature EOF refreshes the same video once and resumes from the confirmed position', () => {
     const tv = screen();
     tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
