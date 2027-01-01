@@ -846,6 +846,60 @@ test('a Yatse episode request can autoplay a show whose title contains Trailer',
     assert.deepEqual(tv.opened, ['https://video.prehrajto.cz/episode.mp4']);
 });
 
+test('movie autoplay checks the next page for an exact result before changing title', () => {
+    const tv = openCatalog({remoteEnabled: true, remoteMode: 'auto'});
+    tv.remote.onCmd({action: 'search', title: 'Film', altTitle: 'Original',
+        year: '2020', isSeries: false, allowAutoplay: true});
+    searchResult(tv.requests[0], [{title: 'Jiný film 2020', href: '/wrong'}], true);
+    assert.match(tv.requests[1].url, /Film\?videoListing-visualPaginator-page=2$/);
+    searchResult(tv.requests[1], [{title: 'Film 2021 CZ', href: '/remake'},
+        {title: 'Film 2020 CZ', href: '/correct'}], true);
+    assert.match(tv.requests[2].url, /\/correct$/);
+    videoDetail(tv.requests[2], 'videos.push({src:"https://video.prehrajto.cz/movie.mp4",label:"720p"});');
+    assert.deepEqual(tv.opened, ['https://video.prehrajto.cz/movie.mp4']);
+});
+
+test('movie autoplay checks at most two pages and restores original results if nothing matches', () => {
+    const tv = openCatalog({remoteEnabled: true, remoteMode: 'auto'});
+    tv.remote.onCmd({action: 'search', title: 'Film', altTitle: 'Original',
+        year: '2020', isSeries: false, allowAutoplay: true});
+    searchResult(tv.requests[0], [{title: 'Podobný film', href: '/manual'}], true);
+    searchResult(tv.requests[1], [{title: 'Jiný film', href: '/other'}], true);
+    assert.match(tv.requests[2].url, /\/hledej\/Original$/);
+    searchResult(tv.requests[2], [], false);
+    assert.equal(tv.requests.length, 3);
+    assert.equal(tv.remote.getState().playLoadingSession, '');
+    tv.nodes.get('#list').children[0].onclick();
+    assert.match(tv.requests[3].url, /\/manual$/);
+});
+
+test('movie search mode leaves paging to the user', () => {
+    const tv = openCatalog({remoteEnabled: true, remoteMode: 'search'});
+    tv.remote.onCmd({action: 'search', title: 'Film', isSeries: false, allowAutoplay: true});
+    searchResult(tv.requests[0], [{title: 'Jiný film', href: '/manual'}], true);
+    assert.equal(tv.requests.length, 1);
+    assert.equal(tv.nodes.get('#list').children.length, 1);
+    assert.deepEqual(tv.opened, []);
+});
+
+test('stopping during movie page search restores choices and ignores a late result', () => {
+    const tv = openCatalog({remoteEnabled: true, remoteMode: 'auto'});
+    tv.remote.onCmd({action: 'search', title: 'Film', isSeries: false, allowAutoplay: true});
+    searchResult(tv.requests[0], [{title: 'Jiný film', href: '/manual'}], true);
+    const pending = tv.requests[1], late = pending.onload;
+    tv.remote.onCmd({action: 'key', code: 413});
+    assert.equal(pending.aborted, true);
+    pending.status = 200;
+    pending.responseText = 'snippet-videoListing-videoListingWrapper\n' +
+        JSON.stringify([{title: 'Film CZ', href: '/late'}]);
+    late();
+    assert.equal(tv.remote.getState().playLoadingSession, '');
+    assert.equal(tv.requests.length, 2);
+    assert.deepEqual(tv.opened, []);
+    tv.nodes.get('#list').children[0].onclick();
+    assert.match(tv.requests[2].url, /\/manual$/);
+});
+
 test('movie autoplay tries the original title when localized results contain no exact match', () => {
     const tv = openCatalog({remoteEnabled: true, remoteMode: 'auto'});
     tv.remote.onCmd({action: 'search', title: 'Český film', altTitle: 'Original Film',

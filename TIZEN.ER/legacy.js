@@ -111,7 +111,7 @@
         else
             tabs[1].focus();
     }
-    var episodeSearchPageLimit = 2;
+    var searchPageScanLimit = 2;
     function rememberAutomaticResults(remote) {
         if (remote && remote.autoplay && rows.length && !remote.manualResults) {
             remote.manualResults = { rows: rows, query: query, page: page, next: next };
@@ -203,7 +203,8 @@
                     return isLocalPath(row.href) && yatse.canAutoplay(remote, row);
                 });
             }
-            if (!hasCandidate && remote && remote.episode && scanEpisode && next && n < episodeSearchPageLimit) {
+            if (!hasCandidate && remote && next && n < searchPageScanLimit &&
+                ((remote.episode && scanEpisode) || (remote.autoplay && !remote.isSeries))) {
                 rememberAutomaticResults(remote);
                 search(n + 1, true, scanEpisode);
                 return;
