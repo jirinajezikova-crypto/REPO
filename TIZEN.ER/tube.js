@@ -1756,7 +1756,7 @@
         castTimer = 0;
         var base = tubeMedia.bridgeBase(cfg.address, cfg.code);
         if (castRequest || !base || leaving || d.hidden || settings) return;
-        var waitMs = 35000, since = castCursor;
+        var waitMs = 35000, since = castCursor, started = Date.now();
         var active = xhr('GET', base + '/cast/wait?since=' + since + '&music=1', null, waitMs, completeCastPoll);
         castRequest = active;
         // A stalled WebKit request can outlive its own timeout callback.
@@ -1788,7 +1788,9 @@
                     }
                 }
             }
-            var delay = 80;
+            // A proxy may return an empty long poll immediately instead of waiting.
+            var elapsed = Math.max(0, Date.now() - started);
+            var delay = valid && since >= 0 && reply.seq === since ? Math.max(80, 1000 - elapsed) : 80;
             if (!valid) {
                 if (!status || status >= 500) {
                     setCastStatus('retry');

@@ -2194,6 +2194,25 @@ test('both TubeHaus modes report phone receiver readiness without replacing the 
     assert.equal(unpaired.requests.some(r => r.x.url.includes('/cast/wait?')), false);
 });
 
+test('Android receiver limits immediate empty polls without delaying completed long polls', () => {
+    const tv = screen();
+    const polls = () => tv.requests.filter(r => r.x.url.includes('/cast/wait?'));
+    tv.flush(80);
+    tv.respond({seq:1, cmds:[]}, polls().at(-1));
+    tv.flush(80);
+    tv.respond({seq:1, cmds:[]}, polls().at(-1));
+    tv.flush(80);
+    assert.equal(polls().length, 2);
+    tv.flush(1000);
+    assert.equal(polls().length, 3);
+    tv.advance(1500);
+    tv.respond({seq:1, cmds:[]}, polls().at(-1));
+    tv.flush(80);
+    assert.equal(polls().length, 4);
+    tv.respond({seq:2, cmds:[{cmd:{type:'play', id:'abcdefghi01'}}]}, polls().at(-1));
+    assert.ok(tv.requests.some(r => r.x.url.includes('/api/v1/videos/abcdefghi01')));
+});
+
 test('Android receiver immediately replaces a stuck poll when the TV network returns', () => {
     const tv = screen();
     const polls = () => tv.requests.filter(r => r.x.url.includes('/cast/wait?'));
@@ -2235,16 +2254,16 @@ test('Android receiver immediately replaces a stuck poll when the TV network ret
 test('Android receiver ignores duplicate batches and re-registers on a restarted command sequence', () => {
     const tv = screen();
     const latest = () => tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
-    const next = (seq, cmds = []) => {
+    const next = (seq, cmds = [], delay = 80) => {
         tv.respond({seq, cmds: cmds.map(cmd => ({cmd}))}, latest());
-        tv.flush(80);
+        tv.flush(delay);
     };
     tv.flush(80);
     next(123, [{type: 'music', queue: items.map(row => row.id), index: 0}]);
     tv.respond({adaptiveFormats: [audio]}, tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/')));
     assert.equal(tv.remote.getState().playing, true);
 
-    next(123, [{type: 'stop'}]);
+    next(123, [{type: 'stop'}], 1000);
     assert.match(latest().x.url, /since=123&/);
     assert.equal(tv.remote.getState().playing, true, 'the command for an acknowledged sequence must not replay');
 

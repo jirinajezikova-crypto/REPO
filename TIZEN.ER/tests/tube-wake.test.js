@@ -7,7 +7,7 @@ const {screen} = require('./tube-harness');
 
 function wakeFixture({paired = true, accept = true, config} = {}) {
     const pending = [], timers = new Map(), listeners = {}, handed = [];
-    let nextTimer = 0;
+    let nextTimer = 0, now = Date.now();
     const document = {hidden: false, addEventListener(name, fn) { listeners[name] = fn; },
         removeEventListener(name) { delete listeners[name]; }};
     const window = {addEventListener(name, fn) { listeners[name] = fn; },
@@ -20,12 +20,14 @@ function wakeFixture({paired = true, accept = true, config} = {}) {
     const localStorage = {getItem: () => config !== undefined ? config : paired ?
         JSON.stringify({address: 'http://bridge.invalid:58081', code: 'fictional-code'}) : null};
     const ctx = vm.createContext({document, window, localStorage, XMLHttpRequest: Xhr,
+        Date: class extends Date { static now() { return now; } },
         setTimeout(fn, ms) { timers.set(++nextTimer, {fn, ms}); return nextTimer; },
         clearTimeout(id) { timers.delete(id); }});
     for (const file of ['tube-media.js','tube-wake.js'])
         vm.runInContext(fs.readFileSync(require.resolve('../' + file), 'utf8'), ctx);
     const stop = ctx.tubeWake.start(value => { handed.push(value); return accept; });
     return {pending, timers, listeners, handed, document, stop,
+        advance(ms) { now += ms; },
         fire(ms) {
             for (const [id, t] of [...timers]) if (t.ms === ms && timers.delete(id)) t.fn();
         },
@@ -152,4 +154,22 @@ test('pagehide cancels phone polling even if document.hidden has not changed', (
     assert.equal(wake.handed.length, 1);
     assert.equal(wake.listeners.pagehide, undefined);
     assert.equal(wake.listeners.pageshow, undefined);
+});
+
+test('an immediately empty phone poll is rate limited but a real long poll reconnects promptly', () => {
+    const wake = wakeFixture();
+    wake.fire(80);
+    wake.reply({seq:1, cmds:[]});
+    wake.fire(80);
+    wake.reply({seq:1, cmds:[]});
+    wake.fire(80);
+    assert.equal(wake.pending.length, 2);
+    wake.fire(1000);
+    assert.equal(wake.pending.length, 3);
+    wake.advance(1500);
+    wake.reply({seq:1, cmds:[]});
+    wake.fire(80);
+    assert.equal(wake.pending.length, 4);
+    wake.reply({seq:2, cmds:[{cmd:{type:'play', id:'abcdefghi01'}}]});
+    assert.equal(wake.handed.length, 1);
 });

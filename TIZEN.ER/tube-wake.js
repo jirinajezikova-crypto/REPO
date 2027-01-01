@@ -62,7 +62,7 @@ var tubeWake = (function () {
         function poll() {
             timer = 0;
             if (stopped || document.hidden || pageHidden || request) return;
-            var x;
+            var x, started = Date.now(), since = cursor;
             function done(status) {
                 if (request !== x || stopped) return;
                 clearTimeout(deadline);
@@ -97,7 +97,9 @@ var tubeWake = (function () {
                     }
                     cursor = response.seq;
                 }
-                schedule(80);
+                // Some proxies answer an empty long poll immediately. Avoid a busy loop.
+                var elapsed = Math.max(0, Date.now() - started);
+                schedule(response.seq === since && since >= 0 ? Math.max(80, 1000 - elapsed) : 80);
             }
             try {
                 x = new XMLHttpRequest();

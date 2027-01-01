@@ -550,7 +550,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:fba682f02810904ccb7b09b588dc573bbabc0cdc514043926afa1559e5b98bd9 -->
 
-Tento návod platí pro [TIZEN.ER 1.0.243 a odpovídající servery](packages/TIZEN.ER-1.0.243-server-08d6e32b374e.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu. Pokud již používáte server z balíčku 1.0.235 s označením `4053e86692c5`, pro bezpečnější příjem z telefonu při přepínání obrazovek stačí aktualizovat WGT. Most ZMRD-TV je shodný s balíčkem 1.0.230.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:6449a0ad72d79f548c29493b5cb5d6ffca7e39e0dcb06b8e7e12706bf4ac8014 -->
+
+Tento návod platí pro [TIZEN.ER 1.0.244 a odpovídající servery](packages/TIZEN.ER-1.0.244-server-4d91f46935c1.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu. Pokud již používáte server z balíčku 1.0.235 s označením `4053e86692c5`, pro bezpečnější a úspornější příjem z telefonu stačí aktualizovat WGT. Most ZMRD-TV je shodný s balíčkem 1.0.230.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -1245,7 +1251,13 @@ Při aktualizaci zazálohujte stávající `docker-compose.yml`, `.env` a adres�
 
 <!-- coderabbit-ai-generated-section:v1:57c7bcd25c190c7b6628f6caab3d616ab465c527223aaadd6d12820d0701edc5 -->
 
-2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.243-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:229f92e29720d09f72f254aa550346ddaa06c2d1393d606e169f492aeb0173a2 -->
+
+2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.244-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
