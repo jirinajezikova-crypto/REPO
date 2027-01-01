@@ -3219,11 +3219,12 @@ def tube_audio_library(method, params, *, cached_only=False):
             albums = [album for album, tracks in tubehaus.catalog.collections(albums, cached_only=cached_only)
                       if any(tubehaus.track_artist_id(track) == artistid for track in tracks)]
         rows = [tubehaus.album_object(a, kodi_image_uri) for a in albums]
-        return kodi_page("albums", tubehaus.ordered(rows, params, album_ties=True), params)
+        return kodi_page("albums", tubehaus.ordered(rows, params, tie_key=lambda row: row["albumid"]), params)
     if method in ("AudioLibrary.GetSongs", "AudioLibrary.GetRecentlyAddedSongs"):
         tracks = [track for track in tubehaus.music_tracks(albums, cached_only=cached_only)
                   if not artistid or tubehaus.track_artist_id(track[1]) == artistid]
-        page = kodi_page("songs", tubehaus.ordered(tracks, params, tubehaus.track_value), params,
+        page = kodi_page("songs", tubehaus.ordered(tracks, params, tubehaus.track_value,
+                                                   tie_key=tubehaus.track_sort_identity), params,
                          render=lambda track: tubehaus.song_object(*track, kodi_image_uri))
         songs = page["songs"]
         # Keep full Yatse sync bounded; only short pages may fetch up to two missing names.
@@ -3247,7 +3248,8 @@ def tube_audio_library(method, params, *, cached_only=False):
         if not detail and cached_only:
             raise tubehaus.Unavailable("Artist may not be in cached catalog")
         return {"artistdetails": render_artist(detail)} if detail else None
-    return kodi_page("artists", tubehaus.ordered(list(artists.values()), params), params, render=render_artist)
+    rows = tubehaus.ordered(list(artists.values()), params, tie_key=lambda row: row["artistid"])
+    return kodi_page("artists", rows, params, render=render_artist)
 
 
 def open_playlist_snapshot(req):

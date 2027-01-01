@@ -640,7 +640,7 @@ def pick_albums(params, albums):
             and (not title or a["title"] == title)]
 
 
-def ordered(items, params, value=None, album_ties=False):
+def ordered(items, params, value=None, *, tie_key):
     sort = params.get("sort") or {}
     key = {"title": "title", "label": "label", "album": "album", "artist": "artist",
            "track": "track", "duration": "duration"}.get(sort.get("method"))
@@ -651,10 +651,15 @@ def ordered(items, params, value=None, album_ties=False):
         if key == "artist" and isinstance(field, list):
             field = ", ".join(field)
         return field.casefold() if isinstance(field, str) else field
-    if album_ties:
-        # Keep the same order for equal display values even as edit timestamps change.
-        items = sorted(items, key=lambda item: item["albumid"])
-    return sorted(items, key=sort_key, reverse=sort.get("order") == "descending")
+    # Order equal display values independently of playlist update times, before taking a page.
+    ordered_items = sorted(items, key=tie_key)
+    ordered_items.sort(key=sort_key, reverse=sort.get("order") == "descending")
+    return ordered_items
+
+
+def track_sort_identity(track):
+    album, row, _ = track
+    return album["albumid"], row["id"], row["occurrence"]
 
 
 def play_queue(files, position, kind="music", *, cached_only=False):

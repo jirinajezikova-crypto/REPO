@@ -204,6 +204,31 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual((row["title"], row["artist"]), ("Jedna", ["Interpret"]))
         self.assertTrue(any(song["title"] == "Název" and song["duration"] == 180 for song in songs))
 
+    def test_equal_song_and_artist_sort_values_do_not_repeat_across_refreshed_pages(self):
+        playlists = self.payloads["/api/p/yt/lib"]["playlists"]
+        playlists["another"] = {"title": "Jiný seznam", "music": True}
+        self.payloads["/api/p/yt/pl?id=my-music"]["items"] = [
+            {"id": "abcdefghi01", "title": "Stejný název", "artist": "Interpret"},
+        ]
+        self.payloads["/api/p/yt/pl?id=another"] = {"items": [
+            {"id": "abcdefghi02", "title": "Stejný název", "artist": "INTERPRET"},
+        ]}
+        now = [1000]
+        with patch.object(tubehaus.time, "monotonic", side_effect=lambda: now[0]):
+            for order in ("ascending", "descending"):
+                for key, method in (("songs", "title"), ("artists", "artist")):
+                    with self.subTest(key=key, order=order):
+                        rpc = "AudioLibrary.Get" + key.title()
+                        sort = {"method": method, "order": order}
+                        id_key = "songid" if key == "songs" else "artistid"
+                        now[0] += 61
+                        playlists["another"]["updated"] = now[0]
+                        first = self.rpc(rpc, sort=sort, limits={"end": 1})["result"][key][0]
+                        now[0] += 61
+                        playlists["my-music"]["updated"] = now[0]
+                        second = self.rpc(rpc, sort=sort, limits={"start": 1, "end": 2})["result"][key][0]
+                        self.assertNotEqual(first[id_key], second[id_key])
+
     def test_missing_track_titles_resolve_without_changing_ids_or_bulk_fetching(self):
         items = [f"sample{n:05}" for n in range(14)]
         self.payloads["/api/p/yt/pl?id=my-music"]["items"] = items
