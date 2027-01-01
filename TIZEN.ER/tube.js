@@ -784,7 +784,19 @@
                     onstreamcompleted: function () {
                         if (!ready) return streamFailed();
                         setTimeout(function () {
-                            if (currentFormat()) step(1, true);
+                            if (!currentFormat()) return;
+                            // A closed socket can look like EOF to AVPlay. Require progress and
+                            // a large gap to the expected end before treating it as a dropout.
+                            if (duration && lastPosition !== null) {
+                                var clockPosition = currentTime();
+                                var confirmed = isFinite(clockPosition) ? Math.max(lastPosition, clockPosition) : lastPosition;
+                                var endTolerance = Math.max(8, Math.min(20, duration / 10));
+                                if (duration - confirmed > endTolerance) {
+                                    lastPosition = confirmed;
+                                    return fail(0, 'Přehrávání se přerušilo před koncem.');
+                                }
+                            }
+                            step(1, true);
                         }, 0);
                     },
                     onerror: streamFailed,

@@ -2131,6 +2131,62 @@ test('Yatse is notified while a queue block loads and remains stopped after canc
 });
 
 
+test('a premature EOF refreshes the same video once and resumes from the confirmed position', () => {
+    const tv = screen();
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+    tv.respond({formatStreams: [progressive], lengthSeconds: 100});
+    tv.progress(45000);
+    tv.setPlayerTime(46000);
+    tv.complete();
+    assert.match(tv.nodes.get('hudStatus').textContent, /Obnovuji přehrávání/);
+    tv.flush(1000);
+    assert.match(tv.requests.at(-1).x.url, /videos\/abcdefghi01\?/);
+    tv.respond({formatStreams: [progressive], lengthSeconds: 100});
+    assert.deepEqual(tv.seeks, [46000]);
+    tv.progress(52000);
+    tv.complete();
+    tv.flush(1000);
+    assert.equal(tv.remote.getState().playing, false);
+    assert.match(tv.nodes.get('status').textContent, /před koncem/);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 2);
+});
+
+test('a premature EOF resumes Android audio without marking the song ended', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 5, cmds: [{cmd: {type: 'music', queue: items.map(track => track.id), index: 0, t: 15}}]});
+    const metadata = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+    const firstReport = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    tv.respond({}, firstReport);
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100}, metadata);
+    const readyReport = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    tv.respond({}, readyReport);
+    tv.progress(20000);
+    tv.setPlayerTime(20000);
+    tv.complete();
+    const report = tv.requests.findLast(r => r.x.url.endsWith('/cast/state')).body;
+    assert.equal(report.v, items[0].id);
+    assert.equal(report.pos, 35000);
+    assert.equal(report.ended, false);
+    tv.flush(1000);
+    const retry = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+    assert.match(retry.x.url, /videos\/abcdefghi01\?/);
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100}, retry);
+    assert.match(tv.played.at(-1), /audio\.ts\?start=35$/);
+    assert.equal(tv.remote.getState().mediaType, 'audio');
+});
+
+test('EOF near the end or with unknown duration still advances the queue', () => {
+    for (const length of [100, 0]) {
+        const tv = screen();
+        tv.remote.onCmd({action: 'tube_play', kind: 'music', items: items.map(track => ({...track, duration: 0})), position: 0});
+        tv.respond({adaptiveFormats: [audio], lengthSeconds: length});
+        tv.progress(length ? 97500 : 10000);
+        tv.complete();
+        assert.match(tv.requests.at(-1).x.url, /videos\/abcdefghi02\?/);
+    }
+});
+
 test('an interrupted clip refreshes its stream once and resumes at the confirmed position', () => {
     const tv = screen();
     tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
