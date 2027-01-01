@@ -1,0 +1,162 @@
+import importlib.util
+import io
+import subprocess
+import sys
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+
+spec = importlib.util.spec_from_file_location('streaming_bridge', Path(__file__).resolve().parents[1] / 'bridge.py')
+bridge = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bridge)
+
+
+class ObservedWriter(io.BytesIO):
+    def __init__(self):
+        super().__init__()
+        self.first_write = threading.Event()
+
+    def write(self, data):
+        size = super().write(data)
+        self.first_write.set()
+        return size
+
+
+def output_handler(headers=None, command='GET'):
+    output = ObservedWriter()
+    status, response_headers = [], {}
+    return SimpleNamespace(headers=headers or {}, command=command, wfile=output,
+        send_response=status.append, send_header=lambda key, value: response_headers.update({key: value}),
+        end_headers=lambda: None, status=status, response_headers=response_headers)
+
+
+class StreamingTest(unittest.TestCase):
+    def test_direct_media_forwards_first_bytes_before_upstream_finishes(self):
+        for chunked in (False, True):
+            with self.subTest(chunked=chunked):
+                release = threading.Event()
+                received_headers = []
+
+                class Upstream(BaseHTTPRequestHandler):
+                    def log_message(self, *_args): pass
+                    def do_GET(self):
+                        received_headers.append(self.headers.get('Range'))
+                        self.send_response(206)
+                        self.send_header('Content-Type', 'video/mp4')
+                        self.send_header('Content-Range', 'bytes 10-15/16')
+                        if chunked: self.send_header('Transfer-Encoding', 'chunked')
+                        else: self.send_header('Content-Length', '6')
+                        self.end_headers()
+                        self.wfile.write(b'3\r\nabc\r\n' if chunked else b'abc')
+                        self.wfile.flush()
+                        release.wait(4)
+                        self.wfile.write(b'3\r\ndef\r\n0\r\n\r\n' if chunked else b'def')
+                        self.wfile.flush()
+
+                server = ThreadingHTTPServer(('127.0.0.1', 0), Upstream)
+                server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+                server_thread.start()
+                handler = output_handler({'Range': 'bytes=10-'})
+                failures = []
+                def forward():
+                    try: bridge.Handler.forward(handler, '/videoplayback?fixture=1', True)
+                    except Exception as exc: failures.append(exc)
+                try:
+                    with patch.object(bridge, 'UPSTREAM', server.server_address), \
+                         patch.object(bridge, 'auth', 'synthetic', create=True):
+                        worker = threading.Thread(target=forward, daemon=True)
+                        worker.start()
+                        try:
+                            delivered_before_end = handler.wfile.first_write.wait(1)
+                        finally:
+                            release.set()
+                            worker.join(4)
+                    self.assertFalse(worker.is_alive())
+                    self.assertFalse(failures)
+                    self.assertTrue(delivered_before_end, 'first bytes must arrive before the source finishes')
+                    self.assertEqual(handler.wfile.getvalue(), b'abcdef')
+                    self.assertEqual(received_headers, ['bytes=10-'])
+                    self.assertEqual(handler.status, [206])
+                    self.assertEqual(handler.response_headers['Content-Range'], 'bytes 10-15/16')
+                finally:
+                    release.set()
+                    server.shutdown()
+                    server.server_close()
+                    server_thread.join(4)
+
+    def test_mux_forwards_first_bytes_before_transcoder_finishes(self):
+        handler = output_handler()
+        original_popen = subprocess.Popen
+        processes, failures = [], []
+        def start_fake_transcoder(*_args, **_kwargs):
+            proc = original_popen([sys.executable, '-u', '-c',
+                "import os; os.write(1,b'abc'); os.read(0,1); os.write(1,b'def')"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            processes.append(proc)
+            return proc
+        def mux():
+            try: bridge.Handler.mux(handler, ('a' * 24,), 0)
+            except Exception as exc: failures.append(exc)
+        with patch.object(bridge, 'loopback', SimpleNamespace(server_port=12345), create=True), \
+             patch.object(bridge.subprocess, 'Popen', side_effect=start_fake_transcoder):
+            worker = threading.Thread(target=mux, daemon=True)
+            worker.start()
+            try:
+                delivered_before_end = handler.wfile.first_write.wait(1)
+            finally:
+                if processes:
+                    processes[0].stdin.write(b'x')
+                    processes[0].stdin.close()
+                worker.join(4)
+                if worker.is_alive() and processes: processes[0].kill()
+        self.assertFalse(worker.is_alive())
+        self.assertFalse(failures)
+        self.assertTrue(delivered_before_end, 'first bytes must arrive before the transcoder finishes')
+        self.assertEqual(handler.wfile.getvalue(), b'abcdef')
+        self.assertEqual(handler.status, [200])
+
+    def test_disconnect_stops_transcoder_and_releases_mux_slot(self):
+        handler = output_handler()
+        handler.wfile = SimpleNamespace(write=lambda _data: (_ for _ in ()).throw(BrokenPipeError()))
+        original_popen = subprocess.Popen
+        processes = []
+        def start_fake_transcoder(*_args, **_kwargs):
+            proc = original_popen([sys.executable, '-u', '-c',
+                "import os,time; os.write(1,b'abc'); time.sleep(10)"],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            processes.append(proc)
+            return proc
+        with patch.object(bridge, 'loopback', SimpleNamespace(server_port=12345), create=True), \
+             patch.object(bridge.subprocess, 'Popen', side_effect=start_fake_transcoder):
+            with self.assertRaises(BrokenPipeError):
+                bridge.Handler.mux(handler, ('a' * 24,), 0)
+        self.assertIsNotNone(processes[0].poll())
+        self.assertTrue(bridge.slots.acquire(False))
+        self.assertTrue(bridge.slots.acquire(False))
+        bridge.slots.release()
+        bridge.slots.release()
+
+    def test_head_does_not_start_or_read_media(self):
+        handler = output_handler(command='HEAD')
+        with patch.object(bridge, 'loopback', SimpleNamespace(server_port=12345), create=True), \
+             patch.object(bridge.subprocess, 'Popen') as process:
+            bridge.Handler.mux(handler, ('a' * 24,), 0)
+        process.assert_not_called()
+        self.assertEqual(handler.wfile.getvalue(), b'')
+
+        response = SimpleNamespace(status=200, getheader=lambda _key: None,
+                                   read1=lambda _size: self.fail('HEAD must not read the body'))
+        connection = SimpleNamespace(request=lambda *_args, **_kwargs: None,
+                                     getresponse=lambda: response, close=lambda: None)
+        with patch.object(bridge.http.client, 'HTTPConnection', return_value=connection), \
+             patch.object(bridge, 'auth', 'synthetic', create=True):
+            bridge.Handler.forward(handler, '/videoplayback?fixture=1', True)
+        self.assertEqual(handler.wfile.getvalue(), b'')
+
+
+if __name__ == '__main__':
+    unittest.main()

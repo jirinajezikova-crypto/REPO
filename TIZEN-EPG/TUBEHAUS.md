@@ -19,7 +19,13 @@ Aktualizujte službu `TIZEN-EPG`. Používá dva různé cíle:
 
 <!-- coderabbit-ai-generated-section:v1:9718d4b07e02a3ce443a43ef0d704cf79e5ce8ad09cfdb9f9c75c545d32cef5a -->
 
-3. Vytvořte nový kontejner EPG s aktualizovaným Compose, aby převzal příslušné proměnné a nový modul. Most ZMRD-TV na portu 58081 zůstává samostatný a přijímá přehrávání jen od své spárované TV. Zdrojové soubory mostu jsou v balíčku ve složce `ZMRD-TV/`; aktualizovaná verze předává TV i autora videa. Pro aktualizaci mostu přeneste soubory do jeho stávající sestavy a znovu vytvořte jeho kontejner se stejnou konfigurací, sítí, `TV_IP` a připojeným souborem `/run/zmrd-tv.json`.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e50c20fc83af0792ceb868625c842645c8c3654887d4defff7fcb4ef1e0f7a21 -->
+
+3. Vytvořte nový kontejner EPG s aktualizovaným Compose, aby převzal příslušné proměnné a nový modul. Most ZMRD-TV na portu 58081 zůstává samostatný a přijímá přehrávání jen od své spárované TV. Zdrojové soubory mostu jsou v balíčku ve složce `ZMRD-TV/`; aktualizovaná verze předává TV i autora videa. Pro aktualizaci mostu přeneste soubory do jeho stávající sestavy a znovu vytvořte jeho kontejner se stejnou konfigurací, sítí, `TV_IP` a připojeným souborem `/run/zmrd-tv.json`. Most předává dostupná data streamu televizoru průběžně, bez čekání na naplnění celého přenosového bloku.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 <!-- coderabbit-ai-generated:v1 -->

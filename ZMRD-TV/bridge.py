@@ -23,6 +23,12 @@ def remember(url,fmt=None):
 def lookup(name):
     pair=paths.get(name)
     return pair[0] if pair and pair[1]>time.monotonic() else None
+def copy_available(source,target):
+    # Deliver the bytes already available instead of waiting for a full 64 KiB block.
+    while True:
+        data=source.read1(65536)
+        if not data:return
+        target.write(data)
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*a):pass
     def end_headers(self):
@@ -99,7 +105,7 @@ class Handler(BaseHTTPRequestHandler):
                     if r.getheader(k):self.send_header(k,r.getheader(k))
                 self.end_headers()
                 self.started=True
-                if self.command!='HEAD':shutil.copyfileobj(r,self.wfile,65536)
+                if self.command!='HEAD':copy_available(r,self.wfile)
                 return
             data=r.read(12000001)
             if len(data)>12000000:return self.send_error(502)
@@ -146,7 +152,7 @@ class Handler(BaseHTTPRequestHandler):
             self.started=True
             if self.command=='HEAD':return
             with subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL) as p:
-                try:shutil.copyfileobj(p.stdout,self.wfile,65536)
+                try:copy_available(p.stdout,self.wfile)
                 finally:
                     if p.poll() is None:p.kill()
         finally:slots.release()
