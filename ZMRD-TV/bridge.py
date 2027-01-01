@@ -290,6 +290,34 @@ def fetch_catalog(path):
         return result
     finally:conn.close()
 
+def compact_cast_reply(data):
+    """Discard only commands superseded by the last valid TIZEN.ER selection."""
+    try:reply=json.loads(data)
+    except (ValueError,TypeError,RecursionError):return data
+    if not isinstance(reply,dict):return data
+    seq=reply.get('seq')
+    events=reply.get('cmds')
+    if (type(seq) not in (int,float) or not 0<=seq<=9007199254740991 or seq!=int(seq)
+        or not isinstance(events,list)):return data
+    if len(data)<=150000 and len(events)<=128:return data
+    def selection(event):
+        cmd=event.get('cmd') if isinstance(event,dict) else None
+        if not isinstance(cmd,dict):return False
+        if cmd.get('type')=='play':
+            value=cmd.get('id')
+            return isinstance(value,str) and bool(re.fullmatch(r'[A-Za-z0-9_-]{11}',value))
+        queue=cmd.get('queue')
+        index=cmd.get('index')
+        return (cmd.get('type')=='music' and isinstance(queue,list) and 0<len(queue)<=500
+                and type(index) in (int,float) and 0<=index<len(queue) and index==int(index)
+                and all(isinstance(value,str) and re.fullmatch(r'[A-Za-z0-9_-]{11}',value) for value in queue))
+    last=next((i for i in range(len(events)-1,-1,-1) if selection(events[i])),-1)
+    if last<=0 or len(events)-last>128:return data
+    shortened=dict(reply,cmds=events[last:])
+    try:result=json.dumps(shortened,separators=(',',':')).encode()
+    except (ValueError,TypeError,RecursionError):return data
+    return result if len(result)<=150000 else data
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*a):pass
     def end_headers(self):
@@ -362,10 +390,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(result) if result is not None else self.send_error(409)
         if not local and self.command=='GET' and path=='/check':
             return self.send_json({'tubeBridge':1,'upstream':check_tubehaus()})
-        poll=re.fullmatch(r'/cast/wait[?]since=(-1|[0-9]{1,16})(&music=1)?',path)
+        poll=re.fullmatch(r'/cast/wait[?]since=(-1|[0-9]{1,16})(&music=1)?(&compact=1)?',path)
         if poll and not local and self.command=='GET':
             return self.forward('/api/p/yt/cast/wait?id='+SCREEN+
-                '&name=%5B%20ZMRD.TV%20%5D%20%3A%3A%20SAMSUNG&tv=1&remote=1&since='+poll[1]+(poll[2] or ''),False)
+                '&name=%5B%20ZMRD.TV%20%5D%20%3A%3A%20SAMSUNG&tv=1&remote=1&since='+poll[1]+(poll[2] or ''),
+                False,compact_cast=bool(poll[3]))
         m=re.fullmatch(r'/media/([\w-]{24})(/audio\.ts)?',u.path)
         if m:
             target=lookup(m[1])
@@ -389,7 +418,7 @@ class Handler(BaseHTTPRequestHandler):
         if not re.fullmatch(r'/api/(?:p/yt/(?:mstate|lib|pl|topic|feed|music/(?:mix|artist|album|search))|v1/(?:videos/[\w-]{11}|playlists/[\w-]+|trending|search))',u.path):return self.send_error(404)
         if set(parse_qs(u.query)) - set('id key hl region list v type q local fast'.split()):return self.send_error(400)
         self.forward(path,False)
-    def forward(self,path,media,body=None):
+    def forward(self,path,media,body=None,compact_cast=False):
         conn=http.client.HTTPConnection(*UPSTREAM,timeout=45)
         headers={'Authorization':auth,'Accept-Encoding':'identity'}
         ran=self.headers.get('Range','').strip()
@@ -426,6 +455,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             data=r.read(12000001)
             if len(data)>12000000:return self.send_error(502)
+            if compact_cast:data=compact_cast_reply(data)
             if path.startswith('/api/v1/videos/'):
                 d=json.loads(data)
                 if not isinstance(d,dict):raise ValueError('Invalid video metadata')

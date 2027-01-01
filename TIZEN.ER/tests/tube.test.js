@@ -1971,7 +1971,7 @@ test('Android video sent through the existing TubeHaus receiver opens without fe
     const tv = screen();
     tv.flush(80);
     const poll = tv.requests.at(-1);
-    assert.match(poll.x.url, /\/cast\/wait\?since=-1&music=1$/);
+    assert.match(poll.x.url, /\/cast\/wait\?since=-1&music=1&compact=1$/);
     tv.respond({seq: 7, cmds: [{cmd: {type: 'play', id: items[0].id, t: 18}}]}, poll);
     assert.equal(tv.requests.filter(r => r.x.url.endsWith('/jsonrpc')).length, 1);
     const loading = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
@@ -1992,7 +1992,7 @@ test('Android video sent through the existing TubeHaus receiver opens without fe
     tv.respond({}, seekCompleteReport);
     tv.flush(80);
     const next = tv.requests.at(-1);
-    assert.match(next.x.url, /\/cast\/wait\?since=7&music=1$/);
+    assert.match(next.x.url, /\/cast\/wait\?since=7&music=1&compact=1$/);
     tv.respond({seq: 8, cmds: [{cmd: {type: 'pause'}}]}, next);
     assert.equal(tv.requests.at(-1).body.playing, false);
     assert.equal(tv.remote.getState().paused, true);
@@ -2162,6 +2162,22 @@ test('the Android receiver accepts a large command batch and the maximum music q
     tv.respond({adaptiveFormats: [audio]}, stream);
     assert.equal(tv.remote.getState().playing, true);
     assert.equal(tv.remote.getState().mediaType, 'audio');
+});
+
+test('an older bridge falls back to original Android polling without losing the cursor', () => {
+    const tv = screen();
+    const polls = () => tv.requests.filter(r => r.x.url.includes('/cast/wait?'));
+    tv.flush(80);
+    assert.match(polls().at(-1).x.url, /since=-1&music=1&compact=1$/);
+    tv.respond({seq: 7, cmds: []}, polls().at(-1));
+    tv.flush(80);
+    const unsupported = polls().at(-1);
+    unsupported.x.status = 404;
+    unsupported.x.onload();
+    tv.flush(80);
+    assert.match(polls().at(-1).x.url, /since=7&music=1$/);
+    tv.respond({seq: 8, cmds: [{cmd: {type: 'play', id: items[0].id}}]}, polls().at(-1));
+    assert.ok(tv.requests.some(r => r.x.url.includes('/api/v1/videos/abcdefghi01')));
 });
 
 test('Android receiver retries transient failures quickly with a bounded backoff and resets after recovery', () => {
@@ -2925,7 +2941,7 @@ test('Android selections arriving during bridge setup are delivered after closin
     tv.press(10009);
     tv.flush(80);
     const resumed = tv.requests.at(-1);
-    assert.match(resumed.x.url, /\/cast\/wait\?since=7&music=1$/);
+    assert.match(resumed.x.url, /\/cast\/wait\?since=7&music=1&compact=1$/);
     tv.respond({seq: 8, cmds: [{cmd: {type: 'play', id: items[0].id}}]}, resumed);
     assert.match(tv.requests.at(-1).x.url, /\/api\/v1\/videos\/abcdefghi01\?/);
 });
@@ -2938,12 +2954,12 @@ test('saving the same bridge keeps the receiver cursor; changing it resets the c
     tv.press(404);
     tv.nodes.get('apply').onclick();
     tv.flush(80);
-    assert.match(tv.requests.at(-1).x.url, /\/cast\/wait\?since=17&music=1$/);
+    assert.match(tv.requests.at(-1).x.url, /\/cast\/wait\?since=17&music=1&compact=1$/);
     tv.press(404);
     tv.nodes.get('bridgeAddress').value = 'http://different.invalid:58081';
     tv.nodes.get('apply').onclick();
     tv.flush(80);
-    assert.match(tv.requests.at(-1).x.url, /different\.invalid:58081.*\/cast\/wait\?since=-1&music=1$/);
+    assert.match(tv.requests.at(-1).x.url, /different\.invalid:58081.*\/cast\/wait\?since=-1&music=1&compact=1$/);
 });
 
 

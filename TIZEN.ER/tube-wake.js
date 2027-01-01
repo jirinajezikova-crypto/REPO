@@ -17,6 +17,7 @@ var tubeWake = (function () {
         var base = tubeMedia.bridgeBase(cfg.address, cfg.code);
         if (!base) return function () {};
         var cursor = -1, timer = 0, deadline = 0, request = null, stopped = false, failures = 0, pageHidden = false;
+        var compact = true;
         function pause() {
             clearTimeout(timer);
             clearTimeout(deadline);
@@ -62,12 +63,16 @@ var tubeWake = (function () {
         function poll() {
             timer = 0;
             if (stopped || document.hidden || pageHidden || request) return;
-            var x, started = Date.now(), since = cursor;
+            var x, started = Date.now(), since = cursor, requestedCompact = compact;
             function done(status) {
                 if (request !== x || stopped) return;
                 clearTimeout(deadline);
                 deadline = 0;
                 request = null;
+                if (status === 404 && requestedCompact) {
+                    compact = false;
+                    return schedule(80);
+                }
                 var response;
                 try {
                     if (status === 200 && x.responseText.length <= 160000) response = JSON.parse(x.responseText);
@@ -104,7 +109,8 @@ var tubeWake = (function () {
             try {
                 x = new XMLHttpRequest();
                 request = x;
-                x.open('GET', base + '/cast/wait?since=' + cursor + '&music=1', true);
+                x.open('GET', base + '/cast/wait?since=' + since + '&music=1' +
+                    (requestedCompact ? '&compact=1' : ''), true);
                 x.timeout = 35000;
                 x.onload = function () { done(x.status); };
                 x.onerror = x.ontimeout = function () { done(0); };

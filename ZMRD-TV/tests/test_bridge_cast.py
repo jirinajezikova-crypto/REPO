@@ -41,7 +41,7 @@ class CastWireTest(unittest.TestCase):
             self.run_cast_fixture(directory, {p.stem: p.read_bytes() for p in (source, audio, video)})
 
     def run_cast_fixture(self, directory, media):
-        polls, metadata, reports = [], [], []
+        polls, metadata, reports, earlier, following = [], [], [], [], []
         selection = {}
         details = {
             "abcdsong001": {"title": "Fixture song", "lengthSeconds": 4, "formatStreams": [
@@ -85,7 +85,7 @@ class CastWireTest(unittest.TestCase):
                 query = parse_qs(path.query)
                 if path.path == "/api/p/yt/cast/wait":
                     polls.append(query)
-                    return self.send(json.dumps({"seq": 1, "cmds": [{"cmd": selection.copy()}]}).encode())
+                    return self.send(json.dumps({"seq": 1, "cmds": earlier + [{"cmd": selection.copy()}] + following}).encode())
                 if path.path.startswith("/api/v1/videos/"):
                     identifier = path.path.rsplit("/", 1)[-1]
                     metadata.append(identifier)
@@ -115,21 +115,35 @@ class CastWireTest(unittest.TestCase):
                 for worker in workers:
                     worker.start()
                 try:
-                    for kind, identifier, command, codecs, source in (
+                    for kind, identifier, command, codecs, source, long_batch in (
                         ("music", "abcdsong001",
                          {"type": "music", "queue": ["abcdsong000", "abcdsong001"], "index": 1, "t": 1, "paused": True},
-                         {("audio", "aac")}, "tube"),
+                         {("audio", "aac")}, "tube", False),
                         ("video", "abcdclip001", {"type": "play", "id": "abcdclip001", "t": 1},
-                         {("video", "h264"), ("audio", "aac")}, "tube"),
+                         {("video", "h264"), ("audio", "aac")}, "tube", False),
                         ("music", "abcdsong001",
                          {"type": "music", "queue": ["abcdsong000", "abcdsong001"], "index": 1, "t": 1, "paused": True},
-                         {("audio", "aac")}, "wake"),
+                         {("audio", "aac")}, "wake", False),
                         ("video", "abcdclip001", {"type": "play", "id": "abcdclip001", "t": 1},
-                         {("video", "h264"), ("audio", "aac")}, "wake"),
+                         {("video", "h264"), ("audio", "aac")}, "wake", False),
+                        ("music", "abcdsong001",
+                         {"type": "music", "queue": ["abcdsong000", "abcdsong001"], "index": 1, "t": 1, "paused": True},
+                         {("audio", "aac")}, "wake", True),
+                        ("video", "abcdclip001", {"type": "play", "id": "abcdclip001", "t": 1},
+                         {("video", "h264"), ("audio", "aac")}, "tube", True),
                     ):
-                        with self.subTest(kind=kind, source=source):
+                        with self.subTest(kind=kind, source=source, long_batch=long_batch):
                             selection.clear()
                             selection.update(command)
+                            previous = {"cmd": {"type": "music", "queue": ["abcdsong000"] * 500, "index": 0}}
+                            earlier[:] = [previous] * 30 if long_batch else []
+                            following[:] = []
+                            if long_batch:
+                                selection['t'] = 0
+                                if kind == 'music': selection['paused'] = False
+                                following.append({'cmd': {'type': 'seek', 'to': 1}})
+                                if kind == 'music': following.append({'cmd': {'type': 'pause'}})
+                                self.assertGreater(len(json.dumps({"seq": 1, "cmds": earlier + [{"cmd": command}]})), 160000)
                             polls.clear()
                             metadata.clear()
                             reports.clear()

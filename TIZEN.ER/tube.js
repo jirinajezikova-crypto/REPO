@@ -53,7 +53,7 @@
     var detailOpen = false, loadingStatus = '';
     var bridgeProbe = null, probeDeadline = 0;
     var castRequest = null, castTimer = 0, castDeadline = 0, castCursor = -1, castPlaying = false;
-    var castPollFailures = 0, castUiStatus = '';
+    var castPollFailures = 0, castUiStatus = '', castCompact = true;
     var castLabels = {unpaired: 'Telefon: nastav most', connecting: 'Telefon: ověřuji příjem',
         ready: 'Telefon: příjem připraven', retry: 'Telefon: obnovuji příjem',
         denied: 'Telefon: přístup odmítnut', unavailable: 'Telefon: příjem nedostupný'};
@@ -1778,8 +1778,9 @@
         castTimer = 0;
         var base = tubeMedia.bridgeBase(cfg.address, cfg.code);
         if (castRequest || !base || leaving || d.hidden || settings) return;
-        var waitMs = 35000, since = castCursor, started = Date.now();
-        var active = xhr('GET', base + '/cast/wait?since=' + since + '&music=1', null, waitMs,
+        var waitMs = 35000, since = castCursor, started = Date.now(), requestedCompact = castCompact;
+        var active = xhr('GET', base + '/cast/wait?since=' + since + '&music=1' +
+            (requestedCompact ? '&compact=1' : ''), null, waitMs,
             completeCastPoll, CATALOG_RESPONSE_LIMIT);
         castRequest = active;
         // A stalled WebKit request can outlive its own timeout callback.
@@ -1794,6 +1795,12 @@
             clearTimeout(castDeadline);
             castDeadline = 0;
             castRequest = null;
+            if (status === 404 && requestedCompact) {
+                castCompact = false;
+                setCastStatus('retry');
+                if (!leaving && !d.hidden && !settings) castTimer = setTimeout(pollCast, 80);
+                return;
+            }
             var valid = status === 200 && reply && typeof reply.seq === 'number' &&
                 reply.seq >= 0 && reply.seq <= 9007199254740991 && Math.floor(reply.seq) === reply.seq &&
                 Array.isArray(reply.cmds);
@@ -1847,6 +1854,7 @@
         pauseCastPoll();
         castCursor = -1;
         castPollFailures = 0;
+        castCompact = true;
     }
 
     function startCastPoll() {

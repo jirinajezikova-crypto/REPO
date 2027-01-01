@@ -45,7 +45,7 @@ test('Android selection wakes TubeHaus, transfers controls and resumes polling a
         wake.fire(80);
         wake.reply({seq: 4, cmds: []});
         wake.fire(80);
-        assert.match(wake.pending.at(-1).url, /since=4&music=1$/);
+        assert.match(wake.pending.at(-1).url, /since=4&music=1&compact=1$/);
         const cmd = kind === 'music' ? {type:'music', queue:['abcdefghi01','abcdefghi02'], index:0} :
             {type:'play', id:'abcdefghi02'};
         wake.reply({seq: 5, cmds: [{cmd}, {cmd:{type:'seek', to:12}}, {cmd:{type:'pause'}}]});
@@ -69,7 +69,7 @@ test('Android selection wakes TubeHaus, transfers controls and resumes polling a
         if (kind === 'music') assert.equal(tv.remote.getState().time, 12);
         else assert.equal(tv.seeks.at(-1), 12000);
         tv.flush(80);
-        assert.match(tv.requests.findLast(r => r.x.url.includes('/cast/wait?')).x.url, /since=5&music=1$/);
+        assert.match(tv.requests.findLast(r => r.x.url.includes('/cast/wait?')).x.url, /since=5&music=1&compact=1$/);
     }
 });
 
@@ -104,6 +104,20 @@ test('a failed handoff keeps the current section and retries without losing the 
     wake.fire(5000);
     assert.match(wake.pending.at(-1).url, /since=-1/);
     wake.stop();
+});
+
+test('an older bridge falls back to the original wake poll without losing its cursor', () => {
+    const wake = wakeFixture();
+    wake.fire(80);
+    const first = wake.pending.at(-1);
+    assert.match(first.url, /since=-1&music=1&compact=1$/);
+    first.status = 404;
+    first.onload();
+    wake.fire(80);
+    assert.match(wake.pending.at(-1).url, /since=-1&music=1$/);
+    wake.reply({seq: 5, cmds: [{cmd: {type: 'play', id: 'abcdefghi01'}}]});
+    assert.equal(wake.handed.length, 1);
+    assert.equal(wake.handed[0].seq, 5);
 });
 
 test('reconnection and visibility changes do not replay or revive an old request', () => {

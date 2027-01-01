@@ -352,7 +352,7 @@ Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původ
 1. Aktualizujte balíček TIZEN.ER. Na TV otevřete **PLAY.ER → Nastavení → TubeHaus · Hudba a videoklipy** nebo **IPTV.ER → zelené tlačítko → TubeHaus · Hudba a videoklipy**.
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:97526602d87fe77e7446afe4b500d4fde6a6ebb6420dbd64530ae099db74dcd2 -->
+<!-- coderabbit-ai-generated-section:v1:d8adf6a3a87b734b55c35546f4b7c6933fafaa7917ae2674b232a9a647214d42 -->
 
 2. Zeleným tlačítkem na obrazovce TubeHaus otevřete nastavení mostu a uložte jeho adresu a existující párovací klíč. Při prvním přehrávání je možné klíč zadat i z výzvy na TV. Klíč se ukládá lokálně na TV a neodesílá se Yatse.
 
@@ -367,6 +367,8 @@ Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původ
    Klíč ponechte soukromý. V TV se zadává také síťová adresa mostu, obvykle `http://ADRESA-SERVERU:58081`.
 
    Při dostupném serveru EPG se hlavní položky Music feedu na obrazovce TV zobrazují přímo před uloženými hudebními playlisty. Při procházení se vedle seznamu zobrazí náhled vybrané položky, pokud je její obrázek dostupný. Pro rozbalený feed aktualizujte server EPG i aplikaci.
+
+   Aktualizovaná aplikace a most při velké dávce z telefonu zahodí jen povely před poslední platnou volbou a zachovají následující ovládání. Se starším mostem aplikace automaticky použije původní komunikaci. Dávku, která je příliš velká i po zkrácení nebo neobsahuje platnou volbu, TV znovu vyžádá bez potvrzení.
 
 <!-- /coderabbit-ai-generated:v1 -->
 <!-- coderabbit-ai-generated:v1 -->

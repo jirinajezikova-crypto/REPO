@@ -552,9 +552,9 @@
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:58a7a9b1866cfadb58c565bb489dbb5e6939e8951f363aa445f57055e478abf1 -->
+<!-- coderabbit-ai-generated-section:v1:c27659aaf8d4d9fe9f04499fe54a2a9c29aeefe9ea261406cc6ec07880d53cbe -->
 
-Tento návod platí pro [TIZEN.ER 1.0.246 a odpovídající servery](packages/TIZEN.ER-1.0.246-server-2a2e5e734b69.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu. Pro rozbalený Music feed aktualizujte WGT a soubor `TIZEN-EPG/tubehaus.py`; vlastní Compose, `.env` a data zachovejte. Most ZMRD-TV je shodný s balíčkem 1.0.230.
+Tento návod platí pro [TIZEN.ER 1.0.247 a odpovídající servery](packages/TIZEN.ER-1.0.247-server-f8994cc7b30b.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu. Pro rozbalený Music feed aktualizujte WGT a `TIZEN-EPG/tubehaus.py`. Pro zpracování velkých dávek z telefonu aktualizujte také most ZMRD-TV a znovu sestavte jeho kontejner. Zachovejte vlastní Compose, `.env` a data.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -1253,9 +1253,9 @@ Při aktualizaci zazálohujte stávající `docker-compose.yml`, `.env` a adres�
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:13bbafb7caa0510e6f08ea570d5a82935b28b13cb14bd9a2686ac524894346c6 -->
+<!-- coderabbit-ai-generated-section:v1:13cb8e2830f0180ece946716f9f7fcb0467fd95a0be659869968ebbcf98e62e5 -->
 
-2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.246-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.247-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
