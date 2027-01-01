@@ -187,7 +187,15 @@ U jednotlivě spuštěného videa v PLAY.ER se při prázdné video frontě zobr
 
 <!-- coderabbit-ai-generated-section:v1:c1bd10d9f35715d0d3418d37f8b6bbc1cdae41e49853d5c2daa360895836e50f -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ae05828227a1e188c5855b0738b33c4b4c36e297824feb77b1a496a4fcff94f0 -->
+
 Po obnovení sítě se TV hned pokusí obnovit příjem příkazů Yatse a odešle svůj aktuální stav. Pokračuje od posledního zpracovaného příkazu. Pokud se odeslání stavu zasekne, TV po několika sekundách zkusí odeslat nejnovější stav znovu. Opakovaný povel ze stejné relace už TV neprovede podruhé; po restartu serveru přijme povely z nové relace.
+
+Od verze 1.0.302 aplikace obnoví spojení i po delší pauze časovačů, pokud TV po probuzení neoznámí návrat aplikace ani sítě. Na TV to ověříte tak, že necháte TIZEN.ER otevřenou, vypnete TV do pohotovostního režimu a po opětovném zapnutí zkontrolujete stav na `/remote` a reakci na první povel z Yatse.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Od verze 1.0.276 skrytá nebo opouštěná obrazovka přestane přijímat příkazy i odesílat stav. Po návratu ihned odešle aktuální stav a pokračuje ve stejné relaci. Náhled TIZEN.ER v běžném prohlížeči ve výchozím nastavení stav neposílá a příkazy Yatse nepřebírá. Pro test s odděleným serverem lze v souboru `TIZEN.ER/lan.js` nastavit `LAN_YATSE_PREVIEW = true`. Pokud máte otevřený náhled starší verze, zavřete ho nebo načtěte novou verzi.
 

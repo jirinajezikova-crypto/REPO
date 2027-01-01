@@ -1221,7 +1221,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
         remOpts = opts;
         remRunning = true;
         remPageHidden = false;
-        var pollWasDown = false;
+        var pollWasDown = false, lastHeartbeat = 0;
 
         function poll() {
             remNextTimer = 0;
@@ -1346,13 +1346,23 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
             if (!remRunning || remOnline !== reconnect) return;
             restartTransport();
         }
+        function heartbeat() {
+            if (!remRunning || remLifecycle !== lifecycle || remoteHidden()) return;
+            var now = Date.now(), gap = now - lastHeartbeat;
+            lastHeartbeat = now;
+            // Some TVs resume their timers without an online or visibility event. Replace the
+            // old requests before their timeouts and backoff delay the first remote command.
+            if (gap >= 10000) restartTransport();
+            else pushState();
+        }
         function restartTransport() {
             if (!remRunning || remoteHidden()) return;
             suspendRemoteTransport();
             pollWasDown = false;
             // Keep the acknowledged command cursor and the monotonic state revision.
             pushState();
-            remStateTimer = setInterval(pushState, 3000);
+            lastHeartbeat = Date.now();
+            remStateTimer = setInterval(heartbeat, 3000);
             poll();
         }
         function resumeTransport() {

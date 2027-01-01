@@ -1092,7 +1092,10 @@ function recoveryFixture({hidden = false, browser = false, allowPreview = false,
     const windowEvents = {online: listeners}, documentEvents = {}, pageHideCapture = new Set();
     const document = {hidden, addEventListener(name, fn) { documentEvents[name] = fn; },
         removeEventListener(name) { delete documentEvents[name]; }};
-    let timerId = 0, title = 'First';
+    let timerId = 0, title = 'First', now = Date.now();
+    class FixtureDate extends Date {
+        static now() { return now; }
+    }
     const window = {
         tizen: browser ? undefined : {application: {getCurrentApplication() {}}},
         addEventListener(name, fn, capture) {
@@ -1111,7 +1114,7 @@ function recoveryFixture({hidden = false, browser = false, allowPreview = false,
         this.send = body => { this.body = body && JSON.parse(body); requests.push(this); };
     }
     const ctx = vm.createContext({window, document, LAN_YATSE_PREVIEW: allowPreview, localStorage: storage(),
-        sessionStorage: storage(), XMLHttpRequest: Xhr,
+        sessionStorage: storage(), XMLHttpRequest: Xhr, Date: FixtureDate,
         setTimeout(fn, ms) { timers.set(++timerId, {fn, ms}); return timerId; },
         clearTimeout(id) { timers.delete(id); },
         setInterval(fn, ms) { intervals.set(++timerId, {fn, ms}); return timerId; },
@@ -1127,7 +1130,10 @@ function recoveryFixture({hidden = false, browser = false, allowPreview = false,
         polls: () => requests.filter(x => x.url.pathname === '/tv/poll'),
         setTitle(value) { title = value; },
         online() { for (const fn of [...listeners]) fn(); },
-        heartbeat() { for (const timer of intervals.values()) if (timer.ms === 3000) timer.fn(); },
+        heartbeat(elapsed = 3000) {
+            now += elapsed;
+            for (const timer of [...intervals.values()]) if (timer.ms === 3000) timer.fn();
+        },
         pageHide() { for (const fn of [...pageHideCapture, ...windowEvents.pagehide]) fn(); },
         pageHideHandler() { return [...pageHideCapture][0]; },
         pageShow() { for (const fn of windowEvents.pageshow || []) fn(); },
@@ -1253,6 +1259,35 @@ test('Yatse publishes fresh playback state immediately when a hidden TV page res
     fx.pageShow();
     fx.reply(old, {}, late);
     assert.equal(fx.states().length, requestCount, 'duplicate events and stale replies do not restart transport');
+    fx.trakt.stopRemote();
+});
+
+test('Yatse refreshes stale transport after a silent standby and delivers a new key once', () => {
+    const fx = recoveryFixture();
+    fx.reply(fx.states()[0], {});
+    fx.reply(fx.polls()[0], {seq: 7, epoch: 'fixture-epg', cmds: [{seq: 7, action: 'key', code: 19}]});
+    fx.fire(80);
+    const stalledPoll = fx.polls().at(-1), oldPollReply = stalledPoll.onload;
+    fx.heartbeat();
+    const stalledState = fx.states().at(-1), oldStateReply = stalledState.onload;
+    assert.equal(fx.polls().length, 2, 'an ordinary heartbeat leaves pending command polling in place');
+
+    fx.setTitle('Playback after wake');
+    fx.heartbeat(60000); // A frozen WebKit can resume without online or visibility events.
+
+    assert.equal(stalledPoll.aborted, true);
+    assert.equal(stalledState.aborted, true);
+    const currentPoll = fx.polls().at(-1), currentState = fx.states().at(-1);
+    assert.equal(currentPoll.url.searchParams.get('since'), '7');
+    assert.equal(currentPoll.url.searchParams.get('epoch'), 'fixture-epg');
+    assert.equal(currentState.body.title, 'Playback after wake');
+    assert.equal(currentState.body.stateSession, stalledState.body.stateSession);
+    assert.ok(currentState.body.stateSeq > stalledState.body.stateSeq);
+    const firstAfterWake = {seq: 8, epoch: 'fixture-epg', cmds: [{seq: 8, action: 'key', code: 415}]};
+    fx.reply(stalledState, {}, oldStateReply);
+    fx.reply(stalledPoll, firstAfterWake, oldPollReply);
+    fx.reply(currentPoll, firstAfterWake);
+    assert.deepEqual(fx.delivered, [7, 8]);
     fx.trakt.stopRemote();
 });
 
