@@ -1296,9 +1296,29 @@ def refresh_trakt_list(tab, now, epoch, cache_revision):
     def list_api(path, **kwargs):
         nonlocal incomplete
         status, data = trakt_api_json(path, session_epoch=epoch, **kwargs)
-        expected = dict if "/progress/watched?" in path else list
-        if status != 200 or not isinstance(data, expected):
+        endpoint = path.partition("?")[0]
+        if status != 200:
             incomplete = True
+            return status, None
+        if endpoint.endswith("/progress/watched"):
+            if not isinstance(data, dict) or (data.get("next_episode") is not None and
+                                             not isinstance(data["next_episode"], dict)):
+                incomplete = True
+                return status, None
+        elif not isinstance(data, list):
+            incomplete = True
+            return status, None
+        else:
+            fields = ()
+            if endpoint.endswith("/episodes"):
+                fields = ("show", "episode")
+            elif not endpoint.startswith("/recommendations/"):
+                fields = ("movie",) if endpoint.endswith("/movies") or endpoint.startswith("/movies/") else ("show",)
+            valid = [row for row in data if isinstance(row, dict) and
+                     all(isinstance(row.get(field), dict) and row[field] for field in fields)]
+            if len(valid) != len(data):
+                incomplete = True
+            data = valid
         return status, data
 
     def publish(items):

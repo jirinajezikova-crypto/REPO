@@ -292,6 +292,18 @@ class TraktSessionTest(unittest.TestCase):
             self.assertEqual(bridge.build_trakt_list(7), (200, []))
             self.assertEqual(bridge.trakt_list_mem[7]["items"], [])
 
+    def test_malformed_watchlist_rows_do_not_replace_a_complete_snapshot(self):
+        saved = {"at": time.time() - 300, "items": [{"n": "Saved film"}]}
+        for bad in (None, {"show": "Not a show"}):
+            with (self.subTest(bad=bad),
+                patch.object(bridge, 'trakt_list_mem', {7: saved}),
+                patch.object(bridge, 'trakt_api_json', side_effect=[(200, []), (200, [bad])]),
+                patch.object(bridge, 'enrich_cs_titles', side_effect=lambda items, **kw: items),
+                patch.object(bridge, 'enrich_trakt_images_bg'),
+            ):
+                self.assertEqual(bridge.build_trakt_list(7, force=True), (200, saved["items"]))
+                self.assertIs(bridge.trakt_list_mem[7], saved)
+
     def test_recommendations_outage_does_not_cache_an_empty_list(self):
         now = time.time()
         with (patch.object(bridge.time, 'time', return_value=now) as clock,
