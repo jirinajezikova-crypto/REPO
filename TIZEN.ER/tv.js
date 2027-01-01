@@ -13,7 +13,7 @@ var rebufferOptions=[6,10,'tv',4],iptvRebuffer=load('iptv.rebuffer.seconds',6);
 if(rebufferOptions.indexOf(iptvRebuffer)<0)iptvRebuffer=6;
 var pendingTune='',sourceFallback=false,requestUrl='',playlistMaxAge=21600000;
 var playlistRamChecked=Number(load('playlistChecked',0)),pendingPlaylistSave=null,playlistSaveTimer=0;
-var playlistParseTimer=0;
+var playlistParseTimer=0,playlistRequestTimer=0;
 var channelStep=-1,channelStepTimer=0,channelsByGroup=Object.create(null);
 var labels={General:'Všeobecné',Movies:'Filmy',Kids:'Dětské',Documentary:'Dokumenty',Music:'Hudba',News:'Zprávy',Sports:'Sport',Travel:'Cestování',Undefined:'Ostatní',Cooking:'Vaření',Entertainment:'Zábava',Religious:'Náboženství',Legislative:'Politika',Outdoor:'Příroda'};
 function playlistParser(){
@@ -263,6 +263,7 @@ function schedulePlaylistSave(){
 }
 function cancelListRequest(){
     clearTimeout(playlistParseTimer);playlistParseTimer=0;
+    clearTimeout(playlistRequestTimer);playlistRequestTimer=0;
     if(!request)return;
     var old=request;request=null;
     old.onload=old.onerror=old.ontimeout=null;
@@ -278,10 +279,20 @@ function fetchList(url,manual){
     }
     if(manual){pendingTune='';pendingNovaGroup=false}
     cancelListRequest();
-    var x=request=new XMLHttpRequest();requestUrl=url;refresh='Načítám seznam';statusBar();
-    function fail(){if(request!==x)return;x.onload=x.onerror=x.ontimeout=null;request=null;pendingTune='';playlistRetry=Date.now()+300000;refresh='Uložený seznam';statusBar();notice('Playlist se nepodařilo načíst. '+(x.status?'HTTP '+x.status:'Zkontroluj připojení nebo HTTPS.'))}
+    var x=null,timeoutMs=20000;
+    requestUrl=url;refresh='Načítám seznam';statusBar();
+    function fail(){
+        if(request!==x)return;
+        var status=x&&x.status;
+        cancelListRequest();
+        pendingTune='';playlistRetry=Date.now()+300000;refresh='Uložený seznam';statusBar();
+        notice('Playlist se nepodařilo načíst. '+(status?'HTTP '+status:'Zkontroluj připojení nebo HTTPS.'))
+    }
+    try{x=request=new XMLHttpRequest()}catch(e){return fail()}
     x.onerror=x.ontimeout=fail;x.onload=function(){
-        if(x!==request)return;x.onload=x.onerror=x.ontimeout=null;if(x.status!==200||x.responseText.length>6000000||/#EXT-X-(TARGETDURATION|STREAM-INF)/.test(x.responseText))return fail();
+        if(x!==request)return;
+        clearTimeout(playlistRequestTimer);playlistRequestTimer=0;
+        x.onload=x.onerror=x.ontimeout=null;if(x.status!==200||x.responseText.length>6000000||/#EXT-X-(TARGETDURATION|STREAM-INF)/.test(x.responseText))return fail();
         parsePlaylistResponse(x.responseText,x,function(a){
             if(x!==request)return;
             if(!a.length)return fail();
@@ -297,7 +308,9 @@ function fetchList(url,manual){
             if(manual)notice('Playlist aktualizován ('+a.length+' stanic)')
         })
     };
-        try{x.open('GET',url,true);x.timeout=20000;x.send()}catch(e){fail()}
+    // On older WebKit the configured XHR timeout can fail to fire.
+    playlistRequestTimer=setTimeout(fail,timeoutMs+1000);
+    try{x.open('GET',url,true);x.timeout=timeoutMs;x.send()}catch(e){fail()}
 }
 var deferred=null;
 function flush(){

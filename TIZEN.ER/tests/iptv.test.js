@@ -11,7 +11,7 @@ const playlist = (...ids) => '#EXTM3U\n' + ids.map(entry => {
 
 function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3u", programs = () => [], saved = {},
                     hasBuffer = true, bufferThrows = false, deferNative = false, monotonicPlayer = false, storageFail = [], nova = playlist('Nova'),
-                    actualGuide = false} = {}) {
+                    actualGuide = false, failFirstRequest = false} = {}) {
     const nodes = new Map();
     const requests = [], opened = [], prepared = [], intervals = [], played = [], listeners = [], htmlPlayed = [], redirects = [];
     const buffers = [], playerCalls = [], htmlCleanup = [];
@@ -45,6 +45,10 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         removeAttribute(name) { htmlCleanup.push(name); delete this[name]; },
     });
     function XHR() {
+        if (failFirstRequest) {
+            failFirstRequest = false;
+            throw Error('network unavailable');
+        }
         this.open = (method, url) => { this.url = url; this.readyState = 1; };
         this.abort = () => { this.aborted = true; };
         this.send = () => requests.push(this);
@@ -1516,6 +1520,33 @@ test('IPTV retries the selected playlist after showing a fallback on startup', (
     assert.equal(tv.ctx.current().key, 'Restored');
     tv.refreshGuide();
     assert.equal(tv.requests.length, 2);
+});
+
+test('IPTV boots with its built-in playlist if the TV cannot create a network request', () => {
+    const tv = boot(null, {failFirstRequest: true});
+    assert.equal(tv.ctx.current().key, 'First');
+    assert.match(tv.nodes.get('#notice').textContent, /Playlist se nepodařilo načíst/);
+    tv.press(13);
+    tv.prepared[0].ready();
+    assert.equal(tv.remote.getState().playing, true);
+    tv.ctx.fetchList('http://epg.invalid/ces.m3u', true);
+    tv.respond('Recovered');
+    tv.press(413);
+    assert.equal(tv.ctx.current().key, 'Recovered');
+});
+
+test('a silent IPTV playlist request times out and a late response cannot replace the retry', () => {
+    const tv = boot(null);
+    const stalled = tv.requests[0], late = stalled.onload;
+    tv.flush(21000);
+    assert.equal(stalled.aborted, true);
+    assert.equal(tv.ctx.current().key, 'First');
+    tv.ctx.fetchList(stalled.url, true);
+    tv.respond('Recovered');
+    stalled.status = 200;
+    stalled.responseText = playlist('Stale');
+    late();
+    assert.equal(tv.ctx.current().key, 'Recovered');
 });
 
 test('an empty recent IPTV cache does not suppress retry after a failed refresh', () => {
