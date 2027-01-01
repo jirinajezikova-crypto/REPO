@@ -8,7 +8,7 @@ let fx = settings(),
   error = '',
   seq = 0,
   lastSave = 0,
-  loadAt = 0,
+  loadAt = null,
   epoch = '';
 const audio = new Audio();
 audio.crossOrigin = 'anonymous';
@@ -17,10 +17,10 @@ function snapshot() {
   return {
     queue,
     index,
-    position: audio.currentTime || loadAt || 0,
+    position: loadAt !== null ? loadAt : audio.currentTime || 0,
     duration: Number.isFinite(audio.duration) ? audio.duration : queue[index]?.len || 0,
     playing: !audio.paused && !audio.ended && !audio.error,
-    ready: audio.readyState >= 2 && !audio.seeking && !loadAt && !audio.error,
+    ready: audio.readyState >= 2 && !audio.seeking && loadAt === null && !audio.error,
     error,
   };
 }
@@ -150,7 +150,7 @@ function start(i, at = 0, paused = false) {
   error = '';
   db = 0;
   audio.pause();
-  loadAt = at;
+  loadAt = clamp(at, 0, Number.MAX_SAFE_INTEGER);
   audio.preload = paused ? 'auto' : 'metadata';
   audio.src = BASE + '/latest_version?id=' + encodeURIComponent(queue[i].id) + '&itag=140&local=true';
   configure();
@@ -191,18 +191,28 @@ function stop() {
   queue = [];
   index = -1;
   original = null;
-  loadAt = 0;
+  loadAt = null;
   error = '';
   if (graph) graph.ctx.suspend().catch(() => {});
 }
 function prev() {
-  if (audio.currentTime > 3 || index <= 0) audio.currentTime = 0;
+  const position = loadAt !== null ? loadAt : audio.currentTime;
+  if (position > 3 || index <= 0) seekPosition(0);
   else start(index - 1);
 }
+function seekPosition(value) {
+  if (!queue[index]) return;
+  const limit = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : Number.MAX_SAFE_INTEGER;
+  const target = clamp(value, 0, limit);
+  if (loadAt !== null || audio.readyState < 1) loadAt = target;
+  else audio.currentTime = target;
+  checkpoint();
+}
 audio.addEventListener('loadedmetadata', () => {
-  if (loadAt) {
-    audio.currentTime = Math.min(loadAt, audio.duration || loadAt);
-    loadAt = 0;
+  if (loadAt !== null) {
+    const target = Number.isFinite(audio.duration) && audio.duration > 0 ? Math.min(loadAt, audio.duration) : loadAt;
+    if (target || audio.currentTime) audio.currentTime = target;
+    loadAt = null;
   }
   checkpoint();
 });
@@ -235,7 +245,7 @@ if ('mediaSession' in navigator) {
     nexttrack: () => next(),
     previoustrack: prev,
     seekto: (d) => {
-      if (Number.isFinite(d.seekTime)) audio.currentTime = d.seekTime;
+      if (Number.isFinite(d.seekTime)) seekPosition(d.seekTime);
     },
   }))
     try {
@@ -280,7 +290,7 @@ chrome.runtime.onMessage.addListener((m, s, reply) => {
         prev();
         break;
       case 'seek':
-        if (Number.isFinite(audio.duration)) audio.currentTime = clamp(m.position, 0, audio.duration);
+        seekPosition(m.position);
         break;
       case 'jump':
         start(Number(m.index));

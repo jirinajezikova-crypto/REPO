@@ -1,9 +1,11 @@
-ZMRD|HAUS – Music Connect 0.4.4
+ZMRD|HAUS – Music Connect 0.4.5
 
 Verze 0.4.3 opravuje pořadí skladeb při přenosu do Kodi. Po přidání celé
 fronty ověří skladby, upraví jejich pořadí a před spuštěním ho znovu zkontroluje.
 
 Název tohoto zařízení je [ CHROME ] :: ID. ID je trvalý místní identifikátor; Chrome neposkytuje hostname počítače. Pro nový název spárované aplikace na serveru účet znovu přihlas.
+
+Posun při načítání skladby počká na metadata a zachová poslední zadanou pozici.
 
 Aktualizace v Chrome
 Rozbal ZIP do původní složky doplňku a na chrome://extensions klikni na
