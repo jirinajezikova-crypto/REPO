@@ -11,6 +11,19 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
     const timers = new Map();
     let timerId = 0, remote, prepared, failed, nativeListener, nativeTime = 0, nativeDuration = 120000, durationSequence = [], currentAudio = tracks[0];
     let nativeState = 'PLAYING', stateFails = false, timeFails = false, durationFails = false;
+    let insideNativeCallback = false;
+    const reentrantTransport = [];
+    function recordNative(action) {
+        if (insideNativeCallback) reentrantTransport.push(action);
+    }
+    function fireTimers(delay) {
+        for (const [id, timer] of [...timers]) if (timer.delay === delay && timers.delete(id)) timer.fn();
+    }
+    function emitNative(fn, flush = true) {
+        insideNativeCallback = true;
+        try { fn(); } finally { insideNativeCallback = false; }
+        if (flush) fireTimers(0);
+    }
     function Xhr() {
         this.open = (_method, url) => { this.url = url; };
         this.send = () => requests.push(this);
@@ -52,7 +65,10 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
             if (captureWindowTimers) { timers.set(++timerId, {fn, delay}); return timerId; }
         }, setInterval() {}, webapis: {avplay: {
             open(url) { opened.push(url); }, setDisplayRect() {}, setListener(listener) { nativeListener = listener; },
-            play() { transport.push('play'); }, pause() { transport.push('pause'); },
+            play() { recordNative('play'); transport.push('play'); },
+            pause() { recordNative('pause'); transport.push('pause'); },
+            stop() { recordNative('stop'); },
+            close() { recordNative('close'); },
             seekTo(ms, done) { nativeSeeks.push(ms); if (delaySeek) seekCallbacks.push(done); else done(); },
             getCurrentTime() { if (timeFails) throw Error('clock unavailable'); return nativeTime; },
             getDuration() { if (durationFails) throw Error('duration unavailable'); return durationSequence.length ? durationSequence.shift() : nativeDuration; },
@@ -90,7 +106,10 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         vm.runInContext(fs.readFileSync(require.resolve('../tube-wake.js'), 'utf8'), scope);
     }
     vm.runInContext(fs.readFileSync(require.resolve('../legacy.js'), 'utf8'), scope);
-    return {nodes, document, requests, opened, remote, stored, redirects, audioSelections, subtitleSilence, transport, nativeSeeks, prepared() { prepared(); }, failPrepare() { failed(); }, nativeEnded() { nativeListener.onstreamcompleted(); }, nativeErrorAt(ms) { nativeTime = ms; nativeListener.onerror(); },
+    return {nodes, document, requests, opened, remote, stored, redirects, audioSelections, subtitleSilence, transport,
+        nativeSeeks, reentrantTransport, prepared(flush) { emitNative(prepared, flush); },
+        failPrepare() { emitNative(failed); }, nativeEnded() { emitNative(nativeListener.onstreamcompleted); },
+        nativeErrorAt(ms) { nativeTime = ms; emitNative(nativeListener.onerror); },
         preparedHandle() { return prepared; },
         timerHandle(delay) { return [...timers.values()].find(timer => timer.delay === delay)?.fn; },
         setDuration(ms) { nativeDuration = ms; },
@@ -101,9 +120,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         failDuration(value) { durationFails = value; },
         setDurationSequence(values) { durationSequence = values.slice(); },
         finishSeek() { seekCallbacks.shift()(); },
-        fireTimers(delay) {
-            for (const [id, timer] of [...timers]) if (timer.delay === delay && timers.delete(id)) timer.fn();
-        }, key(code) { events.keydown({keyCode: code, preventDefault() {}}); },
+        fireTimers, key(code) { events.keydown({keyCode: code, preventDefault() {}}); },
         pageHide() { if (events['window:pagehide']) events['window:pagehide'](); },
         hide() { document.hidden = true; events.visibilitychange(); }};
 }
@@ -321,6 +338,30 @@ test('PLAY.ER cancels automatic search on pagehide or visibility loss and ignore
         assert.equal(tv.requests.length, 1);
         assert.deepEqual(tv.opened, []);
     }
+});
+
+test('PLAY.ER starts, ends and falls back after leaving the native Samsung callback', () => {
+    const tv = openCatalog({remoteEnabled:true});
+    const start = () => tv.remote.onCmd({action:'play_url', title:'Film', url:'https://example.test/film.mp4'});
+    start();
+    tv.prepared();
+    assert.deepEqual(tv.transport, ['play']);
+    tv.nativeEnded();
+    assert.equal(tv.remote.getState().playing, false);
+    start();
+    tv.failPrepare();
+    assert.equal(tv.nodes.get('video').src, 'https://example.test/film.mp4');
+    assert.deepEqual(tv.reentrantTransport, []);
+});
+
+test('Stop wins when the native AVPlay prepare event has been delivered but Play is pending', () => {
+    const tv = openCatalog({remoteEnabled:true});
+    tv.remote.onCmd({action:'play_url', url:'https://example.test/film.mp4'});
+    tv.prepared(false);
+    tv.key(413);
+    tv.fireTimers(0);
+    assert.deepEqual(tv.transport, []);
+    assert.equal(tv.remote.getState().playing, false);
 });
 
 test('PLAY.ER stops active playback on pagehide', () => {

@@ -1276,14 +1276,22 @@
                     return fallback();
         var nativeId = id;
         function nativeAttemptActive() { return nativeId === serial && nativePlayer; }
+        function afterNativeCallback(fn) {
+            return function () {
+                if (!nativeAttemptActive()) return;
+                // Leave AVPlay's callback before calling play, stop or close.
+                setTimeout(function () { if (nativeAttemptActive()) fn(); }, 0);
+            };
+        }
+        var nativeFallback = afterNativeCallback(fallback);
         try {
             nativePlayer = true;
             obj.style.display = 'block';
             av.open(url);
             av.setDisplayRect(0, 0, 1920, 1080);
             av.setListener({
-                onstreamcompleted: function () { if (nativeAttemptActive()) ended(); },
-                onerror: function () { if (nativeAttemptActive()) fallback(); },
+                onstreamcompleted: afterNativeCallback(ended),
+                onerror: nativeFallback,
                 onsubtitlechange: function (duration, text, type) {
                     if (!nativeAttemptActive() || !subtitleEnabled || String(type) === '1') return;
                     clearSubtitle();
@@ -1293,15 +1301,15 @@
                     subtitleTimer = setTimeout(clearSubtitle, Number(duration) || 3000);
                 }
             });
-            av.prepareAsync(function () { if (!nativeAttemptActive())
-                return; try {
+            av.prepareAsync(afterNativeCallback(function () {
+                if (startedOnce) return;
+                try {
                     av.play();
                     started();
-                }
-                catch (e) {
+                } catch (e) {
                     fallback();
-                } }, function () { if (nativeAttemptActive())
-                    fallback(); });
+                }
+            }), nativeFallback);
         }
         catch (e) {
             fallback();
