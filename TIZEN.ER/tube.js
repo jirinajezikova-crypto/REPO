@@ -33,7 +33,7 @@
     var RETURN_CACHE_MS = 30000, STALE_VIEW_MS = 300000;
     var queue = [], position = -1, playing = false, ready = false, paused = false, wantPause = false;
     var queueRepeat = 'off', shuffleOrder = null, queueGeneration = 0;
-    var queueId = '', queueStart = 0, queueSize = 0, queueBlockSize = 0;
+    var queueId = '', queueStart = 0, queueSize = 0, queueBlockSize = 0, queueBridge = '';
     var blockPending = false, blockTarget = -1, blockRequested = -1;
     var tubeBootAt = Date.now();
     var serial = 0, request = null, timeout = 0, prepareLimit = 0, source = null, offset = 0, duration = 0, streamCache = [];
@@ -376,8 +376,9 @@
     }
 
     function playableFolder(row) {
-        return row && row.filetype === 'directory' && typeof row.file === 'string' &&
-            /^tizen:\/\/dir\/tube\/(?:music\/(?:(?:playlist|mix|album|artist|chart)\/[\w-]{1,128}|likes|recent|recommended)|video\/(?:(?:playlist|chart)\/[\w-]{1,128}|feed|trending))\/?$/.test(row.file);
+        if (!row || row.filetype !== 'directory' || typeof row.file !== 'string') return false;
+        if (isBridgeCatalog(row.file)) return /^tizen:\/\/dir\/tube-bridge\/(?:music\/(?:playlist\/[\w-]{1,128}|likes|recent)|video\/(?:playlist\/[\w-]{1,128}|feed|trending))$/.test(row.file);
+        return /^tizen:\/\/dir\/tube\/(?:music\/(?:(?:playlist|mix|album|artist|chart)\/[\w-]{1,128}|likes|recent|recommended)|video\/(?:(?:playlist|chart)\/[\w-]{1,128}|feed|trending))\/?$/.test(row.file);
     }
 
     function mediaParts(row) {
@@ -406,6 +407,47 @@
         return true;
     }
 
+    function bridgeQueueReply(cmd, mode) {
+        return cmd && cmd.kind === mode && Array.isArray(cmd.items) && cmd.items[cmd.position] &&
+            cmd.items.length <= 50 && (cmd.queueId === '' || /^[A-Za-z0-9_-]{24}$/.test(cmd.queueId)) &&
+            cmd.queueBlockSize === 50 && typeof cmd.queueStart === 'number' && cmd.queueStart >= 0 &&
+            cmd.queueStart % 50 === 0 && typeof cmd.queueSize === 'number' && cmd.queueSize <= 10000 &&
+            Math.floor(cmd.queueSize) === cmd.queueSize &&
+            cmd.items.length === Math.min(50, cmd.queueSize - cmd.queueStart) &&
+            (!!cmd.queueId === (cmd.queueSize > 50));
+    }
+
+    function openBridgeQueue(file, isFolder) {
+        var base = tubeMedia.bridgeBase(cfg.address, cfg.code), token = generation;
+        if (!base) return put('status', 'Nastav spárovaný most TubeHaus.');
+        cancelLocalOpen();
+        var ticket = tubeBootAt + '-' + (++openCounter);
+        openTicket = ticket;
+        openFile = file;
+        put('status', 'Načítám přehrávání…');
+        var url = base + '/tv/queue?view=' + encodeURIComponent(isFolder ? file : directory) +
+            '&file=' + encodeURIComponent(isFolder ? '' : file);
+        function complete(cmd, status) {
+            if (openTicket !== ticket || token !== generation) return;
+            cancelLocalOpen();
+            if (playing || settings || searching || d.hidden || leaving) return;
+            if (status === 200 && bridgeQueueReply(cmd, kind) && cmd.continuation === false &&
+                (isFolder ? cmd.queueStart === 0 && cmd.position === 0 :
+                    cmd.items[cmd.position].id === mediaParts({file: file})[3])) {
+                markLocalIntent();
+                if (playCommand(cmd, false, false, false, base)) return;
+            }
+            // Older bridges already support playing individual tracks from the visible page.
+            if (status === 404 && !isFolder && playFromLoadedPage(file)) return;
+            put('status', status === 409 ? 'Položka už v seznamu není nebo je seznam prázdný.' :
+                status === 404 ? 'Pro přehrání celého seznamu aktualizuj most TubeHaus.' :
+                status === 401 || status === 403 ? 'Most TV odmítl spojení. Zkontroluj IP televizoru a párovací klíč.' :
+                'Frontu z mostu TubeHaus nelze načíst. [ PLAY ] ZKUSIT ZNOVU');
+        }
+        localOpenRequest = xhr('GET', url, null, 12000, complete, CATALOG_RESPONSE_LIMIT);
+        localOpenTimer = setTimeout(function () { complete(null, 0); }, 13000);
+    }
+
     function select(playFolder) {
         var row = rowAt(pointer);
         if (!row) {
@@ -419,8 +461,8 @@
             var token = generation, file = row.file;
             if (typeof file !== 'string' || !file || (openTicket && openFile === file)) return;
             if (isBridgeCatalog(directory)) {
-                if (!playFromLoadedPage(file)) put('status', 'Položku nelze otevřít.');
-                return;
+                if (row.filetype !== 'directory' && !mediaParts(row)) return put('status', 'Položku nelze otevřít.');
+                return openBridgeQueue(file, row.filetype === 'directory');
             }
             cancelLocalOpen();
             var ticket = tubeBootAt + '-' + (++openCounter);
@@ -487,6 +529,7 @@
     }
 
     function openSetup() {
+        if (openTicket && isBridgeCatalog(directory)) cancelLocalOpen();
         settings = true;
         pauseCastPoll();
         el('bridgeAddress').value = cfg.address || address;
@@ -498,6 +541,7 @@
     }
 
     function openSearch() {
+        if (openTicket && isBridgeCatalog(directory)) cancelLocalOpen();
         searching = true;
         show('browser', false);
         show('searchPanel', true);
@@ -1080,10 +1124,13 @@
         var token = serial;
         remote.pushState();
         reveal();
-        request = rpc('TubeHaus.GetQueueBlock', {queueId: queueId, position: target}, function (next) {
+        var base = queueBridge;
+        function complete(next, status) {
             if (token !== serial) return;
             request = null;
-            if (next && next.continuation === true && next.queueId === queueId &&
+            if (base) clearTimeout(timeout);
+            if ((!base || (status === 200 && bridgeQueueReply(next, playbackKind) && next.queueSize === queueSize)) &&
+                next && next.continuation === true && next.queueId === queueId &&
                 next.queueStart + next.position === target && Array.isArray(next.items) && next.items[next.position]) {
                 var index = blockTarget - next.queueStart;
                 if (next.items[index]) {
@@ -1092,8 +1139,17 @@
                 }
             }
             if (blockTarget !== target) return loadQueueBlock(blockTarget);
-            stop('Další část fronty nelze načíst.');
-        });
+            stop(base && status === 410 ? 'Platnost fronty vypršela. Vyber položku znovu.' : 'Další část fronty nelze načíst.');
+        }
+        if (base) {
+            request = xhr('GET', base + '/tv/queue?token=' + encodeURIComponent(queueId) + '&position=' + target,
+                null, 8000, complete, CATALOG_RESPONSE_LIMIT);
+            timeout = setTimeout(function () {
+                if (token !== serial) return;
+                abortRequest(request);
+                complete(null, 0);
+            }, 9000);
+        } else request = rpc('TubeHaus.GetQueueBlock', {queueId: queueId, position: target}, complete);
     }
 
     function canShuffle() {
@@ -1242,7 +1298,7 @@
         reveal();
     }
 
-    function playCommand(cmd, fromCast, keepPaused, stopImmediately) {
+    function playCommand(cmd, fromCast, keepPaused, stopImmediately, bridge) {
         if (!Array.isArray(cmd.items) || cmd.items.length > 500 || !cmd.items[cmd.position] ||
             !cmd.items.every(function (row) { return row && idPattern.test(row.id); }) ||
             (cmd.kind !== 'music' && cmd.kind !== 'video')) return;
@@ -1264,6 +1320,7 @@
             queueGeneration++;
             queueRepeat = 'off';
             shuffleOrder = null;
+            queueBridge = bridge || '';
             queueBlockSize = 0;
         }
         queue = cmd.items;
@@ -1605,9 +1662,9 @@
         if (cmd.action === 'tube_step' && playing) {
             if (typeof cmd.position === 'number') {
                 if (cmd.queueId && cmd.queueId !== queueId) return;
-                var index = cmd.position - (cmd.queueId ? queueStart : 0);
+                var index = cmd.position - (cmd.queueId || queueBridge ? queueStart : 0);
                 if (queue[index]) return begin(index, 0, wantPause);
-                if (cmd.queueId) return loadQueueBlock(cmd.position);
+                if (cmd.queueId || queueBridge) return loadQueueBlock(cmd.position);
                 return;
             }
             return step(cmd.delta, false);
@@ -1634,6 +1691,10 @@
             // Suspend the request without discarding the last acknowledged command.
             pauseCastPoll();
             if (playing) stop('');
+            else if (openTicket && isBridgeCatalog(directory)) {
+                cancelLocalOpen();
+                put('status', browserStatus);
+            }
         } else startCastPoll();
     });
     el('music').onclick = function () { switchKind('music'); };
@@ -1652,7 +1713,7 @@
             paused: paused, playSession: playSession(), time: Math.round(requestedTime()),
             position: blockPending ? blockTarget : position < 0 ? position : position + queueStart,
             seekPending: seekTarget !== null || activeSeek !== null,
-            queueId: playing ? queueId : '', tubeQueueJump: true, tubeQueueSession: session,
+            queueId: playing && !queueBridge ? queueId : '', tubeQueueJump: true, tubeQueueSession: session,
             tubeQueuePaused: session ? (ready ? paused : wantPause) : null,
             tubeCanShuffle: canShuffle(), tubeShuffled: canShuffle() && !!shuffleOrder,
             tubeCanRepeat: playing && !castPlaying, tubeRepeat: playing && !castPlaying ? queueRepeat : 'off', duration: duration,

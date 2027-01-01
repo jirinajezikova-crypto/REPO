@@ -868,38 +868,88 @@ test('TV explains a disabled catalog and retries without changing the selected m
     assert.deepEqual(tv.redirects, ['play.html']);
 });
 
-test('paired TV browses and plays separately typed playlists when the EPG catalogue is disabled', () => {
-    const tv = screen();
-    const source = (kind, suffix = '') => 'tizen://dir/tube-bridge/' + kind + suffix;
-    function expectView(view) {
-        const request = tv.requests.at(-1);
-        assert.equal(request.x.method, 'GET');
-        const url = new URL(request.x.url);
-        assert.equal(url.pathname, '/fictional-code/tv/catalog');
-        assert.equal(url.searchParams.get('view'), view);
-        return request;
+test('paired TV plays complete direct music and video queues without EPG', () => {
+    for (const kind of ['music', 'video']) {
+        const tv = kind === 'music' ? screen() : screen({lan: '', launch: {cmd: {kind}}});
+        if (kind === 'music') tv.respond({result: {files: [], tizenCatalog: 'disabled'}});
+        const root = 'tizen://dir/tube-bridge/' + kind;
+        const view = root + '/playlist/mix';
+        const file = 'tizen://tube/' + kind + '/playlist/mix/play/';
+        const tracks = Array.from({length: 65}, (_, i) => ({id: String(i).padStart(11, '0'), title: 'Item ' + i}));
+        const token = 'a'.repeat(24);
+        const response = kind === 'music' ? {adaptiveFormats: [audio]} : {formatStreams: [progressive]};
+        function replyQueue(start, position, continuation) {
+            return {kind, items: tracks.slice(start, start + 50), queueStart: start, queueSize: 65,
+                queueBlockSize: 50, queueId: token, position, continuation};
+        }
+        function last(route) {
+            const request = tv.requests.at(-1);
+            const url = new URL(request.x.url);
+            assert.equal(request.x.method, 'GET');
+            assert.equal(url.pathname, '/fictional-code/' + route);
+            return {request, params: url.searchParams};
+        }
+        const folder = {label: 'Mix', filetype: 'directory', file: view};
+        assert.equal(last('tv/catalog').params.get('view'), root);
+        tv.respond({files: [folder]});
+
+        if (kind === 'music') {
+            tv.press(13);
+            assert.equal(last('tv/catalog').params.get('view'), view);
+            const page = (start, end) => ({files: tracks.slice(start, end).map(track =>
+                ({filetype: 'file', file: file + track.id, label: track.title})),
+                limits: {start, end, total: 65}});
+            tv.respond(page(0, 28));
+            for (let n = 0; n < 4; n++) tv.press(427);
+            assert.equal(last('tv/catalog').params.get('start'), '28');
+            tv.respond(page(28, 56));
+            for (let n = 0; n < 3; n++) tv.press(427);
+            tv.press(13);
+        } else tv.press(415);
+        const first = last('tv/queue');
+        assert.equal(first.params.get('view'), view);
+        assert.equal(first.params.get('file'), kind === 'music' ? file + tracks[49].id : '');
+
+        const late = first.request.x.onload;
+        tv.press(413);
+        assert.equal(first.request.x.aborted, true);
+        first.request.x.status = 200;
+        first.request.x.responseText = JSON.stringify(replyQueue(0, kind === 'music' ? 49 : 0, false));
+        late();
+        assert.equal(tv.requests.some(r => r.x.url.includes('/api/v1/videos/')), false);
+
+        tv.press(kind === 'music' ? 13 : 415);
+        tv.respond(replyQueue(0, kind === 'music' ? 49 : 0, false), last('tv/queue').request);
+        tv.respond(response, last('api/v1/videos/' + tracks[kind === 'music' ? 49 : 0].id).request);
+        assert.equal(tv.remote.getState().mediaType, kind === 'music' ? 'audio' : 'video');
+        assert.equal(tv.remote.getState().queueId, '');
+        if (kind === 'music') tv.complete();
+        else tv.remote.onCmd({action: 'tube_step', position: 50});
+        const next = last('tv/queue');
+        assert.equal(next.params.get('token'), token);
+        assert.equal(next.params.get('position'), '50');
+        tv.press(40);
+        assert.equal(last('tv/queue').request, next.request);
+        tv.respond(replyQueue(50, 0, true), next.request);
+        tv.respond(response, last('api/v1/videos/' + tracks[51].id).request);
+        assert.equal(tv.remote.getState().position, 51);
+        assert.equal(tv.remote.getState().item.title, tracks[51].title);
+        assert.equal(tv.requests.some(r => r.body && ['Player.Open','TubeHaus.GetQueueBlock'].includes(r.body.method)), false);
     }
-    tv.respond({result: {files: [], tizenCatalog: 'disabled'}});
-    tv.respond({files: [{label: 'Album', filetype: 'directory', file: source('music', '/playlist/album')}]},
-        expectView(source('music')));
-    assert.match(tv.nodes.get('status').textContent, /Most TV/);
+});
+
+test('an older paired bridge still plays a direct track from the loaded page', () => {
+    const tv = screen({lan: ''});
+    tv.respond({files: [{label: 'Song', file: 'tizen://tube/music/likes/play/abcdefghi01'}]});
     tv.press(13);
-    tv.respond({files: [{label: 'Song', filetype: 'file', file: 'tizen://tube/music/playlist/album/play/abcdefghi01'}]},
-        expectView(source('music', '/playlist/album')));
-    tv.press(13);
+    const open = tv.requests.at(-1);
+    assert.match(open.x.url, /tv\/queue\?/);
+    open.x.status = 404;
+    open.x.responseText = '{}';
+    open.x.onload();
     tv.respond({adaptiveFormats: [audio]}, tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/')));
     assert.equal(tv.remote.getState().mediaType, 'audio');
-    tv.press(413);
-    tv.press(403);
-    tv.respond({files: [{label: 'Clips', filetype: 'directory', file: source('video', '/playlist/clips')}]},
-        expectView(source('video')));
-    tv.press(13);
-    tv.respond({files: [{label: 'Clip', filetype: 'file', file: 'tizen://tube/video/playlist/clips/play/abcdefghi02'}]},
-        expectView(source('video', '/playlist/clips')));
-    tv.press(13);
-    tv.respond({formatStreams: [progressive]}, tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/')));
-    assert.equal(tv.remote.getState().mediaType, 'video');
-    assert.equal(tv.requests.some(r => r.body && r.body.method === 'Player.Open'), false);
+    assert.equal(tv.remote.getState().item.title, 'Song');
 });
 
 test('without configured EPG the paired TV searches through its bridge and ignores a late old-page response', () => {

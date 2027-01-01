@@ -70,6 +70,11 @@ def check_tubehaus():
 TV_CATALOG_ROOT='tizen://dir/tube-bridge/'
 TV_CATALOG_PAGE=28
 TV_CATALOG_LIMIT=10000
+TV_QUEUE_BLOCK=50
+TV_QUEUE_LIMIT=4
+TV_QUEUE_TTL=3600
+tv_queues={}
+tv_queue_lock=threading.Lock()
 tv_catalog_slots=threading.BoundedSemaphore(2)
 
 class CatalogRequestError(ValueError):
@@ -101,7 +106,7 @@ def tv_playlists(data,kind):
     rows.sort(key=lambda row:(-row[0],row[1],row[2]))
     return rows
 
-def tv_catalog_page(view,start,fetch):
+def tv_catalog_rows(view,fetch,tracks_only=False):
     path,sep,query=view.partition('?')
     match=re.fullmatch(re.escape(TV_CATALOG_ROOT)+r'(music|video)(?:/(playlist|likes|recent|feed|trending|search)'
         r'(?:/([A-Za-z0-9_-]{1,128}))?)?',path)
@@ -116,6 +121,7 @@ def tv_catalog_page(view,start,fetch):
         (kind=='video' and source in ('likes','recent'))):
         raise CatalogRequestError()
     if not source:
+        if tracks_only:raise CatalogRequestError()
         extras=(('likes','Oblíbené'),('recent','Poslechnout znovu')) if kind=='music' else (
             ('feed','Odběry'),('trending','Trendy'))
         rows=[catalog_folder(path+'/'+name,label) for name,label in extras]
@@ -123,7 +129,7 @@ def tv_catalog_page(view,start,fetch):
     else:
         if source=='playlist':
             if not any(row[2]==pid for row in tv_playlists(fetch('/api/p/yt/lib'),kind)):
-                return {'files':[],'limits':{'start':0,'end':0,'total':0}}
+                return kind,[]
             data=fetch('/api/p/yt/pl?id='+pid)
             items=data.get('items') if isinstance(data,dict) else None
         elif source in ('likes','recent'):
@@ -157,9 +163,47 @@ def tv_catalog_page(view,start,fetch):
                 'artist':[artist] if artist else [],
                 'duration':min(604800,catalog_int(row.get('len') or row.get('lengthSeconds') or row.get('duration')))})
             if len(rows)>=TV_CATALOG_LIMIT:break
+    return kind,rows
+
+def tv_catalog_page(view,start,fetch):
+    _,rows=tv_catalog_rows(view,fetch)
     start=min(start,len(rows))
     end=min(len(rows),start+TV_CATALOG_PAGE)
     return {'files':rows[start:end],'limits':{'start':start,'end':end,'total':len(rows)}}
+
+def tv_queue_block(token,kind,items,position,continuation):
+    start=(position//TV_QUEUE_BLOCK)*TV_QUEUE_BLOCK
+    return {'kind':kind,'queueId':token,'queueStart':start,'queueSize':len(items),
+            'queueBlockSize':TV_QUEUE_BLOCK,'position':position-start,'continuation':continuation,
+            'items':items[start:start+TV_QUEUE_BLOCK]}
+
+def tv_queue_open(view,file,fetch):
+    kind,rows=tv_catalog_rows(view,fetch,tracks_only=True)
+    position=next((i for i,row in enumerate(rows) if row['file']==file),-1) if file else 0
+    if not 0<=position<len(rows):return None
+    items=[{'id':row['file'].split('/play/',1)[1][:11],'title':row['label'],
+            'artist':' / '.join(row['artist']),'duration':row['duration']} for row in rows]
+    token=''
+    if len(items)>TV_QUEUE_BLOCK:
+        token=secrets.token_urlsafe(18)
+        with tv_queue_lock:
+            now=time.monotonic()
+            for expired in [key for key,entry in tv_queues.items() if entry[2]<=now]:del tv_queues[expired]
+            while len(tv_queues)>=TV_QUEUE_LIMIT:tv_queues.pop(next(iter(tv_queues)))
+            tv_queues[token]=(kind,items,now+TV_QUEUE_TTL)
+    return tv_queue_block(token,kind,items,position,False)
+
+def tv_queue_continue(token,position):
+    with tv_queue_lock:
+        entry=tv_queues.pop(token,None)
+        now=time.monotonic()
+        if entry is None or entry[2]<=now:return 410,None
+        kind,items,_=entry
+        if not 0<=position<len(items):
+            tv_queues[token]=entry
+            return 400,None
+        tv_queues[token]=(kind,items,now+TV_QUEUE_TTL)
+    return 200,tv_queue_block(token,kind,items,position,True)
 
 def fetch_catalog(path):
     conn=http.client.HTTPConnection(*UPSTREAM,timeout=5)
@@ -190,6 +234,14 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError,ConnectionResetError):pass
         except (OSError,http.client.HTTPException,ValueError,TypeError,KeyError):
             if not getattr(self,'started',False):self.send_error(502)
+    def send_json(self,value):
+        data=json.dumps(value).encode()
+        self.send_response(200)
+        self.send_header('Content-Type','application/json')
+        self.send_header('Content-Length',str(len(data)))
+        self.end_headers()
+        self.started=True
+        self.wfile.write(data)
     def handle_request(self):
         local=self.server is loopback
         if self.client_address[0]!=('127.0.0.1' if local else TV):return self.send_error(403)
@@ -208,33 +260,29 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(400)
             state['id']=SCREEN
             return self.forward('/api/p/yt/cast/state',False,json.dumps(state).encode())
-        if not local and self.command=='GET' and u.path=='/tv/catalog':
+        if not local and self.command=='GET' and u.path in ('/tv/catalog','/tv/queue'):
             try:
                 params=parse_qs(u.query,keep_blank_values=True,max_num_fields=2)
-                if set(params)!={'view','start'} or any(len(value)!=1 for value in params.values()):raise ValueError()
-                start=params['start'][0]
-                if not re.fullmatch(r'[0-9]{1,5}',start):raise ValueError()
+                if any(len(values)!=1 for values in params.values()):raise ValueError()
+                args={key:values[0] for key,values in params.items()}
+                expected={'view','start'} if u.path=='/tv/catalog' else {'view','file'}
+                if u.path=='/tv/queue' and set(args)=={'token','position'}:
+                    if not re.fullmatch(r'[A-Za-z0-9_-]{24}',args['token']) or not re.fullmatch(r'[0-9]{1,5}',args['position']):
+                        raise ValueError()
+                    status,result=tv_queue_continue(args['token'],int(args['position']))
+                    return self.send_json(result) if result is not None else self.send_error(status)
+                if set(args)!=expected or ('start' in args and not re.fullmatch(r'[0-9]{1,5}',args['start'])):
+                    raise ValueError()
             except ValueError:return self.send_error(400)
             if not tv_catalog_slots.acquire(False):return self.send_error(503)
-            try:data=json.dumps(tv_catalog_page(params['view'][0],int(start),fetch_catalog)).encode()
+            try:
+                result=(tv_catalog_page(args['view'],int(args['start']),fetch_catalog) if u.path=='/tv/catalog'
+                        else tv_queue_open(args['view'],args['file'],fetch_catalog))
             except CatalogRequestError:return self.send_error(400)
             finally:tv_catalog_slots.release()
-            self.send_response(200)
-            self.send_header('Content-Type','application/json')
-            self.send_header('Content-Length',str(len(data)))
-            self.end_headers()
-            self.started=True
-            self.wfile.write(data)
-            return
+            return self.send_json(result) if result is not None else self.send_error(409)
         if not local and self.command=='GET' and path=='/check':
-            data=json.dumps({'tubeBridge':1,'upstream':check_tubehaus()}).encode()
-            self.send_response(200)
-            self.send_header('Content-Type','application/json')
-            self.send_header('Content-Length',str(len(data)))
-            self.end_headers()
-            self.started=True
-            self.wfile.write(data)
-            return
+            return self.send_json({'tubeBridge':1,'upstream':check_tubehaus()})
         poll=re.fullmatch(r'/cast/wait[?]since=(-1|[0-9]{1,16})(&music=1)?',path)
         if poll and not local and self.command=='GET':
             return self.forward('/api/p/yt/cast/wait?id='+SCREEN+

@@ -16,7 +16,7 @@ spec.loader.exec_module(bridge)
 
 
 class TvCatalogTest(unittest.TestCase):
-    def test_paired_tv_catalog_paginates_music_and_keeps_video_playlists_separate(self):
+    def test_paired_tv_catalog_and_queue_keep_modes_and_playlist_order(self):
         root = "tizen://dir/tube-bridge/"
         requests = []
         track = {"videoId": "abcdefghi01", "title": "Jedna", "artist": "Interpret", "lengthSeconds": 120}
@@ -24,7 +24,7 @@ class TvCatalogTest(unittest.TestCase):
             "/api/p/yt/lib": {"playlists": {"audio": {"title": "Hudba", "music": True},
                                           "video": {"title": "Klipy"},
                                           "clips": {"title": "Videoklipy", "music": False}}},
-            "/api/p/yt/pl?id=audio": {"items": [track] * 30},
+            "/api/p/yt/pl?id=audio": {"items": [{**track, "title": f"Výskyt {i}"} for i in range(65)]},
             "/api/p/yt/music/search?q=A%26B&hl=cs&region=CZ": {"songs": [track]},
         }
 
@@ -51,17 +51,20 @@ class TvCatalogTest(unittest.TestCase):
             for worker in workers:
                 worker.start()
 
-            def browse(view, start=0, prefix="paired"):
-                params = urlencode({"view": view, "start": start})
-                base = f"http://127.0.0.1:{receiver.server_port}/{prefix}/tv/catalog"
-                with urlopen(f"{base}?{params}", timeout=4) as response:
+            def get(route, prefix="paired", **params):
+                base = f"http://127.0.0.1:{receiver.server_port}/{prefix}/tv/{route}"
+                with urlopen(f"{base}?{urlencode(params)}", timeout=4) as response:
                     return json.load(response)
+
+            def browse(view, start=0, prefix="paired"):
+                return get("catalog", prefix, view=view, start=start)
 
             try:
                 with (patch.object(bridge, "loopback", object(), create=True),
                       patch.object(bridge, "TV", "127.0.0.1", create=True),
                       patch.object(bridge, "prefix", "/paired/", create=True),
                       patch.object(bridge, "auth", "Basic fixture", create=True),
+                      patch.object(bridge, "tv_queues", {}),
                       patch.object(bridge, "UPSTREAM", upstream.server_address)):
                     for view, prefix, status in ((root + "music", "different", 403),
                                                  (root + "video/likes", "paired", 400),
@@ -80,14 +83,54 @@ class TvCatalogTest(unittest.TestCase):
 
                     first = browse(music[2]["file"])
                     last = browse(music[2]["file"], 28)
-                    self.assertEqual(first["limits"], {"start": 0, "end": 28, "total": 30})
-                    self.assertEqual(last["limits"], {"start": 28, "end": 30, "total": 30})
+                    self.assertEqual(first["limits"], {"start": 0, "end": 28, "total": 65})
+                    self.assertEqual(last["limits"], {"start": 28, "end": 56, "total": 65})
                     self.assertEqual(first["files"][0]["artist"], ["Interpret"])
                     self.assertEqual(first["files"][0]["duration"], 120)
                     self.assertTrue(first["files"][0]["file"].endswith("/abcdefghi01"))
                     self.assertTrue(last["files"][1]["file"].endswith("/abcdefghi01/29"))
                     found, = browse(root + "music/search?q=A%26B")["files"]
                     self.assertTrue(found["file"].endswith("/abcdefghi01?q=A%26B"))
+
+                    selected = last["files"][22]["file"]
+                    opened = get("queue", view=music[2]["file"], file=selected)
+                    token = opened["queueId"]
+                    self.assertEqual((opened["kind"], opened["queueStart"], opened["queueSize"],
+                                      opened["position"], opened["continuation"]), ("music", 50, 65, 0, False))
+                    self.assertEqual(opened["items"][0]["title"], "Výskyt 50")
+
+                    # A continuation keeps the exact old order without depending on either the
+                    # upstream playlist or EPG remaining available between two tracks.
+                    payloads.pop("/api/p/yt/pl?id=audio")
+                    request_count = len(requests)
+                    previous = get("queue", token=token, position=49)
+                    self.assertEqual((previous["queueStart"], previous["position"], previous["continuation"]),
+                                     (0, 49, True))
+                    self.assertEqual(previous["items"][49]["title"], "Výskyt 49")
+                    for args, status in (
+                        ({"prefix": "different", "token": token, "position": 0}, 403),
+                        ({"token": token, "position": 65}, 400),
+                        ({"token": "x" * 24, "position": 0}, 410),
+                    ):
+                        with self.assertRaises(HTTPError) as failure:
+                            get("queue", **args)
+                        with failure.exception as response:
+                            self.assertEqual(response.code, status)
+                    self.assertEqual(len(requests), request_count)
+
+                    single = get("queue", view=root + "music/search?q=A%26B", file="")
+                    self.assertEqual((single["queueId"], single["position"]), ("", 0))
+                    kind, tracks, _ = bridge.tv_queues[token]
+                    bridge.tv_queues[token] = kind, tracks, -1
+                    with self.assertRaises(HTTPError) as failure:
+                        get("queue", token=token, position=0)
+                    with failure.exception as response:
+                        self.assertEqual(response.code, 410)
+                    with self.assertRaises(HTTPError) as failure:
+                        get("queue", view=root + "music/playlist/video", file=selected)
+                    with failure.exception as response:
+                        self.assertEqual(response.code, 409)
+                    self.assertNotIn("/api/p/yt/pl?id=video", requests)
             finally:
                 for server, worker in zip(servers, workers):
                     server.shutdown()

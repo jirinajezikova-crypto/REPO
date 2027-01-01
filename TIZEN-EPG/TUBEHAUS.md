@@ -444,7 +444,13 @@ Výchozí chování při výběru skladby nebo videoklipu z playlistu je přehr�
 
 <!-- coderabbit-ai-generated-section:v1:bb1a5a8cd6dcafd583ecf3c8c8d3dc612b2c89a6931697fcea5a881bb7ca1e8f -->
 
-Když TV nemůže kontaktovat EPG nebo na EPG TubeHaus není nastavený, může katalog otevřít přes spárovaný most ZMRD-TV. Použije jeho účet. Přímý režim nabízí uložené playlisty, hudební oblíbené a historii, video odběry a trendy i hledání. Když je už načtená stránka k dispozici, TV ji při výpadku zachová až pět minut. Náhradní fronta používá položky stejného seznamu z právě načtené stránky. Přímé procházení vyžaduje aktualizovaný WGT i most; katalog a celé fronty v Yatse se nadále řeší přes EPG.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:3543419fcd5b30e99aaa8f03b0149875d8e96adea1d1bdcf3b8f3d3561a51a8e -->
+
+Když TV nemůže kontaktovat EPG nebo na EPG TubeHaus není nastavený, může katalog otevřít přes spárovaný most ZMRD-TV. Použije jeho účet. Přímý režim nabízí uložené playlisty, hudební oblíbené a historii, video odběry a trendy i hledání. Při výběru skladby nebo klipu přehraje TV zbytek seznamu ve stejném pořadí. Tlačítkem PLAY na složce lze spustit celý seznam od začátku. Most posílá frontu po 50 položkách, takže TV nemusí držet celý seznam v paměti. Pokud EPG vypadne až po načtení jeho katalogu, TV ještě až pět minut zachová poslední zobrazenou stránku; při přehrání z této stránky použije jen její položky. Pro celé fronty přes most aktualizujte WGT i most. Katalog a fronty otevřené přímo v Yatse dál obsluhuje EPG.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
