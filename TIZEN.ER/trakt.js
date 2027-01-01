@@ -993,7 +993,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
 
     // ---- TV Remote & Yatse Bridge ----
 
-    var remRunning = false, remPollXhr = null, remNextTimer = 0, remStateTimer = 0, remSeq = -1, remOpts = null;
+    var remRunning = false, remPollXhr = null, remPollDeadline = 0, remNextTimer = 0, remStateTimer = 0, remSeq = -1, remOpts = null;
     var remStateXhr = null, remStatePending = false;
     var remStateRetry = 0, remStateFailures = 0;
     var remStateSession = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
@@ -1037,17 +1037,23 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
 
     function isRemoteAudio(cmd) { return cmd && (cmd.action === 'volume' || cmd.action === 'mute'); }
 
+    function releaseRemotePoll(request, abort) {
+        if (remPollXhr !== request) return false;
+        remPollXhr = null;
+        clearTimeout(remPollDeadline);
+        remPollDeadline = 0;
+        request.onload = request.onerror = request.ontimeout = null;
+        if (abort) try { request.abort(); } catch (e) {}
+        return true;
+    }
+
     function stopRemote() {
         remRunning = false;
         clearTimeout(remNextTimer);
         clearInterval(remStateTimer);
         clearTimeout(remStateRetry);
         remStateRetry = remStateFailures = 0;
-        if (remPollXhr) {
-            remPollXhr.onload = remPollXhr.onerror = remPollXhr.ontimeout = null;
-            try { remPollXhr.abort(); } catch (e) {}
-            remPollXhr = null;
-        }
+        if (remPollXhr) releaseRemotePoll(remPollXhr, true);
         remStatePending = false;
         if (remStateXhr) {
             remStateXhr.onload = remStateXhr.onerror = remStateXhr.ontimeout = null;
@@ -1163,16 +1169,16 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                 remNextTimer = setTimeout(poll, 3000);
                 return;
             }
-            try { x.timeout = 20000; } catch (e) {}
-            x.onerror = x.ontimeout = function () {
-                if (remPollXhr !== x || !remRunning) return;
-                remPollXhr = null;
+            var pollTimeout = 20000;
+            try { x.timeout = pollTimeout; } catch (e) {}
+            function pollFailed(delay, abort) {
+                if (!remRunning || !releaseRemotePoll(x, abort)) return;
                 pollWasDown = true;
-                remNextTimer = setTimeout(poll, 2000);
-            };
+                remNextTimer = setTimeout(poll, delay);
+            }
+            x.onerror = x.ontimeout = function () { pollFailed(2000, false); };
             x.onload = function () {
-                if (remPollXhr !== x || !remRunning) return;
-                remPollXhr = null;
+                if (!remRunning || !releaseRemotePoll(x, false)) return;
                 if (x.status === 200 && x.responseText) {
                     try {
                         var res = JSON.parse(x.responseText);
@@ -1229,12 +1235,9 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                     remNextTimer = setTimeout(poll, 3000);
                 }
             };
-            try { x.send(); } catch (e) {
-                if (remPollXhr !== x || !remRunning) return;
-                remPollXhr = null;
-                pollWasDown = true;
-                remNextTimer = setTimeout(poll, 3000);
-            }
+            // Older WebKit may leave an XHR active without firing its timeout callback.
+            remPollDeadline = setTimeout(function () { pollFailed(2000, true); }, pollTimeout + 1000);
+            try { x.send(); } catch (e) { pollFailed(3000, true); }
         }
         poll();
     }

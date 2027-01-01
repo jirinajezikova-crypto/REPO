@@ -889,6 +889,49 @@ test('Yatse polling recovers after the TV rejects opening a request', () => {
     assert.equal(timers.size, 0);
 });
 
+test('Yatse recovers a silent poll and ignores a late reply after reopening it', () => {
+    const requests = [], timers = new Map(), delivered = [];
+    let id = 0;
+    function Xhr() {
+        this.open = (_, url) => { this.url = new URL(url); };
+        this.setRequestHeader = () => {};
+        this.send = () => requests.push(this);
+        this.abort = () => { this.aborted = true; };
+    }
+    const ctx = vm.createContext({window: {}, localStorage: storage(), XMLHttpRequest: Xhr,
+        setTimeout(fn, ms) { timers.set(++id, {fn, ms}); return id; },
+        clearTimeout(key) { timers.delete(key); }, setInterval() {}, clearInterval() {}});
+    loadScript('trakt.js', ctx);
+    const fire = ms => {
+        const [key, timer] = [...timers].find(([, t]) => t.ms === ms);
+        timers.delete(key);
+        timer.fn();
+    };
+    const polls = () => requests.filter(x => x.url.pathname === '/tv/poll');
+    const reply = (x, seq, onload = x.onload) => {
+        x.status = 200;
+        x.responseText = JSON.stringify({seq, epoch: 'fixture', cmds: [{seq, action: 'tune'}]});
+        onload();
+    };
+
+    ctx.trakt.startRemote({syncTrakt: false, getState: () => ({page: 'iptv'}), onCmd: cmd => delivered.push(cmd.seq)});
+    reply(polls()[0], 7);
+    fire(80);
+    const stalled = polls()[1];
+    const late = stalled.onload;
+    fire(21000);
+    assert.equal(stalled.aborted, true);
+    fire(2000);
+    assert.equal(polls()[2].url.searchParams.get('since'), '7');
+    reply(stalled, 99, late);
+    reply(polls()[2], 8);
+    assert.deepEqual(delivered, [7, 8]);
+    fire(80);
+    ctx.trakt.stopRemote();
+    assert.equal(polls()[3].aborted, true);
+    assert.equal(timers.size, 0);
+});
+
 test('Yatse retries failed state reports with a delay and reports the latest state when polling recovers', () => {
     const requests = [], timers = new Map();
     let timerId = 0, title = 'First';
