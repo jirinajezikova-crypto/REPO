@@ -3659,6 +3659,46 @@ test('an interruption preserves an unfinished video seek', () => {
     assert.deepEqual(tv.seeks, [60000, 60000]);
 });
 
+test('an end event during a backward seek resumes that item instead of advancing the queue', () => {
+    for (const [kind, active, progress] of [
+        ['video', false, true], ['video', true, true], ['video', true, false], ['music', false, true],
+    ]) {
+        const tv = screen({deferSeek: true});
+        const metadata = () => tv.requests.filter(r => r.x.url.includes('/api/v1/videos/'));
+        const formats = kind === 'video' ? {formatStreams: [progressive]} : {adaptiveFormats: [audio]};
+        tv.remote.onCmd({action: 'tube_play', kind, items, position: 0});
+        tv.respond({...formats, lengthSeconds: 100}, metadata().at(-1));
+        tv.setPlayerTime(95000);
+        if (progress) tv.progress(95000);
+        tv.remote.onCmd({action: 'seek_sec', sec: 20});
+        if (active) tv.flush(250);
+        tv.complete();
+        assert.equal(metadata().length, 1, `${kind}: do not start the next item`);
+        assert.equal(tv.remote.getState().time, 20);
+        tv.flush(1000);
+        assert.equal(metadata().length, 2);
+        assert.match(metadata().at(-1).x.url, /videos\/abcdefghi01\?/);
+        tv.respond({...formats, lengthSeconds: 100}, metadata().at(-1));
+        if (kind === 'video') assert.equal(tv.seeks.at(-1), 20000);
+        else assert.match(tv.played.at(-1), /audio\.ts\?start=20$/);
+    }
+});
+
+test('the TV remote can seek backward at the end without skipping to the next item', () => {
+    const tv = screen();
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+    tv.respond({formatStreams: [progressive], lengthSeconds: 100});
+    tv.setPlayerTime(95000);
+    tv.progress(95000);
+    tv.press(37);
+    tv.complete();
+    assert.equal(tv.remote.getState().time, 80);
+    tv.flush(1000);
+    assert.match(tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/')).x.url, /videos\/abcdefghi01\?/);
+    tv.respond({formatStreams: [progressive], lengthSeconds: 100});
+    assert.equal(tv.seeks.at(-1), 80000);
+});
+
 test('recovery starts from the position AVPlay acknowledged even before the next clock event', () => {
     for (const [from, target] of [[15, 60], [80, 20]]) {
         const tv = readyAndroidVideo({deferSeek: true});
@@ -4417,6 +4457,29 @@ test('a TV seek immediately reports the requested position to Android and Yatse'
     assert.equal(completed.body.pos, 45000);
     assert.equal(completed.body.playing, false);
     assert.equal(tv.remote.getState().seekPending, false);
+});
+
+test('an Android seek near the end survives EOF and keeps the phone pause state', () => {
+    const tv = readyAndroidVideo({deferSeek: true});
+    const reports = () => tv.requests.filter(r => r.x.url.endsWith('/cast/state'));
+    const media = () => tv.requests.filter(r => r.x.url.includes('/videos/abcdefghi01?'));
+    tv.setPlayerTime(95000);
+    tv.progress(95000);
+    tv.flush(80);
+    tv.respond({seq: 2, cmds: [{cmd: {type: 'seek', to: 20}}, {cmd: {type: 'pause'}}]},
+        tv.requests.findLast(r => r.x.url.includes('/cast/wait?')));
+    const seekReport = reports().at(-1);
+    tv.flush(250);
+    tv.complete();
+    tv.respond({}, seekReport);
+    assert.equal(reports().at(-1).body.pos, 20000);
+    assert.equal(reports().at(-1).body.ended, false);
+    assert.equal(reports().at(-1).body.playing, false);
+    tv.flush(1000);
+    assert.equal(media().length, 2);
+    tv.respond({formatStreams: [progressive], lengthSeconds: 100}, media().at(-1));
+    assert.equal(tv.seeks.at(-1), 20000);
+    assert.equal(tv.remote.getState().paused, true);
 });
 
 test('rapid Android seeks coalesce reports while retaining the latest position', () => {

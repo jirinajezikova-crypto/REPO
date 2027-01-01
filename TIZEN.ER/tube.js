@@ -1138,7 +1138,7 @@
             forgetStream(row.id, streamKind);
             var denied = status === 401 || status === 403;
             if (cached && !ready && !denied) return begin(index, offset, wantPause, true, retry, preferJoined);
-            if (!denied && ready && confirmedPosition !== null && !retry) {
+            if (!denied && ready && (confirmedPosition !== null || seekTarget !== null || activeSeek !== null) && !retry) {
                 var resume = Math.max(0, Math.floor(seekTarget !== null || activeSeek !== null ?
                     requestedTime() : confirmedPosition));
                 if (duration) resume = Math.min(resume, Math.max(0, duration - 1));
@@ -1244,6 +1244,10 @@
                         if (!ready) return streamFailed();
                         setTimeout(function () {
                             if (!currentFormat()) return;
+                            // EOF can race with a seek away from the end. Preserve the
+                            // user's requested position instead of advancing the queue.
+                            if (seekTarget !== null || activeSeek !== null)
+                                return fail(0, 'Přehrávání se přerušilo během posunu.');
                             // A closed socket can look like EOF to AVPlay. Require progress and
                             // a large gap to the expected end before treating it as a dropout.
                             if (duration && confirmedPosition !== null) {
