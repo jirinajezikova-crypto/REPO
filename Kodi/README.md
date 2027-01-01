@@ -20,7 +20,17 @@ Přibalený playlist NOVA TV lze zapnout nebo vypnout v **Nastavení → Katalog
 
 Pokud je zapnutá automatická aktualizace PVR, doplněk po změně nastavení aktualizuje také playlist IPTV Simple. Při vypnuté automatické aktualizaci použij **PVR · LIVE TV → OBNOVIT PVR PLAYLIST A EPG**. Po obnovení znovu načti TV stanice v Kodi či Yatse.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:1bf07effbe44a43d77abe8b88e8290c49ea4d8ace7e2710d9c46b44ecce15147 -->
+
+## Verze 10.10.05
+
+Při vypnutí NOVA TV se automaticky aktualizuje existující export IPTV Simple i tehdy, pokud tím zmizí poslední stanice. Po opětovném zapnutí se do exportu vrátí. Při vypnuté automatické aktualizaci použij ruční obnovu PVR.
+
 ## Sestavení a ověření
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

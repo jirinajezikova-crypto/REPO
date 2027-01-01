@@ -46,6 +46,19 @@ assert not calls
 assert rt.refresh_pvr_files(silent=True, reload_client=False)[0] == 7
 assert 'Nova.cz' in Path(folder, 'pvr.m3u8').read_text()
 
+# Disabling the only stations updates an existing PVR export to an empty playlist.
+monitor = service._Monitor()
+settings['nova_enabled'] = False
+monitor.onSettingsChanged()
+service.sync_nova_setting(monitor)
+assert Path(folder, 'pvr.m3u8').read_text() == '#EXTM3U\n'
+assert '<programme ' not in Path(folder, 'pvr-epg.xml').read_text()
+assert rt.DB.meta('pvr_nova_status') == rt.DB.meta('nova_status') == 'off'
+settings['nova_enabled'] = True
+monitor.onSettingsChanged()
+service.sync_nova_setting(monitor)
+assert 'Nova.cz' in Path(folder, 'pvr.m3u8').read_text()
+
 # The long-running service still tries the main catalogue automatically on a fresh installation.
 settings.update(auto_sync=True, auto_cz_epg=False, auto_epg=False, health_background=False)
 class OneIteration:
