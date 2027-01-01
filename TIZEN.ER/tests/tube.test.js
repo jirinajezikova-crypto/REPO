@@ -600,6 +600,26 @@ test('Info shows the full selected title and navigates without reloading the lis
     assert.equal(tv.nodes.get('itemDetail').style.display, 'none');
 });
 
+test('Stop cancels a pending TubeHaus item even when its detail is open', () => {
+    for (const origin of ['yatse', 'remote']) {
+        const tv = screen();
+        tv.respond({result: {files: [
+            {label: 'Skladba', filetype: 'file', file: 'tizen://tube/music/likes/play/abcdefghi01'},
+        ]}});
+        tv.press(13);
+        const request = tv.requests.at(-1);
+        const ticket = request.body.params.tizenOpenTicket;
+        tv.press(457);
+        assert.equal(tv.nodes.get('itemDetail').style.display, 'block');
+        if (origin === 'yatse') tv.remote.onCmd({action: 'key', code: 413});
+        else tv.press(413);
+        assert.equal(tv.nodes.get('itemDetail').style.display, 'none', origin);
+        tv.remote.onCmd({action: 'tube_play', kind: 'music', position: 0, items, openTicket: ticket});
+        assert.equal(tv.remote.getState().playing, false, origin);
+        assert.equal(tv.requests.at(-1), request, origin);
+    }
+});
+
 test('repeated OK sends one request per pending TubeHaus item and permits retry after failure', () => {
     const tv = screen();
     tv.respond({result: {files: [

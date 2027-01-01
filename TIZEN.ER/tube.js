@@ -856,6 +856,7 @@
     function key(code) {
         var back = code === 27 || code === 10009 || code === 461;
         if (detailOpen) {
+            if (code === 413) { closeDetail(); return key(code); }
             if (back || code === 457) return closeDetail();
             if (code === 13 || code === 415) { closeDetail(); return select(); }
             if (code === 38 || code === 40) {
