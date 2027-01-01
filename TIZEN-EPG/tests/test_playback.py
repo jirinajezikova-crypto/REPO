@@ -14,6 +14,55 @@ import epg_server as bridge
 
 
 class PlaybackTest(unittest.TestCase):
+    def test_playback_read_batch_keeps_one_snapshot_across_a_tv_update(self):
+        active = dict(bridge.tv_state, page="tube", mediaType="audio", playing=True,
+                      time=32, duration=180, title="Track", item=None)
+        stopped = dict(active, playing=False, time=0, duration=0)
+        methods = [
+            ("Player.GetActivePlayers", {}),
+            ("Player.GetProperties", {"playerid": 0, "properties": ["time", "canseek"]}),
+        ]
+        batch = [{"jsonrpc": "2.0", "id": i, "method": method, "params": params}
+                 for i, (method, params) in enumerate(methods)]
+        with (patch.object(bridge, "tv_state_snapshot", side_effect=[active, stopped, stopped]),
+              bridge.Server(("127.0.0.1", 0), bridge.Handler) as server):
+            runner = threading.Thread(target=server.serve_forever, daemon=True)
+            runner.start()
+            url = f"http://127.0.0.1:{server.server_port}/jsonrpc"
+
+            def send(payload):
+                request = urllib.request.Request(url, data=json.dumps(payload).encode(),
+                                                 headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(request, timeout=2) as response:
+                    return json.load(response)
+
+            try:
+                first, second = send(batch)
+                self.assertEqual(first["result"][0]["playerid"], 0)
+                self.assertTrue(second["result"]["canseek"])
+                self.assertEqual(second["result"]["time"]["seconds"], 32)
+                self.assertEqual(send(batch[0])["result"], [], "the next request sees the new state")
+            finally:
+                server.shutdown()
+                runner.join(2)
+
+    def test_batch_with_volume_command_reads_state_after_applying_command(self):
+        state = dict(bridge.tv_state, volume=25)
+
+        def set_volume(key, value):
+            state[key] = value
+            return value
+
+        requests = [
+            {"id": 1, "method": "Application.GetProperties", "params": {"properties": ["volume"]}},
+            {"id": 2, "method": "Application.SetVolume", "params": {"volume": 60}},
+            {"id": 3, "method": "Application.GetProperties", "params": {"properties": ["volume"]}},
+        ]
+        with (patch.object(bridge, "tv_state_snapshot", side_effect=lambda: state.copy()),
+              patch.object(bridge, "queue_audio", side_effect=set_volume)):
+            replies = bridge.handle_jsonrpc_batch(requests)
+        self.assertEqual([reply["result"] for reply in replies], [{"volume": 25}, 60, {"volume": 60}])
+
     def test_image_followers_are_bounded_and_leave_http_controls_responsive(self):
         entered, waiting, release = threading.Event(), threading.Event(), threading.Event()
         waiter_count = [0]

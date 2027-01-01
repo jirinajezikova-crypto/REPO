@@ -3506,6 +3506,21 @@ def tube_rpc_error(req, message):
     return {"jsonrpc": "2.0", "id": req.get("id"), "error": {"code": -32100, "message": message}}
 
 
+PLAYBACK_READS = (
+    "JSONRPC.Ping", "Application.GetProperties", "Player.GetActivePlayers",
+    "Player.GetProperties", "Player.GetItem", "XBMC.GetInfoBooleans", "XBMC.GetInfoLabels",
+)
+
+
+def handle_jsonrpc_batch(requests):
+    # A heartbeat or expiry between reads must not change the player midway through a poll.
+    # Leave mixed batches on the usual dispatch path so controls see live state.
+    if requests and all(isinstance(req, dict) and req.get("method") in PLAYBACK_READS for req in requests):
+        state = tv_state_snapshot()
+        return [_handle_jsonrpc_one(req, None, playback_state=state) for req in requests]
+    return [handle_jsonrpc_one(req) for req in requests]
+
+
 def handle_jsonrpc_one(req):
     result = _dispatch_jsonrpc_one(req)
     method = req.get("method") if isinstance(req, dict) else None
@@ -3597,7 +3612,7 @@ def resolve_external_share(uri):
         tube_rpc_slots.release()
 
 
-def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_intent=None):
+def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_intent=None, playback_state=None):
     if not isinstance(req, dict):
         return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}
     rid = req.get("id")
@@ -3672,7 +3687,7 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
     if method == "Settings.SetSettingValue":
         return ok(True)
 
-    state = tv_state_snapshot()
+    state = tv_state_snapshot() if playback_state is None else playback_state
     audio = tv_player_id(state) == 0
     ready = bool(state.get("playing"))
     queue_session = state.get("tubeQueueSession")
@@ -4823,7 +4838,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 return self.send_json(200, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}})
             if isinstance(data, list):
-                return self.send_json(200, [handle_jsonrpc_one(item) for item in data])
+                return self.send_json(200, handle_jsonrpc_batch(data))
             return self.send_json(200, handle_jsonrpc_one(data))
 
         self.send_response(404)
