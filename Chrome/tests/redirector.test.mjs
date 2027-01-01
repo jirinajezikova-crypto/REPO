@@ -53,9 +53,32 @@ test('a failing navigation switches to the next healthy TubeHaus even if the fir
     assert.deepEqual(requests.sort(), ['http://192.168.200.100:58080/api/p/health', fallback + '/api/p/health']);
     assert.equal(captured.url, fallback + page);
     const transforms = publishedRules.filter(rule => rule.action.type === 'redirect')
-        .map(rule => rule.action.redirect.transform);
+        .map(rule => rule.action.redirect.transform).filter(Boolean);
     assert.ok(transforms.length);
     assert.ok(transforms.every(rule => rule.host === 'tube.haus'));
+
+    const fastRules = publishedRules.filter(rule => rule.condition.regexFilter);
+    const direct = url => {
+        for (const rule of fastRules) {
+            assert.deepEqual(Array.from(rule.condition.resourceTypes), ['main_frame']);
+            const match = url.match(new RegExp(rule.condition.regexFilter));
+            if (match) return rule.action.redirect.regexSubstitution.replace(/\\([1-9])/g,
+                (_, group) => match[Number(group)]);
+        }
+        return null;
+    };
+    assert.equal(direct('https://youtu.be/abcdefghijk'), fallback + '/watch?v=abcdefghijk');
+    assert.equal(direct('https://m.youtube.com/live/abcdefghijk?t=30&list=PL123&index=2'),
+        fallback + '/watch?v=abcdefghijk&t=30&list=PL123&index=2');
+    assert.equal(direct('https://www.youtube-nocookie.com/embed/abcdefghijk/?start=45'),
+        fallback + '/watch?v=abcdefghijk&start=45');
+    for (const url of [
+        'https://youtu.be/abcdefghijk?yt=1',
+        'https://youtu.be/abcdefghijk?v=otherIdabcd',
+        'https://youtu.be/abcdefghijk/extra',
+        'https://youtu.be.example.com/abcdefghijk',
+        'https://www.youtube.com/redirect?video=abcdefghijk'
+    ]) assert.equal(direct(url), null, url);
 });
 
 test('video filtering recognizes TikTok links without hiding mixed cards or non-video results', () => {

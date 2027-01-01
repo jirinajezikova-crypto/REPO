@@ -7,13 +7,27 @@ const clean=['si','pp','feature','gclid','fbclid','ab_channel','source_ve_path',
 for(const suffix of ['?yt=','&yt=','?yt|','&yt|','?yt&','&yt&']) rules.push({id:rid++,priority:10,action:{type:'allow'},condition:{...cond,requestDomains:hosts,urlFilter:suffix}});
 for(const host of domains) for(const scheme of ['http','https']) for(const path of ['/|','/?','/watch|','/watch?','/playlist|','/playlist?','/results|','/results?','/shorts/','/channel/','/user/','/c/','/@',...['trending','subscriptions','history','library'].flatMap(x=>['/feed/'+x+'|','/feed/'+x+'?'])]) rules.push({id:rid++,priority:1,action:{type:'redirect',redirect:{transform:{scheme:'https',host:'yt.south-fork.uk',queryTransform:{removeParams:clean}}}},condition:{...cond,urlFilter:'|'+scheme+'://'+host+path}});
 rules.push({id:rid++,priority:1,action:{type:'redirect',redirect:{transform:{scheme:'https',host:new URL(BASE).hostname,path:'/feed/music',query:'',fragment:''}}},condition:{...cond,requestDomains:['music.youtube.com']}});
-// Short links and live/embed are converted by the navigation handler, not regex DNR.
+// Fast path for unambiguous video links. Navigation handling still covers
+// uncommon query parameters and strips any conflicting video ID.
+const videoLink = String.raw`^https?://(youtu\.be/|((www\.|m\.)?youtube\.com|www\.youtube-nocookie\.com)/(live|embed)/)([A-Za-z0-9_-]{11})/?`;
+const videoParam = '(t|start|list|index|si)=[A-Za-z0-9_+.%:-]+';
+function directVideoRules(destination){
+ return [
+  {pattern: videoLink + '$', suffix: String.raw`/watch?v=\5`},
+  {pattern: videoLink + String.raw`\?(` + videoParam + '(&' + videoParam + ')*)$',
+   suffix: String.raw`/watch?v=\5&\6`}
+ ].map(({pattern,suffix}, index)=>({
+  id:rid+index,priority:2,
+  action:{type:'redirect',redirect:{regexSubstitution:destination+suffix}},
+  condition:{...cond,requestDomains:hosts,regexFilter:pattern}
+ }));
+}
 function rulesFor(destination){
  const target=new URL(destination);
  return rules.map(rule=>{
   const transform=rule.action.redirect?.transform;
   return transform?{...rule,action:{type:'redirect',redirect:{transform:{...transform,scheme:target.protocol.slice(0,-1),host:target.hostname,port:target.port}}}}:rule;
- });
+ }).concat(directVideoRules(destination));
 }
 let queue=Promise.resolve();function serial(fn){const p=queue.then(fn);queue=p.catch(console.error);return p;}
 async function probe(base){try{const r=await fetch(base+'/api/p/health',{cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(1800)});const d=await r.json();return r.ok&&d&&typeof d==='object'&&!Array.isArray(d)&&d.ok!==false&&!['error','unhealthy','down','fail'].includes(String(d.status).toLowerCase());}catch{return false;}}
@@ -28,7 +42,7 @@ function refresh(check){return serial(()=>sync(check));}
 async function boot(){await chrome.alarms.create('health',{periodInMinutes:1});await refresh(true);}
 chrome.runtime.onInstalled.addListener(()=>{chrome.contextMenus.removeAll(()=>{chrome.contextMenus.create({id:'original',title:'ZMRD|HAUS – otevřít originál na YouTube',contexts:['link','page']});});boot().catch(console.error);});chrome.runtime.onStartup.addListener(()=>boot().catch(console.error));chrome.alarms.onAlarm.addListener(()=>refresh(true).catch(console.error));
 chrome.contextMenus.onClicked.addListener((i)=>{if(i.menuItemId==='original'){const u=convert(i.linkUrl||i.pageUrl,true);if(u)chrome.tabs.create({url:u});}});
-chrome.runtime.onMessage.addListener((m,s,reply)=>{(async()=>{if(m.type==='state')return readState();if(m.type==='probe')return refresh(true);if(m.type==='mode')return serial(async()=>{await chrome.storage.local.set({until:m.until});return sync(false);});if(m.type==='fallback')return serial(async()=>{await chrome.storage.local.set({fallback:!!m.value});return sync(true);});if(m.type==='tab'){const tabId=m.tabId??s.tab?.id;if(!Number.isInteger(tabId)||tabId<0)throw Error('Chybí panel');const id=100000+tabId;const old=await D.getSessionRules();const active=old.some(r=>r.id===id);if(!m.read)await D.updateSessionRules({removeRuleIds:[id],addRules:active?[]:[{id,priority:20,action:{type:'allow'},condition:{tabIds:[tabId],resourceTypes:['main_frame'],requestDomains:['youtube.com','youtu.be']}}]});return {bypass:m.read?active:!active};}if(m.type==='spa'){const tabId=s.tab?.id;if(!Number.isInteger(tabId))return;const state=await readState();const bypass=(await D.getSessionRules()).some(r=>r.id===100000+tabId);const current=await chrome.tabs.get(tabId);if(state.enabled&&!bypass&&current.url===m.url&&!new URL(m.url).searchParams.has('yt')){const u=convert(m.url,false,0,state.destination);if(u&&u!==m.url)await chrome.tabs.update(tabId,{url:u});}return {};}})().then(reply,e=>reply({error:String(e)}));return true;});
+chrome.runtime.onMessage.addListener((m,s,reply)=>{(async()=>{if(m.type==='state')return readState();if(m.type==='probe')return refresh(true);if(m.type==='mode')return serial(async()=>{await chrome.storage.local.set({until:m.until});return sync(false);});if(m.type==='fallback')return serial(async()=>{await chrome.storage.local.set({fallback:!!m.value});return sync(true);});if(m.type==='tab'){const tabId=m.tabId??s.tab?.id;if(!Number.isInteger(tabId)||tabId<0)throw Error('Chybí panel');const id=100000+tabId;const old=await D.getSessionRules();const active=old.some(r=>r.id===id);if(!m.read)await D.updateSessionRules({removeRuleIds:[id],addRules:active?[]:[{id,priority:20,action:{type:'allow'},condition:{tabIds:[tabId],resourceTypes:['main_frame'],requestDomains:hosts}}]});return {bypass:m.read?active:!active};}if(m.type==='spa'){const tabId=s.tab?.id;if(!Number.isInteger(tabId))return;const state=await readState();const bypass=(await D.getSessionRules()).some(r=>r.id===100000+tabId);const current=await chrome.tabs.get(tabId);if(state.enabled&&!bypass&&current.url===m.url&&!new URL(m.url).searchParams.has('yt')){const u=convert(m.url,false,0,state.destination);if(u&&u!==m.url)await chrome.tabs.update(tabId,{url:u});}return {};}})().then(reply,e=>reply({error:String(e)}));return true;});
 chrome.tabs.onRemoved.addListener(id=>D.updateSessionRules({removeRuleIds:[100000+id]}).catch(console.error));
 function handleNavigation(d){if(d.frameId===0&&hosts.includes(new URL(d.url).hostname)){(async()=>{const state=await readState();const bypass=(await D.getSessionRules()).some(r=>r.id===100000+d.tabId);const t=await chrome.tabs.get(d.tabId);if(state.enabled&&!bypass&&t.url===d.url&&!new URL(d.url).searchParams.has('yt')){const u=convert(d.url,false,0,state.destination);if(u)await chrome.tabs.update(d.tabId,{url:u});}})().catch(console.error);}}
 chrome.webNavigation.onHistoryStateUpdated.addListener(handleNavigation);

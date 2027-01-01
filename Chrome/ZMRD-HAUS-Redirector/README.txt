@@ -1,4 +1,4 @@
-ZMRD|HAUS :: REDIRECTOR 1.2.0
+ZMRD|HAUS :: REDIRECTOR 1.3.0
 SOUTH-FORK NETWORK | https://yt.south-fork.uk
 
 INSTALACE:
@@ -30,3 +30,8 @@ ZIP rozbalte a složku s manifest.json načtěte přes chrome://extensions
 Chrome si vyžádá přístup ke Google vyhledávání na google.com, google.cz
 a google.sk. Filtr skryje rozpoznané samostatné výsledky s odkazem
 na TikTok pouze v kartě Videa. Po změně volby obnov otevřené výsledky.
+
+1.3.0: Běžné odkazy youtu.be, /live a /embed se při otevření samostatné
+stránky přesměrují přímo pravidly prohlížeče. Čas, playlist a pozice
+v playlistu zůstanou v odkazu zachované. Vnořená videa na jiných webech
+se nemění.
