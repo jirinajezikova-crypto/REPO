@@ -638,6 +638,46 @@ class PlaybackTest(unittest.TestCase):
                                "stateSession": "reopened-tv", "stateSeq": 1})
             self.assertEqual(rpc("Player.GetItem")["result"]["item"]["type"], "episode")
 
+    def test_iptv_connection_exposes_the_new_channel_without_the_previous_timeline(self):
+        channels = [{"num": n, "key": name, "name": name, "logo": f"https://art.test/{n}.png"}
+                    for n, name in ((1, "First"), (2, "Second"))]
+        with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "load_lan_channels", return_value=channels),
+              patch.object(bridge, "lan_programme_now", return_value=([100, 200, "Programme"], 125)) as guide):
+            def rpc(method, **params):
+                return bridge.handle_jsonrpc_one({"id": 1, "method": method, "params": params})["result"]
+
+            first = {"page": "iptv", "playing": True, "channelKey": "First", "channel": "First"}
+            bridge.update_tv_state(first)
+            prior = rpc("Player.GetItem", playerid=1)["item"]
+            self.assertEqual((prior["id"], prior["title"]), (1, "Programme"))
+            guide.reset_mock()
+
+            second = dict(first, playing=False, iptvConnecting=True, channelKey="Second", channel="Second",
+                          title="Old programme", time=70, duration=200)
+            bridge.update_tv_state(second)
+            self.assertEqual(rpc("Player.GetActivePlayers"), [{"playerid": 1, "playertype": "internal", "type": "video"}])
+            connecting = rpc("Player.GetItem", playerid=1)["item"]
+            self.assertEqual((connecting["type"], connecting["id"], connecting["title"]), ("channel", 2, "Second"))
+            self.assertNotEqual(connecting["thumbnail"], prior["thumbnail"])
+            labels = rpc("XBMC.GetInfoLabels", labels=["VideoPlayer.Title", "VideoPlayer.Cover"])
+            self.assertEqual(labels, {"VideoPlayer.Title": "Second", "VideoPlayer.Cover": connecting["thumbnail"]})
+            self.assertEqual(rpc("Player.GetProperties", playerid=1, properties=["time", "totaltime", "canseek", "speed"]),
+                             {"time": bridge.kodi_time_obj(0), "totaltime": bridge.kodi_time_obj(0),
+                              "canseek": False, "speed": 0})
+            guide.assert_not_called()
+
+            bridge.update_tv_state(dict(second, playing=True, iptvConnecting=False))
+            self.assertEqual(rpc("Player.GetItem", playerid=1)["item"]["title"], "Programme")
+            bridge.update_tv_state(second)
+            bridge.tv_state_seen = bridge.time.monotonic() - bridge.TV_STATE_TTL - 1
+            self.assertEqual(rpc("Player.GetActivePlayers"), [])
+            bridge.update_tv_state(dict(second, page="play"))
+            self.assertEqual(rpc("Player.GetActivePlayers"), [], "only IPTV can announce a connecting channel")
+            bridge.update_tv_state(dict(second, iptvConnecting=False))
+            self.assertEqual(rpc("Player.GetActivePlayers"), [])
+            self.assertEqual(rpc("Player.GetItem", playerid=1)["item"]["type"], "unknown")
+
     def test_custom_iptv_station_exposes_local_category_art(self):
         with patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None), \
                 patch.object(bridge, "load_lan_channels", return_value=[

@@ -1361,6 +1361,7 @@ if(typeof trakt!=='undefined'&&trakt.startRemote){
             return {
                 page:'iptv',
                 playing:iptvReady,
+                iptvConnecting:playing&&!iptvReady,
                 paused:false,
                 title:(c&&c[2])||(v&&v.name)||'',
                       show:(v&&v.name)||'',

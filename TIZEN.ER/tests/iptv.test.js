@@ -1688,6 +1688,7 @@ test('an AVPlay stall after real playback reconnects once, then falls back to th
     tv.listeners[0].oncurrentplaytime(6000);
     tv.flush(11000);
     assert.equal(tv.remote.getState().playing, false, 'a stalled station is reconnecting');
+    assert.deepEqual([tv.remote.getState().iptvConnecting, tv.remote.getState().channelKey], [true, 'First']);
     assert.match(tv.nodes.get('#osd').children.find(node => node.className === 'osdStation').children.at(-1).nodeValue,
         /Obnovuji připojení/);
     tv.flush(1200);
@@ -1701,6 +1702,7 @@ test('an AVPlay stall after real playback reconnects once, then falls back to th
     assert.deepEqual(tv.htmlPlayed, [url], 'the second failure uses the original fallback');
     tv.nodes.get('video').onerror();
     assert.equal(tv.remote.getState().playing, false);
+    assert.equal(tv.remote.getState().iptvConnecting, false);
     tv.flush(60000);
     assert.deepEqual(tv.opened, [url, url]);
 });
@@ -1738,17 +1740,21 @@ test('Yatse and Trakt only see an IPTV station playing after the latest stream s
     tv.ctx.trakt.isSignedIn = () => true;
     const state = () => tv.remote.getState();
     assert.equal(state().playing, false);
+    assert.deepEqual([state().iptvConnecting, state().title], [true, 'First']);
     tv.refreshGuide();
     assert.equal(tv.ctx.iptvScrobble, null);
     tv.prepared[0].ready();
     assert.equal(state().playing, true);
+    assert.equal(state().iptvConnecting, false);
     assert.equal(tv.ctx.iptvScrobble.key, 'First');
     tv.remote.onCmd({action: 'tune', key: 'Second'});
     assert.equal(state().playing, false);
+    assert.deepEqual([state().iptvConnecting, state().title], [true, 'Second']);
     assert.equal(state().duration, 0);
     tv.remote.onCmd({action: 'tune', key: 'Third'});
     tv.prepared[1].ready();
     assert.equal(state().playing, false);
+    assert.deepEqual([state().iptvConnecting, state().title], [true, 'Third']);
     tv.refreshGuide();
     assert.equal(tv.ctx.iptvScrobble, null);
     tv.prepared[2].fail();
@@ -1757,6 +1763,8 @@ test('Yatse and Trakt only see an IPTV station playing after the latest stream s
     assert.equal(state().playing, true);
     assert.equal(state().title, 'Third programme');
     assert.equal(tv.ctx.iptvScrobble.key, 'Third');
+    tv.press(413);
+    assert.equal(state().iptvConnecting, false);
 });
 
 test('repeat Yatse tunes do not restart the same IPTV stream while connecting or playing', () => {

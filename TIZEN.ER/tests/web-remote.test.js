@@ -46,6 +46,7 @@ test('web remote displays the four TV modes, honest connection status and latest
 
     const samples = [
         [{page: 'iptv', playing: true, channel: 'ČT 1'}, 'IPTV.ER · Přehrává se · ČT 1'],
+        [{page: 'iptv', playing: false, iptvConnecting: true, channel: 'ČT 2'}, 'IPTV.ER · Připojuji · ČT 2'],
         [{page: 'play', playing: true, paused: true, title: 'Film'}, 'PLAY.ER · Pozastaveno · Film'],
         [{page: 'tube', mediaType: 'audio', tubeQueueSession: 'queue-1-1',
             tubeLoadingItem: {title: 'Skladba < živě'}}, 'TUBE|HAUS MUSIC · Připravuji · Skladba < živě'],

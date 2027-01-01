@@ -1901,6 +1901,7 @@ tv_poll_wait_slots = threading.BoundedSemaphore(8)
 tv_state = {
     "page": "iptv",
     "playing": False,
+    "iptvConnecting": False,
     "paused": False,
     "title": "",
     "show": "",
@@ -2153,6 +2154,10 @@ def tv_player_id(state):
     return 0 if state.get("page") == "tube" and state.get("mediaType") == "audio" else 1
 
 
+def has_iptv_item(state):
+    return state.get("page") == "iptv" and (state.get("playing") or state.get("iptvConnecting") is True)
+
+
 def stop_scope(state):
     # A Stop during a queue or automatic search also applies after it starts the next item.
     for reported, command in (("tubeQueueSession", "queueSession"), ("playLoadingSession", "playLoadingSession")):
@@ -2305,6 +2310,9 @@ def update_tv_state(state):
             state["playLoadingPaused"] = None
         else:
             state["paused"] = state["playLoadingPaused"]
+        state["iptvConnecting"] = (state.get("page") == "iptv" and not state.get("playing")
+                                   and state.get("iptvConnecting") is True
+                                   and isinstance(state.get("channel"), str) and bool(state["channel"].strip()))
         if pending_pause:
             expected_session, expected_seq, _, _ = pending_pause
             if (pause_session(state) != expected_session or
@@ -2384,7 +2392,7 @@ def tv_state_snapshot():
     snapshot["connected"] = seen is not None and now - seen < TV_STATE_TTL
     if seen is not None and not snapshot["connected"]:
         snapshot.update(playing=False, paused=False, title="", show="", item=None, tracks={},
-                        channel="", channelKey="", time=0, duration=0, position=0, playSession="", queueId="",
+                        channel="", channelKey="", iptvConnecting=False, time=0, duration=0, position=0, playSession="", queueId="",
                         tubeQueueSession="", tubeQueueBlock=None, tubeLoadingItem=None, playLoadingSession="", playLoadingPaused=None)
     if waiting and pause_session(snapshot) == waiting[0] and now - waiting[3] < PAUSE_COMMAND_TTL:
         if waiting[0][0] == "queueSession":
@@ -2412,7 +2420,7 @@ def kodi_current_item(state):
 def kodi_playing_item(state, programme_lookup=None):
     ready = bool(state.get("playing"))
     audio = tv_player_id(state) == 0
-    title = state.get("title") or state.get("channel") or "Tizen.ER"
+    title = kodi_player_title(state)
     result = {"label": title, "title": title, "file": "", "type": "unknown"}
     item = kodi_current_item(state)
     if item is not None:
@@ -2430,18 +2438,25 @@ def kodi_playing_item(state, programme_lookup=None):
             for key in ("poster", "fanart"):
                 if key in result["art"]:
                     result["art"]["tvshow." + key] = result["art"][key]
-    elif state.get("page") == "iptv" and state.get("playing"):
+    elif has_iptv_item(state):
         result["type"] = "channel"
         channel = active_iptv_channel(state)
         if channel:
             result["id"] = pvr_channel_id(channel)
-            programme, _ = (programme_lookup or lan_programme_now)(channel)
-            if programme:
-                result.update(title=programme[2], label=programme[2])
+            if ready:
+                programme, _ = (programme_lookup or lan_programme_now)(channel)
+                if programme:
+                    result.update(title=programme[2], label=programme[2])
         logo = kodi_channel_art(channel) if channel else kodi_iptv_fallback_art(state)
         if logo:
             result.update(thumbnail=logo, art={"thumb": logo, "icon": logo})
     return result
+
+
+def kodi_player_title(state):
+    if state.get("iptvConnecting") is True:
+        return state.get("channel") or "Tizen.ER"
+    return state.get("title") or state.get("channel") or "Tizen.ER"
 
 
 def kodi_playlist_rows(state, playlistid, entries):
@@ -2597,7 +2612,7 @@ def load_lan_channels():
 
 
 def active_iptv_channel(state):
-    if not state.get("playing") or state.get("page") != "iptv":
+    if not has_iptv_item(state):
         return None
     key = state.get("channelKey")
     if not key:
@@ -3989,7 +4004,8 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
     ready = bool(state.get("playing"))
     queue_session = state.get("tubeQueueSession")
     loading_session = state.get("playLoadingSession")
-    has_player = ready or bool(queue_session) or bool(loading_session)
+    iptv_connecting = state.get("iptvConnecting") is True
+    has_player = ready or bool(queue_session) or bool(loading_session) or iptv_connecting
     if method == "Application.GetProperties":
         props = params.get("properties") or []
         res = {"volume": state["volume"], "muted": state["muted"], "name": "TizenER", "version": {"major": 21, "minor": 1, "revision": "20261231", "tag": "stable"}}
@@ -4033,7 +4049,7 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
     if method == "XBMC.GetInfoLabels":
         labels = params.get("labels") or []
         requested = {str(label).lower() for label in labels}
-        t = state.get("title") or state.get("channel") or "Tizen.ER"
+        t = kodi_player_title(state)
         item = kodi_current_item(state) or {}
         if not state.get("playing") and item:
             t = item["title"]
@@ -4050,14 +4066,14 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
             else:
                 video_cover = art.get("poster") or art.get("thumb", "")
         channel = active_iptv_channel(state) if requested & {"videoplayer.cover", "player.title", "videoplayer.title"} else None
-        if channel and requested & {"player.title", "videoplayer.title"}:
+        if channel and ready and requested & {"player.title", "videoplayer.title"}:
             programme, _ = (programme_lookup or lan_programme_now)(channel)
             if programme:
                 t = programme[2]
         if "videoplayer.cover" in requested:
             if channel:
                 video_cover = kodi_channel_art(channel)
-            elif state.get("page") == "iptv" and state.get("playing"):
+            elif has_iptv_item(state):
                 video_cover = kodi_iptv_fallback_art(state)
         vals = {
             "system.friendlyname": "Tizen.ER TV", "player.title": t, "videoplayer.title": t,
@@ -4173,10 +4189,11 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
         return ok("OK")
 
     if method == "Player.GetProperties":
-        # Between blocks the TV can still have the previous item's timing.
-        t, d = (0, 0) if queue_session and not ready else (float(state.get("time") or 0), float(state.get("duration") or 0))
+        # While connecting or loading a queue block, timing may still belong to the previous item.
+        t, d = (0, 0) if iptv_connecting or (queue_session and not ready) else (
+            float(state.get("time") or 0), float(state.get("duration") or 0))
         props = params.get("properties")
-        if not props or any(prop in props for prop in ("time", "totaltime", "percentage")):
+        if ready and (not props or any(prop in props for prop in ("time", "totaltime", "percentage"))):
             channel = active_iptv_channel(state)
             if channel:
                 programme, now = (programme_lookup or lan_programme_now)(channel)
@@ -4790,10 +4807,11 @@ function displayState(s) {
     const mode = s.page === 'tube' ? (s.mediaType === 'video' ? 'video' : 'music') :
         s.page === 'play' ? 'play' : s.page === 'iptv' ? 'iptv' : '';
     const labels = {iptv: 'IPTV.ER', play: 'PLAY.ER', music: 'TUBE|HAUS MUSIC', video: 'TUBE|HAUS VIDEO'};
+    const connecting = mode === 'iptv' && s.iptvConnecting === true;
     const activity = s.playing ? (s.paused ? 'Pozastaveno' : 'Přehrává se') :
-        s.tubeQueueSession || s.playLoadingSession ? 'Připravuji' : '';
+        connecting ? 'Připojuji' : s.tubeQueueSession || s.playLoadingSession ? 'Připravuji' : '';
     const item = s.playing ? s.item : s.tubeLoadingItem;
-    const title = activity ? (item && item.title || (s.playing ? s.title || s.channel : '')) : '';
+    const title = activity ? (connecting ? s.channel : item && item.title || (s.playing ? s.title || s.channel : '')) : '';
     statusNode.setAttribute('data-mode', mode);
     statusNode.textContent = [labels[mode] || 'TIZEN.ER', activity, title].filter(Boolean).join(' · ');
     audioNode.textContent = typeof s.volume === 'number' && s.volume >= 0 && s.volume <= 100 ?
