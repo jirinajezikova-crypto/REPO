@@ -418,7 +418,7 @@ class TubeHausTest(unittest.TestCase):
             self.assertEqual([row["label"] for row in feed], ["MUSIC FEED / DOPORUČENÉ"] if media == "music" else [])
             if feed:
                 subfolders = self.rpc("Files.GetDirectory", directory=feed[0]["file"])["result"]["files"]
-                self.assertIn(root + "music/discover", [row["file"] for row in subfolders])
+                self.assertIn(root + "music/suggested-playlists", [row["file"] for row in subfolders])
         self.assertEqual(self.requests, [("/api/p/yt/lib", True)])
         self.assertEqual(self.rpc("Files.GetDirectory", directory=root + "video/discover")["result"]["files"], [])
         discover = root + "music/discover"
@@ -443,6 +443,52 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual((bridge.tv_cmds[-1]["position"], bridge.tv_cmds[-1]["openTicket"]), (0, "1700000000000-1"))
         self.assertIsNone(tubehaus.play_queue([rows[1]["file"]], 0, kind="video"))
         self.assertEqual(tubehaus.play_queue([rows[1]["file"]], 0)["kind"], "music")
+
+    def test_recommended_playlists_include_only_music_pin_and_music_topic_mixes(self):
+        self.payloads["/api/p/yt/lib"]["playlists"].update({
+            "HPmusic": {"title": "NOW-FAVOURITE", "music": True, "updated": 1, "first": "abcdefghi02"},
+            "HPvideo": {"title": "NOW-FAVOURITE", "music": False, "updated": 2},
+            "HPuntyped": {"title": "NOW-FAVOURITE", "updated": 3},
+        })
+        topic = "/api/p/yt/topic?key=music&hl=cs&region=CZ"
+        self.payloads[topic] = {"shelves": [{"items": [{"playlistId": "RDmusic", "title": "Mix"}]}]}
+        root = "tizen://dir/tube/music"
+        files = self.rpc("Files.GetDirectory", directory=root + "/suggested-playlists")["result"]["files"]
+        self.assertEqual([row["file"] for row in files], [root + "/playlist/HPmusic", root + "/mix/RDmusic"])
+        self.assertEqual(files[0]["art"]["thumb"], bridge.kodi_image_uri(tubehaus.uri("abcdefghi02")))
+        self.assertEqual(self.requests, [("/api/p/yt/lib", True), (topic, True)])
+        self.payloads["/api/p/yt/pl?id=HPmusic"] = {"items": [{"id": "abcdefghi02", "title": "Favorit"}]}
+        self.assertEqual(self.rpc("Player.Open", item={"file": files[0]["file"]})["result"], "OK")
+        self.assertEqual((bridge.tv_cmds[-1]["kind"], bridge.tv_cmds[-1]["items"][0]["title"]), ("music", "Favorit"))
+
+    def test_youtube_music_and_video_charts_require_matching_media_and_play_from_public_playlist(self):
+        root = "tizen://dir/tube/"
+        # IDs fixed in the reference addon: global songs and global music videos.
+        ids = {"music": "PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i", "video": "PL4fGSI1pDJn6t3TXLGiiJdD-sZbrG3tG0"}
+        for kind, other in (("music", "video"), ("video", "music")):
+            files = self.rpc("Files.GetDirectory", directory=root + kind + "/charts")["result"]["files"]
+            paths = [row["file"] for row in files]
+            self.assertIn(root + kind + "/chart/" + ids[kind], paths)
+            self.assertTrue(all(not path.endswith(ids[other]) for path in paths))
+            self.assertEqual(self.rpc("Files.GetDirectory", directory=root + kind + "/chart/" + ids[other])
+                             ["result"]["files"], [])
+            self.assertIsNone(tubehaus.play_folder(root + kind + "/chart/" + ids[other]))
+            self.assertTrue(files[0]["art"]["thumb"])
+        self.assertEqual(self.requests, [], "opening either chart menu does not load a playlist")
+        for kind, pid in ids.items():
+            endpoint = "/api/v1/playlists/" + pid
+            self.payloads[endpoint] = {"videos": [
+                {"videoId": "abcdefghi01", "title": "First"},
+                {"videoId": "abcdefghi02", "title": "Second"},
+            ]}
+            chart = root + kind + "/chart/" + pid
+            declared = self.rpc("Files.GetDirectory", directory=chart, media=kind)["result"]["files"]
+            self.assertEqual([row["type"] for row in declared], ["song" if kind == "music" else "musicvideo"] * 2)
+            self.assertEqual(self.rpc("Player.Open", item={"file": declared[1]["file"]})["result"], "OK")
+            self.assertEqual((bridge.tv_cmds[-1]["kind"], bridge.tv_cmds[-1]["position"]), (kind, 1))
+            self.assertEqual(self.rpc("Player.Open", item={"path": chart})["result"], "OK")
+            self.assertEqual((bridge.tv_cmds[-1]["kind"], bridge.tv_cmds[-1]["position"]), (kind, 0))
+            self.assertEqual(self.requests.count((endpoint, True)), 1)
 
     def test_music_mix_can_use_playlist_tracks_when_the_mix_endpoint_has_no_songs(self):
         self.payloads["/api/p/yt/music/mix?list=RDsample&hl=cs&region=CZ"] = {"songs": []}
@@ -562,7 +608,7 @@ class TubeHausTest(unittest.TestCase):
         files = self.rpc("Files.GetDirectory", directory=root + "/music-feed", tizenCompact=True)["result"]["files"]
         self.assertEqual([row["label"] for row in files], [
             "Rychlý výběr", "Poslechnout znovu", "Oblíbené", "Nedávná alba / interpreti",
-            "Objevit · hudební mixy", "Nedávná hledání",
+            "Doporučené playlisty", "Žebříčky YouTube Music", "Nedávná hledání",
         ])
         self.assertEqual(self.requests, [], "opening the feed only lists folders")
         album, artist = self.rpc("Files.GetDirectory", directory=root + "/recent-albums")["result"]["files"]
@@ -886,7 +932,7 @@ class TubeHausTest(unittest.TestCase):
                 self.assertEqual(rpc("Player.Open", item={"playlistid": 0, "position": 0}), "OK")
                 self.assertEqual(bridge.tv_cmds[-1]["items"][0]["libraryId"], second["songid"])
                 video = rpc("Files.GetDirectory", directory="tizen://dir/tube/video")["files"]
-                self.assertEqual([row["label"] for row in video], ["Odběry", "Trendy", "Klipy"])
+                self.assertEqual([row["label"] for row in video], ["Odběry", "Trendy", "Žebříčky hudebních videí", "Klipy"])
                 self.assertEqual(self.requests, [("/api/p/yt/lib", True), ("/api/p/yt/mstate", True), (mix, True)])
             finally:
                 server.shutdown()

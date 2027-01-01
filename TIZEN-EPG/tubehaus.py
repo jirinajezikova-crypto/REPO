@@ -11,6 +11,7 @@ import urllib.request
 import zlib
 from collections import OrderedDict, deque
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from unicodedata import normalize
 
 PLAYLIST_ID = re.compile(r"[\w-]{1,128}", re.ASCII)
 MEDIA_ID = re.compile(r"[A-Za-z0-9_-]{11}")
@@ -18,7 +19,7 @@ SEEDED_MIX = re.compile(r"RDAMVM([A-Za-z0-9_-]{11})")
 ROOT = "tizen://dir/tube"
 PLAY_ROOT = "tizen://tube"
 MAX_QUEUE = 500
-SOURCES = "playlist|likes|recent|feed|trending|search|mix|album|artist"
+SOURCES = "playlist|likes|recent|feed|trending|search|mix|album|artist|chart"
 RETRY_DELAY = 15
 CATALOG_SLOT_TIMEOUT = 5
 CATALOG_FRESH_SECONDS = 60
@@ -39,6 +40,20 @@ CATALOG_FIELDS = {
     "/api/p/yt/mstate": {"likes": list, "recent": list, "opened": list, "searches": list},
 }
 MUSIC_STATE_COLLECTIONS = (("likes", "Oblíbené"), ("recent", "Poslechnout znovu"))
+
+# Public chart IDs from the TUBE.ER Yatse Connect menu, grouped by playback mode.
+CHARTS = {
+    "music": {
+        "PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i": ("100 nejlepších skladeb · svět", "Ddm7VUgw5Vw"),
+        "PL4fGSI1pDJn6_f5P3MnzXg9l3GDfnSlXa": ("100 nejlepších skladeb · Británie", "8g25GeJgxgs"),
+    },
+    "video": {
+        "PL4fGSI1pDJn6t3TXLGiiJdD-sZbrG3tG0": ("Denní hudební videa · svět", "lcaqeadPvOc"),
+        "PL4fGSI1pDJn77aK7sAW2AT0oOzo5inWY8": ("50 nejlepších popových videí · USA", "aAkMkVFwAoo"),
+        "PL4fGSI1pDJn5LOptOQixqnzXNGjNXAgYY": ("50 nejlepších rockových videí · USA", "znDgBy2mHbc"),
+        "PL4fGSI1pDJn4yCNzulPkUbxgr4pl0gmI-": ("Nejlepší živá vystoupení · USA", "SI7wbW6oIAg"),
+    },
+}
 
 
 def media_id(*parts):
@@ -89,6 +104,8 @@ def split_path(path):
 
 
 def valid_collection(kind, source, pid, query):
+    if source == "chart":
+        return not query and pid in CHARTS.get(kind, {})
     return ((source in ("playlist", "mix", "album", "artist")) == bool(pid) and (source == "search") == bool(query) and
             (source not in ("mix", "album", "artist") or kind == "music"))
 
@@ -557,6 +574,9 @@ class Catalog:
             if not items:
                 data = self.fetch("/api/v1/playlists/" + pid, cached_only=cached_only)
                 items = data.get("videos") if isinstance(data, dict) else None
+        elif source == "chart" and pid in CHARTS.get(kind, {}):
+            data = self.fetch("/api/v1/playlists/" + pid, cached_only=cached_only)
+            items = data.get("videos") if isinstance(data, dict) else None
         elif kind == "video" and source in ("feed", "trending"):
             data = (self.fetch("/api/p/yt/feed", cached_only=cached_only) if source == "feed" else
                     self.fetch("/api/v1/trending", region="CZ", cached_only=cached_only))
@@ -584,6 +604,19 @@ class Catalog:
                     title = text(entry.get("title")) or "Hudební mix"
                     mixes.setdefault(pid, (title, cover if MEDIA_ID.fullmatch(cover) else ""))
         return [mix_folder(pid, title, cover) for pid, (title, cover) in mixes.items()]
+
+    def recommended_playlists(self, *, cached_only=False):
+        saved = self.playlists("music", cached_only=cached_only)
+        pinned = next((row for row in saved if row["id"].startswith("HP") and
+                       normalize("NFKC", row["title"]).casefold() == "now-favourite"), None)
+        folders = ([collection_folder("music", "playlist", pinned["id"], pinned["title"], pinned["first"])]
+                   if pinned else [])
+        try:
+            return folders + self.discover_music(cached_only=cached_only)
+        except Unavailable:
+            if folders:
+                return folders
+            raise
 
     def recommended_music(self, *, cached_only=False):
         return self._recommended_music(self.fetch("/api/p/yt/mstate", cached_only=cached_only))
@@ -812,8 +845,12 @@ def path_for(kind, source, pid=None, mid=None, occurrence=0, query=""):
 
 
 def mix_folder(pid, title, cover):
-    row = {"file": path_for("music", "mix", pid), "filetype": "directory", "label": title, "type": "unknown"}
-    return dict(row, coverId=cover) if cover else row
+    return collection_folder("music", "mix", pid, title, cover)
+
+
+def collection_folder(kind, source, pid, title, cover):
+    row = {"file": path_for(kind, source, pid), "filetype": "directory", "label": title, "type": "unknown"}
+    return dict(row, coverId=cover) if MEDIA_ID.fullmatch(cover) else row
 
 
 def folder_art(folders, image, compact):
@@ -932,9 +969,16 @@ def directory(path, image, *, compact=False, cached_only=False):
     if catalog.enabled and base.rstrip("/") == ROOT + "/music/music-feed" and not query:
         return directory_folders("music", (
             ("recommended", "Rychlý výběr"), ("recent", "Poslechnout znovu"), ("likes", "Oblíbené"),
-            ("recent-albums", "Nedávná alba / interpreti"), ("discover", "Objevit · hudební mixy"),
-            ("recent-searches", "Nedávná hledání"),
+            ("recent-albums", "Nedávná alba / interpreti"), ("suggested-playlists", "Doporučené playlisty"),
+            ("charts", "Žebříčky YouTube Music"), ("recent-searches", "Nedávná hledání"),
         ))
+    if catalog.enabled and not query:
+        for kind, entries in CHARTS.items():
+            if base.rstrip("/") == path_for(kind, "charts"):
+                return folder_art([collection_folder(kind, "chart", pid, *info) for pid, info in entries.items()],
+                                  image, compact)
+    if catalog.enabled and base.rstrip("/") == ROOT + "/music/suggested-playlists" and not query:
+        return folder_art(catalog.recommended_playlists(cached_only=cached_only), image, compact)
     if catalog.enabled and base.rstrip("/") == ROOT + "/music/discover" and not query:
         return folder_art(catalog.discover_music(cached_only=cached_only), image, compact)
     if catalog.enabled and base.rstrip("/") == ROOT + "/music/recommended" and not query:
@@ -949,7 +993,7 @@ def directory(path, image, *, compact=False, cached_only=False):
     kind, source, pid = match.groups()
     if not source:
         extras = ((("music-feed", "MUSIC FEED / DOPORUČENÉ"),) if kind == "music"
-                  else (("feed", "Odběry"), ("trending", "Trendy")))
+                  else (("feed", "Odběry"), ("trending", "Trendy"), ("charts", "Žebříčky hudebních videí")))
         folders = directory_folders(kind, extras)
         for album in catalog.playlists(kind, cached_only=cached_only):
             folder = {"label": album["title"]} if compact else album_object(album, image)

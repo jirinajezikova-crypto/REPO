@@ -289,7 +289,13 @@ Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původ
 
 <!-- coderabbit-ai-generated-section:v1:5191f14e593d0ad1d9f3ed3f3f58eb367faa356579711e61f64d26b070ecc117 -->
 
-   V **Soubory → TUBEHAUS : Hudba → MUSIC FEED / DOPORUČENÉ** najdete také **Nedávná alba / interpreti**, **Nedávná hledání** a **Objevit · hudební mixy**. Objevit se načítá až při otevření složky. **TUBEHAUS : Videa** v Souborech obsahuje video playlisty, odběry a trendy. EPG přidává oba zdroje automaticky. Ruční přidání složky není potřeba pro zobrazení Alb.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5f2394f0b9cdd8d9184f513eae0801858a0c4334dd23dced4121c24ef8592fa8 -->
+
+   V **Soubory → TUBEHAUS : Hudba → MUSIC FEED / DOPORUČENÉ** najdete i složky **Nedávná alba / interpreti**, **Nedávná hledání**, **Doporučené playlisty** a **Žebříčky YouTube Music**. Doporučené obsahují hudební mixy TubeHaus a případný váš playlist `NOW-FAVOURITE`, pokud je označen jako hudební. Žebříčky skladeb se přehrávají jako audio. Video playlisty, odběry, trendy a žebříčky videoklipů patří do **Soubory → TUBEHAUS : Videa**. EPG přidává oba zdroje automaticky. Ruční přidání složky není potřeba pro zobrazení Alb.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

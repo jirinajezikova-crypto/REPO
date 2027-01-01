@@ -1153,6 +1153,27 @@ test('PLAY starts a highlighted playlist while OK opens the folder and Stop canc
     assert.equal(discovery.requests.at(-1).body.method, 'Files.GetDirectory');
 });
 
+test('Play opens a chart from either menu and chart tracks show artwork', () => {
+    for (const [kind, chart] of [
+        ['music', 'PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i'],
+        ['video', 'PL4fGSI1pDJn6t3TXLGiiJdD-sZbrG3tG0'],
+    ]) {
+        const directory = 'tizen://dir/tube/' + kind + '/chart/' + chart;
+        const tv = screen();
+        tv.respond({result: {files: [{label: 'Chart', filetype: 'directory', file: directory}]}});
+        tv.press(415);
+        assert.equal(tv.requests.at(-1).body.method, 'Player.Open');
+        assert.equal(tv.requests.at(-1).body.params.item.file, directory);
+
+        const detail = screen();
+        detail.respond({result: {files: [
+            {label: 'Track', filetype: 'file', file: 'tizen://tube/' + kind + '/chart/' + chart + '/play/abcdefghi01'},
+        ]}});
+        detail.press(457);
+        assert.match(detail.nodes.get('detailArtImage').children[0].src, /abcdefghi01/);
+    }
+});
+
 test('repeated OK sends one request per pending TubeHaus item and permits retry after failure', () => {
     const tv = screen();
     tv.respond({result: {files: [
