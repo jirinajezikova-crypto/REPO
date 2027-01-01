@@ -28,8 +28,7 @@
     var modeViews = {}, requestedPointer = 0, requestedFile = '';
     var listRequest = null, listTimer = 0, listStart = 0, rowsAt = null, rowStart = 0, rowTotal = 0;
     var slots = [], paintedRows = null, paintedStart = -1, paintedPointer = -1;
-    var openingItems = Object.create(null);
-    var openTicket = '', openFile = '', openCounter = 0;
+    var openTicket = '', openFile = '', openCounter = 0, localOpenRequest = null, localOpenTimer = 0;
     var PAGE_ROWS = 7, CATALOG_PAGE_ROWS = 28, CATALOG_RESPONSE_LIMIT = 160000, RETURN_CACHE_MS = 30000;
     var queue = [], position = -1, playing = false, ready = false, paused = false, wantPause = false;
     var queueRepeat = 'off', shuffleOrder = null, queueGeneration = 0;
@@ -338,21 +337,29 @@
             browse(row.file, 0);
         } else {
             var token = generation, file = row.file;
-            if (typeof file !== 'string' || !file || (openingItems[file] && openingItems[file] === openTicket)) return;
+            if (typeof file !== 'string' || !file || (openTicket && openFile === file)) return;
+            cancelLocalOpen();
             var ticket = tubeBootAt + '-' + (++openCounter);
             openTicket = ticket;
             openFile = file;
-            openingItems[file] = ticket;
             put('status', 'Načítám přehrávání…');
+            function failOpen(message) {
+                if (openTicket !== ticket) return;
+                cancelLocalOpen();
+                if (token === generation && !playing && rowAt(pointer) && rowAt(pointer).file === file)
+                    put('status', message);
+            }
+            function timedOut() { failOpen('Přehrávání se nepodařilo potvrdit. [ PLAY ] ZKUSIT ZNOVU'); }
+            localOpenTimer = setTimeout(timedOut, 20000);
             function sendOpen() {
                 if (openTicket !== ticket || leaving) return;
-                rpc('Player.Open', {item: {file: file}, tizenOpenTicket: ticket}, function (ok) {
-                    if (openingItems[file] === ticket) delete openingItems[file];
-                    if (!ok && openTicket === ticket) {
-                        openTicket = openFile = '';
-                        if (token === generation && !playing && rowAt(pointer) && rowAt(pointer).file === file)
-                            put('status', 'Položku nelze otevřít.');
-                    }
+                localOpenRequest = rpc('Player.Open', {item: {file: file}, tizenOpenTicket: ticket}, function (ok) {
+                    if (openTicket !== ticket) return;
+                    localOpenRequest = null;
+                    if (!ok) return failOpen('Položku nelze otevřít.');
+                    // RPC success only queues playback; wait for its matching TV command.
+                    clearTimeout(localOpenTimer);
+                    localOpenTimer = setTimeout(timedOut, 15000);
                 });
             }
             if (intentRequest) intentWaiters.push(sendOpen);
@@ -384,7 +391,10 @@
     function cancelLocalOpen() {
         openTicket = '';
         openFile = '';
-        openingItems = Object.create(null);
+        clearTimeout(localOpenTimer);
+        localOpenTimer = 0;
+        if (localOpenRequest) abortRequest(localOpenRequest);
+        localOpenRequest = null;
     }
 
     function openSetup() {
@@ -1049,7 +1059,7 @@
         // Older WebKit can keep an XHR open without invoking its timeout handler.
         var deadline = setTimeout(function () {
             if (castReports[base] !== report) return;
-            cancelCastRequest(active);
+            abortRequest(active);
             completeReport(null, 0);
         }, timeoutMs + 1000);
 
@@ -1187,7 +1197,7 @@
         // A stalled WebKit request can outlive its own timeout callback.
         castDeadline = setTimeout(function () {
             if (castRequest !== active) return;
-            cancelCastRequest(active);
+            abortRequest(active);
             completeCastPoll(null, 0);
         }, waitMs + 1000);
 
@@ -1218,7 +1228,7 @@
         }
     }
 
-    function cancelCastRequest(active) {
+    function abortRequest(active) {
         active.onload = active.onerror = active.ontimeout = null;
         try { active.abort(); } catch (e) {}
     }
@@ -1228,7 +1238,7 @@
         clearTimeout(castDeadline);
         castTimer = castDeadline = 0;
         if (!castRequest) return;
-        cancelCastRequest(castRequest);
+        abortRequest(castRequest);
         castRequest = null;
     }
 

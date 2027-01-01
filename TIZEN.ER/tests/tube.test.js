@@ -1138,7 +1138,7 @@ test('repeated OK sends one request per pending TubeHaus item and permits retry 
         {label: 'Druhý', filetype: 'file', file: 'tizen://tube/music/likes/play/abcdefghi02'},
     ]}});
     tv.press(13);
-    const first = tv.requests.at(-1);
+    const first = tv.requests.at(-1), late = first.x.onload;
     tv.press(13);
     assert.equal(tv.requests.length, 2);
     tv.press(40);
@@ -1146,7 +1146,10 @@ test('repeated OK sends one request per pending TubeHaus item and permits retry 
     const second = tv.requests.at(-1);
     assert.equal(tv.requests.length, 3);
     assert.equal(second.body.params.item.file, 'tizen://tube/music/likes/play/abcdefghi02');
-    tv.respond({error: {code: -32100}}, first);
+    assert.equal(first.x.aborted, true);
+    first.x.status = 200;
+    first.x.responseText = JSON.stringify({error: {code: -32100}});
+    late();
     assert.equal(tv.nodes.get('status').textContent, 'Načítám přehrávání…');
     tv.respond({error: {code: -32100}}, second);
     assert.equal(tv.nodes.get('status').textContent, 'Položku nelze otevřít.');
@@ -1211,6 +1214,29 @@ test('latest local selection wins over delayed server commands and Stop cancels 
     tv.press(413);
     tv.remote.onCmd({...cmd, position: 1, openTicket: pending.body.params.tizenOpenTicket});
     assert.equal(tv.remote.getState().playing, false);
+});
+
+test('an unanswered or unfulfilled TV play request expires and can be retried', () => {
+    for (const acknowledged of [false, true]) {
+        const tv = screen();
+        tv.respond({result: {files: [{label: 'Mix', filetype: 'directory', file: 'tizen://dir/tube/music/mix/RDsample'}]}});
+        tv.press(415);
+        const first = tv.requests.at(-1);
+        if (acknowledged) tv.respond({result: 'OK'}, first);
+        tv.press(415);
+        assert.equal(tv.requests.at(-1), first, 'the same pending request is not sent twice');
+        tv.flush(acknowledged ? 15000 : 20000);
+        assert.match(tv.nodes.get('status').textContent, /nepodařilo potvrdit/);
+        if (!acknowledged) assert.equal(first.x.aborted, true);
+        tv.press(415);
+        const retry = tv.requests.at(-1);
+        assert.notEqual(retry, first);
+        tv.remote.onCmd({action: 'tube_play', kind: 'music', position: 0, items, openTicket: first.body.params.tizenOpenTicket});
+        assert.equal(tv.requests.at(-1), retry, 'the old ticket cannot start playback');
+        tv.remote.onCmd({action: 'tube_play', kind: 'music', position: 0, items, openTicket: retry.body.params.tizenOpenTicket});
+        tv.respond({adaptiveFormats: [audio]});
+        assert.match(tv.played[0], /audio\.ts/);
+    }
 });
 
 test('an Android selection supersedes a pending local selection', () => {
