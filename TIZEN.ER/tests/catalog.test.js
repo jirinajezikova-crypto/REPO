@@ -5,7 +5,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 const {screen} = require('./tube-harness');
 
-function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false, traktMock = {}, series = [], captureWindowTimers = false, delaySeek = false, wakeMock = null} = {}) {
+function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false, traktMock = {}, series = [], captureWindowTimers = false, delaySeek = false, wakeMock = null, realWake = false} = {}) {
     const nodes = new Map(), events = {}, requests = [], opened = [], audioSelections = [], subtitleSilence = [], transport = [], nativeSeeks = [], seekCallbacks = [], redirects = [];
     const stored = new Map();
     const timers = new Map();
@@ -43,10 +43,12 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         createElement: element,
         createTextNode: text => ({nodeType: 3, nodeValue: text}),
         addEventListener(name, fn) { events[name] = fn; },
+        removeEventListener(name, fn) { if (events[name] === fn) delete events[name]; },
     };
     const films = Array.from({length: 10}, (_, i) => ({u: '/film/' + i, n: 'Film ' + (i + 1), y: '2025'}));
     const scope = vm.createContext({
-        document, window: {libraryData: [films, series, [], []], addEventListener(name, fn) { events['window:' + name] = fn; }, setTimeout(fn, delay) {
+        document, window: {libraryData: [films, series, [], []], addEventListener(name, fn) { events['window:' + name] = fn; },
+            removeEventListener(name, fn) { if (events['window:' + name] === fn) delete events['window:' + name]; }, setTimeout(fn, delay) {
             if (captureWindowTimers) { timers.set(++timerId, {fn, delay}); return timerId; }
         }, setInterval() {}, webapis: {avplay: {
             open(url) { opened.push(url); }, setDisplayRect() {}, setListener(listener) { nativeListener = listener; },
@@ -82,6 +84,11 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         vm.runInContext(fs.readFileSync(require.resolve('../yatse.js'), 'utf8'), scope);
     }
     if (wakeMock) scope.tubeWake = wakeMock;
+    if (realWake) {
+        stored.set('tubeBridge', JSON.stringify({address: 'http://bridge.invalid:58081', code: 'fictional-code'}));
+        vm.runInContext(fs.readFileSync(require.resolve('../tube-media.js'), 'utf8'), scope);
+        vm.runInContext(fs.readFileSync(require.resolve('../tube-wake.js'), 'utf8'), scope);
+    }
     vm.runInContext(fs.readFileSync(require.resolve('../legacy.js'), 'utf8'), scope);
     return {nodes, document, requests, opened, remote, stored, redirects, audioSelections, subtitleSilence, transport, nativeSeeks, prepared() { prepared(); }, failPrepare() { failed(); }, nativeEnded() { nativeListener.onstreamcompleted(); }, nativeErrorAt(ms) { nativeTime = ms; nativeListener.onerror(); },
         preparedHandle() { return prepared; },
@@ -360,6 +367,35 @@ test('a phone selection stops PLAY.ER and hands the command batch to TubeHaus', 
     assert.equal(JSON.parse(tv.stored.get('tubeLaunch')).cast.events[0].cmd.queue[0], 'abcdefghi01');
     assert.equal(stopped, 1);
     assert.equal(tv.remote.getState().playing, false);
+});
+
+test('PLAY.ER remains controllable during a phone bridge outage and receives music or video after recovery', () => {
+    for (const command of [{type: 'play', id: 'abcdefghi01'},
+                           {type: 'music', queue: ['abcdefghi02'], index: 0}]) {
+        const tv = openCatalog({remoteEnabled: true, realWake: true});
+        tv.remote.onCmd({action:'play_url', title:'Film', url:'https://example.test/film.mp4'});
+        tv.prepared();
+        tv.fireTimers(80);
+        const poll = tv.requests.findLast(r => r.url.includes('/cast/wait?'));
+        assert.ok(poll);
+        poll.ontimeout();
+        assert.equal(poll.aborted, true);
+        const session = tv.remote.getState().playSession;
+        tv.remote.onCmd({action: 'key', code: 19, playSession: session});
+        assert.equal(tv.transport.at(-1), 'pause');
+        tv.remote.onCmd({action: 'key', code: 415, playSession: session});
+        assert.equal(tv.transport.at(-1), 'play');
+        tv.fireTimers(500);
+        const recovered = tv.requests.findLast(r => r.url.includes('/cast/wait?'));
+        assert.notEqual(recovered, poll);
+        assert.match(recovered.url, /since=-1&music=1/);
+        recovered.status = 200;
+        recovered.responseText = JSON.stringify({seq: 1, cmds: [{cmd: command}]});
+        recovered.onload();
+        assert.deepEqual(tv.redirects, ['tube.html']);
+        assert.equal(JSON.parse(tv.stored.get('tubeLaunch')).cast.events[0].cmd.type, command.type);
+        assert.equal(tv.remote.getState().playing, false);
+    }
 });
 
 test('PLAY.ER zero from Yatse opens TubeHaus', () => {

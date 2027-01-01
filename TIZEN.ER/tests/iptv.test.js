@@ -11,7 +11,7 @@ const playlist = (...ids) => '#EXTM3U\n' + ids.map(entry => {
 
 function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3u", programs = () => [], saved = {},
                     hasBuffer = true, bufferThrows = false, deferNative = false, monotonicPlayer = false, storageFail = [], nova = playlist('Nova'),
-                    actualGuide = false, failFirstRequest = false, wakeMock = null} = {}) {
+                    actualGuide = false, failFirstRequest = false, wakeMock = null, realWake = false} = {}) {
     const nodes = new Map();
     const requests = [], opened = [], prepared = [], intervals = [], played = [], listeners = [], htmlPlayed = [], redirects = [];
     const buffers = [], playerCalls = [], htmlCleanup = [];
@@ -83,10 +83,14 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
                 if (!nodes.has(id)) nodes.set(id, node());
                 return nodes.get(id);
             },
-            addEventListener(event, handler) { handlers[event] = handler; }, createElement: node, createTextNode: text => ({nodeValue: text}),
+            addEventListener(event, handler) { handlers[event] = handler; },
+            removeEventListener(event, handler) { if (handlers[event] === handler) delete handlers[event]; },
+            createElement: node, createTextNode: text => ({nodeValue: text}),
         },
         window: {webapis: {avplay}, performance: monotonicPlayer ? {now: () => now - initial} : undefined,
-            addEventListener(event, handler) { handlers[event] = handler; }}, location: {hash: (key || saved.remoteTune) ? '#remote=1' : '', replace: url => redirects.push(url)},
+            addEventListener(event, handler) { handlers[event] = handler; },
+            removeEventListener(event, handler) { if (handlers[event] === handler) delete handlers[event]; }},
+        location: {hash: (key || saved.remoteTune) ? '#remote=1' : '', replace: url => redirects.push(url)},
         LAN_EPG_BASE: 'http://epg.invalid', builtin: playlist('First'),
         load: guide.load, save: guide.save,
         epgStatus: '', mapping: {}, epgPrograms: programs, updateGuide() {}, scheduleGuideSave() { guideSaveSchedules++; }, novaPlaylist: nova,
@@ -97,6 +101,11 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         trakt: {syncLocalCsfd() {}, isSignedIn() { return false; }, pushState() { reports++; }, startRemote(options) { remote = options; }},
     });
     if (wakeMock) ctx.tubeWake = wakeMock;
+    if (realWake) {
+        ctx.localStorage = localStorage;
+        vm.runInContext(fs.readFileSync(require.resolve('../tube-media.js'), 'utf8'), ctx);
+        vm.runInContext(fs.readFileSync(require.resolve('../tube-wake.js'), 'utf8'), ctx);
+    }
     if (actualGuide) {
         Object.assign(ctx, {localStorage, seed: {}});
         vm.runInContext(fs.readFileSync(require.resolve('../guide.js'), 'utf8'), ctx);
@@ -564,6 +573,36 @@ test('a phone handoff leaves IPTV playing if the launch cannot be saved', () => 
     assert.deepEqual(tv.redirects, []);
     assert.equal(tv.remote.getState().playing, true);
     assert.equal(stopped, 0);
+});
+
+test('IPTV remains controllable during a phone bridge outage and accepts music or video after recovery', () => {
+    for (const command of [{type: 'play', id: 'abcdefghi01'},
+                           {type: 'music', queue: ['abcdefghi02'], index: 0}]) {
+        const tv = boot('First', {cachedIds: ['First', 'Second'], realWake: true,
+            saved: {tubeBridge: {address: 'http://bridge.invalid:58081', code: 'fictional-code'}}});
+        tv.prepared[0].ready();
+        tv.flush(80);
+        const poll = tv.requests.findLast(r => r.url.includes('/cast/wait?'));
+        assert.ok(poll);
+        poll.ontimeout();
+        assert.equal(poll.aborted, true);
+        tv.press(427);
+        tv.flush(170);
+        assert.equal(tv.opened.at(-1), 'https://stream.invalid/Second.m3u8');
+        tv.prepared[1].ready();
+        assert.equal(tv.remote.getState().playing, true);
+        assert.equal(tv.remote.getState().channelKey, 'Second');
+        tv.flush(330);
+        const recovered = tv.requests.findLast(r => r.url.includes('/cast/wait?'));
+        assert.notEqual(recovered, poll);
+        assert.match(recovered.url, /since=-1&music=1/);
+        recovered.status = 200;
+        recovered.responseText = JSON.stringify({seq: 1, cmds: [{cmd: command}]});
+        recovered.onload();
+        assert.deepEqual(tv.redirects, ['tube.html']);
+        assert.equal(tv.stored.tubeLaunch.cast.events[0].cmd.type, command.type);
+        assert.equal(tv.remote.getState().playing, false);
+    }
 });
 
 test('IPTV requests a balanced resume buffer before preparing the live stream', () => {
