@@ -114,6 +114,72 @@ class StreamingTest(unittest.TestCase):
                     server.server_close()
                     server_thread.join(4)
 
+    def test_direct_mp4_forwards_tail_count_and_preserves_unsatisfied_range_size(self):
+        payload = b'0123456789'
+        requested = []
+
+        class Upstream(BaseHTTPRequestHandler):
+            def log_message(self, *_args): pass
+            def do_GET(self):
+                value = self.headers.get('Range')
+                requested.append(value)
+                if value == 'bytes=20-':
+                    self.send_response(416)
+                    self.send_header('Content-Range', 'bytes */10')
+                    data = b'error body'
+                elif value == 'bytes=-4':
+                    self.send_response(206)
+                    self.send_header('Content-Range', 'bytes 6-9/10')
+                    data = payload[-4:]
+                else:
+                    self.send_response(200)
+                    data = payload
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        with ThreadingHTTPServer(('127.0.0.1', 0), Upstream) as server:
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                with patch.object(bridge, 'UPSTREAM', server.server_address), \
+                     patch.object(bridge, 'auth', 'synthetic', create=True):
+                    for value, status, expected_range, data in (
+                        ('bytes=-4', [206], 'bytes 6-9/10', b'6789'),
+                        ('bytes=20-', [416], 'bytes */10', b''),
+                        ('bytes=0-1,7-8', [200], None, payload),
+                    ):
+                        with self.subTest(value=value):
+                            handler = output_handler({'Range': value})
+                            bridge.Handler.forward(handler, '/videoplayback?fixture=mp4', True)
+                            self.assertEqual(handler.status, status)
+                            self.assertEqual(handler.response_headers.get('Content-Range'), expected_range)
+                            self.assertEqual(handler.wfile.getvalue(), data)
+                self.assertEqual(requested, ['bytes=-4', 'bytes=20-', None])
+            finally:
+                server.shutdown()
+                worker.join(2)
+
+    def test_direct_head_uses_upstream_head_and_falls_back_on_unsupported_method(self):
+        for head_status, expected_requests in ((200, ['HEAD']), (405, ['HEAD', 'GET']), (501, ['HEAD', 'GET'])):
+            with self.subTest(head_status=head_status):
+                requests = []
+                def request(method, *_args, **_kwargs):
+                    requests.append(method)
+                def respond():
+                    return SimpleNamespace(status=head_status if requests[-1] == 'HEAD' else 200,
+                                           getheader=lambda key: '42' if key == 'Content-Length' else None,
+                                           read1=lambda _size: self.fail('HEAD must not read upstream media'))
+                connection = SimpleNamespace(request=request, getresponse=respond, close=lambda: None)
+                handler = output_handler(command='HEAD')
+                with patch.object(bridge.http.client, 'HTTPConnection', return_value=connection), \
+                     patch.object(bridge, 'auth', 'synthetic', create=True):
+                    bridge.Handler.forward(handler, '/videoplayback?fixture=head', True)
+                self.assertEqual(requests, expected_requests)
+                self.assertEqual(handler.status, [200])
+                self.assertEqual(handler.response_headers.get('Content-Length'), '42')
+                self.assertEqual(handler.wfile.getvalue(), b'')
+
     def test_mux_forwards_first_bytes_before_transcoder_finishes(self):
         handler = output_handler()
         original_popen = subprocess.Popen

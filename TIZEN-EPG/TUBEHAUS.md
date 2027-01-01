@@ -74,7 +74,15 @@ Aktualizujte službu `TIZEN-EPG`. Používá dva různé cíle:
 
 <!-- coderabbit-ai-generated-section:v1:b4c08fd89ef267c73cda8068df9132ce1e777c585f3145fb7ba75a67045d0507 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:eafeafee4dff56fc7f7ea7438c406bc8d993801c0f5c876e33db32dca787ccc1 -->
+
 3. Vytvořte nový kontejner EPG s aktualizovaným Compose, aby převzal příslušné proměnné a nový modul. Most ZMRD-TV na portu 58081 zůstává samostatný a přijímá přehrávání jen od své spárované TV. Zdrojové soubory mostu jsou v balíčku ve složce `ZMRD-TV/`; aktualizovaná verze předává TV i autora videa. Pro aktualizaci mostu přeneste soubory do jeho stávající sestavy a znovu vytvořte jeho kontejner se stejnou konfigurací, sítí, `TV_IP` a připojeným souborem `/run/zmrd-tv.json`. Most předává dostupná data streamu televizoru průběžně, bez čekání na naplnění celého přenosového bloku. Pokud FFmpeg při startu skončí bez dat nebo nezačne posílat data do 12 sekund, most vrátí chybu. TV pak může zkusit další formát stejné skladby nebo videa. Po zahájení přenosu most ukončí stream, který 45 sekund neposílá žádná data.
+
+Při posunu v přímo přehrávaném MP4 umí most předat i požadavek na konec souboru. Kontrola velikosti média používá požadavek HEAD, pokud ho zdroj podporuje.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

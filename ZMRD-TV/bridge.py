@@ -117,12 +117,29 @@ class Handler(BaseHTTPRequestHandler):
     def forward(self,path,media,body=None):
         conn=http.client.HTTPConnection(*UPSTREAM,timeout=45)
         headers={'Authorization':auth,'Accept-Encoding':'identity'}
-        ran=self.headers.get('Range','')
-        if media and re.fullmatch(r'bytes=\d+-\d*',ran):headers['Range']=ran
+        ran=self.headers.get('Range','').strip()
+        if media and re.fullmatch(r'bytes=(?:[0-9]+-[0-9]*|-[0-9]+)',ran,re.I):
+            headers['Range']='bytes='+ran[6:]
         try:
+            method='POST' if body is not None else 'GET'
+            # Prefer upstream HEAD for direct media metadata. Keep the existing
+            # GET header probe for ranges and providers that reject HEAD.
+            if media and self.command=='HEAD' and 'Range' not in headers:method='HEAD'
             if body is not None:headers['Content-Type']='application/json'
-            conn.request('POST' if body is not None else 'GET',path,body=body,headers=headers)
+            conn.request(method,path,body=body,headers=headers)
             r=conn.getresponse()
+            if method=='HEAD' and r.status in (405,501):
+                conn.close()
+                conn.request('GET',path,headers=headers)
+                r=conn.getresponse()
+            if media and r.status==416:
+                self.send_response(416)
+                size=r.getheader('Content-Range')
+                if size:self.send_header('Content-Range',size)
+                self.send_header('Content-Length','0')
+                self.end_headers()
+                self.started=True
+                return
             if r.status not in (200,206):return self.send_error(r.status if 400<=r.status<600 else 502)
             if media:
                 self.send_response(r.status)
