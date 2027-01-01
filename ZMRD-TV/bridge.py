@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Soukromý most pro TV. Nastav TV_IP. Jen pro důvěryhodnou LAN."""
 import os, argparse, base64, http.client, ipaddress, json, re, secrets, selectors, shutil, subprocess, threading, time
+from concurrent.futures import Future,wait
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit,parse_qs,urlencode
@@ -70,15 +71,65 @@ def check_tubehaus():
 TV_CATALOG_ROOT='tizen://dir/tube-bridge/'
 TV_CATALOG_PAGE=28
 TV_CATALOG_LIMIT=10000
+TV_CATALOG_TTL=15
+TV_CATALOG_VIEWS=4
 TV_QUEUE_BLOCK=50
 TV_QUEUE_LIMIT=4
 TV_QUEUE_TTL=3600
 tv_queues={}
 tv_queue_lock=threading.Lock()
-tv_catalog_slots=threading.BoundedSemaphore(2)
 
 class CatalogRequestError(ValueError):
     pass
+
+class CatalogBusy(OSError):
+    pass
+
+class TvCatalog:
+    """Short account-local snapshots shared by paging and queue startup."""
+    def __init__(self,now=time.monotonic):
+        self.now=now
+        self.lock=threading.Lock()
+        self.slots=threading.BoundedSemaphore(2)
+        self.followers=threading.BoundedSemaphore(2)
+        self.cache={}
+        self.inflight={}
+
+    def rows(self,view,fetch,tracks_only=False):
+        key=parse_tv_catalog(view,tracks_only)
+        with self.lock:
+            now=self.now()
+            for old in [k for k,entry in self.cache.items() if entry[0]<=now]:del self.cache[old]
+            if key in self.cache:
+                self.cache[key]=self.cache.pop(key)
+                return self.cache[key][1]
+            pending=self.inflight.get(key)
+            if pending is not None:
+                if not self.followers.acquire(False):raise CatalogBusy()
+            else:
+                if not self.slots.acquire(False):raise CatalogBusy()
+                self.inflight[key]=Future()
+        if pending is not None:
+            try:
+                if not wait((pending,),timeout=11).done:raise CatalogBusy()
+                return pending.result()
+            finally:self.followers.release()
+
+        try:
+            result=tv_catalog_rows(key,fetch)
+        except Exception as exc:
+            with self.lock:
+                self.inflight.pop(key).set_exception(exc)
+                self.slots.release()
+            raise
+        with self.lock:
+            while len(self.cache)>=TV_CATALOG_VIEWS:self.cache.pop(next(iter(self.cache)))
+            self.cache[key]=(self.now()+TV_CATALOG_TTL,result)
+            self.inflight.pop(key).set_result(result)
+            self.slots.release()
+        return result
+
+tv_catalog=TvCatalog()
 
 def catalog_text(value,limit=200):
     return value.strip()[:limit] if isinstance(value,str) else ''
@@ -106,7 +157,7 @@ def tv_playlists(data,kind):
     rows.sort(key=lambda row:(-row[0],row[1],row[2]))
     return rows
 
-def tv_catalog_rows(view,fetch,tracks_only=False):
+def parse_tv_catalog(view,tracks_only):
     path,sep,query=view.partition('?')
     match=re.fullmatch(re.escape(TV_CATALOG_ROOT)+r'(music|video)(?:/(playlist|likes|recent|feed|trending|search)'
         r'(?:/([A-Za-z0-9_-]{1,128}))?)?',path)
@@ -120,8 +171,13 @@ def tv_catalog_rows(view,fetch,tracks_only=False):
         (kind=='music' and source in ('feed','trending')) or
         (kind=='video' and source in ('likes','recent'))):
         raise CatalogRequestError()
+    if tracks_only and not source:raise CatalogRequestError()
+    return kind,source,pid,q
+
+def tv_catalog_rows(key,fetch):
+    kind,source,pid,q=key
     if not source:
-        if tracks_only:raise CatalogRequestError()
+        path=TV_CATALOG_ROOT+kind
         extras=(('likes','Oblíbené'),('recent','Poslechnout znovu')) if kind=='music' else (
             ('feed','Odběry'),('trending','Trendy'))
         rows=[catalog_folder(path+'/'+name,label) for name,label in extras]
@@ -166,7 +222,7 @@ def tv_catalog_rows(view,fetch,tracks_only=False):
     return kind,rows
 
 def tv_catalog_page(view,start,fetch):
-    _,rows=tv_catalog_rows(view,fetch)
+    _,rows=tv_catalog.rows(view,fetch)
     start=min(start,len(rows))
     end=min(len(rows),start+TV_CATALOG_PAGE)
     return {'files':rows[start:end],'limits':{'start':start,'end':end,'total':len(rows)}}
@@ -178,7 +234,7 @@ def tv_queue_block(token,kind,items,position,continuation):
             'items':items[start:start+TV_QUEUE_BLOCK]}
 
 def tv_queue_open(view,file,fetch):
-    kind,rows=tv_catalog_rows(view,fetch,tracks_only=True)
+    kind,rows=tv_catalog.rows(view,fetch,tracks_only=True)
     position=next((i for i,row in enumerate(rows) if row['file']==file),-1) if file else 0
     if not 0<=position<len(rows):return None
     items=[{'id':row['file'].split('/play/',1)[1][:11],'title':row['label'],
@@ -213,7 +269,9 @@ def fetch_catalog(path):
         if response.status!=200:raise OSError('TubeHaus catalog unavailable')
         data=response.read(4000001)
         if len(data)>4000000:raise ValueError('TubeHaus catalog too large')
-        return json.loads(data)
+        result=json.loads(data)
+        if isinstance(result,dict) and result.get('error'):raise ValueError('Invalid TubeHaus catalog response')
+        return result
     finally:conn.close()
 
 class Handler(BaseHTTPRequestHandler):
@@ -274,12 +332,11 @@ class Handler(BaseHTTPRequestHandler):
                 if set(args)!=expected or ('start' in args and not re.fullmatch(r'[0-9]{1,5}',args['start'])):
                     raise ValueError()
             except ValueError:return self.send_error(400)
-            if not tv_catalog_slots.acquire(False):return self.send_error(503)
             try:
                 result=(tv_catalog_page(args['view'],int(args['start']),fetch_catalog) if u.path=='/tv/catalog'
                         else tv_queue_open(args['view'],args['file'],fetch_catalog))
             except CatalogRequestError:return self.send_error(400)
-            finally:tv_catalog_slots.release()
+            except CatalogBusy:return self.send_error(503)
             return self.send_json(result) if result is not None else self.send_error(409)
         if not local and self.command=='GET' and path=='/check':
             return self.send_json({'tubeBridge':1,'upstream':check_tubehaus()})

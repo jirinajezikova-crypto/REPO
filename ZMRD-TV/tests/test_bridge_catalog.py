@@ -2,6 +2,7 @@ import importlib.util
 import json
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError
@@ -19,6 +20,7 @@ class TvCatalogTest(unittest.TestCase):
     def test_paired_tv_catalog_and_queue_keep_modes_and_playlist_order(self):
         root = "tizen://dir/tube-bridge/"
         requests = []
+        now = [0]
         track = {"videoId": "abcdefghi01", "title": "Jedna", "artist": "Interpret", "lengthSeconds": 120}
         payloads = {
             "/api/p/yt/lib": {"playlists": {"audio": {"title": "Hudba", "music": True},
@@ -65,6 +67,7 @@ class TvCatalogTest(unittest.TestCase):
                       patch.object(bridge, "prefix", "/paired/", create=True),
                       patch.object(bridge, "auth", "Basic fixture", create=True),
                       patch.object(bridge, "tv_queues", {}),
+                      patch.object(bridge, "tv_catalog", bridge.TvCatalog(now=lambda: now[0])),
                       patch.object(bridge, "UPSTREAM", upstream.server_address)):
                     for view, prefix, status in ((root + "music", "different", 403),
                                                  (root + "video/likes", "paired", 400),
@@ -81,6 +84,7 @@ class TvCatalogTest(unittest.TestCase):
                     self.assertEqual(browse(root + "music/playlist/video")["files"], [])
                     self.assertNotIn("/api/p/yt/pl?id=video", requests)
 
+                    before_paging = len(requests)
                     first = browse(music[2]["file"])
                     last = browse(music[2]["file"], 28)
                     self.assertEqual(first["limits"], {"start": 0, "end": 28, "total": 65})
@@ -89,15 +93,15 @@ class TvCatalogTest(unittest.TestCase):
                     self.assertEqual(first["files"][0]["duration"], 120)
                     self.assertTrue(first["files"][0]["file"].endswith("/abcdefghi01"))
                     self.assertTrue(last["files"][1]["file"].endswith("/abcdefghi01/29"))
-                    found, = browse(root + "music/search?q=A%26B")["files"]
-                    self.assertTrue(found["file"].endswith("/abcdefghi01?q=A%26B"))
-
                     selected = last["files"][22]["file"]
                     opened = get("queue", view=music[2]["file"], file=selected)
                     token = opened["queueId"]
                     self.assertEqual((opened["kind"], opened["queueStart"], opened["queueSize"],
                                       opened["position"], opened["continuation"]), ("music", 50, 65, 0, False))
                     self.assertEqual(opened["items"][0]["title"], "Výskyt 50")
+                    self.assertEqual(requests[before_paging:], ["/api/p/yt/lib", "/api/p/yt/pl?id=audio"])
+                    found, = browse(root + "music/search?q=A%26B")["files"]
+                    self.assertTrue(found["file"].endswith("/abcdefghi01?q=A%26B"))
 
                     # A continuation keeps the exact old order without depending on either the
                     # upstream playlist or EPG remaining available between two tracks.
@@ -118,6 +122,24 @@ class TvCatalogTest(unittest.TestCase):
                             self.assertEqual(response.code, status)
                     self.assertEqual(len(requests), request_count)
 
+                    # During a brief outage, a visible page and a new queue can
+                    # use the same snapshot. After expiry, retry a failed fetch
+                    # instead of replacing the cache with an empty success.
+                    self.assertEqual(browse(music[2]["file"], 28), last)
+                    replay = get("queue", view=music[2]["file"], file=selected)
+                    self.assertEqual(replay["items"], opened["items"])
+                    self.assertEqual(len(requests), request_count)
+                    now[0] += bridge.TV_CATALOG_TTL
+                    with self.assertRaises(HTTPError) as failure:
+                        browse(music[2]["file"], 28)
+                    with failure.exception as response:
+                        self.assertEqual(response.code, 502)
+                    payloads["/api/p/yt/pl?id=audio"] = {"items": [track]}
+                    refreshed = browse(music[2]["file"])
+                    self.assertEqual(refreshed["limits"]["total"], 1)
+                    self.assertEqual(refreshed["files"][0]["label"], "Jedna")
+                    self.assertEqual(get("queue", token=token, position=49)["items"], previous["items"])
+
                     single = get("queue", view=root + "music/search?q=A%26B", file="")
                     self.assertEqual((single["queueId"], single["position"]), ("", 0))
                     kind, tracks, _ = bridge.tv_queues[token]
@@ -135,3 +157,41 @@ class TvCatalogTest(unittest.TestCase):
                 for server, worker in zip(servers, workers):
                     server.shutdown()
                     worker.join(3)
+
+    def test_overlapping_page_and_play_share_an_inflight_catalog_load(self):
+        entered = threading.Event()
+        follower = threading.Event()
+        resume = threading.Event()
+        requested = []
+        source = bridge.TV_CATALOG_ROOT + "music/playlist/mix"
+
+        def fetch(path):
+            requested.append(path)
+            if path == "/api/p/yt/lib":
+                entered.set()
+                if not resume.wait(3):
+                    raise AssertionError("playlist load was not resumed")
+                return {"playlists": {"mix": {"music": True}}}
+            return {"items": [{"videoId": "abcdefghi01", "title": "Položka"}]}
+
+        wait_for_result = bridge.wait
+
+        def observe(futures, **kwargs):
+            follower.set()
+            return wait_for_result(futures, **kwargs)
+
+        with (patch.object(bridge, "tv_catalog", bridge.TvCatalog()),
+              patch.object(bridge, "wait", observe),
+              ThreadPoolExecutor(max_workers=2) as pool):
+            page = pool.submit(bridge.tv_catalog_page, source, 0, fetch)
+            try:
+                self.assertTrue(entered.wait(2))
+                queue = pool.submit(bridge.tv_queue_open, source, "", fetch)
+                self.assertTrue(follower.wait(2))
+                self.assertEqual(requested, ["/api/p/yt/lib"])
+            finally:
+                resume.set()
+
+            self.assertEqual(page.result(timeout=3)["files"][0]["label"], "Položka")
+            self.assertEqual(queue.result(timeout=3)["items"][0]["title"], "Položka")
+            self.assertEqual(requested, ["/api/p/yt/lib", "/api/p/yt/pl?id=mix"])

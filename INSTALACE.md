@@ -474,7 +474,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:5f4fd04172bbbf9a4ed0d042888f1fb3de471e6ab1e151e92e11fbb8bf92b2b0 -->
 
-Tento návod platí pro [TIZEN.ER 1.0.226 a odpovídající servery](packages/TIZEN.ER-1.0.226-server-3288ef06c6c7.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b4de24f3082cd82599035f8bbba56c6d3f173c447f2f65122bbb00f30ca39fc9 -->
+
+Tento návod platí pro [TIZEN.ER 1.0.226 a odpovídající servery](packages/TIZEN.ER-1.0.226-server-e8582ca8712a.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu. Pokud už máte na TV verzi 1.0.226, kvůli rychlejšímu přímému katalogu stačí aktualizovat a znovu postavit kontejner ZMRD-TV.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
