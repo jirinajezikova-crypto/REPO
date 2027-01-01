@@ -11,6 +11,7 @@ UPSTREAM=('zmrd-haus',3010)
 # One paired TV per bridge. Never accept device identity or sharing flags from the client.
 SCREEN='zmrdSamsungJ6200'
 paths={}
+path_expiry_floor=0.0
 internal='/'+secrets.token_urlsafe(27)+'/'
 lock=threading.Lock()
 slots=threading.BoundedSemaphore(2)
@@ -19,11 +20,19 @@ MUX_IDLE_TIMEOUT=45
 CHECK_TIMEOUT=4
 CHECK_MAX_BYTES=16385
 def remember(url,fmt=None):
+    global path_expiry_floor
     if not re.fullmatch(r'/(?:companion/(?:videoplayback|sabr)|videoplayback)\?[^\s#]+',url):return ''
     name=secrets.token_urlsafe(18)
     with lock:
+        now=time.monotonic()
+        if len(paths)>=4096 and now>=path_expiry_floor:
+            # Access order differs from expiry order; discard expired entries first.
+            for key in [key for key,entry in paths.items() if entry[1]<=now]:paths.pop(key,None)
+            path_expiry_floor=min((entry[1] for entry in paths.values()),default=now+3600)
         while len(paths)>=4096:paths.pop(next(iter(paths)))
-        paths[name]=(url,time.monotonic()+3600,fmt or {})
+        expiry=now+3600
+        paths[name]=(url,expiry,fmt or {})
+        if not path_expiry_floor or expiry<path_expiry_floor:path_expiry_floor=expiry
     return '/media/'+name
 def lookup_entry(name):
     with lock:

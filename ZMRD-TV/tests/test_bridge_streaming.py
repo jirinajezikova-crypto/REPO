@@ -1,5 +1,6 @@
 import importlib.util
 import io
+import itertools
 import subprocess
 import sys
 import threading
@@ -36,6 +37,51 @@ def output_handler(headers=None, command='GET'):
 
 
 class StreamingTest(unittest.TestCase):
+    def test_expired_recent_link_is_evicted_before_less_recent_live_links(self):
+        now = [0.0]
+        counter = itertools.count()
+        with (patch.object(bridge, 'paths', {}),
+              patch.object(bridge, 'path_expiry_floor', 0.0),
+              patch.object(bridge.time, 'monotonic', side_effect=lambda: now[0]),
+              patch.object(bridge.secrets, 'token_urlsafe', side_effect=lambda _: f'{next(counter):024d}')):
+            first = bridge.remember('/videoplayback?fixture=old').split('/')[-1]
+            now[0] = 1800.0
+            live = [bridge.remember('/videoplayback?fixture=live').split('/')[-1] for _ in range(4095)]
+            self.assertEqual(bridge.lookup(first), '/videoplayback?fixture=old')
+            now[0] = 3600.0
+            bridge.remember('/videoplayback?fixture=new')
+            self.assertEqual(len(bridge.paths), 4096)
+            self.assertNotIn(first, bridge.paths)
+            self.assertEqual(bridge.lookup(live[0]), '/videoplayback?fixture=live')
+
+    def test_expired_streams_are_removed_before_valid_links_at_capacity(self):
+        tokens = [f'{i:024d}' for i in range(4096)]
+        live = ('/videoplayback?fixture=live', 200.0, {'type': 'video/mp4'})
+        expired = ('/videoplayback?fixture=expired', 99.0, {'type': 'video/mp4'})
+        entries = {token: live for token in tokens}
+        entries[tokens[-1]] = expired
+        with (patch.object(bridge, 'paths', entries),
+              patch.object(bridge, 'path_expiry_floor', 99.0, create=True),
+              patch.object(bridge.time, 'monotonic', return_value=100.0),
+              patch.object(bridge.secrets, 'token_urlsafe', return_value='z' * 24)):
+            bridge.remember('/videoplayback?fixture=new')
+            self.assertEqual(len(entries), 4096)
+            self.assertEqual(bridge.lookup(tokens[0]), live[0])
+            self.assertNotIn(tokens[-1], entries)
+
+    def test_cache_recovers_when_earliest_link_was_previously_evicted(self):
+        entry = ('/videoplayback?fixture=live', 200.0, {'type': 'video/mp4'})
+        entries = {f'{i:024d}': entry for i in range(4096)}
+        now = [100.0]
+        with (patch.object(bridge, 'paths', entries),
+              patch.object(bridge, 'path_expiry_floor', 99.0, create=True),
+              patch.object(bridge.time, 'monotonic', side_effect=lambda: now[0]),
+              patch.object(bridge.secrets, 'token_urlsafe', side_effect=['y' * 24, 'z' * 24])):
+            bridge.remember('/videoplayback?fixture=first')
+            now[0] = 200.0
+            bridge.remember('/videoplayback?fixture=second')
+            self.assertEqual(set(entries), {'y' * 24, 'z' * 24})
+
     def test_recently_used_stream_survives_metadata_cache_pressure_without_extending_expiry(self):
         tokens = [f'{i:024d}' for i in range(4096)]
         deadline = time.monotonic() + 600
