@@ -721,6 +721,7 @@ trakt_img_outage_until = 0.0
 trakt_img_clock = time.monotonic
 trakt_img_slots = threading.BoundedSemaphore(4)
 trakt_list_mem = {}
+trakt_list_unavailable_until = {}
 trakt_list_inflight = {}
 trakt_list_revision = 0
 GENRE_CS = {
@@ -1248,6 +1249,7 @@ def invalidate_trakt_lists():
     with trakt_session_lock:
         trakt_list_revision += 1
         trakt_list_mem.clear()
+        trakt_list_unavailable_until.clear()
 
 
 def build_trakt_list(tab, force=False):
@@ -1260,6 +1262,9 @@ def build_trakt_list(tab, force=False):
         if not force and cached and (now - cached["at"] < ttl or
                                      (now - cached["at"] < 3600 and now < cached.get("retry_at", 0))):
             return 200, cached["items"]
+
+        if not force and now < trakt_list_unavailable_until.get(tab, 0):
+            return 503, {"error": "Seznam Trakt.tv není dostupný"}
 
         key = (tab, epoch, cache_revision)
         pending = trakt_list_inflight.get(key)
@@ -1306,9 +1311,12 @@ def refresh_trakt_list(tab, now, epoch, cache_revision):
                     current["retry_at"] = time.time() + 30
                     return 200, current["items"]
                 if not items:
+                    if cache_revision == trakt_list_revision and tab in (5, 6, 7, 8):
+                        trakt_list_unavailable_until[tab] = time.time() + 30
                     return 503, {"error": "Seznam Trakt.tv není dostupný"}
                 return 200, items
             if cache_revision == trakt_list_revision and (not current or current["at"] <= now):
+                trakt_list_unavailable_until.pop(tab, None)
                 trakt_list_mem[tab] = {"at": now, "items": items}
             return 200, items
 

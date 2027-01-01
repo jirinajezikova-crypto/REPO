@@ -271,11 +271,21 @@ class TraktSessionTest(unittest.TestCase):
             self.assertEqual(bridge.trakt_list_mem[7]["items"], [])
 
     def test_recommendations_outage_does_not_cache_an_empty_list(self):
-        with (patch.object(bridge, 'trakt_list_mem', {}),
+        now = time.time()
+        with (patch.object(bridge.time, 'time', return_value=now) as clock,
+              patch.object(bridge, 'trakt_list_mem', {}),
+              patch.object(bridge, 'trakt_list_unavailable_until', {}),
               patch.object(bridge, 'get_trakt_session', return_value=None),
-              patch.object(bridge, 'trakt_api_json', return_value=(503, None))):
+              patch.object(bridge, 'trakt_api_json', return_value=(503, None)) as upstream):
             self.assertEqual(bridge.build_trakt_list(8)[0], 503)
             self.assertNotIn(8, bridge.trakt_list_mem)
+            clock.return_value = now + 29
+            self.assertEqual(bridge.build_trakt_list(8)[0], 503)
+            self.assertEqual(upstream.call_count, 2)
+            clock.return_value = now + 31
+            upstream.return_value = (200, [])
+            self.assertEqual(bridge.build_trakt_list(8), (200, []))
+            self.assertEqual(upstream.call_count, 4)
 
     def test_proxy_list_reads_leave_cache_intact_but_successful_writes_clear_it(self):
         cached = {"at": time.time(), "items": [{"n": "Existing list"}]}
