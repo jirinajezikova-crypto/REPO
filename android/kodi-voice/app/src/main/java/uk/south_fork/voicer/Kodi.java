@@ -116,6 +116,7 @@ final class Kodi {
                 case "prehrat_z_knihovny" -> playLibrary(args);
                 case "otevrit_odkaz" -> openLink(args);
                 case "ovladat_kodi" -> control(args);
+                case "posunout_prehravani" -> seek(args);
                 default -> fail("Neznámá funkce.");
             };
         } catch (IOException | JSONException | ClassCastException e) {
@@ -333,6 +334,41 @@ final class Kodi {
         throw new IllegalArgumentException("Tento typ odkazu nelze předat do Kodi.");
     }
 
+    private JSONObject seek(JSONObject args) throws IOException, JSONException {
+        String direction = args.optString("smer");
+        Object duration = args.opt("sekundy");
+        if (!Set.of("dopredu", "zpet").contains(direction) || !(duration instanceof Number))
+            return fail("Zadej směr a délku posunu v celých sekundách.");
+        double value = ((Number) duration).doubleValue();
+        if (!Double.isFinite(value) || value != Math.rint(value) || value < 1 || value > 86400)
+            return fail("Délka posunu musí být od 1 do 86400 celých sekund.");
+
+        JSONArray players = (JSONArray) call("Player.GetActivePlayers", obj());
+        JSONObject player = selectPlayer(players);
+        if (player == null) return fail("Nic se nepřehrává.");
+        int id = player.getInt("playerid");
+        JSONObject properties = (JSONObject) call("Player.GetProperties",
+                obj("playerid", id, "properties", arr("canseek")));
+        if (!properties.has("canseek") || properties.isNull("canseek"))
+            return fail("Kodi nepotvrdilo, zda lze přehrávání posouvat.");
+        if (!properties.getBoolean("canseek"))
+            return fail("Toto přehrávání neumožňuje posun.");
+        int seconds = (int) value * (direction.equals("zpet") ? -1 : 1);
+        call("Player.Seek", obj("playerid", id, "value", obj("seconds", seconds)));
+        return obj("ok", true, "stav", "Kodi přijalo požadavek na posun; nová pozice ještě nemusí být potvrzena.");
+    }
+
+    private static JSONObject selectPlayer(JSONArray active) {
+        JSONObject chosen = null;
+        for (int i = 0; i < active.length(); i++) {
+            JSONObject player = active.optJSONObject(i);
+            if (player == null || player.optInt("playerid", -1) < 0) continue;
+            if (chosen == null) chosen = player;
+            if (player.optString("type").equals("video")) return player;
+        }
+        return chosen;
+    }
+
     private JSONObject control(JSONObject args) throws IOException, JSONException {
         String action = args.optString("akce");
         if (action.equals("pripojeni")) {
@@ -341,13 +377,7 @@ final class Kodi {
         if (!Set.of("stav", "pauza", "pokracovat", "zastavit").contains(action))
             return fail("Tuto akci Kodi nepodporuje.");
         JSONArray active = (JSONArray) call("Player.GetActivePlayers", obj());
-        JSONObject chosen = null;
-        for (int i = 0; i < active.length(); i++) {
-            JSONObject player = active.optJSONObject(i);
-            if (player == null || player.optInt("playerid", -1) < 0) continue;
-            if (chosen == null) chosen = player;
-            if (player.optString("type").equals("video")) { chosen = player; break; }
-        }
+        JSONObject chosen = selectPlayer(active);
         if (chosen == null) return obj("ok", true, "stav", "nic se nepřehrává");
         int id = chosen.getInt("playerid");
         if (action.equals("zastavit")) {

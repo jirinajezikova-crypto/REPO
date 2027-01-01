@@ -33,7 +33,14 @@ VOICER vyhledává ve třech nainstalovaných doplňcích Kodi: TUBE.ER (videa),
 <!-- /coderabbit-ai-generated:v1 -->
 
 - „Najdi v knihovně Kodi film Matrix.“ Potom: „Pusť ten první.“
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:eb1f6997924210e5db788ffe76ec8fedd97282f7d880fc05880611de119feed8 -->
+
 - „Jaký film právě běží? Pozastav ho.“
+- „Posuň to o deset minut dopředu.“ Nebo: „Vrať to o dvě minuty zpátky.“
+
+<!-- /coderabbit-ai-generated:v1 -->
 - Se zapnutým vyhledáváním Google: „Najdi oficiální trailer k filmu na YouTube a pošli ho do Kodi.“
 
 YATSE.ER může u filmového odkazu zobrazit výsledky na TV. Přijetí požadavku neznamená, že už Kodi přehrává. <!-- coderabbit-ai-generated:v1 -->

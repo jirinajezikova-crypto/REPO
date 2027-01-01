@@ -32,6 +32,9 @@ final class LiveProtocol {
                 tool("otevrit_odkaz", "Po výslovné žádosti pošle ověřený odkaz na konkrétní "
                                 + "YouTube video, TMDb, Trakt nebo ČSFD do YATSE.ER. Filmové odkazy mohou otevřít výběr na TV.",
                         obj("url", type("STRING")), arr("url")),
+                tool("posunout_prehravani", "Posune právě přehrávaný pořad o zadaný počet sekund dopředu nebo zpět. Například deset minut je 600 sekund. Použij jen na žádost uživatele.",
+                        obj("smer", options("dopredu", "zpet"), "sekundy", type("INTEGER")),
+                        arr("smer", "sekundy")),
                 tool("ovladat_kodi", "Zjistí stav přehrávače, pozastaví, obnoví nebo zastaví přehrávání.",
                         obj("akce", options("stav", "pauza", "pokracovat", "zastavit")), arr("akce"))
         )));

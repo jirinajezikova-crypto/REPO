@@ -165,6 +165,76 @@ public class KodiTest {
         }
     }
 
+    @Test public void seeksTenMinutesForwardOnTheActiveVideo() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(rpc(arr(obj("playerid", 0, "type", "audio"), obj("playerid", 3, "type", "video"))));
+            server.enqueue(rpc(obj("canseek", true)));
+            server.enqueue(rpc(obj("time", obj("hours", 0, "minutes", 20, "seconds", 0, "milliseconds", 0))));
+            Kodi kodi = new Kodi(loopback(server), "", "");
+            JSONObject result = kodi.execute("posunout_prehravani", obj("smer", "dopredu", "sekundy", 600));
+            assertTrue(result.getBoolean("ok"));
+            assertTrue(result.getString("stav").contains("ještě nemusí být potvrzena"));
+            assertEquals("Player.GetActivePlayers", take(server).getString("method"));
+            JSONObject properties = take(server);
+            assertEquals("Player.GetProperties", properties.getString("method"));
+            assertEquals(3, properties.getJSONObject("params").getInt("playerid"));
+            assertEquals("canseek", properties.getJSONObject("params").getJSONArray("properties").getString(0));
+            JSONObject request = take(server);
+            assertEquals("Player.Seek", request.getString("method"));
+            assertEquals(3, request.getJSONObject("params").getInt("playerid"));
+            assertEquals(600, request.getJSONObject("params").getJSONObject("value").getInt("seconds"));
+        }
+    }
+
+    @Test public void seeksBackwardsOnAudioWhenNoVideoIsActive() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(rpc(arr(obj("playerid", 1, "type", "audio"))));
+            server.enqueue(rpc(obj("canseek", true)));
+            server.enqueue(rpc(obj()));
+            Kodi kodi = new Kodi(loopback(server), "", "");
+            assertTrue(kodi.execute("posunout_prehravani", obj("smer", "zpet", "sekundy", 150)).getBoolean("ok"));
+            take(server);
+            take(server);
+            JSONObject seek = take(server).getJSONObject("params");
+            assertEquals(1, seek.getInt("playerid"));
+            assertEquals(-150, seek.getJSONObject("value").getInt("seconds"));
+        }
+    }
+
+    @Test public void seekRejectsInvalidArgumentsBeforeContactingKodi() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            Kodi kodi = new Kodi(loopback(server), "", "");
+            for (JSONObject args : new JSONObject[]{
+                    obj("smer", "dopredu", "sekundy", 0),
+                    obj("smer", "zpet", "sekundy", -1),
+                    obj("smer", "dopredu", "sekundy", 86401),
+                    obj("smer", "dopredu", "sekundy", 0.5),
+                    obj("smer", "jinam", "sekundy", 600),
+                    obj("smer", "dopredu"),
+                    obj("smer", "dopredu", "sekundy", "600")}) {
+                assertFalse(kodi.execute("posunout_prehravani", args).getBoolean("ok"));
+            }
+            assertEquals(0, server.getRequestCount());
+        }
+    }
+
+    @Test public void seekReportsUnseekableAndUnavailablePlayersWithoutSeeking() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(rpc(arr()));
+            server.enqueue(rpc(arr(obj("playerid", 1, "type", "video"))));
+            server.enqueue(rpc(obj("canseek", false)));
+            server.enqueue(rpc(arr(obj("playerid", 1, "type", "video"))));
+            server.enqueue(rpc(obj()));
+            Kodi kodi = new Kodi(loopback(server), "", "");
+            JSONObject args = obj("smer", "dopredu", "sekundy", 600);
+            assertFalse(kodi.execute("posunout_prehravani", args).getBoolean("ok"));
+            assertFalse(kodi.execute("posunout_prehravani", args).getBoolean("ok"));
+            assertFalse(kodi.execute("posunout_prehravani", args).getBoolean("ok"));
+            assertEquals(5, server.getRequestCount());
+            for (int i = 0; i < 5; i++) assertNotEquals("Player.Seek", take(server).getString("method"));
+        }
+    }
+
     private static String loopback(MockWebServer server) {
         return server.url("/").newBuilder().host("127.0.0.1").build().toString();
     }

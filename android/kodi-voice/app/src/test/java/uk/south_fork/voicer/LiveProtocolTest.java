@@ -17,6 +17,22 @@ public class LiveProtocolTest {
                 .getJSONArray("functionResponses").getJSONObject(0).getString("id"));
     }
 
+    @Test public void exposesSeekWithDirectionAndSecondsToGemini() throws Exception {
+        var tools = LiveProtocol.setup(false).getJSONObject("setup").getJSONArray("tools")
+                .getJSONObject(0).getJSONArray("functionDeclarations");
+        JSONObject seek = null;
+        for (int i = 0; i < tools.length(); i++) {
+            JSONObject candidate = tools.getJSONObject(i);
+            if (candidate.getString("name").equals("posunout_prehravani")) seek = candidate;
+        }
+        assertNotNull(seek);
+        JSONObject params = seek.getJSONObject("parameters");
+        assertEquals("INTEGER", params.getJSONObject("properties").getJSONObject("sekundy").getString("type"));
+        assertEquals("dopredu", params.getJSONObject("properties").getJSONObject("smer").getJSONArray("enum").getString(0));
+        assertEquals("zpet", params.getJSONObject("properties").getJSONObject("smer").getJSONArray("enum").getString(1));
+        assertEquals(2, params.getJSONArray("required").length());
+    }
+
     @Test public void onlyEnablesGoogleSearchOnRequest() throws Exception {
         assertEquals(1, LiveProtocol.setup(false).getJSONObject("setup").getJSONArray("tools").length());
         assertTrue(LiveProtocol.setup(true).getJSONObject("setup").getJSONArray("tools")
