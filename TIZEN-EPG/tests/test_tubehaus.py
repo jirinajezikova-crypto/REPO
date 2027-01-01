@@ -2,6 +2,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from concurrent.futures import ThreadPoolExecutor
 import io
 import json
+import shutil
 from pathlib import Path
 import tempfile
 import subprocess
@@ -135,6 +136,41 @@ class TubeHausTest(unittest.TestCase):
                 self.assertFalse(post("/tv/intent/validate", check)["ok"])
             finally:
                 release.set()
+                server.shutdown()
+                runner.join(2)
+
+    @unittest.skipUnless(shutil.which("node"), "Node is required for the EPG-to-TV contract test")
+    def test_kodi_song_and_clip_commands_pass_from_http_through_the_tv_player(self):
+        fixture = Path(bridge.__file__).resolve().parents[1] / "TIZEN.ER/tests/tube-contract-check.js"
+        with bridge.Server(("127.0.0.1", 0), bridge.Handler) as server:
+            runner = threading.Thread(target=server.serve_forever, daemon=True)
+            runner.start()
+            base = f"http://127.0.0.1:{server.server_port}"
+
+            def read(path, data=None):
+                with urllib.request.urlopen(base + path, data=data, timeout=3) as response:
+                    return json.load(response)
+
+            def rpc(method, **params):
+                payload = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+                return read("/jsonrpc", json.dumps(payload).encode())["result"]
+
+            def select(item):
+                since = bridge.tv_cmd_seq
+                self.assertEqual(rpc("Player.Open", item=item), "OK")
+                command, = read(f"/tv/poll?since={since}")["cmds"]
+                return command
+
+            try:
+                album, = rpc("AudioLibrary.GetAlbums")["albums"]
+                songs = rpc("AudioLibrary.GetSongs", filter={"albumid": album["albumid"]})["songs"]
+                music = select({"songid": songs[1]["songid"]})
+                video, = rpc("Files.GetDirectory", directory="tizen://dir/tube/video/playlist/clip-set")["files"]
+                clip = select({"file": video["file"]})
+                subprocess.run(["node", str(fixture)],
+                               input=json.dumps({"music": music, "video": clip}),
+                               text=True, check=True, timeout=10)
+            finally:
                 server.shutdown()
                 runner.join(2)
 
