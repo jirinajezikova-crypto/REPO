@@ -6,6 +6,7 @@ const deviceUser = document.getElementById('device-user');
 const devicePassword = document.getElementById('device-password');
 const deviceStatus = document.getElementById('device-status');
 const deviceSave = document.getElementById('device-save');
+const deviceTest = document.getElementById('device-test');
 const deviceClear = document.getElementById('device-clear');
 const deviceForm = document.getElementById('device-fields');
 
@@ -23,26 +24,34 @@ send({type:'state'}).then(state => {
     savedProfiles = state.deviceProfiles;
     loadDeviceFields();
     deviceSave.disabled = false;
+    deviceTest.disabled = false;
 }).catch(error => { deviceStatus.textContent = error.message; });
 
-deviceSave.addEventListener('click', async () => {
-    deviceSave.disabled = true;
-    deviceMode.disabled = true;
+async function useDevice(type) {
+    deviceSave.disabled = deviceTest.disabled = deviceMode.disabled = true;
     try {
         const mode = deviceMode.value;
-        const endpoint = mode === 'browser' ? '' : deviceEndpoint(deviceAddress.value).endpoint;
-        if (endpoint && !await chrome.permissions.request({origins:[deviceEndpoint(endpoint).permission]})) {
+        const device = mode === 'browser' ? null : deviceEndpoint(deviceAddress.value);
+        if (device && !await chrome.permissions.request({origins:[device.permission]})) {
             throw Error('Přístup k zařízení nebyl povolen.');
         }
-        await show(await send({type:'deviceSettings',mode,endpoint,user:deviceUser.value,
-            password:devicePassword.value,clearCredentials:deviceClear.checked}));
+        const endpoint = device?.endpoint || '';
+        const state = await send({type,mode,endpoint,user:deviceUser.value,
+            password:devicePassword.value,clearCredentials:deviceClear.checked});
+        if (type === 'deviceProbe') {
+            deviceStatus.textContent = 'Zařízení odpovídá. Nastavení ulož tlačítkem Uložit cíl.';
+            return;
+        }
+        await show(state);
         if (endpoint) savedProfiles[mode] = endpoint;
         loadDeviceFields();
         deviceStatus.textContent = 'Cíl uložen.';
     } catch (error) {
         deviceStatus.textContent = error.message;
     } finally {
-        deviceSave.disabled = false;
-        deviceMode.disabled = false;
+        deviceSave.disabled = deviceTest.disabled = deviceMode.disabled = false;
     }
-});
+}
+
+deviceSave.addEventListener('click', () => useDevice('deviceSettings'));
+deviceTest.addEventListener('click', () => useDevice('deviceProbe'));

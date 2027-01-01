@@ -58,3 +58,6 @@ se nemění.
 1.4.1: Adresy Kodi a Samsung TV se ukládají samostatně. Přepnutí
 na prohlížeč je nesmaže. Přihlašovací údaje pro oba cíle zůstávají
 oddělené a Chrome je při restartu zapomene.
+
+1.4.2: Tlačítko „Ověřit spojení“ prověří adresu a případné přihlášení
+příkazem JSONRPC.Ping. Nespouští přehrávání a nemění uložený cíl.

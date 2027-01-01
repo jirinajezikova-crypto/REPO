@@ -33,10 +33,10 @@ function deviceMedia(raw, mode) {
     }
 }
 
-async function openOnDevice(settings, file, credentials = {}) {
+async function deviceRpc(settings, method, params, credentials = {}) {
     const {endpoint, permission} = deviceEndpoint(settings.endpoint);
     if (!await chrome.permissions.contains({origins: [permission]})) {
-        throw Error('Chrome nemá přístup k cíli. Ulož nastavení zařízení znovu.');
+        throw Error('Chrome nemá přístup k cíli. Povol přístup v nabídce doplňku.');
     }
     const headers = {'Content-Type': 'application/json'};
     if (credentials.user || credentials.password) {
@@ -46,11 +46,22 @@ async function openOnDevice(settings, file, credentials = {}) {
     const response = await fetch(endpoint, {
         method: 'POST', headers, credentials: 'omit', redirect: 'error', cache: 'no-store',
         signal: AbortSignal.timeout(8000),
-        body: JSON.stringify({jsonrpc: '2.0', id: 1, method: 'Player.Open', params: {item: {file}}})
+        body: JSON.stringify({jsonrpc: '2.0', id: 1, method, params})
     });
     if (!response.ok) throw Error('Zařízení odpovědělo HTTP ' + response.status);
     const data = await response.json();
-    if (data?.id !== 1 || data.error || data.result !== 'OK') {
+    if (data?.id !== 1 || data.error || !Object.hasOwn(data, 'result')) {
         throw Error(data?.error?.message || 'Zařízení nepotvrdilo přijetí příkazu.');
     }
+    return data.result;
+}
+
+async function openOnDevice(settings, file, credentials) {
+    const result = await deviceRpc(settings, 'Player.Open', {item: {file}}, credentials);
+    if (result !== 'OK') throw Error('Zařízení nepotvrdilo přijetí příkazu.');
+}
+
+async function pingDevice(settings, credentials) {
+    const result = await deviceRpc(settings, 'JSONRPC.Ping', {}, credentials);
+    if (result !== 'pong') throw Error('Na této adrese neodpovídá rozhraní Kodi nebo TIZEN-EPG.');
 }

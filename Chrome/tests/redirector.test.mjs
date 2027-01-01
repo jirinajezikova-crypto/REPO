@@ -312,3 +312,27 @@ test('a previously configured endpoint survives upgrading from a single saved ta
     const after = await tv.message({type:'state'});
     assert.equal(after.deviceProfiles.kodi,kodi);
 });
+
+test('connection check tests a draft address with Ping and never selects or plays on that target', async () => {
+    const tv = workerFixture();
+    const popup = {url:tv.extension+'popup.html'};
+    const target = 'http://draft-kodi.invalid:8080/jsonrpc';
+    const probe = {type:'deviceProbe',mode:'kodi',endpoint:target,user:'demo',password:'fixture'};
+    tv.setRpcResult({id:1,result:'pong'});
+    const response = await tv.message(probe,popup);
+    assert.equal(response.ok,true);
+    assert.equal(tv.deliveries.length,1);
+    const [rpc] = tv.deliveries;
+    assert.equal(rpc.url,target);
+    assert.equal(rpc.headers.Authorization,'Basic '+btoa('demo:fixture'));
+    assert.deepEqual(rpc.payload,{jsonrpc:'2.0',id:1,method:'JSONRPC.Ping',params:{}});
+    assert.equal((await tv.message({type:'state'})).device.mode,'browser');
+    assert.equal(tv.state.deviceProfiles,undefined);
+    assert.match((await tv.message(probe,{url:'https://www.youtube.com/'})).error,/jen z nabídky/);
+    tv.setAllowed(false);
+    assert.match((await tv.message(probe,popup)).error,/nemá přístup/);
+    assert.equal(tv.deliveries.length,1);
+    tv.setAllowed(true);
+    tv.setRpcResult({id:1,result:'OK'});
+    assert.match((await tv.message(probe,popup)).error,/neodpovídá rozhraní/);
+});
