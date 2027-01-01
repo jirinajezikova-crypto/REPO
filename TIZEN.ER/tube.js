@@ -825,18 +825,30 @@
         location.replace(dest);
     }
 
-    function sendCastState(base, state) {
+    function sendCastState(base, state, retried) {
         if (!base) return;
         var report = castReports[base];
         if (report) {
-            report.pending = state;
-            return;
+            if (!report.retryTimer) {
+                report.pending = state;
+                return;
+            }
+            clearTimeout(report.retryTimer);
         }
-        report = castReports[base] = {pending: null};
-        xhr('POST', base + '/cast/state', state, 8000, function () {
+        report = castReports[base] = {pending: null, retryTimer: 0};
+        xhr('POST', base + '/cast/state', state, 8000, function (reply, status) {
             var next = report.pending;
             delete castReports[base];
-            if (next !== null) sendCastState(base, next);
+            if (next !== null) return sendCastState(base, next);
+            // The periodic report stops after playback ends, so give the final state one retry.
+            if (!retried && !leaving && (!status || status >= 500) && (!state.v || state.ended)) {
+                castReports[base] = report;
+                report.retryTimer = setTimeout(function () {
+                    delete castReports[base];
+                    if (!leaving && base === tubeMedia.bridgeBase(cfg.address, cfg.code))
+                        sendCastState(base, state, true);
+                }, 500);
+            }
         });
     }
 

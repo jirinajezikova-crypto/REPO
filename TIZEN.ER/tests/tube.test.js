@@ -2243,3 +2243,45 @@ test('a new Android selection supersedes an outstanding seek report and timer', 
     tv.respond({title: 'New clip', formatStreams: [progressive], lengthSeconds: 100}, media);
     assert.deepEqual(tv.seeks, [12000]);
 });
+
+test('TubeHaus retries the last Android state once after a transient bridge failure', () => {
+    for (const ended of [false, true]) {
+        const tv = readyAndroidVideo();
+        const reports = () => tv.requests.filter(r => r.x.url.endsWith('/cast/state'));
+        if (ended) tv.complete();
+        else tv.press(413);
+        const final = reports().at(-1);
+        if (ended) {
+            assert.equal(final.body.ended, true);
+            assert.equal(final.body.v, items[0].id);
+            assert.equal(final.body.playing, false);
+        } else assert.deepEqual(final.body, {});
+        const count = reports().length;
+        final.x.status = 503;
+        final.x.onload();
+        assert.equal(reports().length, count);
+        tv.flush(500);
+        const retry = reports().at(-1);
+        assert.equal(reports().length, count + 1);
+        assert.deepEqual(retry.body, final.body);
+        retry.x.ontimeout();
+        tv.flush(500);
+        assert.equal(reports().length, count + 1);
+    }
+});
+
+test('a replacement Android clip cancels the scheduled retry of the old Stop report', () => {
+    const tv = readyAndroidVideo();
+    const reports = () => tv.requests.filter(r => r.x.url.endsWith('/cast/state'));
+    tv.press(413);
+    reports().at(-1).x.onerror();
+    tv.flush(80);
+    const poll = tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+    tv.respond({seq: 2, cmds: [{cmd: {type: 'play', id: items[1].id}}]}, poll);
+    const newClip = reports().at(-1);
+    assert.equal(newClip.body.v, items[1].id);
+    tv.respond({}, newClip);
+    const count = reports().length;
+    tv.flush(500);
+    assert.equal(reports().length, count);
+});
