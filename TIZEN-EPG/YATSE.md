@@ -32,7 +32,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:603c1076f76c42557e18d9d0d5884436332c7a1784b331b0c3937dce036f6962 -->
 
-- Sdílené odkazy Moviebase na filmy a seriály server rozpozná podle TMDB ID, pokud je Yatse předá hostiteli jako položku `Player.Open`. U odkazu na epizodu vyhledá danou řadu a díl. U celého seriálu nebo samotné řady nabídne na TV výběr dílu, případně hledání celého seriálu. Stejná volba platí pro sdílené odkazy Trakt a TMDB. Při výpadku Traktu server zkusí ověřit údaje na veřejné stránce Moviebase; název pak může být v původním jazyce. Předání z konkrétní verze Moviebase přes Yatse je nutné ověřit na telefonu; spojení obou aplikací jsme zatím nemohli vyzkoušet.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:05ce1ae92f1ac1fc9a862d00f943e1a793443e9ab278acdcd64be4d567f61553 -->
+
+- Sdílené odkazy Moviebase na filmy a seriály server rozpozná podle TMDB ID, pokud je Yatse předá hostiteli jako položku `Player.Open`. U odkazu na epizodu vyhledá danou řadu a díl. U celého seriálu nebo samotné řady nabídne na TV výběr dílu, případně hledání celého seriálu. V automatickém režimu se při sdílení Moviebase spustí jen přesně odpovídající film či díl, v režimu hledání zůstane výběr na uživateli. Server použije dostupný uložený plakát nebo náhled Moviebase. Výběr dílu platí také pro sdílené odkazy Trakt a TMDB. Při výpadku Traktu server zkusí ověřit údaje na veřejné stránce Moviebase; název pak může být v původním jazyce. Předání z konkrétní verze Moviebase přes Yatse je nutné ověřit na telefonu; spojení obou aplikací jsme zatím nemohli vyzkoušet.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

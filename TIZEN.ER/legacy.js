@@ -1700,8 +1700,12 @@
                 remoteSearch = null;
                 var v = selected, tag = ep ? ' S' + pad(season) + 'E' + pad(episode) : '';
                 var primaryTitle = v.csTitle || v.n;
-                if(v.fromShare && ep)remoteSearch={title:primaryTitle,altTitle:v.alt||'',isSeries:true,
-                    season:season,episode:episode,autoplay:false};
+                if(v.fromShare && ep){
+                    var shareAuto=!!v.allowAutoplay && yatse.mode()==='auto';
+                    remoteSearch={title:primaryTitle,altTitle:v.alt||'',year:v.y||'',isSeries:true,
+                        season:season,episode:episode,autoplay:shareAuto,autoPending:shareAuto,paused:false,
+                        loadSession:shareAuto?'load-'+bootAt+'-'+(++loadCounter):''};
+                }
                 year = series(v) ? '' : v.y;
                 fallbacks = [];
                 if (ep) {
@@ -1992,6 +1996,7 @@
                         endAutoLoading(remoteSearch,false);
                         remoteSearch=null;
                         selected.fromShare=true;
+                        selected.allowAutoplay=!!cmd.allowAutoplay;
                         season=typeof cmd.season==='number' && cmd.season>=0 && cmd.season<=99 && Math.floor(cmd.season)===cmd.season ? cmd.season : 1;
                         episode=1;part=2;
                         rows=[];list.innerHTML=choices.innerHTML='';

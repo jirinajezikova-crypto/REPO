@@ -2323,6 +2323,7 @@ def resolve_share_uri(uri, *, capture_tube_queue=False, tube_cached_only=False):
     if moviebase:
         kind = moviebase.group(1).lower()
         tmdb_id = int(moviebase.group(2))
+        card = f'https://moviebase.app/{kind}/{tmdb_id}/card.jpg'
         status, rows = trakt_api_json(f"/search/tmdb/{tmdb_id}?type={kind}", auth=False, timeout=5)
         if status != 200:
             fallback = fetch_moviebase_metadata(kind, tmdb_id)
@@ -2331,7 +2332,8 @@ def resolve_share_uri(uri, *, capture_tube_queue=False, tube_cached_only=False):
             ids = {'tmdb': tmdb_id}
             title = fallback['title']
             year = fallback['year']
-            poster = fallback['poster']
+            poster = fallback['poster'] or card
+            fanart = card
             translation = {}
         else:
             if not isinstance(rows, list):
@@ -2344,7 +2346,12 @@ def resolve_share_uri(uri, *, capture_tube_queue=False, tube_cached_only=False):
             translation = lookup_cs_translation(kind, ids) or {}
             title = obj["title"].strip()
             year = str(obj.get('year') or '')
-            poster = ''
+            cached = lookup_trakt_images(kind, ids, fetch_missing=False)
+            if not isinstance(cached, dict):
+                cached = {}
+            has_images = isinstance(obj.get('images'), dict)
+            poster = (extract_img_url(obj, 'poster') if has_images else '') or cached.get('poster') or card
+            fanart = (extract_img_url(obj, 'fanart') if has_images else '') or cached.get('fanart') or card
         season = episode = None
         if kind == "show":
             path_part = re.match(r"/s(\d{1,2})(?:e(\d{1,3}))?(?=[/?#\s.,!)]|$)", uri[moviebase.end():], re.I)
@@ -2360,9 +2367,9 @@ def resolve_share_uri(uri, *, capture_tube_queue=False, tube_cached_only=False):
                 elif not episodes and len(seasons) == 1:
                     season = int(seasons[0].group(1))
         return {"action": "search", "title": translation.get("title") or title,
-                "altTitle": title, "year": year, "poster": poster, "fanart": poster, "isSeries": kind == "show",
+                "altTitle": title, "year": year, "poster": poster, "fanart": fanart, "isSeries": kind == "show",
                 "season": season, "episode": episode, "chooseEpisode": kind == "show" and episode is None,
-                "traktIds": ids}
+                "allowAutoplay": True, "traktIds": ids}
     m_csfd = re.search(r"csfd\.(?:cz|sk)/film/(\d+[^/?#\s]*)", uri, re.I)
     if m_csfd:
         try:

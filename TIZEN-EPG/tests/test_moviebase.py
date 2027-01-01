@@ -19,6 +19,9 @@ class MoviebaseShareTest(unittest.TestCase):
         translation = patch.object(bridge, 'lookup_cs_translation', return_value={'title': 'Český název'})
         translation.start()
         self.addCleanup(translation.stop)
+        images = patch.object(bridge, 'lookup_trakt_images', return_value={})
+        images.start()
+        self.addCleanup(images.stop)
         network = patch.object(bridge, 'fetch_bytes', side_effect=OSError('unexpected network'))
         network.start()
         self.addCleanup(network.stop)
@@ -40,6 +43,18 @@ class MoviebaseShareTest(unittest.TestCase):
                                  ('Český název', 'Original', kind == 'show'))
                 self.assertEqual(cmd['traktIds']['tmdb'], number)
                 self.assertEqual(bool(cmd.get('chooseEpisode')), kind == 'show')
+                self.assertTrue(cmd['allowAutoplay'])
+                self.assertEqual(cmd['poster'], f'https://moviebase.app/{kind}/{number}/card.jpg')
+                self.assertEqual(cmd['fanart'], cmd['poster'])
+
+    def test_moviebase_share_prefers_cached_poster_without_fetching_art(self):
+        self.api.return_value = (200, [{'type': 'movie', 'movie': {'title': 'Original', 'ids': {'trakt': 42, 'tmdb': 46838}}}])
+        with patch.object(bridge, 'lookup_trakt_images', return_value={'poster': 'https://art.test/poster.jpg',
+                                                                      'fanart': 'https://art.test/wide.jpg'}) as images:
+            self.assertEqual(self.open('https://moviebase.app/movie/46838')['result'], 'OK')
+        images.assert_called_once_with('movie', {'trakt': 42, 'tmdb': 46838}, fetch_missing=False)
+        self.assertEqual((bridge.tv_cmds[-1]['poster'], bridge.tv_cmds[-1]['fanart']),
+                         ('https://art.test/poster.jpg', 'https://art.test/wide.jpg'))
 
     def test_episode_and_season_in_shared_text_keep_exact_numbers(self):
         self.api.return_value = (200, [{'type': 'show', 'show': {'title': 'Original', 'ids': {'tmdb': 1396}}}])

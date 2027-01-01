@@ -301,6 +301,51 @@ test('the shared-show episode picker works with the TV remote', () => {
     assert.equal(tv.nodes.get('#list').children.length, 1);
 });
 
+test('a shared-show picker respects search or autoplay mode and requires an exact match', () => {
+    for (const [mode, title, shouldPlay] of [
+        ['search', 'Series S02E01', false],
+        ['auto', 'Series S02E01', true],
+        ['auto', 'Different Series S02E01', false],
+        ['auto', 'Series 2021 S02E01', false],
+    ]) {
+        const tv = openCatalog({remoteEnabled: true, remoteMode: mode});
+        tv.remote.onCmd({action: 'search', title: 'Series', year: '2020', isSeries: true,
+            season: 2, chooseEpisode: true, allowAutoplay: true});
+        tv.nodes.get('#pop').children[3].onclick();
+        searchResult(tv.requests[0], [{title, href: '/candidate'}]);
+        assert.equal(tv.requests.length, shouldPlay ? 2 : 1, `${mode} ${title}`);
+        if (shouldPlay) assert.match(tv.requests[1].url, /\/candidate$/);
+    }
+});
+
+test('a shared Moviebase episode keeps its artwork during automatic playback', () => {
+    const tv = openCatalog({remoteEnabled: true, remoteMode: 'auto'});
+    const poster = 'https://moviebase.app/show/72748/card.jpg';
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 1, episode: 2,
+        poster, fanart: poster, allowAutoplay: true});
+    searchResult(tv.requests[0], [{title: 'Series S01E02', href: '/episode'}]);
+    videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/episode.mp4",label:"720p"});');
+    tv.prepared();
+    const item = tv.remote.getState().item;
+    assert.equal(item.poster, poster);
+    assert.equal(item.fanart, poster);
+    assert.equal(item.season, 1);
+    assert.equal(item.episode, 2);
+});
+
+test('Stop cancels automatic loading after a shared-show episode is chosen', () => {
+    const tv = openCatalog({remoteEnabled: true, remoteMode: 'auto'});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2,
+        chooseEpisode: true, allowAutoplay: true});
+    tv.nodes.get('#pop').children[3].onclick();
+    const request = tv.requests[0];
+    tv.remote.onCmd({action: 'key', code: 413});
+    assert.equal(request.aborted, true);
+    searchResult(request, [resultRow('01')]);
+    assert.equal(tv.requests.length, 1);
+    assert.deepEqual(tv.opened, []);
+});
+
 test('a shared Moviebase episode searches and keeps only the exact episode', () => {
     const tv = openCatalog({remoteEnabled: true});
     tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 1, episode: 2});
