@@ -3942,6 +3942,110 @@ test('a playback error before any progress ends without retrying the same stream
     assert.equal(tv.remote.getState().playing, false);
 });
 
+test('a startup error tries the next format while retaining an Android seek and pause', () => {
+    for (const kind of ['music', 'video']) {
+        const tv = screen({deferSeek: true});
+        const lower = {...progressive, url: '/media/dddddddddddddddddddddddd'};
+        tv.setPlayerTime(0);
+        tv.flush(80);
+        const selection = kind === 'music' ?
+            {type: 'music', queue: [items[0].id], index: 0, t: 25, paused: true} :
+            {type: 'play', id: items[0].id, t: 25};
+        const cmds = [{cmd: selection}];
+        if (kind === 'video') cmds.push({cmd: {type: 'pause'}});
+        tv.respond({seq: 1, cmds});
+        const lookup = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+        tv.respond(kind === 'music' ? {adaptiveFormats: [audio, alternateAudio], lengthSeconds: 100} :
+            {formatStreams: [progressive, lower], lengthSeconds: 100}, lookup);
+        assert.equal(tv.remote.getState().paused, true);
+        tv.failPlayback();
+        const paths = kind === 'music' ? [audio.url + '/audio.ts', alternateAudio.url + '/audio.ts'] :
+            [progressive.url, lower.url];
+        assert.deepEqual(tv.played.map(url => new URL(url).pathname), paths.map(path => '/fictional-code' + path));
+        assert.equal(tv.remote.getState().time, 25);
+        assert.equal(tv.remote.getState().paused, true);
+        assert.equal(tv.remote.getState().playing, true);
+        assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 1);
+        if (kind === 'music') assert.ok(tv.played.every(url => new URL(url).searchParams.get('start') === '25'));
+        else {
+            assert.deepEqual(tv.seeks, [25000, 25000]);
+            tv.seekCallbacks[0]();
+            assert.equal(tv.remote.getState().time, 25);
+            assert.equal(tv.remote.getState().paused, true);
+        }
+    }
+});
+
+test('an established playback error retains the original recovery path', () => {
+    const tv = screen();
+    const lower = {...progressive, url: '/media/dddddddddddddddddddddddd'};
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+    tv.respond({formatStreams: [progressive, lower], lengthSeconds: 100});
+    tv.progress(45000);
+    tv.failPlayback();
+    assert.equal(tv.played.length, 1);
+    tv.flush(1000);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 2);
+});
+
+test('a late error without progress does not restart an old format', () => {
+    const tv = screen();
+    const lower = {...progressive, url: '/media/dddddddddddddddddddddddd'};
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+    tv.respond({formatStreams: [progressive, lower], lengthSeconds: 100});
+    tv.advance(11000);
+    tv.failPlayback();
+    assert.equal(tv.played.length, 1);
+    assert.equal(tv.remote.getState().playing, false);
+});
+
+test('a failed startup alternative does not refetch fresh metadata or loop', () => {
+    const tv = screen();
+    const lower = {...progressive, url: '/media/dddddddddddddddddddddddd'};
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+    tv.respond({formatStreams: [progressive, lower], lengthSeconds: 100});
+    tv.failNextPreparation();
+    tv.failPlayback();
+    tv.flush(0);
+    tv.flush(1000);
+    assert.equal(tv.played.length, 2);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 1);
+    assert.equal(tv.remote.getState().playing, false);
+});
+
+test('startup fallback ignores the native clock from a previous video', () => {
+    const tv = screen();
+    const lower = {...progressive, url: '/media/dddddddddddddddddddddddd'};
+    tv.setPlayerTime(50000);
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+    tv.respond({formatStreams: [progressive, lower], lengthSeconds: 100});
+    tv.failPlayback();
+    assert.equal(tv.played.length, 2);
+    assert.deepEqual(tv.seeks, []);
+    assert.equal(tv.remote.getState().playing, true);
+});
+
+test('Stop and a newer selection cancel a pending startup format retry', () => {
+    for (const stop of [true, false]) {
+        const tv = screen();
+        const lower = {...progressive, url: '/media/dddddddddddddddddddddddd'};
+        const play = {action: 'tube_play', kind: 'video', items, position: 0};
+        tv.remote.onCmd(play);
+        tv.respond({formatStreams: [progressive, lower]});
+        tv.failPlaybackDeferred();
+        if (stop) tv.press(413);
+        else tv.remote.onCmd({...play, position: 1});
+        tv.flush(0);
+        assert.equal(tv.played.length, 1);
+        if (stop) assert.equal(tv.remote.getState().playing, false);
+        else {
+            const lookup = tv.requests.findLast(r => r.x.url.includes('/videos/abcdefghi02?'));
+            tv.respond({formatStreams: [progressive]}, lookup);
+            assert.equal(tv.remote.getState().item.title, 'Two');
+        }
+    }
+});
+
 
 test('a newer selection cancels recovery; a stable stream can recover from a later outage', () => {
     const tv = screen();

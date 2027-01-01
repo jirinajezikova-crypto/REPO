@@ -114,6 +114,7 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
         progress(ms) { playerListener.oncurrentplaytime(ms); },
         bufferingStart() { playerListener.onbufferingstart?.(); this.flush(0); },
         bufferingComplete() { playerListener.onbufferingcomplete?.(); this.flush(0); },
+        failPlaybackDeferred() { playerListener.onerror('PLAYER_ERROR'); },
         failPlayback() { playerListener.onerror('PLAYER_ERROR'); this.flush(0); },
         press(code, repeat = false) { dispatch('keydown', {keyCode: code, repeat, preventDefault() {}}); }, flush(delay) {
         for (const [id, timer] of Array.from(timers)) if (timer.delay === delay && timers.delete(id)) timer.fn();

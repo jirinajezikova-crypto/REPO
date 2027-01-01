@@ -1201,7 +1201,7 @@
             title: streamLabel(info.title), artist: streamLabel(info.author)};
     }
 
-    function begin(index, start, pause, refreshStream, retryCount, preferJoined) {
+    function begin(index, start, pause, refreshStream, retryCount, preferJoined, retryFormat, fallbackWasCached) {
         cancelEpgRecovery();
         var row = queue[index], base = tubeMedia.bridgeBase(cfg.address, cfg.code), streamKind = playbackKind;
         var entry = row && !refreshStream ? findStream(row.id, streamKind) : null;
@@ -1209,11 +1209,11 @@
             takeStreamPrefetch(row.id, streamKind, base) : null;
         clearPlayer();
         if (!row || !idPattern.test(row.id) || !base) return stop('Přehrávání vyžaduje spárovaný most a platnou položku.');
-        var token = serial, retry = retryCount || 0, healthySince = null;
+        var token = serial, retry = retryCount || 0, healthySince = null, readyAt = null;
         var avChecks = 0;
-        var openingFormat = entry && (preferJoined ? joinedStream(entry.format) : entry.format);
+        var openingFormat = entry && (retryFormat || (preferJoined ? joinedStream(entry.format) : entry.format));
         if (entry && !openingFormat) entry = null;
-        var cached = !!entry;
+        var cached = retryFormat ? !!fallbackWasCached : !!entry;
         position = index;
         duration = mediaDuration(row.duration);
         offset = start;
@@ -1224,7 +1224,7 @@
         loadingStatus = 'Načítám stream';
         show('browser', false);
         show('stage', true);
-        if (cached) {
+        if (entry) {
             duration = entry.length || duration;
             applyMetadata(entry);
         }
@@ -1341,6 +1341,17 @@
             function handleFormatFailure() {
                 if (!currentFormat()) return;
                 clearTimeout(prepareLimit);
+                var elapsed = readyAt === null ? -1 : playbackClock() - readyAt;
+                if (ready && confirmedPosition === null && format.fallback && elapsed >= 0 && elapsed < 10000) {
+                    // AVPlay can accept a format and reject it immediately after play().
+                    // Keep the requested position and pause while invalidating old callbacks.
+                    // The native clock can still belong to the previous item before progress.
+                    var requested = seekTarget !== null ? seekTarget : activeSeek !== null ? activeSeek :
+                        seekClockHold ? seekClockHold.target : format.joined ? offset : start;
+                    var resume = Math.max(0, Math.floor(requested));
+                    if (entry && !preferJoined) entry.format = format.fallback;
+                    return begin(index, resume, wantPause, false, retry, preferJoined, format.fallback, cached);
+                }
                 if (ready || !format.fallback) return fail();
                 source = null;
                 try { av.stop(); } catch (e) {}
@@ -1463,6 +1474,7 @@
                             if (!source.joined) offset = 0;
                             clearTimeout(timeout);
                             ready = true;
+                            readyAt = playbackClock();
                             // AVPlay seeks asynchronously. Keep the requested start visible and
                             // serialize later seeks until this first one completes or times out.
                             if (initialPosition) activeSeek = initialPosition;
@@ -1474,7 +1486,7 @@
                 }, streamFailed);
             } catch (e) { streamFailed(); }
         }
-        if (cached) return openStream(openingFormat, entry.length);
+        if (entry) return openStream(openingFormat, entry.length);
         var lookupMs = 18000, lookup;
         function startLookup() {
             lookup = xhr('GET', streamInfoUrl(base, row.id), null, lookupMs,
