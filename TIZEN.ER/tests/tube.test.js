@@ -27,7 +27,7 @@ test('music stays audio even when TubeHaus also returns video representations', 
 
 function screen({paired = true, launch = null, deferSeek = false, rejectFirstFormat = false, random} = {}) {
     const nodes = new Map(), requests = [], played = [], seeks = [], seekCallbacks = [], redirects = [], reports = [], listeners = {}, timers = new Map();
-    let timerId = 0, now = Date.now(), failRequest = false;
+    let timerId = 0, now = Date.now(), failRequest = false, playerTime = 30000;
     function element() {
         return {style: {}, value: '', textContent: '', children: [], appendChild(child) { this.children.push(child); },
             focus() { d.activeElement = this; }, blur() {}, tagName: 'DIV'};
@@ -54,7 +54,7 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
         prepareAsync(done, fail) {
             if (rejectFirstFormat && played.length === 1) fail();
             else done();
-        }, play() {}, pause() {}, stop() {}, close() {}, getCurrentTime() { return 30000; },
+        }, play() {}, pause() {}, stop() {}, close() {}, getCurrentTime() { return playerTime; },
         seekTo(ms, done) {
             seeks.push(ms);
             if (done && deferSeek) seekCallbacks.push(done);
@@ -79,6 +79,7 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
     return {nodes, played, seeks, seekCallbacks, redirects, requests, remote, reports, storage,
         hide() { d.hidden = true; listeners.visibilitychange(); },
         advance(ms) { now += ms; },
+        setPlayerTime(ms) { playerTime = ms; },
         failNextRequest() { failRequest = true; },
         complete() { playerListener.onstreamcompleted(); this.flush(0); },
         progress(ms) { playerListener.oncurrentplaytime(ms); },
@@ -1352,7 +1353,11 @@ test('Android receives the requested position if audio fails before the seek is 
     const poll = tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
     tv.progress(30000);
     tv.respond({seq: 2, cmds: [{cmd: {type: 'seek', to: 70}}]}, poll);
+    const seeking = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    assert.equal(seeking.body.pos, 70000);
+    assert.equal(seeking.body.playing, true);
     tv.failPlayback();
+    tv.respond({}, seeking);
     const report = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
     assert.equal(report.body.pos, 70000);
     assert.equal(report.body.playing, false);
@@ -1536,4 +1541,91 @@ test('the Samsung remote changes TubeHaus shuffle and repeat and the HUD reflect
     assert.match(hint(), /Opakování: jedna položka/);
     tv.remote.onCmd({action: 'tube_shuffle', mode: false});
     assert.match(hint(), /Pořadí: podle seznamu/);
+});
+
+function readyAndroidVideo(options = {}) {
+    const tv = screen(options);
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[0].id}}]});
+    const loading = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    const media = tv.requests.findLast(r => r.x.url.includes('/videos/abcdefghi01?'));
+    tv.respond({}, loading);
+    tv.respond({title: 'Clip', formatStreams: [progressive], lengthSeconds: 100}, media);
+    const ready = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    tv.respond({}, ready);
+    return tv;
+}
+
+test('a TV seek immediately reports the requested position to Android and Yatse', () => {
+    const tv = readyAndroidVideo({deferSeek: true});
+    tv.press(39);
+    assert.equal(tv.remote.getState().time, 45);
+    assert.equal(tv.remote.getState().seekPending, true);
+    const seeking = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    assert.equal(seeking.body.pos, 45000);
+    assert.equal(seeking.body.playing, true);
+    tv.flush(250);
+    assert.deepEqual(tv.seeks, [45000]);
+    tv.press(19);
+    tv.respond({}, seeking);
+    const paused = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    assert.equal(paused.body.pos, 45000);
+    assert.equal(paused.body.playing, false);
+    tv.respond({}, paused);
+    tv.setPlayerTime(45000);
+    tv.seekCallbacks[0]();
+    const completed = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    assert.equal(completed.body.pos, 45000);
+    assert.equal(completed.body.playing, false);
+    assert.equal(tv.remote.getState().seekPending, false);
+});
+
+test('rapid Android seeks coalesce reports while retaining the latest position', () => {
+    const tv = readyAndroidVideo();
+    tv.flush(80);
+    const poll = tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+    const before = tv.requests.filter(r => r.x.url.endsWith('/cast/state')).length;
+    tv.respond({seq: 2, cmds: [{cmd: {type: 'seek', to: 70}}, {cmd: {type: 'seek', d: 10}}]}, poll);
+    const first = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    assert.equal(first.body.pos, 70000);
+    assert.equal(tv.remote.getState().time, 80);
+    assert.equal(tv.requests.filter(r => r.x.url.endsWith('/cast/state')).length, before + 1);
+    tv.respond({}, first);
+    const latest = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    assert.equal(latest.body.pos, 80000);
+    tv.flush(250);
+    assert.deepEqual(tv.seeks, [80000]);
+});
+
+test('an actual player position corrects the pending seek report after seek completion', () => {
+    const tv = readyAndroidVideo({deferSeek: true});
+    tv.press(39);
+    const pending = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    tv.respond({}, pending);
+    tv.flush(250);
+    tv.seekCallbacks[0](); // Simulate AVPlay reporting its unchanged position after completion.
+    const actual = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    assert.equal(actual.body.pos, 30000);
+    assert.equal(tv.remote.getState().time, 30);
+    assert.equal(tv.remote.getState().seekPending, false);
+});
+
+test('a new Android selection supersedes an outstanding seek report and timer', () => {
+    const tv = readyAndroidVideo();
+    tv.press(39);
+    const oldReport = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    assert.equal(oldReport.body.pos, 45000);
+    tv.flush(80);
+    const poll = tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+    tv.respond({seq: 2, cmds: [{cmd: {type: 'play', id: items[1].id, t: 12}}]}, poll);
+    const media = tv.requests.findLast(r => r.x.url.includes('/videos/abcdefghi02?'));
+    tv.respond({}, oldReport);
+    const loading = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    assert.equal(loading.body.v, items[1].id);
+    assert.equal(loading.body.pos, 12000);
+    tv.flush(250);
+    assert.deepEqual(tv.seeks, []);
+    tv.respond({}, loading);
+    tv.respond({title: 'New clip', formatStreams: [progressive], lengthSeconds: 100}, media);
+    assert.deepEqual(tv.seeks, [12000]);
 });

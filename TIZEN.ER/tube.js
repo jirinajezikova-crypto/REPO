@@ -683,6 +683,8 @@
             seekTimer = 0;
             commitSeek();
         }, 250);
+        trakt.pushState();
+        reportCast(false, true);
         reveal();
     }
 
@@ -759,7 +761,7 @@
         if (!castPlaying || !row || (!ready && !ended && !allowLoading)) return;
         castReportedAt = Date.now();
         sendCastState(tubeMedia.bridgeBase(cfg.address, cfg.code), {
-            v: row.id, title: row.title, pos: Math.round(currentTime() * 1000),
+            v: row.id, title: row.title, pos: Math.round(requestedTime() * 1000),
             len: Math.round(duration * 1000), playing: ready && !paused && !ended, ended: ended
         });
     }
@@ -983,7 +985,7 @@
         } : null;
         var session = queueSession();
         return {page: 'tube', mediaType: (playing ? playbackKind : kind) === 'music' ? 'audio' : 'video', playing: ready && playing,
-            paused: paused, playSession: playSession(), time: Math.round(currentTime()),
+            paused: paused, playSession: playSession(), time: Math.round(requestedTime()),
             position: blockPending ? blockTarget : position < 0 ? position : position + queueStart,
             seekPending: seekTarget !== null || activeSeek !== null,
             queueId: playing ? queueId : '', tubeQueueJump: true, tubeQueueSession: session,
