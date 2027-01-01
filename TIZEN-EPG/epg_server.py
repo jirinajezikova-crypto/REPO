@@ -785,6 +785,7 @@ trakt_img_slots = threading.BoundedSemaphore(4)
 trakt_list_mem = {}
 trakt_list_unavailable_until = {}
 trakt_list_inflight = {}
+trakt_list_wait_slots = threading.BoundedSemaphore(8)
 trakt_list_revision = 0
 GENRE_CS = {
     "action": "Akční", "adventure": "Dobrodružný", "animation": "Animovaný", "anime": "Anime",
@@ -1334,7 +1335,25 @@ def build_trakt_list(tab, force=False):
         if leader:
             pending = trakt_list_inflight[key] = Future()
     if not leader:
-        result = pending.result()
+        if pending.done():
+            result = pending.result()
+        elif not trakt_list_wait_slots.acquire(blocking=False):
+            if pending.done():
+                result = pending.result()
+            else:
+                with trakt_session_lock:
+                    if epoch != trakt_session_epoch:
+                        return 401, {"error": "Přihlášení Trakt.tv se změnilo"}
+                    current = trakt_list_mem.get(tab)
+                    if (not force and cache_revision == trakt_list_revision and current and
+                            time.time() - current["at"] < 3600):
+                        return 200, current["items"]
+                return 503, {"error": "Seznam Trakt.tv se právě načítá", "reason": "busy"}
+        else:
+            try:
+                result = pending.result()
+            finally:
+                trakt_list_wait_slots.release()
         with trakt_session_lock:
             if epoch != trakt_session_epoch:
                 return 401, {"error": "Přihlášení Trakt.tv se změnilo"}
@@ -4355,7 +4374,9 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
                 })
         elif re.fullmatch(r"tizen://dir/trakt[5-8]", dpath):
             tab = int(dpath[-1])
-            _, items = build_trakt_list(tab, False)
+            status, items = build_trakt_list(tab, False)
+            if status == 503 and isinstance(items, dict) and items.get("reason") == "busy":
+                return err(-32100, items["error"])
             if isinstance(items, list):
                 for raw in items:
                     is_series = bool(raw.get("series"))

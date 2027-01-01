@@ -11,7 +11,15 @@
 
 ## Výběr a přehrávání
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:45d58a4aaed25bfbf7e9b6e68a1b0872dd4bf3ef6c9294aa1206d58e917d7cdc -->
+
 - **Soubory** zachovávají jednotlivé zdroje Trakt, ČSFD a IPTV. Seriál otevřete jako složku a zvolíte řadu i díl. **Filmy** a **Seriály** zobrazují společnou knihovnu napříč zdroji.
+
+Při souběžném načítání stejného seznamu Trakt může server při vyšší zátěži dočasně vrátit dříve uložený seznam, nejvýše jednu hodinu starý. Bez dostupné kopie oznámí probíhající načítání; seznam lze následně zkusit znovu. Vynucená aktualizace při obsazení čekacích míst vrátí chybu a starou kopii nepoužije.
+
+<!-- /coderabbit-ai-generated:v1 -->
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:3f3b565706a17581b76bd4205a6b546fba3d0c6c620bb5d796af3445b9b3d55f -->

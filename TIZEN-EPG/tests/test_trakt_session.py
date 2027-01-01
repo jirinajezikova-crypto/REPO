@@ -4,6 +4,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.error
 import urllib.request
 from unittest.mock import patch
 
@@ -37,6 +38,109 @@ class TraktSessionTest(unittest.TestCase):
                                      headers={"Content-Type": "application/json", **(headers or {})})
         with urllib.request.urlopen(req, timeout=3) as response:
             return json.load(response)
+
+    def test_slow_trakt_refresh_bounds_followers_and_keeps_tv_controls_responsive(self):
+        started, joined, release = threading.Event(), threading.Event(), threading.Event()
+        count, guard = [0], threading.Lock()
+        items = [{"n": "Čerstvý titul"}]
+
+        class ObservedFuture(Future):
+            def result(self, timeout=None):
+                with guard:
+                    count[0] += 1
+                    if count[0] == 2:
+                        joined.set()
+                return super().result(timeout)
+
+        def refresh(*args):
+            started.set()
+            if not release.wait(5):
+                raise TimeoutError("Trakt fixture not released")
+            return 200, items
+
+        def get_list():
+            with urllib.request.urlopen(self.base + '/trakt/list?tab=6', timeout=3) as response:
+                return response.status, json.load(response)
+
+        with (patch.object(bridge, 'trakt_list_mem', {}),
+              patch.object(bridge, 'trakt_list_inflight', {}),
+              patch.object(bridge, 'trakt_list_unavailable_until', {}),
+              patch.object(bridge, 'trakt_list_wait_slots', threading.BoundedSemaphore(2), create=True),
+              patch.object(bridge, 'Future', ObservedFuture),
+              patch.object(bridge, 'refresh_trakt_list', side_effect=refresh) as upstream,
+              patch.object(bridge, 'tv_state', dict(bridge.tv_state)),
+              patch.object(bridge, 'tv_state_seen', None),
+              patch.object(bridge, 'tv_report_trace', bridge.deque(maxlen=24)),
+              ThreadPoolExecutor(max_workers=4) as pool):
+            try:
+                leader = pool.submit(get_list)
+                self.assertTrue(started.wait(2))
+                followers = [pool.submit(get_list) for _ in range(2)]
+                self.assertTrue(joined.wait(2))
+                result = self.post('/jsonrpc', {'id': 2, 'method': 'Files.GetDirectory',
+                                               'params': {'directory': 'tizen://dir/trakt6'}})
+                self.assertEqual(result['error']['code'], -32100)
+                self.assertEqual(result['error']['message'], 'Seznam Trakt.tv se právě načítá')
+                with self.assertRaises(urllib.error.HTTPError) as failure:
+                    get_list()
+                with failure.exception as error:
+                    self.assertEqual(error.code, 503)
+                self.assertEqual(self.post('/jsonrpc', {'id': 3, 'method': 'JSONRPC.Ping'})['result'], 'pong')
+                self.assertTrue(self.post('/tv/state', {'page': 'play', 'playing': True, 'duration': 90, 'time': 30})['ok'])
+                timing = self.post('/jsonrpc', {'id': 4, 'method': 'Player.GetProperties',
+                                  'params': {'playerid': 1, 'properties': ['time', 'canseek']}})['result']
+                self.assertTrue(timing['canseek'])
+                self.assertEqual(timing['time']['seconds'], 30)
+            finally:
+                release.set()
+            self.assertEqual(leader.result(timeout=2), (200, items))
+            for follower in followers:
+                self.assertEqual(follower.result(timeout=2), (200, items))
+            upstream.assert_called_once()
+
+    def test_busy_trakt_refresh_uses_only_recent_cache_for_unforced_reads(self):
+        pending = Future()
+        slots = threading.BoundedSemaphore(1)
+        self.assertTrue(slots.acquire(blocking=False))
+        key = (6, bridge.trakt_session_epoch, bridge.trakt_list_revision)
+        old_items = [{'n': 'Poslední známý titul'}]
+        cached = {'at': time.time() - 181, 'items': old_items}
+        try:
+            with (patch.object(bridge, 'trakt_list_mem', {6: cached}),
+                  patch.object(bridge, 'trakt_list_inflight', {key: pending}),
+                  patch.object(bridge, 'trakt_list_unavailable_until', {}),
+                  patch.object(bridge, 'trakt_list_wait_slots', slots, create=True)):
+                self.assertEqual(bridge.build_trakt_list(6), (200, old_items))
+                self.assertEqual(bridge.build_trakt_list(6, force=True)[0], 503)
+                cached['at'] = time.time() - 3601
+                self.assertEqual(bridge.build_trakt_list(6)[0], 503)
+        finally:
+            slots.release()
+
+    def test_failed_trakt_refresh_releases_the_follower_slot(self):
+        joined = threading.Event()
+
+        class ObservedFuture(Future):
+            def result(self, timeout=None):
+                joined.set()
+                return super().result(timeout)
+
+        pending, slots = ObservedFuture(), threading.BoundedSemaphore(1)
+        key = (6, bridge.trakt_session_epoch, bridge.trakt_list_revision)
+        with (patch.object(bridge, 'trakt_list_mem', {}),
+              patch.object(bridge, 'trakt_list_inflight', {key: pending}),
+              patch.object(bridge, 'trakt_list_unavailable_until', {}),
+              patch.object(bridge, 'trakt_list_wait_slots', slots, create=True),
+              ThreadPoolExecutor(max_workers=1) as pool):
+            follower = pool.submit(bridge.build_trakt_list, 6)
+            try:
+                self.assertTrue(joined.wait(2))
+            finally:
+                pending.set_exception(RuntimeError('fixture failure'))
+            with self.assertRaises(RuntimeError):
+                follower.result(timeout=2)
+            self.assertTrue(slots.acquire(blocking=False))
+            slots.release()
 
     def test_late_proxy_refresh_cannot_restore_an_old_session(self):
         for replacement in (None, self.new):
