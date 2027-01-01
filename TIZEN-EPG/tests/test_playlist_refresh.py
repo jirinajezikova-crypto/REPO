@@ -26,6 +26,39 @@ class PlaylistRefreshTest(unittest.TestCase):
                            patch.object(bridge, "status", {}), patch.object(bridge, "tv_cmds", [])):
             self.enterContext(adjustment)
 
+    def test_full_refresh_shares_success_and_rate_limit_without_mixing_country_priority(self):
+        cfg = bridge.SOURCES
+        cfg["cz"]["epg"] = ["guide-cz", "guide-sk", "limited"]
+        cfg["sk"] = {"m3u": ["sk"], "epg": ["guide-sk", "guide-cz", "limited"],
+                     "m3u_out": "slk.m3u", "epg_out": "epg-sk.json", "missing_out": "missing-sk.json"}
+        now = 1800000000
+        names = ("One", "Two", "Three")
+        def guide(label):
+            programs = "".join(f'<programme channel="{name}.cz" start="20270115075820 +0000" '
+                               f'stop="20270115080140 +0000"><title>{label} {name}</title></programme>'
+                               for name in names)
+            return f"<tv>{programs}</tv>".encode()
+        calls = []
+        def fetch(url, **kwargs):
+            calls.append(url)
+            if url == "limited":
+                raise OSError("429 Too Many Requests")
+            if url.startswith("guide"):
+                return guide(url)
+            return stations(*names)
+        with patch.object(bridge.time, "time", return_value=now), patch.object(bridge, "fetch_bytes", side_effect=fetch):
+            self.assertTrue(bridge.update_all())
+            cz = json.loads(self.path.with_name("epg.json").read_text())
+            sk = json.loads(self.path.with_name("epg-sk.json").read_text())
+            self.assertEqual({row[0][2] for row in cz.values()}, {f"guide-cz {name}" for name in names})
+            self.assertEqual({row[0][2] for row in sk.values()}, {f"guide-sk {name}" for name in names})
+            self.assertIn("429", bridge.status["cz"]["error"])
+            self.assertIn("429", bridge.status["sk"]["error"])
+            self.assertEqual(calls, ["first", "second", "guide-cz", "guide-sk", "limited", "sk"])
+            self.assertTrue(bridge.update_all())
+            self.assertEqual(calls.count("limited"), 2, "the next refresh retries the source")
+            self.assertEqual(calls.count("guide-sk"), 2)
+
     def test_partial_failure_and_bad_http_payload_preserve_previous_published_playlist(self):
         full = stations("First", "Second")
         self.path.write_bytes(full)

@@ -574,7 +574,12 @@ def retain_missing_epg(merged, channels, cfg, use_mapping, now):
     return cached
 
 
-def update_lang(lang):
+def download_guide(lang, url):
+    print(f"[{lang}] Fetching EPG: {url}")
+    return fetch_bytes(url, timeout=90)
+
+
+def update_lang(lang, read_guide=download_guide):
     cfg = SOURCES[lang]
     now = time.time()
     info = {
@@ -603,8 +608,7 @@ def update_lang(lang):
 
     for url in cfg["epg"]:
         try:
-            print(f"[{lang}] Fetching EPG: {url}")
-            raw = fetch_bytes(url, timeout=90)
+            raw = read_guide(lang, url)
             part_logos = {}
             part, eps = parse_xmltv(raw, wanted, now, skip_targets=set(merged), logos=part_logos)
             for target, logo in part_logos.items():
@@ -680,8 +684,31 @@ def update_lang(lang):
 
 def update_all():
     with lock:
-        ok_cz = update_lang("cz")
-        ok_sk = update_lang("sk")
+        shared = set(SOURCES["cz"]["epg"]) & set(SOURCES["sk"]["epg"])
+        downloads = {}
+        remaining = 16 * 1024 * 1024
+
+        def read_guide(lang, url):
+            nonlocal remaining
+            if url in downloads:
+                raw, error = downloads.pop(url)
+                if error is not None:
+                    raise OSError(error)
+                print(f"[{lang}] Reusing EPG from this refresh: {url}")
+                return raw
+            try:
+                raw = download_guide(lang, url)
+            except Exception as exc:
+                if lang == "cz" and url in shared:
+                    downloads[url] = (None, str(exc))
+                raise
+            if lang == "cz" and url in shared and len(raw) <= remaining:
+                downloads[url] = (raw, None)
+                remaining -= len(raw)
+            return raw
+
+        ok_cz = update_lang("cz", read_guide)
+        ok_sk = update_lang("sk", read_guide)
         return ok_cz and ok_sk
 
 
