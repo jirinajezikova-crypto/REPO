@@ -250,10 +250,10 @@ public final class MainActivity extends Activity {
         keepScreen.setChecked(true);
         try {
             JSONObject config = settings.read();
-            address.setText(config.optString("address"));
-            user.setText(config.optString("user"));
-            password.setText(config.optString("password"));
-            apiKey.setText(config.optString("apiKey"));
+            address.setText(ConnectionDefaults.value(config, "address", BuildConfig.DEFAULT_KODI_ADDRESS));
+            user.setText(ConnectionDefaults.value(config, "user", BuildConfig.DEFAULT_KODI_USER));
+            password.setText(ConnectionDefaults.value(config, "password", BuildConfig.DEFAULT_KODI_PASSWORD));
+            apiKey.setText(ConnectionDefaults.value(config, "apiKey", BuildConfig.DEFAULT_GEMINI_API_KEY));
             samsungAddress.setText(config.optString("samsungAddress"));
             kodiCenter.setText(config.optString("kodiCenter"));
             samsungCenter.setText(config.optString("samsungCenter"));

@@ -96,6 +96,16 @@ gradle --no-daemon testDebugUnitTest lintDebug assembleDebug
 
 Pro zachování stejného podpisu zkušebních aktualizací nastav před sestavením `VOICER_DEBUG_KEYSTORE="$WORKSPACE_ROOT/.voicer-private/debug.keystore"` na existující soukromý ladicí klíč. Klíč se nesmí nahrávat do repozitáře ani sdílet. Pokud proměnná není nastavena, Gradle použije svůj běžný místní ladicí klíč.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:498641598df5f0ca0ed23ea62eafcfeb026039ec12e3d0ef95bc6c8bc47c2045 -->
+
+Osobní zkušební APK lze sestavit s `VOICER_PRIVATE_DEFAULTS` nastaveným na soukromý JSON soubor mimo repozitář. Soubor obsahuje řetězce `address`, `user`, `password` a `apiKey`. Výchozí údaje se použijí jen při chybějícím uloženém nastavení, takže pozdější změny uživatele mají přednost. Bez této proměnné se nic nepředvyplní.
+
+**Osobní APK obsahuje údaje přímo ve svém obsahu.** Sdílej ho jen se zamýšleným příjemcem a nikdy ho nenahrávej do veřejného repozitáře. `VOICER_PRIVATE_DEFAULTS` se používá pouze pro ladicí sestavení.
+
 Zkušební APK s místním ladicím podpisem je v `app/build/outputs/apk/debug/app-debug.apk`.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 --> Testy používají místní náhradu Kodi; skutečné spojení s Gemini, přehrání v Kodi a mikrofon je potřeba ověřit na telefonu. Formát Gemini Live vychází z [dokumentace WebSocket API](https://aistudio.google.com/docs/live-api/get-started-websocket).
