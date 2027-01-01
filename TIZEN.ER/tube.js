@@ -15,6 +15,7 @@
     var cfg = read('tubeBridge', {}), launch = read('tubeLaunch', {}), returnTo = launch.from === 'play' ? 'play' : 'iptv';
     try { localStorage.removeItem('tubeLaunch'); } catch (e) {}
     var kind = launch.cmd && launch.cmd.kind === 'video' ? 'video' : 'music';
+    var deferCatalog = !!(launch.cmd && launch.cmd.action === 'tube_play');
     var playbackKind = kind;
     var folders = [], rows = [], pointer = 0, directory = root + kind, generation = 0, rpcId = 0;
     var modeViews = {}, requestedPointer = 0, requestedFile = '';
@@ -186,6 +187,7 @@
     }
 
     function browse(path, selected, saved, paging, reopenDetail) {
+        deferCatalog = false;
         var token = ++generation;
         closeDetail();
         cancelLocalOpen();
@@ -245,6 +247,10 @@
                 show('itemDetail', true);
             }
         }, CATALOG_RESPONSE_LIMIT);
+    }
+
+    function resumeCatalog() {
+        if (deferCatalog && !playing && !settings && !leaving) browse(directory, 0);
     }
 
     function showRows(result, selected, loadedAt, start, total) {
@@ -395,7 +401,7 @@
         query = String(query || '').trim().slice(0, 100);
         if (!query) return;
         closeDetail();
-        if (playing) stop('');
+        if (playing) stop('', false, true);
         if (settings) closeSetup();
         if (searching) closeSearch();
         var path = root + kind + '/search?q=' + encodeURIComponent(query);
@@ -481,7 +487,7 @@
         show('hud', false);
     }
 
-    function stop(message, ended) {
+    function stop(message, ended, skipCatalog) {
         endCast(ended === true);
         clearPlayer();
         playing = false;
@@ -491,6 +497,8 @@
         show('browser', !settings);
         put('status', message || browserStatus);
         trakt.pushState();
+        // Leave a failed launch visible. OK or a mode change can load the catalog on demand.
+        if (!message && !skipCatalog) resumeCatalog();
     }
 
     function currentTime() {
@@ -1141,7 +1149,7 @@
         if (!settings && !searching && code === 48) return leave(returnTo);
         if (!settings && !searching && playing && code === 403) {
             var nextKind = playbackKind === 'music' ? 'video' : 'music';
-            stop('');
+            stop('', false, true);
             return switchKind(nextKind);
         }
         if (detailOpen) {
@@ -1157,7 +1165,7 @@
             return;
         }
         if (settings) {
-            if (back) { pending = null; closeSetup(); }
+            if (back) { pending = null; closeSetup(); return resumeCatalog(); }
             var controls = [el('bridgeAddress'), el('bridgeCode'), el('apply')];
             if (code === 38 || code === 40) controls[(controls.indexOf(d.activeElement) + (code === 38 ? 2 : 1)) % 3].focus();
             if (code === 13 && d.activeElement === el('apply')) el('apply').click();
@@ -1279,7 +1287,8 @@
     }};
     if (w.tubeBootReady) w.tubeBootReady();
     try { trakt.startRemote(remoteOptions); } catch (e) {}
-    browse(directory, 0);
+    if (!deferCatalog) browse(directory, 0);
     if (launch.cmd) onCommand(launch.cmd);
+    resumeCatalog();
     startCastPoll();
 }());

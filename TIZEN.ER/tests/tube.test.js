@@ -162,6 +162,43 @@ test('TubeHaus zero returns directly to the originating section', () => {
     }
 });
 
+test('Yatse enters TubeHaus with playback first and loads the correct catalog on Stop', () => {
+    for (const kind of ['music', 'video']) {
+        const tv = screen({launch: {from: 'iptv', cmd: {action: 'tube_play', kind, items, position: 1}}});
+        assert.equal(tv.requests.length, 1);
+        assert.match(tv.requests[0].x.url, /\/videos\/abcdefghi02\?/);
+        tv.respond(kind === 'music' ? {adaptiveFormats: [audio]} : {formatStreams: [progressive]});
+        assert.equal(tv.remote.getState().item.title, 'Two');
+        assert.equal(tv.remote.getState().mediaType, kind === 'music' ? 'audio' : 'video');
+        assert.equal(tv.requests.some(r => r.body && r.body.method === 'Files.GetDirectory'), false);
+        tv.press(413);
+        const catalog = tv.requests.at(-1).body;
+        assert.equal(catalog.method, 'Files.GetDirectory');
+        assert.equal(catalog.params.directory, 'tizen://dir/tube/' + kind);
+    }
+});
+
+test('a failed Yatse handoff keeps the stream error visible and permits loading the catalog', () => {
+    const tv = screen({launch: {from: 'play', cmd: {action: 'tube_play', kind: 'music', items, position: 0}}});
+    tv.requests[0].x.ontimeout();
+    assert.match(tv.nodes.get('status').textContent, /Stream není dostupný/);
+    assert.equal(tv.requests.length, 1);
+    tv.press(13);
+    assert.equal(tv.requests.at(-1).body.method, 'Files.GetDirectory');
+    tv.press(48);
+    assert.deepEqual(tv.redirects, ['play.html']);
+});
+
+test('canceling bridge setup during a Yatse handoff opens the catalog without replaying the command', () => {
+    const tv = screen({paired: false, launch: {cmd: {action: 'tube_play', kind: 'video', items, position: 0}}});
+    assert.equal(tv.nodes.get('setup').style.display, 'block');
+    assert.equal(tv.requests.length, 0);
+    tv.press(10009);
+    assert.equal(tv.nodes.get('setup').style.display, 'none');
+    assert.equal(tv.requests.length, 1);
+    assert.equal(tv.requests[0].body.params.directory, 'tizen://dir/tube/video');
+});
+
 test('TubeHaus red switches music and video while stopping the active stream', () => {
     for (const kind of ['music', 'video']) {
         const tv = screen();
