@@ -1587,7 +1587,7 @@
                 modeButton.onclick = function () { yatse.toggleMode(); paintMode(); };
                 paintMode();
                 add(pop, 'p', 'Díl seriálu se spustí automaticky jen při shodě názvu, řady a dílu.');
-                add(pop, 'button', 'TubeHaus · Hudba a videoklipy').onclick = function () { openTube(); };
+                add(pop, 'button', 'TUBE|HAUS MUSIC / TUBE|HAUS VIDEO').onclick = function () { openTube(); };
             }
             function episodeMenu() {
                 modal = 'episode';

@@ -288,7 +288,7 @@ function sources(){
     node(dialog,'button','Trakt.tv účet'+trUser).onclick=function(){closeMenu();openTraktSetup()};
     node(dialog,'button','Nápověda').onclick=helpTV;
     node(dialog,'button','Přejít do PLAY.ER').onclick=function(){openPlayer('')};
-    node(dialog,'button','TubeHaus · Hudba a videoklipy').onclick=function(){openTube()};
+    node(dialog,'button','TUBE|HAUS MUSIC / TUBE|HAUS VIDEO').onclick=function(){openTube()};
     node(dialog,'label','Vlastní URL playlistu (M3U / M3U8)','urlSep');
     var input=node(dialog,'input');input.placeholder=lanPl||urls[0];input.value=load('custom','')||source;
     node(dialog,'button','Uložit a načíst playlist').onclick=function(){var u=input.value.trim();if(!/^https?:\/\//i.test(u))return notice('Zadej adresu začínající http:// nebo https://');save('custom',u);closeMenu();fetchList(u,true)};

@@ -49,3 +49,13 @@ test('section focus colors are distinct and retain readable contrast', () => {
     assert.ok(mr > mg && mb > mg, 'music uses a rose red');
     assert.ok(vr > vg && vr > vb, 'video uses red');
 });
+
+test('TV sections use the requested names in their navigation and headers', () => {
+    const tube = fs.readFileSync(require.resolve('../tube.html'), 'utf8');
+    const iptv = fs.readFileSync(require.resolve('../index.html'), 'utf8');
+    const play = fs.readFileSync(require.resolve('../play.html'), 'utf8');
+    assert.match(tube, /id="music">TUBE\|HAUS MUSIC</);
+    assert.match(tube, /id="video">TUBE\|HAUS VIDEO</);
+    assert.match(iptv, /IPTV<em>\.ER<\/em>/);
+    assert.match(play, /PLAY<span>\.ER<\/span>/);
+});

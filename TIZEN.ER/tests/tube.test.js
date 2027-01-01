@@ -103,11 +103,13 @@ const items = [
 test('TubeHaus browsing labels and colors follow the selected music or video section', () => {
     const tv = screen();
     assert.equal(tv.body.className, 'tube-music');
-    assert.equal(tv.nodes.get('sectionName').textContent, 'TUBE.HAUS · HUDBA');
+    assert.equal(tv.nodes.get('sectionName').textContent, 'TUBE|HAUS MUSIC');
+    assert.equal(tv.nodes.get('detailMode').textContent, 'TUBE|HAUS MUSIC');
     assert.equal(tv.nodes.get('music').className, 'active');
     tv.press(403);
     assert.equal(tv.body.className, 'tube-video');
-    assert.equal(tv.nodes.get('sectionName').textContent, 'TUBE.HAUS · VIDEO');
+    assert.equal(tv.nodes.get('sectionName').textContent, 'TUBE|HAUS VIDEO');
+    assert.equal(tv.nodes.get('detailMode').textContent, 'TUBE|HAUS VIDEO');
     assert.equal(tv.nodes.get('video').className, 'active');
     tv.press(403);
     assert.equal(tv.body.className, 'tube-music');
@@ -125,7 +127,7 @@ test('Android video temporarily uses the video theme and restores the music brow
     assert.match(tv.nodes.get('hudStatus').textContent, /Videoklip/);
     tv.press(413);
     assert.equal(tv.body.className, 'tube-music');
-    assert.equal(tv.nodes.get('sectionName').textContent, 'TUBE.HAUS · HUDBA');
+    assert.equal(tv.nodes.get('sectionName').textContent, 'TUBE|HAUS MUSIC');
     assert.equal(tv.nodes.get('rows').children[0].children[1].textContent, 'Hudba');
 });
 

@@ -70,8 +70,9 @@
     function paintTheme(mode) {
         var theme = mode === 'video' ? 'tube-video' : 'tube-music';
         if (d.body.className !== theme) d.body.className = theme;
-        put('sectionName', mode === 'video' ? 'TUBE.HAUS · VIDEO' : 'TUBE.HAUS · HUDBA');
-        put('detailMode', mode === 'video' ? 'VIDEO' : 'HUDBA');
+        var label = mode === 'video' ? 'TUBE|HAUS VIDEO' : 'TUBE|HAUS MUSIC';
+        put('sectionName', label);
+        put('detailMode', label);
     }
 
     function draw() {
