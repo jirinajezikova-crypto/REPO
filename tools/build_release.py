@@ -15,6 +15,7 @@ SERVER_FILES = (
     "compose.tubehaus.yml",
     "epg_server.py",
     "tubehaus.py",
+    "check_tubehaus.py",
     "YATSE.md",
     "TUBEHAUS.md",
     "iptv-art/nova.m3u",

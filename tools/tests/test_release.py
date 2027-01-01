@@ -56,7 +56,7 @@ class ReleaseArchiveTest(unittest.TestCase):
                     "README.md", "SHA256SUMS.txt", "app/BUILD.md",
                     f"app/{widget_name}",
                     "TIZEN-EPG/docker-compose.yml", "TIZEN-EPG/compose.tubehaus.yml", "TIZEN-EPG/epg_server.py",
-                    "TIZEN-EPG/tubehaus.py", "TIZEN-EPG/YATSE.md", "TIZEN-EPG/TUBEHAUS.md",
+                    "TIZEN-EPG/tubehaus.py", "TIZEN-EPG/check_tubehaus.py", "TIZEN-EPG/YATSE.md", "TIZEN-EPG/TUBEHAUS.md",
                     "TIZEN-EPG/iptv-art/nova.m3u",
                     "ZMRD-TV/Dockerfile", "ZMRD-TV/bridge.py", "ZMRD-TV/check.py",
                 } | {"TIZEN-EPG/" + name for name in art_names | {station_manifest}})

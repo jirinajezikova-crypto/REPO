@@ -4,6 +4,8 @@ import io
 import json
 from pathlib import Path
 import tempfile
+import subprocess
+import sys
 import threading
 import unittest
 import urllib.error
@@ -271,6 +273,31 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(self.catalog.albums(), [])
         self.assertEqual(self.catalog.music_health(), {"state": "empty", "albums": 0})
         self.assertEqual(self.requests, [("/api/p/yt/lib", True), ("/api/p/yt/mstate", True)])
+
+    def test_operator_check_reports_music_without_names_or_tv(self):
+        script = Path(bridge.__file__).with_name("check_tubehaus.py")
+        with bridge.Server(("127.0.0.1", 0), bridge.Handler) as server:
+            runner = threading.Thread(target=server.serve_forever, daemon=True)
+            runner.start()
+            cmd = [sys.executable, str(script), f"http://127.0.0.1:{server.server_port}"]
+            try:
+                ready = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+                self.assertEqual(ready.returncode, 0, ready.stderr)
+                result = json.loads(ready.stdout)
+                self.assertEqual(result["state"], "ready")
+                self.assertEqual(result["albums"], 1)
+                self.assertEqual(result["songsInFirstAlbum"], 3)
+                self.assertEqual(result["artistsInFirstAlbum"], 2)
+                self.assertNotIn("Interpret", ready.stdout)
+                self.assertNotIn("Jedna", ready.stdout)
+                self.assertEqual(bridge.tv_cmds, [])
+                self.catalog.base = ""
+                disabled = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+                self.assertEqual(disabled.returncode, 1)
+                self.assertEqual(json.loads(disabled.stdout), {"state": "disabled", "missing": ["TUBEHAUS_URL"]})
+            finally:
+                server.shutdown()
+                runner.join(2)
 
     def test_music_library_uses_favorites_and_history_without_playlists_or_an_active_tv(self):
         del self.payloads["/api/p/yt/lib"]["playlists"]["my-music"]

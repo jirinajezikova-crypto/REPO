@@ -77,7 +77,21 @@ docker compose -f docker-compose.yml -f compose.tubehaus.yml up -d tizen-epg
 
 Pokud má služba v Compose jiný klíč, upravte jej v doplňku podle svého souboru. Dál používejte stejnou dvojici souborů při změnách služby. Bez doplňku zůstává TubeHaus volitelný a EPG lze provozovat jen pro IPTV.ER a PLAY.ER.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:3a5912a3be998cc50474f5a399c46f8149fa1799071fd73476e28b404fdb6b59 -->
+
 ### Diagnostika prázdné Hudby v Yatse
+
+Ze složky `TIZEN-EPG` v rozbaleném balíčku spusťte na serveru nebo na jiném počítači v LAN:
+
+```sh
+python3 check_tubehaus.py http://192.168.200.100:58082
+```
+
+Zadejte adresu EPG. Kontrola vrací počet alb a počet skladeb a interpretů v prvním albu nebo důvod chyby. Nepřehrává obsah ani nevypisuje názvy skladeb a přihlašovací údaje. Sama volá hudební JSON-RPC metody, a proto se objeví v diagnostice posledních požadavků.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
