@@ -45,7 +45,7 @@ function loadDeviceFields() {
     deviceAddress.placeholder = tv ? 'http://192.168.1.10:58082' : 'http://192.168.1.10:8080';
     document.getElementById('device-hint').textContent = tv
         ? 'Použij adresu TIZEN-EPG. Přihlášení platí do ukončení Chrome.'
-        : 'Zapni webový server Kodi. Přihlášení platí do ukončení Chrome.';
+        : 'Zapni webový server Kodi a doplněk TUBE.ER. Přihlášení platí do ukončení Chrome.';
     deviceAddress.value = savedProfiles[deviceMode.value] || '';
     deviceUser.value = '';
     devicePassword.value = '';
@@ -73,7 +73,7 @@ async function useDevice(type) {
         const state = await redirectorPopup.send({type,mode,endpoint,profileOnly:true,user:deviceUser.value,
             password:devicePassword.value,clearCredentials:deviceClear.checked});
         if (type === 'deviceProbe') {
-            deviceStatus.textContent = mode !== 'tv' ? 'Kodi odpovídá. Nastavení ulož tlačítkem Uložit zařízení.'
+            deviceStatus.textContent = mode !== 'tv' ? 'Kodi odpovídá a TUBE.ER je povolený.'
                 : state.tvConnected === true ? 'TIZEN-EPG odpovídá a aplikace TV se hlásí.'
                 : state.tvConnected === false ? 'TIZEN-EPG odpovídá, ale aplikace TV se nehlásí. Otevři TIZEN.ER v televizi.'
                 : 'Adresa odpovídá na JSON-RPC, stav TV se nepodařilo zjistit.';

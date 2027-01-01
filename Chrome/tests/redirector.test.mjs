@@ -7,6 +7,7 @@ import vm from 'node:vm';
 const bundle = process.env.REDIRECTOR_BUNDLE_DIR;
 const source = name => readFileSync(bundle ? resolve(bundle, name)
     : new URL('../ZMRD-HAUS-Redirector/' + name, import.meta.url), 'utf8');
+const KODI_PLUGIN = 'plugin://plugin.video.tube_er/?';
 
 function workerFixture({regexSupported = () => true} = {}) {
     const domain = 'https://yt.south-fork.uk';
@@ -36,9 +37,10 @@ function workerFixture({regexSupported = () => true} = {}) {
                 return {ok: healthResult !== null, json: async () => healthResult};
             }
             if (options.method === 'POST') {
-                deliveries.push({url, ...options, payload: JSON.parse(options.body)});
+                const payload = JSON.parse(options.body);
+                deliveries.push({url, ...options, payload});
                 if (rpcGate) await rpcGate;
-                return {ok: true, json: async () => rpcResult};
+                return {ok: true, json: async () => typeof rpcResult === 'function' ? rpcResult(payload) : rpcResult};
             }
             requests.push(url);
             return {ok: available.some(base=>url.startsWith(base)), json: async () => ({ok: true})};
@@ -242,12 +244,14 @@ test('legacy share links and fragment timestamps preserve the intended video and
 });
 
 
-test('device mode hands exactly one normalized video or Music link to the selected destination', async () => {
-    for (const [mode, address, link, file] of [
+test('device mode hands exactly one normalized video, Music or playlist link to the selected destination', async () => {
+    for (const [mode, address, link, file, seconds] of [
+        ['kodi', 'http://kodi.invalid:8080', 'https://yt.south-fork.uk/watch?v=abcdefghijk&list=PLfixture',
+            KODI_PLUGIN + 'action=play&videoId=abcdefghijk'],
         ['kodi', 'http://kodi.invalid:8080', 'https://music.youtube.com/watch?v=abcdefghijk&t=12s',
-            'https://yt.south-fork.uk/watch?v=abcdefghijk&t=12s'],
+            KODI_PLUGIN + 'action=connect_audio&videoId=abcdefghijk', 12],
         ['kodi', 'https://kodi.invalid', 'https://www.youtube.com/playlist?list=PLfixture',
-            'https://yt.south-fork.uk/playlist?list=PLfixture'],
+            KODI_PLUGIN + 'action=play_playlist&playlistId=PLfixture'],
         ['tv', 'http://epg.invalid:58082', 'https://www.youtube.com/shorts/abcdefghijk#t=1m30s',
             'tizen://share/tube/video/abcdefghijk?start=90'],
         ['tv', 'http://epg.invalid:58082', 'https://music.youtube.com/watch?v=abcdefghijk&t=45',
@@ -273,7 +277,8 @@ test('device mode hands exactly one normalized video or Music link to the select
         const [rpc] = tv.deliveries;
         assert.equal(rpc.url,address+'/jsonrpc');
         assert.equal(rpc.redirect,'error');
-        assert.deepEqual(rpc.payload,{jsonrpc:'2.0',id:1,method:'Player.Open',params:{item:{file}}});
+        const options = seconds ? {options:{resume:{hours:0,minutes:0,seconds,milliseconds:0}}} : {};
+        assert.deepEqual(rpc.payload,{jsonrpc:'2.0',id:1,method:'Player.Open',params:{item:{file},...options}});
     }
 });
 
@@ -342,26 +347,35 @@ test('a previously configured endpoint survives upgrading from a single saved ta
     assert.equal(after.deviceProfiles.kodi,kodi);
 });
 
-test('connection check tests a draft address with Ping and never selects or plays on that target', async () => {
+test('Kodi connection check verifies the TUBE.ER add-on without selecting or playing on the target', async () => {
     const tv = workerFixture();
     const popup = {url:tv.extension+'popup.html'};
     const target = 'http://draft-kodi.invalid:8080/jsonrpc';
     const probe = {type:'deviceProbe',mode:'kodi',endpoint:target,user:'demo',password:'fixture'};
-    tv.setRpcResult({id:1,result:'pong'});
+    let enabled = true;
+    tv.setRpcResult(({method}) => ({id:1,result:method === 'JSONRPC.Ping' ? 'pong' :
+        {addon:{addonid:'plugin.video.tube_er',enabled}}}));
     const response = await tv.message(probe,popup);
     assert.equal(response.ok,true);
-    assert.equal(tv.deliveries.length,1);
+    assert.equal(tv.deliveries.length,2);
     const [rpc] = tv.deliveries;
     assert.equal(rpc.url,target);
     assert.equal(rpc.headers.Authorization,'Basic '+btoa('demo:fixture'));
     assert.deepEqual(rpc.payload,{jsonrpc:'2.0',id:1,method:'JSONRPC.Ping',params:{}});
+    assert.deepEqual(tv.deliveries[1].payload,{jsonrpc:'2.0',id:1,method:'Addons.GetAddonDetails',
+        params:{addonid:'plugin.video.tube_er',properties:['enabled']}});
     assert.equal((await tv.message({type:'state'})).device.mode,'browser');
     assert.equal(tv.state.deviceProfiles,undefined);
     assert.match((await tv.message(probe,{url:'https://www.youtube.com/'})).error,/jen z nabídky/);
     tv.setAllowed(false);
     assert.match((await tv.message(probe,popup)).error,/nemá přístup/);
-    assert.equal(tv.deliveries.length,1);
+    assert.equal(tv.deliveries.length,2);
     tv.setAllowed(true);
+    enabled = false;
+    assert.match((await tv.message(probe,popup)).error,/Povol.*TUBE\.ER/);
+    tv.setRpcResult(({method}) => method === 'JSONRPC.Ping' ? {id:1,result:'pong'}
+        : {id:1,error:{code:-32602,message:'Invalid params.'}});
+    assert.match((await tv.message(probe,popup)).error,/není.*TUBE\.ER/);
     tv.setRpcResult({id:1,result:'OK'});
     assert.match((await tv.message(probe,popup)).error,/neodpovídá rozhraní/);
 });
@@ -398,12 +412,13 @@ test('manual send uses the current playback position without switching automatic
     const url = 'https://music.youtube.com/watch?v=abcdefghijk&start=3&yt=1';
     tv.navigate(url);
     for (const [mode,file] of [
-        ['kodi','https://yt.south-fork.uk/watch?v=abcdefghijk&t=27s'],
+        ['kodi',KODI_PLUGIN + 'action=connect_audio&videoId=abcdefghijk'],
         ['tv','tizen://share/tube/music/abcdefghijk?start=27']
     ]) {
         const body = {type:'deviceSendNow',mode,tabId:5,url,time:27.9};
         assert.match((await tv.message(body,popup)).message,/přijat/);
         assert.equal(tv.deliveries.at(-1).payload.params.item.file,file);
+        if (mode === 'kodi') assert.equal(tv.deliveries.at(-1).payload.params.options.resume.seconds,27);
     }
     assert.equal(tv.deliveries.length,2);
     assert.equal((await tv.message({type:'state'})).device.mode,'browser');
@@ -431,7 +446,8 @@ test('context menu sends Google video links without opening them and rejects non
     tv.captured.menuClicked({menuItemId:'send-link-kodi',linkUrl:
         'https://www.google.cz/url?q=https%3A%2F%2Fyoutu.be%2Fabcdefghijk%3Ft%3D15s'});
     await flushWorker();
-    assert.equal(tv.deliveries[0].payload.params.item.file,'https://yt.south-fork.uk/watch?t=15s&v=abcdefghijk');
+    assert.equal(tv.deliveries[0].payload.params.item.file,KODI_PLUGIN + 'action=play&videoId=abcdefghijk');
+    assert.equal(tv.deliveries[0].payload.params.options.resume.seconds,15);
     assert.equal(tv.captured.newTab,undefined,'successful link send keeps the results page open');
 
     tv.captured.menuClicked({menuItemId:'send-link-tv',linkUrl:'https://music.youtube.com/watch?v=abcdefghijk'});
@@ -550,7 +566,8 @@ test('CONNECT popup saves devices separately, then enables automatic Kodi sends 
     const landing=new URL(tv.captured.url);
     await tv.message({type:'deviceDispatch',ticket:landing.hash.slice(1)},{url:landing.href,tab:{id:5}});
     assert.equal(tv.deliveries.length,1);
-    assert.equal(tv.deliveries[0].payload.params.item.file,'https://yt.south-fork.uk/watch?t=18&v=abcdefghijk');
+    assert.equal(tv.deliveries[0].payload.params.item.file,KODI_PLUGIN + 'action=play&videoId=abcdefghijk');
+    assert.equal(tv.deliveries[0].payload.params.options.resume.seconds,18);
     automatic.checked=false;
     await automatic.change();
     assert.equal((await tv.message({type:'state'})).device.mode,'kodi','turning off preserves the target');
@@ -599,7 +616,8 @@ test('Kodi can be selected before a page commits and still sends exactly once', 
         assert.match((await tv.message(request,sender)).message,/přijat/);
         await tv.message(request,sender);
         assert.equal(tv.deliveries.length,1);
-        assert.equal(tv.deliveries[0].payload.params.item.file,'https://yt.south-fork.uk/watch?start=21&v=abcdefghijk');
+        assert.equal(tv.deliveries[0].payload.params.item.file,KODI_PLUGIN + 'action=play&videoId=abcdefghijk');
+        assert.equal(tv.deliveries[0].payload.params.options.resume.seconds,21);
     }
 });
 

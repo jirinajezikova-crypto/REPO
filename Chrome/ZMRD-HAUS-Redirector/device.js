@@ -1,5 +1,7 @@
 'use strict';
 
+const kodiAddon = 'plugin.video.tube_er';
+
 function deviceEndpoint(value) {
     const u = new URL(String(value).trim());
     if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password ||
@@ -24,25 +26,37 @@ function deviceMedia(raw, mode, options = {}) {
         const url = new URL(convert(raw, false, 0, BASE, false) || '');
         const shorts = /^\/shorts\/([A-Za-z0-9_-]{11})$/.exec(url.pathname);
         const id = shorts?.[1] || (url.pathname === '/watch' ? url.searchParams.get('v') : '');
-        if (!id && !(mode === 'kodi' && url.pathname === '/playlist' && url.searchParams.get('list'))) return null;
-        if (shorts) {
-            url.pathname = '/watch';
-            url.searchParams.set('v', id);
+        if (!id) {
+            const playlistId = url.pathname === '/playlist' && url.searchParams.get('list');
+            return mode === 'kodi' && /^[A-Za-z0-9_-]{2,128}$/.test(playlistId || '')
+                ? {item:{file:kodiMediaPath({action:'play_playlist',playlistId})}} : null;
         }
         if (id && Number.isFinite(options.time) && options.time >= 1 && options.time < 604800) {
             url.searchParams.delete('start');
             url.searchParams.set('t', Math.floor(options.time) + 's');
         }
-        if (mode === 'kodi') return url.href;
         const timestamp = url.searchParams.get('t') || url.searchParams.get('start') || '';
         const parts = /^(?:(\d+)h)?(?:(\d+)m)?(\d+)s$|^(\d+)$|^(?:(\d+)h)?(\d+)m$|^(\d+)h$/i.exec(timestamp);
-        const seconds = parts ? Number(parts[1] || parts[5] || parts[7] || 0) * 3600 +
+        const start = parts ? Number(parts[1] || parts[5] || parts[7] || 0) * 3600 +
             Number(parts[2] || parts[6] || 0) * 60 + Number(parts[3] || parts[4] || 0) : 0;
-        const kind = source.hostname === 'music.youtube.com' ? 'music' : 'video';
-        return 'tizen://share/tube/' + kind + '/' + id + (seconds > 0 && seconds < 604800 ? '?start=' + seconds : '');
+        const seconds = start > 0 && start < 604800 ? start : 0;
+        const music = source.hostname === 'music.youtube.com';
+        if (mode === 'kodi') {
+            const action = music ? 'connect_audio' : 'play';
+            const file = kodiMediaPath({action,videoId:id});
+            const resume = {hours:Math.floor(seconds/3600),minutes:Math.floor(seconds/60)%60,
+                seconds:seconds%60,milliseconds:0};
+            return {item:{file}, ...(seconds ? {options:{resume}} : {})};
+        }
+        const file = 'tizen://share/tube/' + (music ? 'music' : 'video') + '/' + id + (seconds ? '?start=' + seconds : '');
+        return {item:{file}};
     } catch {
         return null;
     }
+}
+
+function kodiMediaPath(params) {
+    return 'plugin://' + kodiAddon + '/?' + new URLSearchParams(params);
 }
 
 function deviceAuth(credentials = {}) {
@@ -65,19 +79,32 @@ async function deviceRpc(settings, method, params, credentials = {}) {
     if (!response.ok) throw Error('Zařízení odpovědělo HTTP ' + response.status);
     const data = await response.json();
     if (data?.id !== 1 || data.error || !Object.hasOwn(data, 'result')) {
-        throw Error(data?.error?.message || 'Zařízení nepotvrdilo přijetí příkazu.');
+        const error = Error(data?.error?.message || 'Zařízení nepotvrdilo přijetí příkazu.');
+        if (data?.id === 1) error.rpcCode = data.error?.code;
+        throw error;
     }
     return data.result;
 }
 
-async function openOnDevice(settings, file, credentials) {
-    const result = await deviceRpc(settings, 'Player.Open', {item: {file}}, credentials);
+async function openOnDevice(settings, playback, credentials) {
+    const result = await deviceRpc(settings, 'Player.Open', playback, credentials);
     if (result !== 'OK') throw Error('Zařízení nepotvrdilo přijetí příkazu.');
 }
 
 async function pingDevice(settings, credentials) {
     const result = await deviceRpc(settings, 'JSONRPC.Ping', {}, credentials);
     if (result !== 'pong') throw Error('Na této adrese neodpovídá rozhraní Kodi nebo TIZEN-EPG.');
+}
+
+async function checkKodiAddon(settings, credentials) {
+    const details = await deviceRpc(settings, 'Addons.GetAddonDetails', {
+        addonid: kodiAddon, properties: ['enabled']
+    }, credentials).catch(error => {
+        if (error.rpcCode === -32602) return null;
+        throw error;
+    });
+    if (details?.addon?.addonid !== kodiAddon) throw Error('V Kodi není nainstalovaný doplněk TUBE.ER.');
+    if (details.addon.enabled !== true) throw Error('Povol v Kodi doplněk TUBE.ER.');
 }
 
 

@@ -218,11 +218,13 @@ async function probeDevice(message,sender){
   {user:String(message.user||''),password:String(message.password||'')}:
   await credentialsFor(device,(await readState()).device);
  await pingDevice(device,credentials);
- return device.mode==='tv'?{ok:true,tvConnected:await tvConnection(device,credentials)}:{ok:true};
+ if(device.mode==='tv')return {ok:true,tvConnected:await tvConnection(device,credentials)};
+ await checkKodiAddon(device,credentials);
+ return {ok:true};
 }
 
 const deviceSends=new Map();
-function queueDeviceSend(device, file, validate){
+function queueDeviceSend(device, playback, validate){
  const key=device.endpoint;
  const previous=deviceSends.get(key);
  const current={};
@@ -233,7 +235,7 @@ function queueDeviceSend(device, file, validate){
    throw Error('Odeslání bylo nahrazeno novějším výběrem nebo změnou nastavení.');
   const credentials=await credentialsFor(device,state.device);
   if(!isLatest())throw Error('Odeslání bylo nahrazeno novějším výběrem.');
-  await openOnDevice(device,file,credentials);
+  await openOnDevice(device,playback,credentials);
   return 'Příkaz byl přijat: '+(device.mode==='kodi'?'Kodi':'Samsung TV')+'.';
  });
  const cleanup=()=>{if(isLatest())deviceSends.delete(key);};
@@ -250,7 +252,7 @@ async function dispatchDevice(message,sender){
  pendingDevice.delete(tabId);
  const fallbackLink=pending.browserLink;
  try{
-  const result=await queueDeviceSend(pending,pending.file,async state=>{
+  const result=await queueDeviceSend(pending,pending.playback,async state=>{
    if(!state.enabled||state.device.mode!==pending.mode||state.device.endpoint!==pending.endpoint)return false;
    const tab=await chrome.tabs.get(tabId);
    const landing=devicePage()+'#'+pending.ticket;
@@ -264,9 +266,9 @@ async function sendContextLink(mode,raw){
  const state=await readState();
  const endpoint=state.deviceProfiles[mode];
  if(!endpoint)throw Error('Nejdřív ulož adresu zařízení v nabídce doplňku.');
- const file=deviceMedia(searchResultLink(raw),mode,{manual:true});
- if(!file)throw Error('Odkaz nevede na podporované video, skladbu nebo playlist.');
- await queueDeviceSend({mode,endpoint},file,current=>current.deviceProfiles[mode]===endpoint);
+ const playback=deviceMedia(searchResultLink(raw),mode,{manual:true});
+ if(!playback)throw Error('Odkaz nevede na podporované video, skladbu nebo playlist.');
+ await queueDeviceSend({mode,endpoint},playback,current=>current.deviceProfiles[mode]===endpoint);
 }
 
 async function sendDeviceNow(message,sender){
@@ -275,9 +277,9 @@ async function sendDeviceNow(message,sender){
  if(!['kodi','tv'].includes(mode)||!Number.isInteger(tabId)||tabId<0)throw Error('Vyber zařízení a otevři video.');
  const endpoint=(await readState()).deviceProfiles[mode];
  if(!endpoint)throw Error('Nejdřív ulož adresu zařízení.');
- const file=deviceMedia(url,mode,{manual:true,time});
- if(!file)throw Error('Na této stránce není podporovaná skladba, klip nebo playlist.');
- const result=await queueDeviceSend({mode,endpoint},file,async state=>{
+ const playback=deviceMedia(url,mode,{manual:true,time});
+ if(!playback)throw Error('Na této stránce není podporovaná skladba, klip nebo playlist.');
+ const result=await queueDeviceSend({mode,endpoint},playback,async state=>{
   const tab=await chrome.tabs.get(tabId);
   return tab.active&&tab.url===url&&state.deviceProfiles[mode]===endpoint;
  });
@@ -301,13 +303,13 @@ function handleNavigation(d, early){
   // Early navigation can be replaced only if Chrome still reports this exact pending URL.
   if(early?tab.pendingUrl!==d.url:tab.url!==d.url||tab.pendingUrl&&tab.pendingUrl!==d.url)return;
   if(state.device.mode!=='browser'){
-   const file=deviceMedia(mediaUrl,state.device.mode);
-   if(file){
+   const playback=deviceMedia(mediaUrl,state.device.mode);
+   if(playback){
     if(pendingDevice.get(d.tabId)?.url===d.url)return;
     const ticket=crypto.randomUUID();
     const browserLink=new URL(hosts.includes(url.hostname)?mediaUrl:convert(mediaUrl,true));
     browserLink.searchParams.set('yt','1');
-    pendingDevice.set(d.tabId,{ticket,url:d.url,file,browserLink:browserLink.href,...state.device});
+    pendingDevice.set(d.tabId,{ticket,url:d.url,playback,browserLink:browserLink.href,...state.device});
     try{await chrome.tabs.update(d.tabId,{url:devicePage()+'#'+ticket});}
     catch(error){if(pendingDevice.get(d.tabId)?.ticket===ticket)pendingDevice.delete(d.tabId);throw error;}
     return;

@@ -1608,12 +1608,24 @@ Instalace a přehrávání na skutečné TV s Tizen 2.3, Yatse a Androidem nebyl
 
 <!-- coderabbit-ai-generated-section:v1:14e7cf1a70ccfb098ea0116a7471f405743647fda1fe0774d634dbaf816e51b9 -->
 
-1. Stáhněte [Redirector 1.5.5](packages/ZMRD-HAUS-Redirector-1.5.5.zip) a rozbalte složku `ZMRD-HAUS-Redirector`. V `chrome://extensions` zapněte **Režim pro vývojáře** a zvolte **Načíst rozbalené**. Při aktualizaci rozbalte obsah do původní složky doplňku a zvolte **Znovu načíst**, aby zůstalo stejné ID a nastavení.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:3f670eead08dfb845cc7180461e0f9f4898637dd742d041e9c4609e1523850bc -->
+
+1. Stáhněte [Redirector 1.5.6](packages/ZMRD-HAUS-Redirector-1.5.6.zip) a rozbalte složku `ZMRD-HAUS-Redirector`. V `chrome://extensions` zapněte **Režim pro vývojáře** a zvolte **Načíst rozbalené**. Při aktualizaci rozbalte obsah do původní složky doplňku a zvolte **Znovu načíst**, aby zůstalo stejné ID a nastavení.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 2. V nabídce Redirectoru otevřete **CONNECT → Nastavení zařízení**. Vyberte Kodi nebo Samsung TV. Pro Kodi zadejte adresu jeho zapnutého webového serveru (např. `http://192.168.200.10:8080`). Pro Samsung zadejte adresu TIZEN-EPG (např. `http://192.168.200.100:58082`) a v televizi otevřete spárovanou aplikaci TIZEN.ER.
 3. Pokud server vyžaduje přihlášení, vyplňte je zde; po restartu Chrome ho zadejte znovu. Použijte **Ověřit spojení** a **Uložit zařízení**. Kontrola u Samsungu rozliší, zda odpovídá jen EPG, nebo se hlásí i aplikace v TV.
-4. Nahoře v **CONNECT** vyberte uložený cíl a zapněte **Automaticky po kliknutí na odkaz**. Další podporovaný odkaz se odešle bez dalšího výběru. Kodi dostává odkaz `yt.south-fork.uk`; v Kodi potřebujete funkční doplněk, který tento odkaz zpracuje. Na Samsungu se jednotlivá skladba nebo klip otevře v odpovídající části TubeHaus.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b4c4b7bbaf9016e925492c7792a11d6042d0f70875958326e49e947c2c0e25d2 -->
+
+4. Nahoře v **CONNECT** vyberte uložený cíl a zapněte **Automaticky po kliknutí na odkaz**. Kodi otevírá klipy, skladby z YouTube Music a samostatné playlisty přes TUBE.ER (`plugin.video.tube_er`). V Kodi mějte doplněk povolený a v něm nastavený funkční účet TubeHaus; **Ověřit spojení** zkontroluje, zda je doplněk připravený v Kodi. Na Samsungu se jednotlivá skladba nebo klip otevře v odpovídající části TubeHaus.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Pro jednorázové odeslání použijte **Poslat do Kodi**, **Poslat na TV** nebo pravé tlačítko na odkazu. Automatický cíl tím nezměníte. Potvrzení o přijetí příkazu ještě neznamená, že zařízení stream přehrálo. Samostatný doplněk IPTV.ER pro Kodi slouží k IPTV; pro zpracování odkazů TubeHaus použijte svůj již nainstalovaný doplněk.
 

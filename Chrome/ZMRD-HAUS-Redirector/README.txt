@@ -1,4 +1,4 @@
-ZMRD|HAUS :: REDIRECTOR 1.3.2
+ZMRD|HAUS :: REDIRECTOR 1.5.6
 SOUTH-FORK NETWORK | https://yt.south-fork.uk
 
 INSTALACE:
@@ -105,3 +105,10 @@ aktivní server a stav přesměrování nezměnily.
 
 1.5.5: Oprava načtení nabídky CONNECT. Ovládání nabídky má oddělený
 rozsah názvů a test načítá všechny skripty stejně jako popup.html.
+
+1.5.6: Kodi dostává položku doplňku TUBE.ER (plugin.video.tube_er).
+Doplněk načte stream podle nastaveného účtu, takže Kodi už neotvírá
+webovou stránku TubeHaus jako soubor. Odkaz na skladbu z YouTube Music
+vybere zvuk, odkaz na klip vybere video a samostatný odkaz na playlist
+spustí seznam. Pokud odkaz ukazuje na konkrétní video v seznamu,
+odešle se vybrané video. Ověřit spojení kontroluje i povolení TUBE.ER.
