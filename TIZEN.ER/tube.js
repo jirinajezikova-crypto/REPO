@@ -29,7 +29,7 @@
     var queueId = '', queueStart = 0, queueSize = 0, queueBlockSize = 0;
     var blockPending = false, blockTarget = -1, blockRequested = -1;
     var tubeBootAt = Date.now();
-    var serial = 0, request = null, timeout = 0, source = null, offset = 0, duration = 0, streamCache = [];
+    var serial = 0, request = null, timeout = 0, prepareLimit = 0, source = null, offset = 0, duration = 0, streamCache = [];
     var STREAM_CACHE_LIMIT = 8, STREAM_CACHE_MS = 90000;
     var seekTimer = 0, seekTarget = null, activeSeek = null, seekLimit = 0;
     var settings = false, searching = false, pending = null, leaving = false, hudTimer = 0, browserStatus = '';
@@ -468,6 +468,7 @@
         blockTarget = -1;
         blockRequested = -1;
         clearTimeout(timeout);
+        clearTimeout(prepareLimit);
         clearTimeout(hudTimer);
         clearTimeout(seekTimer);
         clearTimeout(seekLimit);
@@ -687,17 +688,19 @@
             }
             source = format;
             function currentFormat() { return token === serial && source === format; }
+            function handleFormatFailure() {
+                if (!currentFormat()) return;
+                clearTimeout(prepareLimit);
+                if (ready || !format.fallback) return fail();
+                source = null;
+                try { av.stop(); } catch (e) {}
+                try { av.close(); } catch (e) {}
+                if (entry) entry.format = format.fallback;
+                openStream(format.fallback, length);
+            }
             function streamFailed() {
                 // Never close or reopen the native player inside its own callback.
-                setTimeout(function () {
-                    if (!currentFormat()) return;
-                    if (ready || !format.fallback) return fail();
-                    source = null;
-                    try { av.stop(); } catch (e) {}
-                    try { av.close(); } catch (e) {}
-                    if (entry) entry.format = format.fallback;
-                    openStream(format.fallback, length);
-                }, 0);
+                setTimeout(handleFormatFailure, 0);
             }
             duration = length || duration;
             if (seekTarget !== null) {
@@ -735,10 +738,14 @@
                         lastPosition = current;
                     }
                 });
+                if (format.fallback) prepareLimit = setTimeout(function () {
+                    if (!ready) handleFormatFailure();
+                }, 15000);
                 av.prepareAsync(function () {
                     // Leave the Samsung callback before calling play, pause or seek.
                     setTimeout(function () {
                         if (!currentFormat() || ready) return;
+                        clearTimeout(prepareLimit);
                         try {
                             av.play();
                             var initialPosition = source.joined ? 0 : offset;

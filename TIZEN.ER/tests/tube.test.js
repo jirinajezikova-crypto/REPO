@@ -2239,6 +2239,33 @@ test('TubeHaus accepts width-by-height metadata and keeps the old TV video limit
     assert.equal(audioOnly.path, tooWide.url + '/audio.ts');
 });
 
+test('a silent AVPlay preparation tries the next format and disregards late success', () => {
+    const tv = screen({deferPrepare: true});
+    const lower = {...progressive, url: '/media/dddddddddddddddddddddddd', qualityLabel: '360p', itag: 18};
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', position: 0, items});
+    tv.respond({formatStreams: [progressive, lower]});
+    assert.equal(tv.played.length, 1);
+    tv.flush(15000);
+    assert.ok(tv.played[1].endsWith(lower.url));
+    tv.prepareCallbacks[0]();
+    tv.flush(0);
+    assert.deepEqual(tv.playCalls, []);
+    tv.prepareCallbacks[1]();
+    tv.flush(0);
+    assert.deepEqual(tv.playCalls, [{url: tv.played[1], preparing: false}]);
+});
+
+test('Stop cancels the AVPlay fallback deadline during preparation', () => {
+    const tv = screen({deferPrepare: true});
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', position: 0, items});
+    tv.respond({adaptiveFormats: [audio, alternateAudio]});
+    tv.press(413);
+    tv.flush(15000);
+    tv.flush(0);
+    assert.equal(tv.played.length, 1);
+    assert.equal(tv.remote.getState().playing, false);
+});
+
 test('TubeHaus tries a lower-resolution direct clip before muxing and keeps the resume point', () => {
     const tv = screen({rejectFirstFormat: true});
     const lower = {...progressive, url: '/media/dddddddddddddddddddddddd', qualityLabel: '360p', itag: 18};
