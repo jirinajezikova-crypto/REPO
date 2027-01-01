@@ -204,6 +204,30 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual((row["title"], row["artist"]), ("Jedna", ["Interpret"]))
         self.assertTrue(any(song["title"] == "Název" and song["duration"] == 180 for song in songs))
 
+    def test_music_metadata_follows_the_song_into_album_and_artist_views(self):
+        self.payloads["/api/p/yt/lib"]["playlists"]["other"] = {"title": "Další výběr", "music": True}
+        self.payloads["/api/p/yt/pl?id=other"] = {"items": ["abcdefghi01", "abcdefghi01"]}
+        albumid = tubehaus.media_id("tube-album", "other")
+        cold, *_ = self.rpc("AudioLibrary.GetSongs", filter={"albumid": albumid})["result"]["songs"]
+        self.assertEqual(cold["title"], "abcdefghi01")
+        self.rpc("AudioLibrary.GetArtists")
+        detail = self.rpc("AudioLibrary.GetSongDetails", songid=cold["songid"])["result"]["songdetails"]
+        self.assertEqual((detail["title"], detail["artist"]), ("Jedna", ["Interpret"]))
+        all_songs = self.rpc("AudioLibrary.GetSongs")["result"]["songs"]
+        tracks = [song for song in all_songs if song["album"] == "Další výběr"]
+        self.assertEqual([(s["title"], s["artist"], s["duration"]) for s in tracks],
+                         [("Jedna", ["Interpret"], 210)] * 2)
+        self.assertNotEqual(tracks[0]["songid"], tracks[1]["songid"])
+        artistid = tracks[0]["artistid"][0]
+        self.assertEqual(detail, tracks[0])
+        upstream_before = list(self.requests)
+        self.assertEqual(self.rpc("AudioLibrary.GetSongs", filter={"albumid": albumid})["result"]["songs"], tracks)
+        self.assertEqual(self.rpc("AudioLibrary.GetSongs", filter={"albumid": albumid, "artistid": artistid})
+                         ["result"]["songs"], tracks)
+        self.assertEqual([album["albumid"] for album in self.rpc("AudioLibrary.GetAlbums",
+                         filter={"albumid": albumid, "artistid": artistid})["result"]["albums"]], [albumid])
+        self.assertEqual(self.requests, upstream_before)
+
     def test_equal_song_and_artist_sort_values_do_not_repeat_across_refreshed_pages(self):
         playlists = self.payloads["/api/p/yt/lib"]["playlists"]
         playlists["another"] = {"title": "Jiný seznam", "music": True}
@@ -262,6 +286,7 @@ class TubeHausTest(unittest.TestCase):
         self.assertNotEqual(restarted._account_credential(), creds)
         self.assertEqual(restarted.cache, {})
         self.assertEqual(restarted.songs, {})
+        self.assertEqual(restarted.music_hints, {})
 
     def test_music_album_and_tracks_lazy_and_cached(self):
         album, = self.rpc("AudioLibrary.GetAlbums")["result"]["albums"]

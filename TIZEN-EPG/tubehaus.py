@@ -28,6 +28,7 @@ RESPONSE_RETRY_LIMIT = 64
 NORMALIZED_PLAYLIST_LIMIT = 64
 NORMALIZED_TRACK_LIMIT = 12000
 SONG_METADATA_LIMIT = 256
+MUSIC_HINT_TTL = 600
 SONG_DETAILS_PREFIX = "/api/v1/videos/"
 SEARCH_PATHS = ("/api/p/yt/music/search", "/api/v1/search")
 CATALOG_FIELDS = {
@@ -100,6 +101,7 @@ class Catalog:
         self.search_cache = OrderedDict()
         self.song_metadata = OrderedDict()
         self.normalized_playlists = OrderedDict()
+        self.music_hints = OrderedDict()
         self.songs = {}
         self.inflight = {}
         self.lock = threading.Lock()
@@ -305,11 +307,42 @@ class Catalog:
             return pair[1]
         raise Unavailable("TubeHaus catalog unavailable", reason=reason)
 
+    def reuse_music_hints(self, wanted, supplied=None):
+        found = {}
+        with self.lock:
+            now = time.monotonic()
+            if supplied:
+                for mid, row in supplied.items():
+                    self.music_hints[mid] = (now, row)
+                    self.music_hints.move_to_end(mid)
+            while self.music_hints and (len(self.music_hints) > NORMALIZED_TRACK_LIMIT or
+                                        now - next(iter(self.music_hints.values()))[0] >= MUSIC_HINT_TTL):
+                self.music_hints.popitem(last=False)
+            for mid in wanted:
+                hit = self.music_hints.get(mid)
+                if hit:
+                    found[mid] = hit[1]
+        return found
+
     def fill_song_titles(self, songs, budget=0):
-        looked_up = {}
+        missing = []
         for index, song in enumerate(songs):
+            if not MEDIA_ID.fullmatch(song["title"]):
+                continue
             mid = song["file"].split("/play/")[-1].split("/")[0].split("?")[0]
-            if not MEDIA_ID.fullmatch(mid) or song["title"] != mid:
+            if song["title"] == mid:
+                missing.append((index, mid))
+        hints = self.reuse_music_hints({mid for _, mid in missing}) if missing else {}
+        looked_up = {}
+        for index, mid in missing:
+            song = songs[index]
+            if mid in hints:
+                donor = hints[mid]
+                song = dict(song, title=donor["title"], label=donor["title"],
+                            duration=song["duration"] or donor["duration"])
+                if donor["artist"] and song["artist"] == ["TubeHaus"]:
+                    song.update(artist=[donor["artist"]], artistid=[track_artist_id(donor)])
+                songs[index] = song
                 continue
             if mid not in looked_up:
                 path = SONG_DETAILS_PREFIX + mid
@@ -549,11 +582,15 @@ def track_artist_id(row):
 
 def music_tracks(albums, *, cached_only=False):
     collections = catalog.collections(albums, cached_only=cached_only)
-    known = {}
+    known, missing = {}, set()
     for _, items in collections:
         for row in items:
             if row["title"] != row["id"]:
                 known.setdefault(row["id"], row)
+            else:
+                missing.add(row["id"])
+    if known or missing:
+        known.update(catalog.reuse_music_hints(missing.difference(known), known))
     for album, items in collections:
         for number, row in enumerate(items, 1):
             if row["title"] == row["id"] and row["id"] in known:

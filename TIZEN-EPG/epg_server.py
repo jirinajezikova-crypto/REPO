@@ -3216,8 +3216,9 @@ def tube_audio_library(method, params, *, cached_only=False):
     artistid = filters.get("artistid") if isinstance(filters, dict) else None
     if method in ("AudioLibrary.GetAlbums", "AudioLibrary.GetRecentlyAddedAlbums"):
         if artistid:
-            albums = [album for album, tracks in tubehaus.catalog.collections(albums, cached_only=cached_only)
-                      if any(tubehaus.track_artist_id(track) == artistid for track in tracks)]
+            matching = {album["albumid"] for album, track, _ in tubehaus.music_tracks(albums, cached_only=cached_only)
+                        if tubehaus.track_artist_id(track) == artistid}
+            albums = [album for album in albums if album["albumid"] in matching]
         rows = [tubehaus.album_object(a, kodi_image_uri) for a in albums]
         return kodi_page("albums", tubehaus.ordered(rows, params, tie_key=lambda row: row["albumid"]), params)
     if method in ("AudioLibrary.GetSongs", "AudioLibrary.GetRecentlyAddedSongs"):
