@@ -44,7 +44,27 @@ V Apps2Samsung vyberte svou TV a použijte instalaci vlastního souboru `.wgt`. 
 - **Po zapnutí:** pokud má TV volbu **Automaticky spustit poslední aplikaci**, zapněte ji. Otevřete TIZEN.ER, vypněte TV do pohotovostního režimu bez opuštění aplikace a znovu ji zapněte. Ověřte, zda se aplikace znovu objeví a zda webový ovladač na adrese serveru `/remote` po připojení zobrazí její aktivní sekci. Podporu tohoto postupu pro konkrétní Samsung s Tizen 2.3 je potřeba vyzkoušet.
 - **Z telefonu:** Yatse i `/remote` ovládají otevřenou TIZEN.ER. Hostitel v Yatse je server EPG, takže dostupný hostitel sám o sobě nepotvrzuje, že aplikace na TV běží. Pokud `/remote` čeká na TV, otevřete TIZEN.ER na televizi. Tato integrace aplikaci na dálku nespouští.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c3b0b7f174ec97c3e06ab217bc54c96fb6926a4a49565f67105f07ce470a1719 -->
+
+### Zkušební varianta Samsung ticker
+
+Vedle běžného balíčku je k dispozici nepodepsaný WGT s příponou `-ticker-unsigned.wgt`. Obsahuje kategorii `http://samsung.com/category/ticker`. Podle [dobové zprávy vývojáře](https://stackoverflow.com/questions/38430513/is-it-possible-to-create-ticker-application-on-tizen-tv-web-project) mohl ticker fungovat v režimu vývojáře, ale při kontrole pro obchod Smart Hub mohl být odmítnut. Automatický start s Apps2Samsung na konkrétní TV nebyl ověřen.
+
+1. Zkušební WGT nainstalujte přes Apps2Samsung. Má stejné ID aplikace a při použití stejného autorského certifikátu cílí na stávající instalaci.
+2. V nastavení TV hledejte volbu automatického spuštění tickeru. Pokud ji televizor nabízí, vyberte TIZEN.ER a vyzkoušejte zapnutí z pohotovostního režimu. Pro ověření sledujte obrazovku TV a stav na `/remote`.
+3. Pokud volba chybí nebo varianta nefunguje, použijte běžný WGT. Ten ticker neobsahuje.
+
+Zkušební variantu sestavíte příkazem:
+
+```sh
+python3 tools/build_wgt.py --out-dir ./packages --ticker
+```
+
 ## Sestavení v Tizen Studio
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

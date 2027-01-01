@@ -3458,6 +3458,63 @@ test('a sustained AVPlay buffering event resumes the same Android audio at its l
     assert.match(tv.nodes.get('status').textContent, /Stream přestal posílat data/);
 });
 
+test('a silent Samsung playback stall refreshes the same joined stream after clock progress stops', () => {
+    const tv = screen();
+    const metadata = () => tv.requests.filter(r => r.x.url.includes('/api/v1/videos/'));
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 0});
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    tv.progress(19500);
+    tv.progress(20000);
+    tv.setPlayerTime(20000);
+    tv.advance(25000);
+    tv.progress(20000); // Identical notifications do not count as progress.
+    tv.flush(25000);
+    assert.match(tv.nodes.get('hudStatus').textContent, /Obnovuji přehrávání/);
+    tv.flush(1000);
+    assert.equal(metadata().length, 2);
+    assert.match(metadata().at(-1).x.url, /videos\/abcdefghi01\?/);
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100}, metadata().at(-1));
+    assert.match(tv.played.at(-1), /audio\.ts\?start=20$/);
+    tv.progress(1000);
+    tv.progress(2000);
+    tv.setPlayerTime(2000);
+    tv.advance(25000);
+    tv.flush(25000);
+    tv.flush(1000);
+    assert.equal(metadata().length, 2, 'a second immediate stall does not retry again');
+    assert.equal(tv.remote.getState().playing, false);
+});
+
+test('quiet AVPlay callbacks do not restart a moving clock, a paused stream or a pending seek', () => {
+    const tv = screen({deferSeek: true});
+    const metadata = () => tv.requests.filter(r => r.x.url.includes('/api/v1/videos/'));
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+    tv.respond({formatStreams: [progressive], lengthSeconds: 180});
+    tv.progress(19500);
+    tv.progress(20000);
+    tv.setPlayerTime(45000);
+    tv.advance(25000);
+    tv.flush(25000);
+    tv.flush(1000);
+    assert.equal(metadata().length, 1, 'native clock advances despite silent callbacks');
+    tv.press(19);
+    tv.advance(25000);
+    tv.flush(25000);
+    assert.equal(tv.remote.getState().paused, true);
+    tv.press(415);
+    tv.press(39);
+    tv.flush(250);
+    assert.deepEqual(tv.seeks, [60000]);
+    tv.advance(25000);
+    tv.flush(25000);
+    assert.equal(tv.remote.getState().seekPending, true);
+    tv.press(413);
+    tv.flush(1000);
+    tv.flush(25000);
+    assert.equal(metadata().length, 1);
+    assert.equal(tv.remote.getState().playing, false);
+});
+
 test('normal buffering, pause and Stop do not trigger a playback restart', () => {
     for (const recover of [tv => tv.bufferingComplete(), tv => tv.progress(21000)]) {
         const tv = screen();

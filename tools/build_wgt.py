@@ -49,8 +49,15 @@ class LocalAssets(HTMLParser):
                 raise ValueError(f"Missing widget runtime asset: {resource}")
 
 
-def build(output_dir):
-    manifest = ElementTree.parse(APP / "config.xml").getroot()
+def build(output_dir, *, ticker=False):
+    config = (APP / "config.xml").read_bytes()
+    if ticker:
+        # Keep this legacy Samsung category out of the default widget.
+        head, closing, tail = config.rpartition(b"</widget>")
+        if not closing:
+            raise ValueError("Missing widget closing tag")
+        config = head + b'    <tizen:category name="http://samsung.com/category/ticker"/>\n' + closing + tail
+    manifest = ElementTree.fromstring(config)
     version = manifest.attrib["version"]
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise ValueError("Invalid widget version")
@@ -63,7 +70,8 @@ def build(output_dir):
             LocalAssets().feed((APP / name).read_text(encoding="utf-8"))
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    output = output_dir / f"TIZEN.ER-{version}-unsigned.wgt"
+    variant = "-ticker" if ticker else ""
+    output = output_dir / f"TIZEN.ER-{version}{variant}-unsigned.wgt"
     def put(archive, name, data):
         info = ZipInfo(name)
         info.create_system = 3
@@ -75,7 +83,9 @@ def build(output_dir):
     station_files[STATION_INDEX] = ("var iptvStationArt = " + json.dumps(index, sort_keys=True) + ";\n").encode("ascii")
     with ZipFile(output, "w") as archive:
         for name in sorted(set(ASSETS) | station_files.keys()):
-            if name in station_files:
+            if name == "config.xml":
+                put(archive, name, config)
+            elif name in station_files:
                 put(archive, name, station_files[name])
             else:
                 base = APP.parent / "TIZEN-EPG" if name in IPTV_ART else APP
@@ -87,4 +97,6 @@ def build(output_dir):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out-dir", type=Path, required=True, help="destination for the unsigned widget")
-    print(build(parser.parse_args().out_dir))
+    parser.add_argument("--ticker", action="store_true", help="build a separate experimental Samsung ticker widget")
+    args = parser.parse_args()
+    print(build(args.out_dir, ticker=args.ticker))

@@ -49,6 +49,7 @@
     var serial = 0, request = null, timeout = 0, prepareLimit = 0, source = null, offset = 0, duration = 0, streamCache = [];
     var streamLookupTimer = 0;
     var bufferTimer = 0, bufferRecovery = null, BUFFER_STALL_MS = 20000;
+    var clockTimer = 0, clockRecovery = null, clockAdvancedAt = 0, CLOCK_STALL_MS = 25000;
     var STREAM_CACHE_LIMIT = 8, STREAM_CACHE_MS = 90000;
     var seekTimer = 0, seekTarget = null, activeSeek = null, seekLimit = 0, confirmedPosition = null;
     var reportedPosition = null;
@@ -848,7 +849,42 @@
         return bufferRecovery && ready && !paused && activeSeek === null && seekTarget === null;
     }
 
+    function playbackClock() {
+        return w.performance && typeof w.performance.now === 'function' ? w.performance.now() : Date.now();
+    }
+
+    function stopClockWatch() {
+        clearTimeout(clockTimer);
+        clockTimer = 0;
+    }
+
+    function watchClock(advanced) {
+        if (!clockRecovery || !ready || paused || bufferRecovery || activeSeek !== null || seekTarget !== null)
+            return stopClockWatch();
+        if (advanced || !clockTimer) clockAdvancedAt = playbackClock();
+        if (!clockTimer) clockTimer = setTimeout(checkClock, CLOCK_STALL_MS);
+
+        function checkClock() {
+            clockTimer = 0;
+            if (!clockRecovery || !ready || paused || bufferRecovery || activeSeek !== null || seekTarget !== null) return;
+            var now = playbackClock(), elapsed = now - clockAdvancedAt;
+            if (elapsed >= 0 && elapsed < CLOCK_STALL_MS) {
+                clockTimer = setTimeout(checkClock, CLOCK_STALL_MS - elapsed);
+                return;
+            }
+            // Some TV engines stop notifying while their native clock carries on.
+            var measured = nativePosition();
+            if (elapsed < 0 || measured === null || measured > confirmedPosition) {
+                if (measured !== null && measured > confirmedPosition) reportedPosition = confirmedPosition = measured;
+                watchClock(true);
+                return;
+            }
+            clockRecovery();
+        }
+    }
+
     function watchBuffering() {
+        watchClock(false);
         if (!isBufferingUnpaused()) return stopBufferWatch();
         if (!bufferTimer) bufferTimer = setTimeout(function () {
             bufferTimer = 0;
@@ -863,7 +899,8 @@
         previewTimer = 0;
         cancelPlaybackPrefetch();
         stopBufferWatch();
-        bufferRecovery = null;
+        stopClockWatch();
+        bufferRecovery = clockRecovery = null;
         blockPending = false;
         blockTarget = -1;
         blockRequested = -1;
@@ -1216,6 +1253,7 @@
                 if (!currentFormat() || !bufferRecovery) return;
                 bufferRecovery = null;
                 stopBufferWatch();
+                watchClock(false);
                 showBufferStatus();
             }
             try {
@@ -1269,7 +1307,14 @@
                         if (bufferRecovery && (confirmedPosition === null || current > confirmedPosition)) bufferEnd();
                         if (healthySince === null || confirmedPosition === null || current < confirmedPosition) healthySince = now;
                         else if (current > confirmedPosition && retry && now - healthySince >= 60000) retry = 0;
+                        var advanced = confirmedPosition !== null && current > confirmedPosition;
                         reportedPosition = confirmedPosition = current;
+                        if (advanced) {
+                            if (!clockRecovery) clockRecovery = function () {
+                                if (currentFormat()) fail(0, 'Čas přehrávání se zastavil.');
+                            };
+                            watchClock(true);
+                        }
                         schedulePlaybackPrefetch(token);
                     }
                 });
