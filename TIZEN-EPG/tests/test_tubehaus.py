@@ -167,6 +167,23 @@ class TubeHausTest(unittest.TestCase):
             self.assertEqual(result["limits"]["total"], 1)
         self.assertEqual(self.rpc("AudioLibrary.GetAlbums", filter={"artistid": -1})["result"]["albums"], [])
 
+    def test_artist_page_renders_only_the_returned_artist_and_keeps_its_first_cover(self):
+        self.payloads["/api/p/yt/pl?id=my-music"]["items"] = [
+            {"id": f"sample{n:05}", "title": f"Skladba {n}", "artist": "Druhý" if n % 2 else "První"}
+            for n in range(100)
+        ]
+        with patch.object(bridge, "kodi_image_uri", wraps=bridge.kodi_image_uri) as image:
+            result = self.rpc("AudioLibrary.GetArtists", sort={"method": "label"}, limits={"end": 1})["result"]
+            self.assertEqual(image.call_count, 1)
+        self.assertEqual(result["limits"], {"start": 0, "end": 1, "total": 2})
+        artist, = result["artists"]
+        self.assertEqual(artist["artist"], "Druhý")
+        self.assertIn("sample00001", artist["thumbnail"])
+        self.assertEqual(artist["art"]["thumb"], artist["thumbnail"])
+        detail = self.rpc("AudioLibrary.GetArtistDetails", artistid=artist["artistid"])["result"]
+        self.assertEqual(detail["artistdetails"], artist)
+        self.assertEqual(len(self.requests), 2)
+
     def test_song_pages_render_only_selected_artwork_and_keep_original_track_numbers(self):
         self.payloads["/api/p/yt/pl?id=my-music"]["items"] = [
             {"id": f"sample{n:05}", "title": f"Skladba {n:03}", "artist": "První" if n % 2 == 0 else "Druhý"}

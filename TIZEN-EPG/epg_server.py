@@ -3162,20 +3162,24 @@ def tube_audio_library(method, params, *, cached_only=False):
                          render=lambda track: tubehaus.song_object(*track, kodi_image_uri))
         tubehaus.catalog.remember_songs(page["songs"])
         return page
-    songs = tubehaus.music_rows(albums, kodi_image_uri, cached_only=cached_only)
-    if artistid:
-        songs = [song for song in songs if artistid in song["artistid"]]
     artists = {}
-    for song in songs:
-        aid, artist = song["artistid"][0], song["artist"][0]
-        artists.setdefault(aid, {"artistid": aid, "label": artist, "artist": artist, "thumbnail": song["thumbnail"],
-                                 "art": song["art"], "genre": song["genre"]})
+    for _, track, _ in tubehaus.music_tracks(albums, cached_only=cached_only):
+        aid = tubehaus.track_artist_id(track)
+        if aid not in artists and (not artistid or aid == artistid):
+            artist = track["artist"] or "TubeHaus"
+            artists[aid] = {"artistid": aid, "label": artist, "artist": artist, "sourceThumb": track["thumb"]}
+
+    def render_artist(row):
+        cover = kodi_image_uri(row["sourceThumb"])
+        return {"artistid": row["artistid"], "label": row["label"], "artist": row["artist"], "thumbnail": cover,
+                "art": {"thumb": cover} if cover else {}, "genre": ["TubeHaus"]}
+
     if method == "AudioLibrary.GetArtistDetails":
         detail = artists.get(params.get("artistid"))
         if not detail and cached_only:
             raise tubehaus.Unavailable("Artist may not be in cached catalog")
-        return {"artistdetails": detail} if detail else None
-    return kodi_page("artists", tubehaus.ordered(list(artists.values()), params), params)
+        return {"artistdetails": render_artist(detail)} if detail else None
+    return kodi_page("artists", tubehaus.ordered(list(artists.values()), params), params, render=render_artist)
 
 
 def open_playlist_snapshot(req):
