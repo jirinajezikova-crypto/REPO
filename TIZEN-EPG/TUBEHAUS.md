@@ -352,7 +352,7 @@ Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původ
 1. Aktualizujte balíček TIZEN.ER. Na TV otevřete **PLAY.ER → Nastavení → TubeHaus · Hudba a videoklipy** nebo **IPTV.ER → zelené tlačítko → TubeHaus · Hudba a videoklipy**.
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:bbb715293e3ea7e1a66d046e3ff869fab6c98a6be08ed3e8a9f6e1fe9d153e5d -->
+<!-- coderabbit-ai-generated-section:v1:12c32d3d07eac175ea4504448e484e1d963793e2ffdc6401a93500dd36e90eb4 -->
 
 2. Zeleným tlačítkem na obrazovce TubeHaus otevřete nastavení mostu a uložte jeho adresu a existující párovací klíč. Při prvním přehrávání je možné klíč zadat i z výzvy na TV. Klíč se ukládá lokálně na TV a neodesílá se Yatse.
 
@@ -366,7 +366,7 @@ Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původ
 
    Klíč ponechte soukromý. V TV se zadává také síťová adresa mostu, obvykle `http://ADRESA-SERVERU:58081`. Po úpravě souborů účtu restartujte EPG i most, aby načetly aktuální údaje.
 
-   Při dostupném serveru EPG se hlavní položky Music feedu na obrazovce TV zobrazují přímo před uloženými hudebními playlisty. Při procházení se vedle seznamu zobrazí náhled vybrané položky, pokud je její obrázek dostupný. Pro rozbalený feed aktualizujte server EPG i aplikaci.
+   Při dostupném serveru EPG se hlavní položky Music feedu na obrazovce TV zobrazují přímo před uloženými hudebními playlisty. Při procházení se vedle seznamu zobrazí náhled vybrané položky, pokud je její obrázek dostupný. Pro rozbalený feed aktualizujte server EPG i aplikaci. Pokud má přehrávaná položka místo názvu pouze ID, TV může po načtení streamu doplnit název a interpreta z jeho metadat; vyplněné názvy z playlistu zachová.
 
    Aktualizovaná aplikace a most při velké dávce z telefonu zahodí jen povely před poslední platnou volbou a zachovají následující ovládání. Se starším mostem aplikace automaticky použije původní komunikaci. Po obnovení sítě nebo při dalším dotazu po minutě znovu ověří, zda most podporuje zkrácení. V IPTV.ER a PLAY.ER TV přeskočí dávku bez výsledné volby; příliš velkou odpověď nebo dávku s příliš mnoha povely po volbě znovu vyžádá bez potvrzení.
 

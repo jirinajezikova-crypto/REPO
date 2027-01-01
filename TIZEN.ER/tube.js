@@ -980,7 +980,10 @@
         loadingStatus = 'Načítám stream';
         show('browser', false);
         show('stage', true);
-        if (cached) applyCastMetadata(entry);
+        if (cached) {
+            duration = entry.length || duration;
+            applyMetadata(entry);
+        }
         else {
             put('title', row.title);
             put('artist', row.artist);
@@ -989,14 +992,29 @@
         reveal();
         remote.pushState();
         reportCast(false, true);
-        function applyCastMetadata(meta) {
+        function applyMetadata(meta) {
+            var changed = false;
             if (castPlaying) {
+                changed = !!(meta.title && row.title !== meta.title || meta.artist && row.artist !== meta.artist);
                 row.title = meta.title || row.title;
                 row.artist = meta.artist || row.artist;
                 row.castTitleKnown = row.castTitleKnown || !!meta.title;
+            } else {
+                var title = streamLabel(row.title);
+                if ((!title || title === row.id || title === 'TubeHaus') && meta.title && meta.title !== row.id && row.title !== meta.title) {
+                    row.title = meta.title;
+                    changed = true;
+                }
+                var hasArtist = Array.isArray(row.artist) ? row.artist.some(function (value) { return !!streamLabel(value); }) :
+                    !!streamLabel(row.artist);
+                if (!hasArtist && meta.artist) {
+                    row.artist = meta.artist;
+                    changed = true;
+                }
             }
             put('title', row.title);
             put('artist', row.artist);
+            return changed;
         }
         function fail(status, message) {
             if (token !== serial) return;
@@ -1188,9 +1206,10 @@
             // A prefetched address may have expired; a rejected open gets one fresh lookup.
             cached = speculative;
             rememberStream(entry);
-            applyCastMetadata(entry);
-            if (castPlaying && row.castTitleKnown) {
+            var metadataChanged = applyMetadata(entry);
+            if (metadataChanged || (castPlaying && row.castTitleKnown)) {
                 duration = entry.length || duration;
+                paintPlayer();
                 remote.pushState();
             }
             openStream(format, entry.length);

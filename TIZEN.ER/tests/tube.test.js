@@ -2750,6 +2750,47 @@ test('Android cast metadata and artwork survive replay from the stream cache', (
     assert.equal(tv.requests.filter(req => req.x.url.includes('/api/v1/videos/')).length, 1);
 });
 
+test('local TubeHaus playback replaces an ID-only title with stream metadata, including on cache replay', () => {
+    for (const kind of ['music', 'video']) {
+        const tv = screen({deferPrepare: true});
+        const row = {id: items[0].id, title: items[0].id, artist: '', libraryId: 42};
+        const play = {action: 'tube_play', kind, items: [row], position: 0};
+        tv.remote.onCmd(play);
+        const lookup = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+        const info = {title: 'Skutečný název', author: 'Interpret', lengthSeconds: 95,
+            adaptiveFormats: [audio], formatStreams: [progressive]};
+        tv.respond(info, lookup);
+        const loading = tv.reports.at(-1).tubeLoadingItem;
+        assert.equal(loading.title, 'Skutečný název');
+        assert.deepEqual(Array.from(loading.artist), ['Interpret']);
+        assert.equal(loading.duration, 95);
+        assert.equal(loading.id, 42);
+        tv.prepareCallbacks[0]();
+        tv.flush(0);
+        assert.equal(tv.remote.getState().item.title, 'Skutečný název');
+        assert.equal(tv.nodes.get('now').textContent, 'Skutečný název');
+        tv.remote.onCmd({...play, items: [{...row, title: '', artist: ''}]});
+        const cached = tv.reports.at(-1).tubeLoadingItem;
+        assert.equal(cached.title, 'Skutečný název');
+        assert.deepEqual(Array.from(cached.artist), ['Interpret']);
+        assert.equal(cached.duration, 95);
+        assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 1);
+    }
+});
+
+test('local TubeHaus metadata preserves a named playlist title and artist', () => {
+    for (const artist of ['Vlastní interpret', '']) {
+        const tv = screen();
+        const row = {id: items[0].id, title: 'Název z playlistu', artist, libraryId: 42};
+        tv.remote.onCmd({action: 'tube_play', kind: 'music', items: [row], position: 0});
+        tv.respond({title: 'Název na serveru', author: 'Jiný interpret', adaptiveFormats: [audio]});
+        const state = tv.remote.getState().item;
+        assert.equal(state.title, 'Název z playlistu');
+        assert.deepEqual(Array.from(state.artist), [artist || 'Jiný interpret']);
+        assert.equal(state.id, 42);
+    }
+});
+
 test('OK does not restart a pending search and Back restores the same folder immediately', () => {
     const tv = screen();
     tv.respond({result: {files: [
