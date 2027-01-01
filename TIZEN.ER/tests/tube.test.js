@@ -51,6 +51,7 @@ test('a capable bridge extracts music from the smallest explicitly AAC progressi
 function screen({paired = true, launch = null, deferSeek = false, rejectFirstFormat = false, random,
     avAvailable = true, lan = 'http://epg.invalid:58082', failRemote = false} = {}) {
     const nodes = new Map(), requests = [], played = [], seeks = [], seekCallbacks = [], redirects = [], reports = [], listeners = {}, timers = new Map();
+    const nativeScripts = [];
     let timerId = 0, now = Date.now(), failRequest = false, failPreparation = false, playerTime = 30000;
     function element() {
         return {style: {}, value: '', textContent: '', children: [], set innerHTML(_value) { this.children = []; },
@@ -59,7 +60,10 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
     }
     const storage = new Map(paired ? [['tubeBridge', JSON.stringify({address: 'http://bridge.invalid:58081', code: 'fictional-code'})]] : []);
     if (launch) storage.set('tubeLaunch', JSON.stringify(launch));
-    const d = {body: {className: ''}, getElementById(id) {
+    const d = {body: {className: ''}, head: {
+        appendChild(script) { nativeScripts.push(script); script.parentNode = this; },
+        removeChild(script) { nativeScripts.splice(nativeScripts.indexOf(script), 1); }
+    }, getElementById(id) {
         if (!nodes.has(id)) nodes.set(id, element());
         return nodes.get(id);
     }, createElement: element, addEventListener(name, callback) { listeners[name] = callback; }};
@@ -103,7 +107,7 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
     });
     load(ctx, 'tube-media.js');
     load(ctx, 'tube.js');
-    return {nodes, body: d.body, played, seeks, seekCallbacks, redirects, requests, remote, reports, storage,
+    return {nodes, body: d.body, played, seeks, seekCallbacks, redirects, requests, remote, reports, storage, nativeScripts,
         avAccesses: () => avAccesses, enableAv() { avAvailable = true; },
         hide() { d.hidden = true; listeners.visibilitychange(); },
         advance(ms) { now += ms; },
@@ -788,8 +792,14 @@ test('the TubeHaus rescue controls can return to the source page even if the pla
 test('TubeHaus waits briefly for a late AVPlay library and still lets Stop cancel the wait', () => {
     for (const stop of [false, true]) {
         const tv = screen({avAvailable: false});
+        assert.doesNotMatch(fs.readFileSync(require.resolve('../tube.html'), 'utf8'), /<script[^>]+\$WEBAPIS\//i);
+        tv.press(403);
+        assert.equal(tv.nativeScripts.length, 0);
         tv.remote.onCmd({action: 'tube_play', kind: 'video', position: 0, items});
+        assert.equal(tv.nativeScripts.length, 0, 'a play request alone does not start AVPlay');
         tv.respond({formatStreams: [progressive], lengthSeconds: 90});
+        assert.equal(tv.nativeScripts.length, 1);
+        assert.equal(tv.nativeScripts[0].src, '$WEBAPIS/webapis/webapis.js');
         assert.equal(tv.played.length, 0);
         assert.equal(tv.nodes.has('avHost'), false);
         if (stop) tv.press(413);
@@ -798,6 +808,20 @@ test('TubeHaus waits briefly for a late AVPlay library and still lets Stop cance
         assert.equal(tv.played.length, stop ? 0 : 1);
         assert.equal(tv.remote.getState().playing, !stop);
     }
+});
+
+test('a failed AVPlay script can be loaded again after Stop and a new Play', () => {
+    const tv = screen({avAvailable: false});
+    const play = {action: 'tube_play', kind: 'music', position: 0, items};
+    tv.remote.onCmd(play);
+    tv.respond({adaptiveFormats: [audio]});
+    tv.nativeScripts[0].onerror();
+    tv.press(413);
+    tv.remote.onCmd(play);
+    assert.equal(tv.nativeScripts.length, 1);
+    tv.enableAv();
+    tv.flush(250);
+    assert.match(tv.played[0], /\/audio\.ts\?start=0$/);
 });
 
 test('a missing Samsung playback library times out and leaves TubeHaus responsive', () => {

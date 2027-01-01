@@ -1,6 +1,6 @@
 'use strict';
 (function () {
-    var d = document, w = window, av = null, avObject = null, avWait = 0;
+    var d = document, w = window, av = null, avObject = null, avScript = null, avWait = 0;
     function el(id) { return d.getElementById(id); }
     function put(id, value) {
         var node = el(id), label = value || '';
@@ -438,6 +438,21 @@
         }
     };
 
+    function loadAvScript() {
+        if (avScript) return;
+        var script = d.createElement('script');
+        script.async = true;
+        script.src = '$WEBAPIS/webapis/webapis.js';
+        script.onerror = function () {
+            if (avScript !== script) return;
+            avScript = null;
+            if (script.parentNode) script.parentNode.removeChild(script);
+        };
+        avScript = script;
+        try { d.head.appendChild(script); }
+        catch (e) { script.onerror(); }
+    }
+
     function clearPlayer() {
         serial++;
         blockPending = false;
@@ -646,10 +661,11 @@
         timeout = setTimeout(fail, 45000);
         function openStream(format, length) {
             if (token !== serial) return;
-            // The optional Samsung script must never hold up entering or browsing this screen.
+            // Keep the Samsung library out of the catalog until a stream is ready to open.
             if (!av) {
-                try { av = w.webapis && w.webapis.avplay; } catch (e) {}
+                try { var api = w.webapis; av = api && api.avplay; } catch (e) {}
                 if (!av) {
+                    if (!avChecks) loadAvScript();
                     if (++avChecks >= 16) return stop('Samsung AVPlay není dostupný. [ ZPĚT / 0 ] NÁVRAT');
                     avWait = setTimeout(function () { openStream(format, length); }, 250);
                     return;
