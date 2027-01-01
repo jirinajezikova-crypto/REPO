@@ -1337,6 +1337,73 @@ test('an unanswered or unfulfilled TV play request expires and can be retried', 
     }
 });
 
+test('TV plays tracks from the loaded page through its bridge when EPG is unreachable', () => {
+    for (const kind of ['music', 'video']) {
+        const tv = screen();
+        if (kind === 'video') tv.press(403);
+        const coll = 'tizen://tube/' + kind + '/playlist/fixture';
+        tv.respond({result: {files: [
+            {label: 'První', filetype: 'file', file: coll + '/play/abcdefghi01'},
+            {label: 'Druhý', filetype: 'file', file: coll + '/play/abcdefghi02'},
+            {label: 'Jiný seznam', filetype: 'file', file: coll + '-other/play/abcdefghi03'},
+        ]}});
+        tv.press(13);
+        const pending = tv.requests.at(-1);
+        pending.x.status = 0;
+        pending.x.onerror();
+        const media = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+        assert.match(media.x.url, /videos\/abcdefghi01\?/);
+        const format = kind === 'music' ? {adaptiveFormats: [audio]} : {formatStreams: [progressive]};
+        tv.respond(format, media);
+        assert.equal(tv.remote.getState().item.title, 'První');
+        tv.remote.onCmd({action: 'tube_play', kind, position: 1, items,
+            openTicket: pending.body.params.tizenOpenTicket});
+        assert.equal(tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/')), media);
+        tv.press(40);
+        const next = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+        assert.match(next.x.url, /videos\/abcdefghi02\?/);
+        tv.respond(format, next);
+        assert.equal(tv.remote.getState().item.title, 'Druhý');
+        tv.press(40);
+        assert.equal(tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/')), next);
+    }
+});
+
+test('TV restores a recently loaded page when reloading its catalogue fails', () => {
+    const tv = screen();
+    tv.respond({result: {files: [{label: 'První', filetype: 'file', file: 'tizen://tube/music/likes/play/abcdefghi01'}]}});
+    tv.press(403);
+    tv.respond({result: {files: []}});
+    tv.advance(31000); // The normal 30-second view reuse window has expired.
+    tv.press(403);
+    const reload = tv.requests.at(-1);
+    assert.equal(reload.body.params.directory, 'tizen://dir/tube/music');
+    reload.x.status = 0;
+    reload.x.onerror();
+    assert.match(tv.nodes.get('status').textContent, /poslední načtený seznam/i);
+    assert.equal(tv.nodes.get('listPosition').textContent, '1 / 1');
+});
+
+test('TV uses its playback fallback if the EPG request never completes', () => {
+    const tv = screen();
+    tv.respond({result: {files: [{label: 'První', filetype: 'file', file: 'tizen://tube/music/likes/play/abcdefghi01'}]}});
+    tv.press(13);
+    const pending = tv.requests.at(-1);
+    tv.flush(20000);
+    assert.equal(pending.x.aborted, true);
+    const media = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+    assert.match(media.x.url, /videos\/abcdefghi01\?/);
+});
+
+test('TV does not replace an explicit EPG refusal with local bridge playback', () => {
+    const tv = screen();
+    tv.respond({result: {files: [{label: 'První', filetype: 'file', file: 'tizen://tube/music/likes/play/abcdefghi01'}]}});
+    tv.press(13);
+    tv.respond({error: {code: -32602}});
+    assert.match(tv.nodes.get('status').textContent, /nelze otevřít/i);
+    assert.equal(tv.requests.some(r => r.x.url.includes('/api/v1/videos/')), false);
+});
+
 test('an Android selection supersedes a pending local selection', () => {
     const tv = screen();
     tv.respond({result: {files: [{label: 'One', filetype: 'file',

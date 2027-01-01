@@ -428,7 +428,15 @@ Samostatná **0** otevře TubeHaus z IPTV.ER nebo PLAY.ER; v TubeHaus stejná kl
 
 <!-- coderabbit-ai-generated-section:v1:9f8a9d7aedbb6e3ba49d18acc00ab092105e9936d46c02d5d3729cfd7823fd3b -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:de3a08459485a5d13ef92bd90ae7227c12df66fd753fcfd97d4c49c57377924c -->
+
 Výchozí chování při výběru skladby nebo videoklipu z playlistu je přehrát vybranou položku a pokračovat v seznamu. Fronty Hudby a Videa v Yatse jsou nezávislé. Pokud v Yatse sestavíte vlastní frontu výhradně ze skladeb TubeHaus nebo výhradně z videoklipů TubeHaus, zachová se jejich pořadí i opakované položky. Při načítání různých zdrojů jedné fronty server zpracuje až čtyři zdroje současně; neúplnou frontu nespustí. Při výběru přes Yatse nebo sdílení přes server novější výběr či Stop z Yatse zabrání spuštění staršího, dosud vyřizovaného požadavku.
+
+Když TV nemůže při výběru kontaktovat EPG, přehraje už načtenou skladbu nebo klip přes spárovaný most. Do náhradní fronty zařadí položky stejného seznamu z právě načtené stránky. Při výpadku lze zobrazit poslední načtenou stránku až pět minut; bez načtených dat nový seznam neotevřete.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated:v1 -->
 

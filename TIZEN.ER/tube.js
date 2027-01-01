@@ -29,7 +29,8 @@
     var listRequest = null, listTimer = 0, listStart = 0, rowsAt = null, rowStart = 0, rowTotal = 0;
     var slots = [], paintedRows = null, paintedStart = -1, paintedPointer = -1;
     var openTicket = '', openFile = '', openCounter = 0, localOpenRequest = null, localOpenTimer = 0;
-    var PAGE_ROWS = 7, CATALOG_PAGE_ROWS = 28, CATALOG_RESPONSE_LIMIT = 160000, RETURN_CACHE_MS = 30000;
+    var PAGE_ROWS = 7, CATALOG_PAGE_ROWS = 28, CATALOG_RESPONSE_LIMIT = 160000;
+    var RETURN_CACHE_MS = 30000, STALE_VIEW_MS = 300000;
     var queue = [], position = -1, playing = false, ready = false, paused = false, wantPause = false;
     var queueRepeat = 'off', shuffleOrder = null, queueGeneration = 0;
     var queueId = '', queueStart = 0, queueSize = 0, queueBlockSize = 0;
@@ -83,7 +84,11 @@
 
     function rpc(method, params, done, maxChars) {
         return xhr('POST', lan + '/jsonrpc', {jsonrpc: '2.0', id: ++rpcId, method: method, params: params}, 15000,
-            function (res) { done(res && !res.error ? res.result : null); }, maxChars);
+            function (res, status) { done(res && !res.error ? res.result : null, status); }, maxChars);
+    }
+
+    function lostCatalogConnection(status) {
+        return status === 0 || status === 502 || status === 503 || status === 504;
     }
 
     function registerLocalIntent() {
@@ -208,6 +213,8 @@
 
     function browse(path, selected, saved, paging, reopenDetail) {
         deferCatalog = false;
+        var lastView = saved && saved.path === path && saved.at !== null ? saved :
+            directory === path && rowsAt !== null ? viewState() : null;
         var token = ++generation;
         closeDetail();
         cancelLocalOpen();
@@ -236,13 +243,21 @@
         var params = {media: kind === 'music' ? 'music' : 'video', directory: path, tizenCompact: true,
             limits: {start: listStart, end: listStart + CATALOG_PAGE_ROWS}};
         if (requestedFile) params.tizenFocus = requestedFile;
+        function catalogFailure() {
+            var staleAge = lastView && lastView.at !== null ? Date.now() - lastView.at : -1;
+            if (lastView && lastView.rows && lastView.rows.length && staleAge >= 0 && staleAge < STALE_VIEW_MS) {
+                return showRows(lastView.rows, lastView.pointer, lastView.at, lastView.start, lastView.total,
+                    'Katalog neodpovídá · poslední načtený seznam');
+            }
+            showRows([], requestedPointer, null);
+        }
         listTimer = setTimeout(function () {
             if (token !== generation) return;
             generation++;
             cancelBrowse();
-            showRows([], requestedPointer, null);
+            catalogFailure();
         }, 15500);
-        listRequest = rpc('Files.GetDirectory', params, function (res) {
+        listRequest = rpc('Files.GetDirectory', params, function (res, status) {
             if (token !== generation) return;
             clearTimeout(listTimer);
             listTimer = 0;
@@ -250,19 +265,20 @@
             if (res && res.tizenCatalog === 'disabled')
                 return showRows([], 0, null, 0, 0, 'TubeHaus není nastavený na serveru EPG. [ OK ] ZKUSIT ZNOVU');
             var files = res && Array.isArray(res.files) ? res.files : null;
-            var limits = res && res.limits, start = 0, total = files ? files.length : 0;
+            if (!files) return lostCatalogConnection(status) ? catalogFailure() : showRows([], requestedPointer, null);
+            var limits = res.limits, start = 0, total = files.length;
             var wanted = requestedPointer;
-            if (files && limits && typeof limits.start === 'number' && typeof limits.total === 'number' &&
+            if (limits && typeof limits.start === 'number' && typeof limits.total === 'number' &&
                 limits.start >= 0 && limits.start + files.length <= limits.total && limits.end === limits.start + files.length) {
                 start = limits.start;
                 total = limits.total;
             }
-            if (files && !files.length && total > 0 && wanted >= total) return browse(path, total - 1, null, true, reopenDetail);
-            if (files && requestedFile) files.some(function (row, i) {
+            if (!files.length && total > 0 && wanted >= total) return browse(path, total - 1, null, true, reopenDetail);
+            if (requestedFile) files.some(function (row, i) {
                 if (row && row.file === requestedFile) { wanted = start + i; return true; }
                 return false;
             });
-            showRows(files || [], wanted, files ? Date.now() : null, start, total);
+            showRows(files, wanted, Date.now(), start, total);
             if (reopenDetail && rowAt(pointer)) {
                 detailOpen = true;
                 paintDetail();
@@ -340,6 +356,32 @@
             /^tizen:\/\/dir\/tube\/(?:music\/(?:(?:playlist|mix|album|artist|chart)\/[\w-]{1,128}|likes|recent|recommended)|video\/(?:(?:playlist|chart)\/[\w-]{1,128}|feed|trending))\/?$/.test(row.file);
     }
 
+    function mediaParts(row) {
+        return row && row.filetype !== 'directory' && typeof row.file === 'string' &&
+            /^tizen:\/\/tube\/((music|video)\/(?:(?:playlist|mix|album|artist|chart)\/[\w-]{1,128}|likes|recent|feed|trending|search))\/play\/([A-Za-z0-9_-]{11})(?:\/[0-9]{1,6})?(\?[^#]*)?$/.exec(row.file);
+    }
+
+    function playFromLoadedPage(file) {
+        // The full queue normally comes from EPG. During a transport failure,
+        // only play known tracks from the current page of the same collection.
+        if (leaving || playing || settings || d.hidden || !tubeMedia.bridgeBase(cfg.address, cfg.code)) return false;
+        var selected = rowAt(pointer), group = mediaParts(selected), items = [], start = -1;
+        if (!group || group[2] !== kind || selected.file !== file) return false;
+        rows.forEach(function (row, index) {
+            var track = mediaParts(row);
+            if (!track || track[1] !== group[1] || track[4] !== group[4]) return;
+            if (index + rowStart === pointer) start = items.length;
+            items.push({id: track[3], title: streamLabel(row.title || row.label) || 'TubeHaus',
+                artist: streamLabel(Array.isArray(row.artist) ? row.artist.join(' / ') : row.artist),
+                duration: mediaDuration(row.duration)});
+        });
+        if (start < 0 || items.length > CATALOG_PAGE_ROWS) return false;
+        cancelLocalOpen();
+        markLocalIntent();
+        playCommand({kind: kind, items: items, position: start});
+        return true;
+    }
+
     function select(playFolder) {
         var row = rowAt(pointer);
         if (!row) {
@@ -363,14 +405,20 @@
                 if (token === generation && !playing && rowAt(pointer) && rowAt(pointer).file === file)
                     put('status', message);
             }
-            function timedOut() { failOpen('Přehrávání se nepodařilo potvrdit. [ PLAY ] ZKUSIT ZNOVU'); }
+            function timedOut() {
+                if (openTicket === ticket && localOpenRequest && playFromLoadedPage(file)) return;
+                failOpen('Přehrávání se nepodařilo potvrdit. [ PLAY ] ZKUSIT ZNOVU');
+            }
             localOpenTimer = setTimeout(timedOut, 20000);
             function sendOpen() {
                 if (openTicket !== ticket || leaving) return;
-                localOpenRequest = rpc('Player.Open', {item: {file: file}, tizenOpenTicket: ticket}, function (ok) {
+                localOpenRequest = rpc('Player.Open', {item: {file: file}, tizenOpenTicket: ticket}, function (ok, status) {
                     if (openTicket !== ticket) return;
                     localOpenRequest = null;
-                    if (!ok) return failOpen('Položku nelze otevřít.');
+                    if (!ok) {
+                        if (lostCatalogConnection(status) && playFromLoadedPage(file)) return;
+                        return failOpen('Položku nelze otevřít.');
+                    }
                     // RPC success only queues playback; wait for its matching TV command.
                     clearTimeout(localOpenTimer);
                     localOpenTimer = setTimeout(timedOut, 15000);
@@ -389,10 +437,9 @@
     function paintDetail() {
         var row = rowAt(pointer), artist = row && row.artist, meta = [];
         if (!row) return closeDetail();
-        var media = row.filetype !== 'directory' &&
-            /^tizen:\/\/tube\/(?:music|video)\/(?:(?:playlist|mix|album|artist|chart)\/[\w-]{1,128}|likes|recent|feed|trending|search)\/play\/([A-Za-z0-9_-]{11})(?:\/[0-9]{1,6})?(?:\?[^#]*)?$/.exec(row.file);
+        var media = mediaParts(row);
         put('detailArtLabel', row.filetype === 'directory' ? 'SLOŽKA' : kind === 'video' ? 'VIDEO' : 'HUDBA');
-        paintArtwork('detailArtImage', row.filetype === 'directory' ? row.coverId : media && media[1]);
+        paintArtwork('detailArtImage', row.filetype === 'directory' ? row.coverId : media && media[3]);
         if (Array.isArray(artist)) artist = artist.filter(Boolean).join(' / ');
         if (typeof artist === 'string' && artist) meta.push(artist);
         if (row.filetype !== 'directory' && row.duration > 0) meta.push(clock(row.duration));
