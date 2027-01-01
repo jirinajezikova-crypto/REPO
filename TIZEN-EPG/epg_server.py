@@ -3177,9 +3177,11 @@ def tube_audio_selection(item, *, cached_only=False):
     if not tubehaus.catalog.enabled:
         return []
     if "songid" in item:
-        cached = tubehaus.catalog.lookup_song(item["songid"])
+        cached, source_album = tubehaus.catalog.song_cache_status(item["songid"])
         if cached:
             return [cached]
+        if source_album is not None:
+            item = dict(item, albumid=source_album)
     albums = tubehaus.pick_albums(item, tubehaus.catalog.albums(cached_only=cached_only))
     if "songid" in item:
         for album in albums:

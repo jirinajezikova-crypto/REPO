@@ -411,8 +411,11 @@ class TubeHausTest(unittest.TestCase):
                 {"id": "abcdefghi04", "title": "Předřazená"},
                 {"id": "abcdefghi01", "title": "Přejmenovaná", "len": 320},
             ]
+            self.payloads["/api/p/yt/lib"]["playlists"]["other"] = {
+                "title": "Nedostupný playlist", "music": True, "updated": 42,
+            }
             now[0] += 61
-            page = self.rpc("AudioLibrary.GetSongs", limits={"end": 1})["result"]
+            page = self.rpc("AudioLibrary.GetSongs", filter={"albumid": first["albumid"]}, limits={"end": 1})["result"]
             self.assertEqual([song["title"] for song in page["songs"]], ["Předřazená"])
             detail = self.rpc("AudioLibrary.GetSongDetails", songid=first["songid"])["result"]["songdetails"]
             self.assertEqual((detail["title"], detail["track"], detail["duration"]), ("Přejmenovaná", 2, 320))
@@ -420,6 +423,7 @@ class TubeHausTest(unittest.TestCase):
                 self.assertIn("error", self.rpc("AudioLibrary.GetSongDetails", songid=removed["songid"]))
             self.assertEqual(self.rpc("Player.Open", item={"songid": first["songid"]})["result"], "OK")
             self.assertEqual(bridge.tv_cmds[-1]["position"], 1)
+            self.assertNotIn("/api/p/yt/pl?id=other", [request[0] for request in self.requests])
 
     def test_known_song_plays_from_saved_playlist_when_album_catalog_is_unavailable(self):
         album, = self.rpc("AudioLibrary.GetAlbums")["result"]["albums"]
