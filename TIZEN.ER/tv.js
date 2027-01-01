@@ -1059,6 +1059,13 @@ function play(html,retries){
     function checkProgress(){
         if(token!==seq)return;
         var remaining=LIVE_STALL_MS-(liveElapsedClock()-lastAdvance);
+        if(remaining<=0){
+            // Some players keep advancing even when they stop sending time events.
+            var measured=null;
+            try{measured=nativeMode?av.getCurrentTime():webSourceActive?vid.currentTime:null}catch(e){}
+            if(typeof measured==='number'&&isFinite(measured)&&measured>lastPosition)progress(measured);
+            remaining=LIVE_STALL_MS-(liveElapsedClock()-lastAdvance)
+        }
         if(remaining>0)watch=setTimeout(checkProgress,remaining);
         else failed()
     }

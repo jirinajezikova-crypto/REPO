@@ -1550,6 +1550,66 @@ test('IPTV buffering indication does not prevent the stall watchdog from reconne
     assert.equal(tv.opened.length, 2);
 });
 
+test('IPTV checks the actual playback clock before reconnecting when progress events stop', () => {
+    for (const html of [false, true]) {
+        const tv = boot('First', {cachedIds: ['First'], monotonicPlayer: true});
+        let clock = html ? 3 : 3000;
+        let signal;
+        if (html) {
+            tv.prepared[0].fail();
+            const video = tv.nodes.get('video');
+            video.onplaying();
+            video.currentTime = clock;
+            video.ontimeupdate();
+            signal = value => { video.currentTime = value; };
+        } else {
+            tv.ctx.window.webapis.avplay.getCurrentTime = () => clock;
+            tv.prepared[0].ready();
+            tv.listeners[0].oncurrentplaytime(clock);
+            signal = value => { clock = value; };
+        }
+        signal(html ? 21 : 21000);
+        tv.flush(18000);
+        assert.equal(tv.remote.getState().playing, true, 'an advancing player must not reconnect');
+        assert.equal(tv.opened.length, 1);
+        assert.equal(tv.htmlPlayed.length, html ? 1 : 0);
+        tv.flush(18000);
+        assert.equal(tv.remote.getState().playing, false, 'a clock that subsequently stops must still recover');
+        tv.flush(1000);
+        assert.equal(html ? tv.htmlPlayed.length : tv.opened.length, 2);
+    }
+});
+
+test('IPTV clock read failure still allows a genuine stall to reconnect', () => {
+    for (const sample of [() => { throw Error('unavailable'); }, () => NaN, () => undefined, () => 2999]) {
+        const tv = boot('First', {cachedIds: ['First']});
+        tv.ctx.window.webapis.avplay.getCurrentTime = sample;
+        tv.prepared[0].ready();
+        tv.listeners[0].oncurrentplaytime(3000);
+        tv.flush(18000);
+        assert.equal(tv.remote.getState().playing, false);
+        tv.flush(1000);
+        assert.equal(tv.opened.length, 2);
+    }
+});
+
+test('IPTV clears a stale buffering indication when its clock is advancing', () => {
+    const tv = boot('First', {cachedIds: ['First']});
+    let clock = 3000;
+    tv.ctx.window.webapis.avplay.getCurrentTime = () => clock;
+    tv.prepared[0].ready();
+    tv.listeners[0].oncurrentplaytime(clock);
+    tv.listeners[0].onbufferingstart();
+    tv.flush(1500);
+    assert.equal(tv.nodes.get('#bufferStatus').style.display, 'block');
+    clock = 21000;
+    tv.flush(16500);
+    assert.equal(tv.remote.getState().playing, true);
+    assert.equal(tv.nodes.get('#bufferStatus').style.display, 'none');
+    tv.flush(18000);
+    assert.equal(tv.remote.getState().playing, false);
+});
+
 test('IPTV lets the playback clock resume after buffering completes near the stall deadline', () => {
     const tv = boot('First', {cachedIds: ['First'], monotonicPlayer: true});
     tv.prepared[0].ready();
