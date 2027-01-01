@@ -1096,29 +1096,29 @@
 
     function applyCastBatch(events) {
         if (settings) return;
-        var i, selection, type, next;
+        var i, selection, type, next, cmd;
         // A new selection replaces the player, so only controls after the final selection apply to it.
         for (i = events.length - 1; i >= 0; i--) {
             selection = castSelection(events[i] && events[i].cmd);
             if (selection) {
-                // No controls can resume this selection after Stop, so avoid opening a stream that would be cancelled.
-                var stopped = events.slice(i + 1).some(function (event) {
-                    return event && event.cmd && event.cmd.type === 'stop';
-                });
-                if (stopped) return playCommand(selection, true, false, true);
-                // Fold controls before opening a stream. The player still handles seeks in order.
-                while ((type = castType(events[i + 1]))) {
+                // Apply controls before opening even a cached stream. A later track change resets the seek.
+                for (i++; i < events.length; i++) {
+                    type = castType(events[i]);
+                    if (type === 'stop') return playCommand(selection, true, false, true);
                     if (isCastStep(type)) {
                         next = castStep(selection.position, selection.items.length, type);
                         if (next !== selection.position) selection.start = 0;
                         selection.position = next;
                     } else if (type === 'pause' || type === 'resume' || type === 'toggle') {
                         selection.paused = type === 'pause' || (type === 'toggle' && !selection.paused);
-                    } else break;
-                    i++;
+                    } else if (type === 'seek') {
+                        cmd = events[i].cmd;
+                        var relative = cmd.to == null, value = Number(relative ? cmd.d : cmd.to);
+                        if (isFinite(value)) selection.start = Math.max(0, (relative ? selection.start : 0) + value);
+                    }
                 }
-                playCommand(selection, true);
-                break;
+                selection.start = Math.min(604799, Math.floor(selection.start));
+                return playCommand(selection, true);
             }
         }
         for (i++; i < events.length; i++) {

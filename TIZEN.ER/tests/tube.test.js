@@ -1398,6 +1398,40 @@ test('one Android receiver reply resolves only the newest valid selection and ke
     assert.equal(tv.remote.getState().mediaType, 'video');
 });
 
+test('a cached Android clip with seeks in the same reply opens only at the final position', () => {
+    const tv = screen();
+    const poll = () => tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+    const play = {type: 'play', id: items[0].id, t: 4};
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: play}]}, poll());
+    tv.respond({adaptiveFormats: [audio, separateVideo], lengthSeconds: 100});
+    assert.match(tv.played[0], /stream\.ts\?start=4$/);
+
+    tv.flush(80);
+    tv.respond({seq: 2, cmds: [play, {type: 'seek', to: 25}, {type: 'seek', d: 7}, {type: 'pause'}]
+        .map(cmd => ({cmd}))}, poll());
+    tv.flush(250);
+    assert.equal(tv.played.length, 2, 'the replay must not open a stream at the obsolete position first');
+    assert.match(tv.played[1], /stream\.ts\?start=32$/);
+    assert.equal(tv.remote.getState().paused, true);
+});
+
+test('Android music applies seeks and track changes in their original order before loading', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [
+        {type: 'music', queue: items.map(row => row.id), index: 0},
+        {type: 'seek', to: 43},
+        {type: 'next'},
+        {type: 'seek', d: 20},
+    ].map(cmd => ({cmd}))}, tv.requests.findLast(r => r.x.url.includes('/cast/wait?')));
+    const streams = tv.requests.filter(r => r.x.url.includes('/api/v1/videos/'));
+    assert.equal(streams.length, 1);
+    assert.match(streams[0].x.url, /\/videos\/abcdefghi02\?/);
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 110}, streams[0]);
+    assert.match(tv.played[0], /audio\.ts\?start=20$/);
+});
+
 test('Android selection stopped in the same batch does not request its stream', () => {
     for (const selection of [{type: 'play', id: items[0].id},
                              {type: 'music', queue: items.map(item => item.id), index: 0}]) {
