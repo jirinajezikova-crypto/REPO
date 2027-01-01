@@ -1015,6 +1015,51 @@ class PlaybackTest(unittest.TestCase):
             self.assertEqual(bridge.fetch_channel_art(route), (cached_png, "image/png", 86400))
             upstream.assert_called_once()
 
+    def test_saturated_image_download_replies_retryable_and_recovers(self):
+        logo = "https://art.test/poster.png"
+        slots = threading.BoundedSemaphore(1)
+        local_open = urllib.request.urlopen
+        with (tempfile.TemporaryDirectory() as folder, patch.object(bridge, "DATA_DIR", folder),
+              patch.object(bridge, "image_download_slots", slots),
+              patch.object(bridge, "image_fetch_inflight", {}),
+              patch.object(bridge, "image_fetch_retry_until", {}),
+              patch.object(bridge.urllib.request, "urlopen") as upstream,
+              bridge.Server(("127.0.0.1", 0), bridge.Handler) as server):
+            runner = threading.Thread(target=server.serve_forever, daemon=True)
+            runner.start()
+            self.addCleanup(runner.join, 2)
+            self.addCleanup(server.shutdown)
+            base = f"http://127.0.0.1:{server.server_port}"
+            path = "/image/" + urllib.parse.quote(logo, safe="")
+            with slots:
+                with self.assertRaises(urllib.error.HTTPError) as failed:
+                    local_open(base + path, timeout=2)
+                with failed.exception as error:
+                    self.assertEqual(error.code, 503)
+                    self.assertEqual(error.headers.get("Retry-After"), "1")
+                    self.assertIn("no-store", error.headers.get("Cache-Control", ""))
+                with local_open(base + "/health", timeout=2) as response:
+                    self.assertEqual(response.status, 200)
+                stale_logo = "https://art.test/stale.png"
+                data_path, meta_path = bridge.image_cache_paths(os.path.join(folder, "img_cache"), stale_logo)
+                Path(data_path).parent.mkdir(parents=True, exist_ok=True)
+                Path(data_path).write_bytes(b"stale")
+                Path(meta_path).write_text("image/png")
+                expired_at = bridge.time.time() - bridge.IMAGE_FRESH_AGE - 1
+                os.utime(data_path, (expired_at, expired_at))
+                with local_open(base + "/image/" + urllib.parse.quote(stale_logo, safe=""), timeout=2) as cached:
+                    self.assertEqual((cached.status, cached.read()), (200, b"stale"))
+                    self.assertIn("max-age=300", cached.headers["Cache-Control"])
+                upstream.assert_not_called()
+
+            # Mock only the provider; keep the HTTP client above connected to the local server.
+            response = io.BytesIO(b"artwork")
+            response.headers = {"Content-Type": "image/png"}
+            upstream.return_value = response
+            with local_open(base + path, timeout=2) as result:
+                self.assertEqual((result.status, result.read()), (200, b"artwork"))
+            upstream.assert_called_once()
+
     def test_oversized_logo_uses_stale_or_fallback_and_bounded_reads(self):
         logo = "https://art.test/oversized.png"
         channel = {"num": 6, "group": "News", "logo": logo}

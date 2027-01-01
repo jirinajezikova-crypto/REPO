@@ -1824,7 +1824,9 @@ def read_or_download_image(url, cache_dir, timeout):
     try:
         req = urllib.request.Request(url, headers=hdrs)
         if not image_download_slots.acquire(blocking=False):
-            return stale
+            if stale[0]:
+                return stale
+            raise ImageBusy()
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 data = resp.read(IMAGE_MAX_BYTES + 1)
@@ -1855,6 +1857,8 @@ def read_or_download_image(url, cache_dir, timeout):
             # The downloaded artwork can still be served when disk caching is unavailable.
             pass
         return data, ctype, 86400
+    except ImageBusy:
+        raise
     except Exception:
         defer_image_retry(key)
         return stale
