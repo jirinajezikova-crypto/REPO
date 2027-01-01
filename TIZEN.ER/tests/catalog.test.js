@@ -75,6 +75,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
     }
     vm.runInContext(fs.readFileSync(require.resolve('../legacy.js'), 'utf8'), scope);
     return {nodes, document, requests, opened, remote, audioSelections, subtitleSilence, transport, nativeSeeks, prepared() { prepared(); }, failPrepare() { failed(); }, nativeEnded() { nativeListener.onstreamcompleted(); }, nativeErrorAt(ms) { nativeTime = ms; nativeListener.onerror(); },
+        preparedHandle() { return prepared; },
         setDuration(ms) { nativeDuration = ms; },
         finishSeek() { seekCallbacks.shift()(); },
         fireTimers(delay) {
@@ -857,4 +858,98 @@ test('an unavailable manual seek keeps the pending Trakt resume', () => {
     tv.setDuration(120000);
     tv.fireTimers(1000);
     assert.deepEqual(tv.nativeSeeks, [48000]);
+});
+
+test('Yatse pause and play commands during preparation apply to the current video', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'play_url', title: 'Clip', url: 'https://video.prehrajto.cz/clip.mp4'});
+    const session = tv.remote.getState().playSession;
+    assert.match(session, /^play-\d+-\d+$/);
+    tv.remote.onCmd({action: 'key', code: 19, playSession: session});
+    assert.equal(tv.remote.getState().paused, true);
+    tv.remote.onCmd({action: 'key', code: 415, playSession: session});
+    assert.equal(tv.remote.getState().paused, false);
+    tv.remote.onCmd({action: 'key', code: 19, playSession: session});
+    tv.prepared();
+    assert.deepEqual(tv.transport, ['play', 'pause']);
+    assert.equal(tv.remote.getState().paused, true);
+    assert.equal(tv.remote.getState().playSession, session);
+});
+
+test('a TV pause during preparation starts the Trakt scrobble paused', () => {
+    const actions = [];
+    const tv = openCatalog({remoteEnabled: true, traktMock: {
+        isSignedIn: () => true, getAuth: () => ({}),
+        resolveMedia(info, done) { done({...info, traktType: 'show', traktIds: {trakt: 42}}); },
+        scrobble(action) { actions.push(action); },
+    }});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1,
+        traktIds: {trakt: 42}, allowAutoplay: true});
+    searchResult(tv.requests[0], [resultRow('01')]);
+    videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/clip.mp4",label:"720p"});');
+    tv.key(19);
+    tv.prepared();
+    assert.deepEqual(actions, ['pause']);
+    assert.deepEqual(tv.transport, ['play', 'pause']);
+});
+
+test('a pause stays with its video and is discarded on Stop or a new selection', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'play_url', title: 'First', url: 'https://video.prehrajto.cz/first.mp4'});
+    const oldSession = tv.remote.getState().playSession;
+    const oldReady = tv.preparedHandle();
+    tv.remote.onCmd({action: 'key', code: 19, playSession: oldSession});
+    tv.remote.onCmd({action: 'key', code: 413, playSession: oldSession});
+    oldReady();
+    assert.deepEqual(tv.transport, []);
+    tv.remote.onCmd({action: 'play_url', title: 'Second', url: 'https://video.prehrajto.cz/second.mp4'});
+    const nextSession = tv.remote.getState().playSession;
+    assert.notEqual(nextSession, oldSession);
+    tv.remote.onCmd({action: 'key', code: 19, playSession: oldSession});
+    tv.prepared();
+    assert.deepEqual(tv.transport, ['play']);
+    assert.equal(tv.remote.getState().paused, false);
+});
+
+test('pause intent follows playback into the HTML fallback and remains changeable', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'play_url', title: 'Clip', url: 'https://video.prehrajto.cz/clip.mp4'});
+    const session = tv.remote.getState().playSession;
+    tv.remote.onCmd({action: 'key', code: 19, playSession: session});
+    tv.failPrepare();
+    assert.equal(tv.remote.getState().playSession, session);
+    tv.nodes.get('video').onplaying();
+    assert.equal(tv.nodes.get('video').paused, true);
+    assert.equal(tv.remote.getState().paused, true);
+
+    const second = openCatalog({remoteEnabled: true});
+    second.remote.onCmd({action: 'play_url', title: 'Clip', url: 'https://video.prehrajto.cz/clip.mp4'});
+    const secondSession = second.remote.getState().playSession;
+    second.prepared();
+    second.remote.onCmd({action: 'key', code: 19, playSession: secondSession});
+    second.nativeErrorAt(50000);
+    assert.equal(second.remote.getState().playSession, secondSession);
+    second.remote.onCmd({action: 'key', code: 415, playSession: secondSession});
+    second.nodes.get('video').onplaying();
+    assert.equal(second.nodes.get('video').paused, false);
+    assert.equal(second.remote.getState().paused, false);
+});
+
+test('startup pause survives automatic retry of the next playable version', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+    searchResult(tv.requests[0], [resultRow('01'), {...resultRow('01'), href: '/missing'},
+        {...resultRow('01'), href: '/next'}]);
+    videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/first.mp4",label:"720p"});');
+    tv.key(19);
+    tv.failPrepare();
+    tv.nodes.get('video').onerror();
+    tv.requests[2].status = 404;
+    tv.requests[2].responseText = '';
+    tv.requests[2].onload();
+    assert.match(tv.requests[3].url, /\/next$/);
+    videoDetail(tv.requests[3], 'videos.push({src:"https://video.prehrajto.cz/next.mp4",label:"720p"});');
+    tv.prepared();
+    assert.deepEqual(tv.transport, ['play', 'pause']);
+    assert.equal(tv.remote.getState().paused, true);
 });

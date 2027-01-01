@@ -18,7 +18,7 @@
     } }
     function without(key, v) { return read(key).filter(function (a) { return a.href !== v.href; }); }
     function favorite(v) { return read('fav').some(function (a) { return a.href === v.href; }); }
-    var netTimer=0,netId=0,launchTimer=0,remoteSearch=null,nowPlaying=null,nowPlayingSource=null;
+    var netTimer=0,netId=0,launchTimer=0,remoteSearch=null,nowPlaying=null,nowPlayingSource=null,activePlaySession='',startupPaused=false;
     function cancel(){
         netId++;clearTimeout(netTimer);var x=pending;pending=null;
         if(x)try{x.abort();}catch(e){}
@@ -451,16 +451,16 @@
         }
         if (!candidates.length) return false;
 
-        function attempt(index) {
+        function attempt(index, paused) {
             pos = candidates[index];
             draw();
             // Skip confirmed missing details or details without a compatible stream.
-            detail(index + 1 < candidates.length ? function () { attempt(index + 1); } : null, true);
+            detail(index + 1 < candidates.length ? function (nextPaused) { attempt(index + 1, nextPaused); } : null, true, paused);
         }
         attempt(0);
         return true;
     }
-    function detail(onUnavailable, automatic) {
+    function detail(onUnavailable, automatic, initialPaused) {
         var v = rows[pos];
         if (!v)
             return;
@@ -472,7 +472,7 @@
                     urls[m[2]] = url;
             }
             if (!Object.keys(urls).length) {
-                if (onUnavailable) return onUnavailable();
+                if (onUnavailable) return onUnavailable(initialPaused);
                 msg.textContent = 'Chybí podporované MP4 do ' + maxP + 'p. Zkus jinou verzi nebo změň limit.';
                 return;
             }
@@ -494,8 +494,8 @@
                 }
                 if (!matches) pendingResumePct = 0;
             }
-            play(urls[best], automatic, onUnavailable);
-        }, onUnavailable);
+            play(urls[best], automatic, onUnavailable, initialPaused);
+        }, onUnavailable ? function () { onUnavailable(initialPaused); } : null);
     }
     function hint(s) { hud.textContent = s; hud.style.display = 'block'; clearTimeout(timer); timer = w.setTimeout(function () { hud.style.display = 'none'; }, 2700); }
     var panel=el('#transport'), buttons=el('#actions').children,rail=el('#rail'),visible=false,ready=false,focusIndex=-1,clockTimer,hideTimer,seekTimer,seekLimit,goal=-1,busySeek=false,seekId=0;
@@ -576,7 +576,13 @@
     var lastPauseRequest = null;
     function transportKey(k, scoped){
         if(k===413)return stop();
-        if(!ready)return;
+        if(!ready){
+            if(k===19||k===415||k===10252||k===13){
+                startupPaused=k===19?true:k===415?false:!startupPaused;
+                if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
+            }
+            return;
+        }
         if(k===405||(k===13&&focusIndex===6))return openTrackPanel();
         if(k===40)focusIndex=focusIndex<0?2:focusIndex;
         else if(k===38)focusIndex=-1;
@@ -666,7 +672,7 @@
         return state;
     }
     var recentTrackSelection = {};
-    function playSession() { return playing && ready ? 'play-' + bootAt + '-' + serial : ''; }
+    function playSession() { return playing ? activePlaySession : ''; }
     function trackSession() { return playing && ready && nativePlayer ? bootAt + '-' + serial : ''; }
 
     function selectTrack(kind, index) {
@@ -913,6 +919,8 @@
         clearTimeout(launchTimer);resetPanel();
         ++serial;
         playing = false;
+        activePlaySession = '';
+        startupPaused = false;
         nowPlaying = null;
         nowPlayingSource = null;
         pendingResumePct = 0;
@@ -942,13 +950,16 @@
         if (reason)
             msg.textContent = reason;
     }
-    function play(url, automatic, onStartupFailure) {
+    function play(url, automatic, onStartupFailure, initialPaused) {
         if (pending) cancel();
         playing = true;
+        startupPaused = initialPaused === true;
         nowPlayingSource = playbackCatalogSource(rows[pos]);
         nowPlaying = playbackItem(rows[pos], nowPlayingSource);
         lastTime=0;lastLen=0;
         var id = ++serial, startedOnce = false;
+        activePlaySession = 'play-' + bootAt + '-' + id;
+        if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
         function armLaunchTimeout() {
             clearTimeout(launchTimer);
             launchTimer = setTimeout(function () {
@@ -958,17 +969,23 @@
         el('main').style.display = 'none';
         d.body.style.background = 'transparent';
         function started() { if (id !== serial)
-            return; startedOnce=true;clearTimeout(launchTimer);var v = rows[pos], a = without('hist', v); a.unshift(v); save('hist', a); beginPanel(id, automatic); }
+            return;
+            startedOnce=true;clearTimeout(launchTimer);
+            if(startupPaused){
+                try { (nativePlayer?av:vid).pause(); lastPauseRequest={paused:true,at:Date.now()}; }
+                catch(e) { startupPaused=false; }
+            }
+            var v = rows[pos], a = without('hist', v); a.unshift(v); save('hist', a); beginPanel(id, automatic); }
             function ended() { if (id === serial)
                 stop('', true); }
                 function playbackFailed(message) {
                     if (id !== serial) return;
                     var next = !startedOnce && onStartupFailure;
-                    var resume = pendingResumePct;
+                    var resume = pendingResumePct, paused = startupPaused;
                     stop(message);
                     if (next) {
                         pendingResumePct = resume;
-                        next();
+                        next(paused);
                     }
                 }
                 function fallback() {
@@ -987,6 +1004,7 @@
                             if (ms > 0 && isFinite(ms)) resumeAt = ms / 1000;
                         } catch (e) {}
                     }
+                    if (startedOnce) startupPaused = resumePaused;
                     id = ++serial; resetPanel();
                     if (startedOnce) {
                         hint('Přepínám na záložní přehrávač…');
@@ -1015,10 +1033,6 @@
                                     ? Math.min(resumeAt, Math.max(0, length - 1)) : resumeAt;
                             } catch (e) {}
                             resumeAt = 0;
-                        }
-                        if (resumePaused) {
-                            resumePaused = false;
-                            try { vid.pause(); } catch (e) {}
                         }
                         started();
                     };
@@ -1867,7 +1881,8 @@
                         return {
                             page: 'play',
                             playing: playing,
-                            paused: a.paused,
+                            paused: playing && !ready ? startupPaused :
+                                (playing && lastPauseRequest && Date.now()-lastPauseRequest.at<1500 ? lastPauseRequest.paused : a.paused),
                             title: (nowPlaying && nowPlaying.title) || '',
                             item: nowPlaying,
                             tracks: playbackTracks(),

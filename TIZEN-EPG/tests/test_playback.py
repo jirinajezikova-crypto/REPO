@@ -584,6 +584,29 @@ class PlaybackTest(unittest.TestCase):
             self.assertEqual(rpc("Player.PlayPause"), {"speed": 0})
             self.assertEqual(bridge.tv_cmds[-1]["code"], 10252)
 
+    def test_play_pause_toggles_remain_scoped_while_playback_prepares(self):
+        with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "tv_cmds", []), patch.object(bridge, "pending_pause", None)):
+            state = {"page": "play", "playing": True, "paused": False,
+                     "playSession": "play-100-1", "duration": 0}
+            bridge.update_tv_state(state)
+
+            def toggle():
+                return bridge.handle_jsonrpc_one({"id": 1, "method": "Player.PlayPause",
+                                                 "params": {"playerid": 1}})["result"]["speed"]
+
+            self.assertEqual(toggle(), 0)
+            self.assertEqual(toggle(), 1)
+            pause, play = bridge.tv_cmds
+            self.assertEqual([pause["code"], play["code"]], [19, 415])
+            self.assertEqual([pause["playSession"], play["playSession"]], ["play-100-1"] * 2)
+            bridge.update_tv_state(dict(state, commandSeq=pause["seq"], paused=True))
+            self.assertIs(bridge.tv_state_snapshot()["paused"], False)
+            bridge.update_tv_state(dict(state, commandSeq=play["seq"], paused=False))
+            self.assertIsNone(bridge.pending_pause)
+            bridge.update_tv_state(dict(state, playSession="play-100-2", paused=False))
+            self.assertIsNone(bridge.pending_pause)
+
     def test_tube_pause_toggles_remain_ordered_while_the_next_track_buffers(self):
         with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
               patch.object(bridge, "tv_cmds", []), patch.object(bridge, "pending_pause", None)):
