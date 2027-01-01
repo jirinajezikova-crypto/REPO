@@ -67,3 +67,12 @@ test('the TubeHaus zero shortcut is shown in PLAY.ER and TubeHaus footers', () =
     assert.match(tube, /\[0\] ZPĚT DO IPTV \/ PLAY/);
     assert.match(tube, /\[ 0 \] IPTV \/ PLAY/);
 });
+
+test('main TV footers align navigation left and colored controls right', () => {
+    for (const name of ['index.html','play.html','tube.html']) {
+        const html=fs.readFileSync(require.resolve('../'+name),'utf8');
+        assert.match(html, /footer\.modeHints\s*\{[^}]*display:table/);
+        assert.match(html, /footer\.modeHints \.hintRight\s*\{[^}]*text-align:right/);
+        assert.match(html, /<footer class="modeHints"><span class="hintLeft">[\s\S]*?<\/span><span class="hintRight">/);
+    }
+});

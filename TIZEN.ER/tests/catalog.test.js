@@ -127,6 +127,7 @@ test('PLAY.ER catalog footer prominently shows the TubeHaus zero shortcut', () =
     assert.ok(footer.indexOf('[ ZPĚT ]') < footer.indexOf('kred'));
     assert.ok(footer.indexOf('kred') < footer.indexOf('kgreen'));
     assert.ok(footer.indexOf('kgreen') < footer.indexOf('kyellow'));
+    assert.match(footer, /<span class="hintLeft">[\s\S]*<\/span><span class="hintRight">[\s\S]*<\/span>$/);
 });
 
 test('PLAY.ER arrow navigation reuses each page and still updates the title details and focus', () => {

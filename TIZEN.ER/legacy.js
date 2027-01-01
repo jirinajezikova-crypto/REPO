@@ -1485,9 +1485,10 @@
             choices.innerHTML = '';
             titles.innerHTML = '';
             var favWord = ci === 7 ? 'ODEBRAT Z WATCHLISTU' : '★ OBLÍBENÉ';
-            el('footer').innerHTML='<b class="keycap">[ ← → ]</b> SEZNAM　 <b class="keycap">[ ↑ ↓ ]</b> TITUL　 <b class="keycap">[ OK ]</b> VYBRAT　 <b class="keycap">[ 0 ]</b> TUBE|HAUS　 <b class="keycap">[ INFO ]</b> ÚČET　 <b class="keycap">[ ZPĚT ]</b> MENU　 <b class="keycap">[ <b class="kred">IPTV.ER</b> ]</b>';
-            if(ci!==4||read('fav').length)el('footer').innerHTML+='　<b class="keycap">[ <b class="kgreen">'+(ci===4?'STARÁ VIDEA':'OBNOVIT')+'</b> ]</b>';
-            el('footer').innerHTML+='　<b class="keycap">[ <b class="kyellow">'+favWord+'</b> ]</b>';
+            var footerHtml='<span class="hintLeft"><b class="keycap">[ ← → ]</b> SEZNAM　 <b class="keycap">[ ↑ ↓ ]</b> TITUL　 <b class="keycap">[ OK ]</b> VYBRAT　 <b class="keycap">[ 0 ]</b> TUBE|HAUS　 <b class="keycap">[ INFO ]</b> ÚČET　 <b class="keycap">[ ZPĚT ]</b> MENU</span><span class="hintRight"><b class="keycap">[ <b class="kred">IPTV.ER</b> ]</b>';
+            if(ci!==4||read('fav').length)footerHtml+='　<b class="keycap">[ <b class="kgreen">'+(ci===4?'STARÁ VIDEA':'OBNOVIT')+'</b> ]</b>';
+            footerHtml+='　<b class="keycap">[ <b class="kyellow">'+favWord+'</b> ]</b></span>';
+            el('footer').innerHTML=footerHtml;
             var a = db[ci], nav = el('#types');
             nav.innerHTML = '';
             catCounter = add(nav, 'small', catCount());
