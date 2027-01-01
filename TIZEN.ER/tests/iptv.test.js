@@ -1007,6 +1007,36 @@ test('playing from a guide category tunes its selected row and uses that categor
     assert.equal(tv.remote.getState().channelKey, 'Third');
 });
 
+test('removing the playing favourite keeps the stream until Stop and then selects a nearby favourite', () => {
+    const tv = boot(null, {cachedIds: ['First', 'Second', 'Third'], saved: {'iptv.fav': ['First', 'Second', 'Third']}});
+    tv.press(39);
+    tv.press(40);
+    tv.press(13);
+    tv.prepared[0].ready();
+    tv.press(405);
+    assert.equal(tv.remote.getState().channelKey, 'Second');
+    assert.equal(tv.remote.getState().playing, true);
+    tv.press(413);
+    assert.equal(tv.nodes.get('#count').textContent, '2 / 2');
+    tv.press(13);
+    assert.deepEqual(tv.opened, ['Second', 'Third'].map(key => `https://stream.invalid/${key}.m3u8`));
+});
+
+test('removing the last favourite in the live guide leaves no hidden station to launch on Stop', () => {
+    const tv = boot(null, {cachedIds: ['First'], saved: {'iptv.fav': ['First']}});
+    tv.press(39);
+    tv.press(13);
+    tv.prepared[0].ready();
+    tv.press(406);
+    tv.press(405);
+    assert.equal(tv.nodes.get('#epg').children.find(el => el.id === 'epgHead').children[2].textContent, '0 / 0 stanic');
+    assert.equal(tv.remote.getState().channelKey, 'First');
+    tv.press(413);
+    assert.equal(tv.nodes.get('#count').textContent, '0 / 0');
+    tv.press(13);
+    assert.equal(tv.opened.length, 1);
+});
+
 test('IPTV shows only sustained AVPlay buffering and clears it on recovery', () => {
     const tv = boot('First', {cachedIds: ['First']});
     const listener = tv.listeners[0], status = () => tv.nodes.get('#bufferStatus').style.display;

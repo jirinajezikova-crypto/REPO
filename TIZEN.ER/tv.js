@@ -905,7 +905,7 @@ function cleanup(keepScrobble){
     vid.style.display=obj.style.display=$('#osd').style.display='none'
 }
 function reportIptvState(){if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState()}
-function stop(error){cancelNumberTune();cleanup();playing=false;if(typeof scheduleGuideSave==='function')scheduleGuideSave();schedulePlaylistSave();$('main').style.display='block';flush();draw();reportIptvState();if(error)notice(error)}
+function stop(error){cancelNumberTune();cleanup();playing=false;refreshFavoriteSelection();if(typeof scheduleGuideSave==='function')scheduleGuideSave();schedulePlaylistSave();$('main').style.display='block';flush();draw();reportIptvState();if(error)notice(error)}
 function play(html,retries){
     if(!current())return;
     var continuing=typeof retries==='number';
@@ -1032,12 +1032,18 @@ function move(n){
     panel()
 }
 function setFavorite(v){if(!v)return;var i=favorites.indexOf(v.key);if(i>=0)favorites.splice(i,1);else favorites.push(v.key);save('iptv.fav',favorites);notice(i<0?'Přidáno do oblíbených':'Odebráno z oblíbených')}
-function toggle(){var v=current();if(!v)return;setFavorite(v);if(!playing){if(group===1)select(1);else draw()}}
+function refreshFavoriteSelection(){
+    if(group!==1)return;
+    var selected=current();rows=groupRows(1);
+    var index=rows.indexOf(selected);
+    pos=index<0?Math.max(0,Math.min(pos,rows.length-1)):index
+}
+function toggle(){var v=current();if(!v)return;setFavorite(v);if(!playing){refreshFavoriteSelection();draw()}}
 function toggleEpgFavorite(){
     if(!epgRows[epgRow])return;
     setFavorite(epgRows[epgRow]);
     if(epgGroup===1)epgRows=groupRows(1);
-    if(!playing){if(group===1)select(1,current()&&current().key);else draw()}
+    if(!playing){refreshFavoriteSelection();draw()}
     else renderEpg()
 }
 
