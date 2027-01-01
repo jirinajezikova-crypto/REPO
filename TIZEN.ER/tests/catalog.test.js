@@ -7,7 +7,7 @@ const vm = require('node:vm');
 function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false, traktMock = {}, series = [], captureWindowTimers = false, delaySeek = false} = {}) {
     const nodes = new Map(), events = {}, requests = [], opened = [], audioSelections = [], subtitleSilence = [], transport = [], nativeSeeks = [], seekCallbacks = [];
     const timers = new Map();
-    let timerId = 0, remote, prepared, failed, nativeListener, nativeTime = 0, nativeDuration = 120000, currentAudio = tracks[0];
+    let timerId = 0, remote, prepared, failed, nativeListener, nativeTime = 0, nativeDuration = 120000, durationSequence = [], currentAudio = tracks[0];
     function Xhr() {
         this.open = (_method, url) => { this.url = url; };
         this.send = () => requests.push(this);
@@ -48,7 +48,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
             open(url) { opened.push(url); }, setDisplayRect() {}, setListener(listener) { nativeListener = listener; },
             play() { transport.push('play'); }, pause() { transport.push('pause'); },
             seekTo(ms, done) { nativeSeeks.push(ms); if (delaySeek) seekCallbacks.push(done); else done(); },
-            getCurrentTime() { return nativeTime; }, getDuration() { return nativeDuration; }, getState() { return 'PLAYING'; },
+            getCurrentTime() { return nativeTime; }, getDuration() { return durationSequence.length ? durationSequence.shift() : nativeDuration; }, getState() { return 'PLAYING'; },
             prepareAsync(done, fail) { prepared = done; failed = fail; },
             getCurrentStreamInfo() { return currentAudio ? [currentAudio] : []; },
             getTotalTrackInfo() { return tracks; },
@@ -76,7 +76,9 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
     vm.runInContext(fs.readFileSync(require.resolve('../legacy.js'), 'utf8'), scope);
     return {nodes, document, requests, opened, remote, audioSelections, subtitleSilence, transport, nativeSeeks, prepared() { prepared(); }, failPrepare() { failed(); }, nativeEnded() { nativeListener.onstreamcompleted(); }, nativeErrorAt(ms) { nativeTime = ms; nativeListener.onerror(); },
         preparedHandle() { return prepared; },
+        timerHandle(delay) { return [...timers.values()].find(timer => timer.delay === delay)?.fn; },
         setDuration(ms) { nativeDuration = ms; },
+        setDurationSequence(values) { durationSequence = values.slice(); },
         finishSeek() { seekCallbacks.shift()(); },
         fireTimers(delay) {
             for (const [id, timer] of [...timers]) if (timer.delay === delay && timers.delete(id)) timer.fn();
@@ -952,4 +954,230 @@ test('startup pause survives automatic retry of the next playable version', () =
     tv.prepared();
     assert.deepEqual(tv.transport, ['play', 'pause']);
     assert.equal(tv.remote.getState().paused, true);
+});
+
+function startingTrackedResume(options = {}) {
+    const tv = openCatalog({remoteEnabled: true, remoteMode: 'search', captureWindowTimers: true, ...options});
+    tv.remote.onCmd({action: 'search', title: 'Film', year: '2020', progress: 40});
+    searchResult(tv.requests[0], [{title: 'Film 2020 1080p', href: '/film'}]);
+    tv.nodes.get('#list').children[0].onclick();
+    videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/film.mp4",label:"720p"});');
+    return tv;
+}
+
+test('Yatse seeks during preparation apply the latest target instead of Trakt resume', () => {
+    const tv = startingTrackedResume();
+    const session = tv.remote.getState().playSession;
+    tv.remote.onCmd({action: 'seek_sec', sec: 30, playSession: session});
+    tv.remote.onCmd({action: 'seek_sec', sec: 70, playSession: session});
+    assert.equal(tv.remote.getState().seekPending, true);
+    assert.equal(tv.remote.getState().time, 70);
+    tv.prepared();
+    tv.fireTimers(240);
+    tv.fireTimers(1000);
+    assert.deepEqual(tv.nativeSeeks, [70000]);
+    assert.equal(tv.remote.getState().seekPending, false);
+});
+
+test('preparation queues percentage and physical remote jumps in order with bounds', () => {
+    const tv = startingTrackedResume();
+    const session = tv.remote.getState().playSession;
+    tv.remote.onCmd({action: 'seek_pct', pct: 25, playSession: session});
+    tv.key(427); // +300 seconds, bounded to duration - 1
+    tv.key(37); // -60 seconds from the bound
+    tv.prepared();
+    tv.fireTimers(240);
+    tv.fireTimers(1000);
+    assert.deepEqual(tv.nativeSeeks, [59000]);
+});
+
+test('a queued seek waits for duration and accepts a newer target during the wait', () => {
+    const tv = startingTrackedResume();
+    const session = tv.remote.getState().playSession;
+    tv.remote.onCmd({action: 'seek_sec', sec: 30, playSession: session});
+    tv.setDuration(0);
+    tv.prepared();
+    assert.equal(tv.remote.getState().seekPending, true);
+    tv.remote.onCmd({action: 'seek_sec', sec: 70, playSession: session});
+    tv.fireTimers(1000);
+    tv.setDuration(120000);
+    tv.fireTimers(600);
+    tv.fireTimers(240);
+    assert.deepEqual(tv.nativeSeeks, [70000]);
+    assert.equal(tv.remote.getState().seekPending, false);
+});
+
+test('Stop and replacement discard a queued startup seek', () => {
+    const tv = startingTrackedResume();
+    const oldSession = tv.remote.getState().playSession;
+    const oldReady = tv.preparedHandle();
+    tv.remote.onCmd({action: 'seek_sec', sec: 70, playSession: oldSession});
+    tv.remote.onCmd({action: 'key', code: 413, playSession: oldSession});
+    oldReady();
+    tv.remote.onCmd({action: 'play_url', title: 'New', url: 'https://video.prehrajto.cz/new.mp4'});
+    tv.remote.onCmd({action: 'seek_sec', sec: 50, playSession: oldSession});
+    tv.prepared();
+    tv.fireTimers(240);
+    tv.fireTimers(1000);
+    assert.deepEqual(tv.nativeSeeks, []);
+    assert.equal(tv.remote.getState().seekPending, false);
+});
+
+test('startup seek follows video into HTML fallback', () => {
+    const tv = startingTrackedResume();
+    const session = tv.remote.getState().playSession;
+    tv.remote.onCmd({action: 'seek_sec', sec: 70, playSession: session});
+    tv.failPrepare();
+    const video = tv.nodes.get('video');
+    video.duration = 120;
+    video.onplaying();
+    tv.fireTimers(240);
+    tv.fireTimers(1000);
+    assert.equal(video.currentTime, 70);
+    assert.equal(tv.remote.getState().seekPending, false);
+});
+
+test('HTML fallback preserves the newest unfinished seek and ignores a late native callback', () => {
+    const tv = startingTrackedResume({delaySeek: true});
+    const session = tv.remote.getState().playSession;
+    tv.prepared();
+    tv.remote.onCmd({action: 'seek_sec', sec: 40, playSession: session});
+    tv.fireTimers(240);
+    assert.deepEqual(tv.nativeSeeks, [40000]);
+    tv.nativeErrorAt(10000);
+    tv.remote.onCmd({action: 'seek_sec', sec: 70, playSession: session});
+    const video = tv.nodes.get('video');
+    video.duration = 120;
+    video.onplaying();
+    tv.fireTimers(240);
+    tv.finishSeek();
+    assert.equal(video.currentTime, 70);
+    assert.equal(tv.remote.getState().seekPending, false);
+});
+
+test('startup seek survives automatic retry of a missing video version', () => {
+    const tv = openCatalog({remoteEnabled: true, captureWindowTimers: true});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+    searchResult(tv.requests[0], [resultRow('01'), {...resultRow('01'), href: '/missing'},
+        {...resultRow('01'), href: '/next'}]);
+    videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/first.mp4",label:"720p"});');
+    tv.remote.onCmd({action: 'seek_sec', sec: 70, playSession: tv.remote.getState().playSession});
+    tv.failPrepare();
+    tv.nodes.get('video').onerror();
+    tv.requests[2].status = 404;
+    tv.requests[2].responseText = '';
+    tv.requests[2].onload();
+    videoDetail(tv.requests[3], 'videos.push({src:"https://video.prehrajto.cz/next.mp4",label:"720p"});');
+    tv.prepared();
+    tv.fireTimers(240);
+    assert.deepEqual(tv.nativeSeeks, [70000]);
+});
+
+test('queued seek preserves a startup pause in Trakt even if AVPlay state lags', () => {
+    const actions = [];
+    const tv = openCatalog({remoteEnabled: true, captureWindowTimers: true, traktMock: {
+        isSignedIn: () => true, getAuth: () => ({}),
+        resolveMedia(info, done) { done({...info, traktType: 'show', traktIds: {trakt: 42}}); },
+        scrobble(action) { actions.push(action); },
+    }});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1,
+        traktIds: {trakt: 42}, allowAutoplay: true});
+    searchResult(tv.requests[0], [resultRow('01')]);
+    videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/clip.mp4",label:"720p"});');
+    const session = tv.remote.getState().playSession;
+    tv.remote.onCmd({action: 'key', code: 19, playSession: session});
+    tv.remote.onCmd({action: 'seek_sec', sec: 70, playSession: session});
+    tv.prepared();
+    tv.fireTimers(240);
+    assert.deepEqual(tv.nativeSeeks, [70000]);
+    assert.deepEqual(actions, ['pause', 'pause']);
+});
+
+test('a queued seek expires cleanly if duration never becomes available', () => {
+    const tv = startingTrackedResume();
+    tv.remote.onCmd({action: 'seek_sec', sec: 70, playSession: tv.remote.getState().playSession});
+    tv.setDuration(0);
+    tv.prepared();
+    for (let i = 0; i < 13; i++) tv.fireTimers(600);
+    tv.fireTimers(1000);
+    assert.equal(tv.remote.getState().seekPending, false);
+    assert.deepEqual(tv.nativeSeeks, []);
+    assert.match(tv.nodes.get('#hud').textContent, /Délka videa/);
+});
+
+test('stopping while queued seek waits for duration prevents a later seek in the next video', () => {
+    const tv = startingTrackedResume();
+    tv.remote.onCmd({action: 'seek_sec', sec: 70, playSession: tv.remote.getState().playSession});
+    tv.setDuration(0);
+    tv.prepared();
+    tv.key(413);
+    tv.remote.onCmd({action: 'play_url', title: 'New', url: 'https://video.prehrajto.cz/new.mp4'});
+    tv.setDuration(120000);
+    tv.prepared();
+    tv.fireTimers(600);
+    tv.fireTimers(240);
+    assert.equal(tv.remote.getState().seekPending, false);
+    assert.deepEqual(tv.nativeSeeks, []);
+});
+
+test('a delayed Trakt resume survives fallback before the timer fires', () => {
+    const tv = startingTrackedResume();
+    tv.prepared();
+    tv.nativeErrorAt(10000);
+    const video = tv.nodes.get('video');
+    video.duration = 120;
+    video.onplaying();
+    tv.fireTimers(1000);
+    assert.equal(video.currentTime, 48);
+});
+
+test('a Trakt resume waiting for duration survives player fallback', () => {
+    const tv = startingTrackedResume();
+    tv.prepared();
+    tv.setDuration(0);
+    tv.fireTimers(1000);
+    tv.nativeErrorAt(10000);
+    const video = tv.nodes.get('video');
+    video.duration = 120;
+    video.onplaying();
+    tv.fireTimers(1000);
+    assert.equal(video.currentTime, 48);
+});
+
+test('a late retry from the previous video cannot cancel the new video seek', () => {
+    const tv = startingTrackedResume();
+    tv.remote.onCmd({action: 'seek_sec', sec: 70, playSession: tv.remote.getState().playSession});
+    tv.setDuration(0);
+    tv.prepared();
+    const staleRetry = tv.timerHandle(600);
+    assert.equal(typeof staleRetry, 'function');
+    tv.key(413);
+    tv.remote.onCmd({action: 'play_url', title: 'New', url: 'https://video.prehrajto.cz/new.mp4'});
+    tv.remote.onCmd({action: 'seek_sec', sec: 30, playSession: tv.remote.getState().playSession});
+    tv.prepared();
+    staleRetry();
+    tv.setDuration(120000);
+    tv.fireTimers(600);
+    tv.fireTimers(240);
+    assert.deepEqual(tv.nativeSeeks, [30000]);
+    assert.equal(tv.remote.getState().seekPending, false);
+});
+
+test('a queued absolute seek remains in seconds if reported duration changes', () => {
+    const tv = startingTrackedResume();
+    tv.remote.onCmd({action: 'seek_sec', sec: 70, playSession: tv.remote.getState().playSession});
+    tv.setDurationSequence([120000, 120000, 180000]);
+    tv.prepared();
+    tv.fireTimers(240);
+    assert.deepEqual(tv.nativeSeeks, [70000]);
+});
+
+test('an immediate absolute Yatse seek stays in seconds when duration changes', () => {
+    const tv = openCatalog({remoteEnabled: true, captureWindowTimers: true});
+    tv.remote.onCmd({action: 'play_url', title: 'Clip', url: 'https://video.prehrajto.cz/clip.mp4'});
+    tv.prepared();
+    tv.setDurationSequence([120000, 180000]);
+    tv.remote.onCmd({action: 'seek_sec', sec: 70, playSession: tv.remote.getState().playSession});
+    tv.fireTimers(240);
+    assert.deepEqual(tv.nativeSeeks, [70000]);
 });

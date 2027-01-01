@@ -637,6 +637,30 @@ class PlaybackTest(unittest.TestCase):
             self.assertIsNone(bridge.pending_pause)
             self.assertIs(bridge.tv_state_snapshot()["tubeQueuePaused"], True)
 
+    def test_seek_stays_pending_during_player_preparation(self):
+        with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "tv_cmds", []), patch.object(bridge, "pending_seek", None)):
+            state = {"page": "play", "playing": True, "playSession": "play-100-1",
+                     "duration": 120, "time": 0, "seekPending": False}
+            bridge.update_tv_state(state)
+
+            def rpc(method, **params):
+                return bridge.handle_jsonrpc_one({"id": 1, "method": method, "params": params})["result"]
+
+            self.assertEqual(rpc("Player.Seek", playerid=1, value=25)["time"], bridge.kodi_time_obj(30))
+            first = bridge.tv_cmds[-1]
+            self.assertEqual((first["action"], first["sec"], first["playSession"]),
+                             ("seek_sec", 30, "play-100-1"))
+            bridge.update_tv_state(dict(state, commandSeq=first["seq"], seekPending=True, time=30))
+            self.assertIsNotNone(bridge.pending_seek)
+            self.assertEqual(rpc("Player.Seek", playerid=1, value="smallforward")["time"], bridge.kodi_time_obj(90))
+            second = bridge.tv_cmds[-1]
+            self.assertEqual(second["sec"], 90)
+            bridge.update_tv_state(dict(state, commandSeq=second["seq"], seekPending=True, time=90))
+            self.assertIsNotNone(bridge.pending_seek)
+            bridge.update_tv_state(dict(state, commandSeq=second["seq"], seekPending=False, time=90))
+            self.assertIsNone(bridge.pending_seek)
+
     def test_rapid_seek_uses_latest_target_until_applied_by_tv(self):
         with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
               patch.object(bridge, "tv_cmds", [])):

@@ -451,16 +451,16 @@
         }
         if (!candidates.length) return false;
 
-        function attempt(index, paused) {
+        function attempt(index, paused, seeks) {
             pos = candidates[index];
             draw();
             // Skip confirmed missing details or details without a compatible stream.
-            detail(index + 1 < candidates.length ? function (nextPaused) { attempt(index + 1, nextPaused); } : null, true, paused);
+            detail(index + 1 < candidates.length ? function (nextPaused, nextSeeks) { attempt(index + 1, nextPaused, nextSeeks); } : null, true, paused, seeks);
         }
         attempt(0);
         return true;
     }
-    function detail(onUnavailable, automatic, initialPaused) {
+    function detail(onUnavailable, automatic, initialPaused, initialSeeks) {
         var v = rows[pos];
         if (!v)
             return;
@@ -472,7 +472,7 @@
                     urls[m[2]] = url;
             }
             if (!Object.keys(urls).length) {
-                if (onUnavailable) return onUnavailable(initialPaused);
+                if (onUnavailable) return onUnavailable(initialPaused, initialSeeks);
                 msg.textContent = 'Chybí podporované MP4 do ' + maxP + 'p. Zkus jinou verzi nebo změň limit.';
                 return;
             }
@@ -494,8 +494,8 @@
                 }
                 if (!matches) pendingResumePct = 0;
             }
-            play(urls[best], automatic, onUnavailable, initialPaused);
-        }, onUnavailable ? function () { onUnavailable(initialPaused); } : null);
+            play(urls[best], automatic, onUnavailable, initialPaused, initialSeeks);
+        }, onUnavailable ? function () { onUnavailable(initialPaused, initialSeeks); } : null);
     }
     function hint(s) { hud.textContent = s; hud.style.display = 'block'; clearTimeout(timer); timer = w.setTimeout(function () { hud.style.display = 'none'; }, 2700); }
     var panel=el('#transport'), buttons=el('#actions').children,rail=el('#rail'),visible=false,ready=false,focusIndex=-1,clockTimer,hideTimer,seekTimer,seekLimit,goal=-1,busySeek=false,seekId=0;
@@ -504,7 +504,8 @@
         function digits(n){return n<10?'0'+n:String(n)}
         return (t>=3600?Math.floor(t/3600)+':':'')+digits(Math.floor(t/60)%60)+':'+digits(t%60)
     }
-    var lastTime=0,lastLen=0,scrobbleMedia=null,scrobbleBeat=0,pendingResumePct=0,resumeTimer=0;
+    var lastTime=0,lastLen=0,scrobbleMedia=null,scrobbleBeat=0,pendingResumePct=0,resumeTimer=0,scheduledResumePct=0;
+    var deferredSeeks=[], deferredSeekTimer=0;
     function values(){
         var t=0,len=0,paused=false;
         try{t=nativePlayer?av.getCurrentTime()/1000:vid.currentTime;len=nativePlayer?av.getDuration()/1000:vid.duration;paused=nativePlayer?av.getState()==='PAUSED':vid.paused}catch(e){}
@@ -539,7 +540,7 @@
         hideTimer=w.setTimeout(function auto(){if(!playing)return;if(values().paused||busySeek||goal>=0){hideTimer=w.setTimeout(auto,1000);return}hidePanel()},5000)
     }
     function resetPanel(){
-        closeTrackPanel();hidePanel();recentTrackSelection={};lastPauseRequest=null;ready=false;goal=-1;busySeek=false;seekId++;clearTimeout(seekTimer);clearTimeout(seekLimit);clearTimeout(timer);clearTimeout(resumeTimer);hud.style.display='none'
+        closeTrackPanel();hidePanel();recentTrackSelection={};lastPauseRequest=null;ready=false;goal=-1;busySeek=false;seekId++;clearTimeout(seekTimer);clearTimeout(seekLimit);clearTimeout(timer);clearTimeout(resumeTimer);clearTimeout(deferredSeekTimer);scheduledResumePct=0;hud.style.display='none'
     }
     function commitSeek(){
         if(!playing||!ready||goal<0||busySeek)return;
@@ -554,8 +555,9 @@
             }
             else if(goal===target){
                 goal=-1;
-                var a=values();
-                if(scrobbleMedia&&a.len>0&&typeof trakt!=='undefined')trakt.scrobble(a.paused?'pause':'start',scrobbleMedia,target*100/a.len);
+                var a=values(), paused=lastPauseRequest&&Date.now()-lastPauseRequest.at<1500
+                    ?lastPauseRequest.paused:a.paused;
+                if(scrobbleMedia&&a.len>0&&typeof trakt!=='undefined')trakt.scrobble(paused?'pause':'start',scrobbleMedia,target*100/a.len);
                 if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
             }
             else{commitSeek();return}
@@ -566,12 +568,57 @@
             else{vid.currentTime=target;done(false)}
         }catch(e){done(true)}
     }
+    function queueDeferredSeek(kind,value){
+        value=Number(value);
+        if(!isFinite(value))return;
+        if(kind==='pct')value=Math.max(0,Math.min(1,value));
+        if(kind!=='delta')deferredSeeks=[];
+        var last=deferredSeeks[deferredSeeks.length-1];
+        if(kind==='delta'&&last&&last.kind==='delta'&&last.value*value>=0)last.value+=value;
+        else deferredSeeks.push({kind:kind,value:value});
+        clearTimeout(resumeTimer);resumeTimer=0;scheduledResumePct=0;
+        if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
+    }
+    function deferredSeekTarget(a){
+        var target=a.t, limit=Math.max(0,a.len-1);
+        deferredSeeks.forEach(function(step){
+            if(step.kind==='pct')target=step.value*a.len;
+            else if(step.kind==='sec')target=step.value;
+            else target+=step.value;
+            target=Math.max(0,Math.min(limit,target));
+        });
+        return target;
+    }
+    function applyDeferredSeek(id,attempts){
+        if(!playing||id!==serial||!deferredSeeks.length)return;
+        clearTimeout(deferredSeekTimer);deferredSeekTimer=0;
+        var a=values();
+        if(!a.len){
+            if(attempts<12)deferredSeekTimer=w.setTimeout(function(){applyDeferredSeek(id,attempts+1)},600);
+            else {
+                deferredSeeks=[];hint('Délka videa zatím není známá.');
+                if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
+            }
+            return;
+        }
+        var target=deferredSeekTarget(a);
+        deferredSeeks=[];
+        scheduleSeek(target,a.len);
+        if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
+    }
+    function scheduleSeek(target,length){
+        clearTimeout(resumeTimer);resumeTimer=0;scheduledResumePct=0;
+        goal=Math.max(0,Math.min(Math.max(0,length-1),target));
+        clearTimeout(seekTimer);seekTimer=w.setTimeout(commitSeek,240);reveal()
+    }
     function seek(delta,ratio){
+        if(deferredSeeks.length){
+            queueDeferredSeek(typeof ratio==='number'?'pct':'delta',typeof ratio==='number'?ratio:delta);
+            applyDeferredSeek(serial,0);return;
+        }
         var a=values();
         if(!a.len){hint('Délka videa zatím není známá.');return}
-        clearTimeout(resumeTimer);resumeTimer=0;
-        goal=Math.max(0,Math.min(Math.max(0,a.len-1),typeof ratio==='number'?ratio*a.len:(goal<0?a.t:goal)+delta));
-        clearTimeout(seekTimer);seekTimer=w.setTimeout(commitSeek,240);reveal()
+        scheduleSeek(typeof ratio==='number'?ratio*a.len:(goal<0?a.t:goal)+delta,a.len);
     }
     var lastPauseRequest = null;
     function transportKey(k, scoped){
@@ -580,6 +627,8 @@
             if(k===19||k===415||k===10252||k===13){
                 startupPaused=k===19?true:k===415?false:!startupPaused;
                 if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
+            } else if(k===37||k===39||k===412||k===417||k===427||k===428){
+                queueDeferredSeek('delta',k===427?300:k===428?-300:(k===37||k===412?-60:60));
             }
             return;
         }
@@ -895,16 +944,22 @@
         pendingResumePct=0;
         if(pct>2&&pct<95){
             var attempts=0;
+            scheduledResumePct=pct;
             resumeTimer=w.setTimeout(function tryResume(){
                 if(!playing||id!==serial)return;
                 var a=values();
-                if(!a.len){if(++attempts<12)resumeTimer=w.setTimeout(tryResume,600);return;}
+                if(!a.len){if(++attempts<12)resumeTimer=w.setTimeout(tryResume,600);else scheduledResumePct=0;return;}
+                scheduledResumePct=0;resumeTimer=0;
                 var tgt=Math.max(0,Math.min(a.len-5,Math.round(a.len*pct/100)));
                 if(tgt>10){
                     hint('Obnovuji z Trakt.tv ('+pct+' %)');
                     goal=tgt;commitSeek();
                 }
             },1000);
+        }
+        if(deferredSeeks.length){
+            clearTimeout(resumeTimer);resumeTimer=0;scheduledResumePct=0;
+            applyDeferredSeek(id,0);
         }
     }
 
@@ -921,6 +976,7 @@
         playing = false;
         activePlaySession = '';
         startupPaused = false;
+        deferredSeeks = [];
         nowPlaying = null;
         nowPlayingSource = null;
         pendingResumePct = 0;
@@ -950,10 +1006,11 @@
         if (reason)
             msg.textContent = reason;
     }
-    function play(url, automatic, onStartupFailure, initialPaused) {
+    function play(url, automatic, onStartupFailure, initialPaused, initialSeeks) {
         if (pending) cancel();
         playing = true;
         startupPaused = initialPaused === true;
+        deferredSeeks = initialSeeks || [];
         nowPlayingSource = playbackCatalogSource(rows[pos]);
         nowPlaying = playbackItem(rows[pos], nowPlayingSource);
         lastTime=0;lastLen=0;
@@ -981,11 +1038,11 @@
                 function playbackFailed(message) {
                     if (id !== serial) return;
                     var next = !startedOnce && onStartupFailure;
-                    var resume = pendingResumePct, paused = startupPaused;
+                    var resume = pendingResumePct, paused = startupPaused, seeks = deferredSeeks;
                     stop(message);
                     if (next) {
                         pendingResumePct = resume;
-                        next(paused);
+                        next(paused, seeks);
                     }
                 }
                 function fallback() {
@@ -1004,7 +1061,11 @@
                             if (ms > 0 && isFinite(ms)) resumeAt = ms / 1000;
                         } catch (e) {}
                     }
-                    if (startedOnce) startupPaused = resumePaused;
+                    if (startedOnce) {
+                        startupPaused = resumePaused;
+                        if(scheduledResumePct)pendingResumePct=scheduledResumePct;
+                        if(goal>=0&&!deferredSeeks.length)deferredSeeks=[{kind:'sec',value:goal}];
+                    }
                     id = ++serial; resetPanel();
                     if (startedOnce) {
                         hint('Přepínám na záložní přehrávač…');
@@ -1773,13 +1834,20 @@
                     leavePlaybackPage('index.html#remote=1');
                     return;
                 }
+                if (playing && (!ready || deferredSeeks.length) &&
+                    (cmd.action === 'seek_pct' || cmd.action === 'seek_sec' || cmd.action === 'seek_delta')) {
+                    var kind = cmd.action === 'seek_pct' ? 'pct' : (cmd.action === 'seek_sec' ? 'sec' : 'delta');
+                    queueDeferredSeek(kind, kind === 'pct' ? Number(cmd.pct) / 100 : Number(cmd.sec));
+                    if (ready) applyDeferredSeek(serial,0);
+                    return;
+                }
                 if (cmd.action === 'seek_pct' && playing && ready) {
                     seek(0, Math.max(0, Math.min(1, (Number(cmd.pct) || 0) / 100)));
                     return;
                 }
                 if (cmd.action === 'seek_sec' && playing && ready) {
                     var a = values();
-                    if (a.len > 0) seek(0, Math.max(0, Math.min(1, (Number(cmd.sec) || 0) / a.len)));
+                    if (a.len > 0) scheduleSeek(Number(cmd.sec) || 0, a.len);
                     return;
                 }
                 if (cmd.action === 'seek_delta' && playing && ready) {
@@ -1888,9 +1956,9 @@
                             tracks: playbackTracks(),
                             trackSession: trackSession(),
                             playSession: playSession(),
-                            seekPending: goal >= 0 || busySeek,
+                            seekPending: goal >= 0 || busySeek || deferredSeeks.length > 0,
                                   show: nowPlaying ? nowPlaying.showtitle || '' : ((selected && selected.n) || ''),
-                                  time: Math.round(a.t),
+                                  time: Math.round(deferredSeeks.length && a.len ? deferredSeekTarget(a) : a.t),
                                   duration: Math.round(a.len),
                                   channel: '',
                                   channelKey: ''
