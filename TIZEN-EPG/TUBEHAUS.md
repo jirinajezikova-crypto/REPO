@@ -145,7 +145,19 @@ Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původ
 
 <!-- coderabbit-ai-generated-section:v1:0deaf18dbc12c444b27284b8015e622b16824c3216f727b097d0a949418f3249 -->
 
-4. Zkuste spustit druhou skladbu playlistu a přeskočit na další. Pak spusťte videoklip a ověřte, že se zobrazí obraz. V obou režimech ověřte hlasitost, pauzu a návrat na seznam. Na TV mezi hudbou a klipy přepínají vlevo/vpravo nebo červené tlačítko. Červené funguje i při přehrávání: stream se ukončí a otevře se druhý režim.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8cada548e1b194728e596d0338b8b8ccbf8456dd2d735121f219d4727688d23d -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4c34a4fe84de59321d6a5f4ad1e3b993a6b062133293bb2b41fd2271c99ddc58 -->
+
+4. Zkuste spustit druhou skladbu playlistu a přeskočit na další. Pak spusťte videoklip a ověřte, že se zobrazí obraz. V obou režimech ověřte hlasitost, pauzu a návrat na seznam. Na TV mezi hudbou a klipy přepínají vlevo/vpravo nebo červené tlačítko. Červené funguje i při přehrávání: stream se ukončí a otevře se druhý režim. Každý režim si během pobytu na obrazovce TubeHaus pamatuje otevřený seznam i vybranou položku. Pokud byl seznam načten před méně než 30 sekundami, TV ho použije bez dalšího požadavku na server.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Samostatná **0** otevře TubeHaus z IPTV.ER nebo PLAY.ER; v TubeHaus stejná klávesa vrátí TV do části, ze které byl otevřen. V IPTV počká přibližně sekundu na případné další číslice stanice. V textovém poli zůstává 0 číslicí. Červené dál přepíná IPTV.ER a PLAY.ER.
 

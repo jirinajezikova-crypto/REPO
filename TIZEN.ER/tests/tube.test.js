@@ -178,6 +178,51 @@ test('Yatse can switch TubeHaus modes and return to the previous section', () =>
     assert.deepEqual(tv.redirects,['play.html']);
 });
 
+test('the Samsung remote and Yatse restore separate TubeHaus lists without fetching fresh lists again', () => {
+    const tv = screen();
+    const getDirectories = () => tv.requests.filter(r => r.body?.method === 'Files.GetDirectory');
+    tv.respond({result: {files: [{label: 'Oblíbené', file: 'tizen://dir/tube/music/likes', filetype: 'directory'}]}});
+    tv.press(13);
+    tv.respond({result: {files: [{label: 'První skladba'}, {label: 'Druhá skladba'}]}});
+    tv.press(40);
+    tv.press(403);
+    tv.respond({result: {files: [{label: 'Odběry', file: 'tizen://dir/tube/video/feed', filetype: 'directory'}]}});
+    tv.press(13);
+    tv.respond({result: {files: [{label: 'Klip A'}, {label: 'Klip B'}]}});
+    tv.press(40);
+    tv.remote.onCmd({action: 'key', code: 403});
+    assert.equal(tv.nodes.get('status').textContent, 'Oblíbené');
+    assert.equal(tv.nodes.get('listPosition').textContent, '2 / 2');
+    assert.equal(tv.nodes.get('rows').children[1].children[1].textContent, 'Druhá skladba');
+    tv.press(403);
+    assert.equal(tv.nodes.get('status').textContent, 'Odběry');
+    assert.equal(tv.nodes.get('listPosition').textContent, '2 / 2');
+    assert.equal(tv.nodes.get('rows').children[1].children[1].textContent, 'Klip B');
+    assert.equal(getDirectories().length, 4);
+    tv.press(10009);
+    assert.equal(getDirectories().at(-1).body.params.directory, 'tizen://dir/tube/video');
+});
+
+test('an expired TubeHaus list restores the same item after reordering, even if one reload was cancelled', () => {
+    const tv = screen();
+    const first = {label: 'První', file: 'tizen://tube/music/likes/play/abcdefghi01'};
+    const second = {label: 'Druhá', file: 'tizen://tube/music/likes/play/abcdefghi02'};
+    tv.respond({result: {files: [first, second]}});
+    tv.press(40);
+    tv.press(403);
+    tv.advance(31000);
+    tv.press(403);
+    const firstReload = tv.requests.at(-1);
+    tv.press(403);
+    assert.equal(firstReload.x.aborted, true);
+    tv.press(403);
+    assert.equal(tv.requests.at(-1).body.params.directory, 'tizen://dir/tube/music');
+    tv.respond({result: {files: [second, first]}});
+    assert.equal(tv.nodes.get('listPosition').textContent, '1 / 2');
+    const active = tv.nodes.get('rows').children.find(row => row.className === 'row active');
+    assert.equal(active.children[1].textContent, 'Druhá');
+});
+
 test('TubeHaus zero remains available for typing in search and setup', () => {
     for (const code of [406,404]) {
         const tv = screen();

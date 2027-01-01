@@ -17,6 +17,7 @@
     var kind = launch.cmd && launch.cmd.kind === 'video' ? 'video' : 'music';
     var playbackKind = kind;
     var folders = [], rows = [], pointer = 0, directory = root + kind, generation = 0, rpcId = 0;
+    var modeViews = {}, requestedPointer = 0, requestedFile = '';
     var listRequest = null, rowsAt = null, slots = [], paintedRows = null, paintedStart = -1, paintedPointer = -1;
     var openingItems = Object.create(null);
     var openTicket = '', openFile = '', openCounter = 0;
@@ -181,7 +182,10 @@
         cancelLocalOpen();
         cancelBrowse();
         directory = path;
-        if (saved && saved.at !== null && Date.now() - saved.at < RETURN_CACHE_MS) {
+        requestedPointer = selected;
+        requestedFile = saved && saved.file || '';
+        var age = saved && saved.at !== null ? Date.now() - saved.at : -1;
+        if (age >= 0 && age < RETURN_CACHE_MS) {
             showRows(saved.rows, selected, saved.at);
             return;
         }
@@ -197,6 +201,10 @@
             if (token !== generation) return;
             listRequest = null;
             var files = res && Array.isArray(res.files) ? res.files : null;
+            if (files && requestedFile) files.some(function (row, i) {
+                if (row && row.file === requestedFile) { selected = i; return true; }
+                return false;
+            });
             showRows(files || [], selected, files ? Date.now() : null);
         });
     }
@@ -213,25 +221,44 @@
         draw();
     }
 
+    function viewState() {
+        return {path: directory, rows: rows, at: rowsAt,
+            pointer: rowsAt === null ? requestedPointer : pointer,
+            file: rowsAt === null ? requestedFile : rows[pointer] && rows[pointer].file || ''};
+    }
+
     function rememberFolder(title) {
         // Keep only the most recent parent in memory, rather than all opened lists.
         if (folders.length) {
             folders[folders.length - 1].rows = null;
             folders[folders.length - 1].at = null;
         }
-        folders.push({path: directory, pointer: pointer, rows: rows, at: rowsAt, title: title});
+        var parent = viewState();
+        parent.title = title;
+        folders.push(parent);
     }
 
     function switchKind(next) {
-        if (next !== kind) kind = next;
-        folders = [];
-        browse(root + kind, 0);
+        if (next === kind) {
+            folders = [];
+            return browse(root + kind, 0);
+        }
+        var view = viewState();
+        // Store the inactive mode's current list, not copies of its parent lists.
+        folders.forEach(function (parent) { parent.rows = null; parent.at = null; });
+        view.folders = folders;
+        modeViews[kind] = view;
+        kind = next;
+        var saved = modeViews[kind];
+        delete modeViews[kind];
+        folders = saved ? saved.folders : [];
+        browse(saved ? saved.path : root + kind, saved ? saved.pointer : 0, saved);
     }
 
     function select() {
         var row = rows[pointer];
         if (!row) {
-            if (!listRequest) browse(directory, pointer);
+            if (!listRequest) browse(directory, requestedPointer, {at: null, file: requestedFile});
             return;
         }
         if (row.filetype === 'directory') {
