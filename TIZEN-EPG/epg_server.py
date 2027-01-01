@@ -2137,6 +2137,26 @@ def queue_seek(cmd, scope):
         return target, duration
 
 
+def valid_tube_queue_block(value):
+    if not isinstance(value, dict):
+        return None
+    start, size, rows = (value.get(key) for key in ("start", "size", "rows"))
+    if (type(start) is not int or type(size) is not int or not 0 <= start < size <= 10000
+            or not isinstance(rows, list) or not 0 < len(rows) <= min(500, size - start)):
+        return None
+    clean = []
+    for row in rows:
+        if (not isinstance(row, list) or len(row) != 5 or not isinstance(row[0], str)
+                or not re.fullmatch(r"[A-Za-z0-9_-]{11}", row[0])):
+            return None
+        media, title, artist, library_id, duration = row
+        clean.append((media, title[:120] if isinstance(title, str) else "",
+                      artist[:100] if isinstance(artist, str) else "",
+                      library_id if type(library_id) is int and 0 < library_id < 1 << 31 else 0,
+                      int(duration) if type(duration) in (int, float) and 0 <= duration <= 604800 else 0))
+    return {"start": start, "size": size, "rows": tuple(clean)}
+
+
 def update_tv_state(state):
     global tv_state_seen, tv_last_state_gap, tv_last_report_session, pending_pause, pending_seek
     with tv_cond:
@@ -2172,6 +2192,7 @@ def update_tv_state(state):
         )
         if not state["tubeQueueSession"] or type(state.get("tubeQueuePaused")) is not bool:
             state["tubeQueuePaused"] = None
+        state["tubeQueueBlock"] = valid_tube_queue_block(state.get("tubeQueueBlock")) if state["tubeQueueSession"] else None
         loading_item = state.get("tubeLoadingItem")
         loading_type = "song" if state.get("mediaType") == "audio" else "musicvideo"
         state["tubeLoadingItem"] = (
@@ -2269,7 +2290,7 @@ def tv_state_snapshot():
     if seen is not None and not snapshot["connected"]:
         snapshot.update(playing=False, paused=False, title="", show="", item=None, tracks={},
                         channel="", channelKey="", time=0, duration=0, position=0, playSession="", queueId="",
-                        tubeQueueSession="", tubeLoadingItem=None, playLoadingSession="", playLoadingPaused=None)
+                        tubeQueueSession="", tubeQueueBlock=None, tubeLoadingItem=None, playLoadingSession="", playLoadingPaused=None)
     if waiting and pause_session(snapshot) == waiting[0] and now - waiting[3] < PAUSE_COMMAND_TTL:
         if waiting[0][0] == "queueSession":
             snapshot["tubeQueuePaused"] = waiting[2]
@@ -2291,6 +2312,76 @@ def kodi_current_item(state):
     else:
         item = None
     return item if isinstance(item, dict) else None
+
+
+def kodi_playing_item(state, programme_lookup=None):
+    ready = bool(state.get("playing"))
+    audio = tv_player_id(state) == 0
+    title = state.get("title") or state.get("channel") or "Tizen.ER"
+    result = {"label": title, "title": title, "file": "", "type": "unknown"}
+    item = kodi_current_item(state)
+    if item is not None:
+        result.update({key: item[key] for key in ("id", "type", "season", "episode", "showtitle", "title", "artist",
+                                                  "duration", "album", "originaltitle", "plot", "genre") if key in item})
+        result["title"] = result["label"] = result.get("title") or title
+        if item.get("rating"):
+            result["rating"] = kodi_rating(item["rating"])
+        year = str(item.get("year") or "")
+        result["year"] = int(year) if year.isdigit() else 0
+        art = kodi_playback_art(item, title if ready else result["title"], state.get("page"))
+        thumbnail = art.get("thumb", "") if audio else art.get("poster") or art.get("thumb", "")
+        result.update(thumbnail=thumbnail, fanart=art.get("fanart", ""), art=art)
+        if result["type"] == "episode":
+            for key in ("poster", "fanart"):
+                if key in result["art"]:
+                    result["art"]["tvshow." + key] = result["art"][key]
+    elif state.get("page") == "iptv" and state.get("playing"):
+        result["type"] = "channel"
+        channel = active_iptv_channel(state)
+        if channel:
+            result["id"] = pvr_channel_id(channel)
+            programme, _ = (programme_lookup or lan_programme_now)(channel)
+            if programme:
+                result.update(title=programme[2], label=programme[2])
+        logo = kodi_channel_art(channel) if channel else kodi_iptv_fallback_art(state)
+        if logo:
+            result.update(thumbnail=logo, art={"thumb": logo, "icon": logo})
+    return result
+
+
+def kodi_playlist_rows(state, playlistid, entries):
+    if playlistid != tv_player_id(state):
+        return entries, None
+    block = state.get("tubeQueueBlock")
+    if state.get("tubeQueueSession") and block:
+        start, size, rows = (block[key] for key in ("start", "size", "rows"))
+        selected = state.get("position")
+        current = kodi_current_item(state)
+        saved = saved_tube_queue(state.get("queueId"))
+        files = saved[0] if saved and len(saved[0]) == size else ()
+        labels = {entry["file"]: entry["label"] for entry in entries if entry.get("file") and entry.get("label")}
+        audio = playlistid == 0
+
+        def render(position):
+            file = files[position] if files else ""
+            if current and position == selected:
+                return {**kodi_playing_item(state), "file": file}
+            entry = {"type": "song" if audio else "musicvideo", "file": file}
+            if 0 <= position - start < len(rows):
+                media, title, artist, library_id, duration = rows[position - start]
+                title = title or labels.get(file) or media
+                thumb = kodi_image_uri(f"https://i.ytimg.com/vi/{media}/mqdefault.jpg")
+                entry.update(artist=[artist] if artist else [], duration=duration, thumbnail=thumb, art={"thumb": thumb})
+                if library_id:
+                    entry["id"] = library_id
+            else:
+                title = labels.get(file) or f"{'Skladba' if audio else 'Video'} {position + 1}"
+            return {**entry, "label": title, "title": title}
+
+        return range(size), render
+    if not entries and state.get("page") == "play" and state.get("playing"):
+        return [kodi_playing_item(state)], None
+    return entries, None
 
 
 def event_server_loop():
@@ -3560,7 +3651,8 @@ def tube_rpc_error(req, message):
 
 PLAYBACK_READS = (
     "JSONRPC.Ping", "Application.GetProperties", "Player.GetActivePlayers",
-    "Player.GetProperties", "Player.GetItem", "XBMC.GetInfoBooleans", "XBMC.GetInfoLabels",
+    "Player.GetProperties", "Player.GetItem", "Playlist.GetProperties", "Playlist.GetItems",
+    "XBMC.GetInfoBooleans", "XBMC.GetInfoLabels",
 )
 
 
@@ -3727,7 +3819,7 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
             "Player.GetActivePlayers", "Player.GetPlayers", "Player.GetProperties",
             "Player.GetItem", "Player.Open", "Player.PlayPause", "Player.Stop", "Player.Seek", "Player.GoTo", "Player.SetRepeat", "Player.SetShuffle",
             "Player.SetAudioStream", "Player.SetSubtitle",
-            "Playlist.GetPlaylists", "Playlist.GetItems", "Playlist.Clear", "Playlist.Add", "Playlist.Insert",
+            "Playlist.GetPlaylists", "Playlist.GetProperties", "Playlist.GetItems", "Playlist.Clear", "Playlist.Add", "Playlist.Insert",
             "Playlist.Remove", "Playlist.Swap",
             "AudioLibrary.GetAlbums", "AudioLibrary.GetSongs", "AudioLibrary.GetArtists",
             "AudioLibrary.GetAlbumDetails", "AudioLibrary.GetSongDetails", "AudioLibrary.GetArtistDetails",
@@ -4003,33 +4095,7 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
         return ok("OK")
 
     if method == "Player.GetItem":
-        title = state.get("title") or state.get("channel") or "Tizen.ER"
-        result = {"label": title, "title": title, "file": "", "type": "unknown"}
-        item = kodi_current_item(state)
-        if item is not None:
-            result.update({key: item[key] for key in ("id", "type", "season", "episode", "showtitle", "title", "artist", "duration", "album") if key in item})
-            result["label"] = result["title"]
-            year = str(item.get("year") or "")
-            result["year"] = int(year) if year.isdigit() else 0
-            art = kodi_playback_art(item, title if ready else result["title"], state.get("page"))
-            thumbnail = art.get("thumb", "") if audio else art.get("poster") or art.get("thumb", "")
-            result.update(thumbnail=thumbnail, fanart=art.get("fanart", ""), art=art)
-            if result["type"] == "episode":
-                for key in ("poster", "fanart"):
-                    if key in result["art"]:
-                        result["art"]["tvshow." + key] = result["art"][key]
-        elif state.get("page") == "iptv" and state.get("playing"):
-            result["type"] = "channel"
-            channel = active_iptv_channel(state)
-            if channel:
-                result["id"] = pvr_channel_id(channel)
-                programme, _ = (programme_lookup or lan_programme_now)(channel)
-                if programme:
-                    result.update(title=programme[2], label=programme[2])
-            logo = kodi_channel_art(channel) if channel else kodi_iptv_fallback_art(state)
-            if logo:
-                result.update(thumbnail=logo, art={"thumb": logo, "icon": logo})
-        return ok({"item": result})
+        return ok({"item": kodi_playing_item(state, programme_lookup)})
 
     if method == "Player.PlayPause":
         play = params.get("play", "toggle")
@@ -4146,6 +4212,8 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
             for m in movies:
                 if m["movieid"] == mid:
                     cmd = resolve_share_uri(m["file"])
+                    if cmd:
+                        cmd.update(plot=m.get("plot", ""), genre=m.get("genre", []), rating=(m.get("rating") or 0) * 10)
                     break
         elif "episodeid" in item or "tvshowid" in item:
             _, shows = build_kodi_library_items()
@@ -4155,6 +4223,9 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
                 selected = next((s for s in shows if s["tvshowid"] == int(item["tvshowid"])), None)
             if selected:
                 cmd = resolve_share_uri(selected["file"])
+                if cmd:
+                    cmd.update(plot=selected.get("plot", ""), genre=selected.get("genre", []),
+                               rating=(selected.get("rating") or 0) * 10)
         elif "playlistid" in item:
             if open_playlist is None:
                 return err(-32602, "Invalid playlist")
@@ -4197,7 +4268,7 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
         return ok([{"playlistid": 0, "type": "audio"}, {"playlistid": 1, "type": "video"}])
     playlistid = params.get("playlistid", 1)
     if method in ("Playlist.Clear", "Playlist.Add", "Playlist.Insert", "Playlist.Remove", "Playlist.Swap",
-                  "Playlist.GetItems") and (type(playlistid) is not int or playlistid not in (0, 1)):
+                  "Playlist.GetProperties", "Playlist.GetItems") and (type(playlistid) is not int or playlistid not in (0, 1)):
         return err(-32602, "Invalid playlist")
     playlist = kodi_audio_playlist if playlistid == 0 else kodi_playlist
     if method == "Playlist.Clear":
@@ -4256,10 +4327,15 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
             else:
                 playlist.extend(entries)
         return ok("OK")
-    if method == "Playlist.GetItems":
+    if method in ("Playlist.GetProperties", "Playlist.GetItems"):
         with playlist_lock:
-            items = playlist[:]
-        return ok(kodi_page("items", [{"type": "unknown"} | x for x in items], params))
+            entries = playlist[:]
+        items, render = kodi_playlist_rows(state, playlistid, entries)
+        if method == "Playlist.GetProperties":
+            values = {"size": len(items), "type": "audio" if playlistid == 0 else "video"}
+            props = params.get("properties")
+            return ok({key: values[key] for key in props if key in values} if isinstance(props, list) else values)
+        return ok(kodi_page("items", items, params, render=render or (lambda item: {"type": "unknown"} | item)))
 
     if method.startswith("AudioLibrary.") and not tubehaus.YATSE_MUSIC:
         key = {"GetAlbums": "albums", "GetRecentlyAddedAlbums": "albums", "GetSongs": "songs",
@@ -4507,6 +4583,9 @@ input{flex:1;padding:11px;border-radius:8px;border:0;background:#162535;color:#f
 button{padding:12px 14px;border-radius:8px;border:0;background:#1b2f45;color:#fff;font-size:16px;font-weight:bold;cursor:pointer}
 button:active{background:#50e6bf;color:#091c24}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
 .ok{background:#ff9b43;color:#101721}.red{background:#8b2630}.blue{background:#214a80}.green{background:#1f6142}.yellow{background:#80641a}
+.sectionSwitch{display:block;width:100%;margin-bottom:14px;background:#274052;text-align:left}
+.sectionSwitch strong{display:inline-block;margin-right:8px;padding:4px 10px;border-radius:5px;background:#50e6bf;color:#091c24}
+.transportKeys{grid-template-columns:repeat(2,minmax(0,1fr))}
 #st{font-size:16px;color:#9eb3c7;margin-bottom:14px;min-height:20px;word-wrap:break-word;overflow-wrap:anywhere}
 #st[data-mode=iptv]{color:#a6e95f}#st[data-mode=play]{color:#ffb779}
 #st[data-mode=music]{color:#f3a1bf}#st[data-mode=video]{color:#ff9a93}
@@ -4514,6 +4593,7 @@ button:active{background:#50e6bf;color:#091c24}.grid{display:grid;grid-template-
 </style></head><body>
 <h2>Tizen.ER · Ovladač a sdílení</h2>
 <div id="st" role="status">Čekám na stav TV…</div>
+<button type="button" class="sectionSwitch" onclick="k(48)" aria-label="0: Přepnout sekci TubeHaus"><strong>0</strong> IPTV.ER / PLAY.ER ↔ TUBE|HAUS</button>
 <form onsubmit="sendSearch();return false"><input id="q" aria-label="Název nebo odkaz" placeholder="Název nebo odkaz"><button class="ok">Odeslat</button></form>
 <div id="feedback" role="status"></div>
 <div class="grid">
@@ -4521,7 +4601,9 @@ button:active{background:#50e6bf;color:#091c24}.grid{display:grid;grid-template-
 <button onclick="k(37)">◀</button><button class="ok" onclick="k(13)">OK</button><button onclick="k(39)">▶</button>
 <button onclick="k(427)">CH +</button><button onclick="k(40)">▼</button><button onclick="k(428)">CH −</button>
 <button onclick="k(412)">◀◀</button><button onclick="k(10252)">▶/❚❚</button><button onclick="k(417)">▶▶</button>
-<button onclick="k(48)" aria-label="Přepnout sekci tlačítkem nula">0 · SEKCE</button><button onclick="k(413)">STOP</button><button onclick="k(415)">PLAY</button>
+</div>
+<div class="grid transportKeys">
+<button onclick="k(413)">STOP</button><button onclick="k(415)">PLAY</button>
 </div>
 <div class="grid" style="grid-template-columns:repeat(4,1fr)">
 <button class="red" onclick="k(403)">RED</button><button class="green" onclick="k(404)">GRN</button>
@@ -4590,7 +4672,7 @@ function post(path, body, showSuccess) {
             if (revision === commandRevision) feedbackNode.textContent = 'Příkaz se nepodařilo odeslat';
         });
 }
-function k(code) { post('/tv/cmd', {action: 'key', code}); }
+function k(code) { post('/tv/cmd', {action: 'key', code}, code === 48); }
 function sendSearch() {
     const value = document.getElementById('q').value.trim();
     if (!value) return;

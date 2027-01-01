@@ -1,4 +1,4 @@
-<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=1280"><title>IPTV.ER</title>
+<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no"><title>IPTV.ER</title>
 <style>
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;color:#f6fafc;font:22px Arial,sans-serif}
 main{width:1280px;height:720px;padding:32px 48px;background:#101b13}header{font-weight:bold;font-size:33px;line-height:42px;border-left:6px solid #b4ed70;padding-left:16px}
@@ -19,20 +19,20 @@ footer{clear:both;padding-top:21px;font-size:18px;color:#c3d1dd}footer b{margin-
 button,input{display:block;color:white;background:#243b53;border:0;border-radius:6px;text-align:left;width:100%;padding:11px 16px;margin:7px 0;font:21px Arial}button:focus,input:focus{outline:3px solid #b4ed70}
 video,object{position:absolute;left:0;top:0;width:100%;height:100%;display:none}#osd{background:#101b13;bottom:35px;font-size:25px}
 #brandSwitch{display:inline-block;font-size:18px;margin-left:20px;color:#ffab65;vertical-align:middle;cursor:pointer}
-#state{font-size:16px}footer{font-size:17px}
+#state{max-width:710px;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}footer{font-size:17px}
 #osd{left:0;right:0;bottom:0;max-width:none;padding:55px 62px 32px;background:-webkit-linear-gradient(top,transparent,rgba(8,18,30,.96) 24%,#091522);background:linear-gradient(transparent,rgba(8,18,30,.96) 24%,#091522);border-radius:0}
 .osdStation{color:#b4ed70;font-size:21px;font-weight:bold}.osdRight{float:right;text-align:right;width:210px}.osdTime{font-weight:bold;font-size:26px;margin:0 0 15px}
 .osdTitle,.osdStation,.osdNext{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:920px}.osdTitle{font-weight:bold;font-size:31px;margin:8px 0}.osdNext{color:#d7e4f2;font-size:21px}.osdTrack{width:880px;font-size:19px;height:36px;padding-top:4px}.osdTrack span{float:left}.osdTrack .end{float:right}.bar{height:6px;border-radius:4px;background:#425469;margin:8px 74px 0}.bar div{background:#b4ed70;height:6px;border-radius:4px}
-.osdHelp{margin-top:16px;font-size:17px;color:#b1c6d9}.osdHelp.modeHints{display:table;width:100%}.osdHelp.modeHints .hintLeft,.osdHelp.modeHints .hintRight{display:table-cell;white-space:nowrap}.osdHelp.modeHints .hintRight{text-align:right;padding-left:24px}
-#dialog{top:26px;left:185px;width:910px;padding:18px 26px;z-index:9}#dialog h2{font-size:24px;margin:0 0 6px}#dialog button,#dialog input{padding:5px 14px;margin:3px 0;font-size:17px}#dialog .line{padding:10px;font-size:20px}#dialog label{margin:9px 0 2px;font-size:14px}#dialog .urlSep{margin-top:10px;border-top:1px solid #2b445e;padding-top:6px}.chosen{background:#b4ed70;color:#091c24;border-radius:6px}.chosen span{color:#091c24}
+.osdHelp{margin-top:16px;font-size:17px;color:#b1c6d9}
+#dialog{top:26px;left:185px;width:910px;padding:18px 26px;z-index:9}#dialog h2{font-size:24px;margin:0 0 6px}#dialog button,#dialog input{padding:5px 14px;margin:3px 0;font-size:17px}#dialog .line{padding:10px;font-size:19px;white-space:normal;line-height:1.35}#dialog label{margin:9px 0 2px;font-size:14px}#dialog .urlSep{margin-top:10px;border-top:1px solid #2b445e;padding-top:6px}.chosen{background:#b4ed70;color:#091c24;border-radius:6px}.chosen span{color:#091c24}
 #notice{z-index:12}#channelPreview{display:none;position:absolute;right:48px;top:36px;max-width:760px;padding:16px 25px;background:#14283c;border-left:5px solid #b4ed70;border-radius:8px;font-size:24px;font-weight:bold;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:7}article p{max-height:62px}article label{margin:18px 0 7px}
 #bufferStatus{display:none;position:absolute;left:48px;top:36px;padding:14px 20px;background:#14283c;border-left:5px solid #b4ed70;border-radius:8px;font-size:21px;font-weight:bold;z-index:7;pointer-events:none}
-.osdActions{margin-top:14px;white-space:nowrap}
+.osdActions{margin-top:14px}
 .osdActions button{display:inline-block;width:auto;min-width:148px;text-align:center;margin:0 10px 0 0;padding:10px 18px;font-size:19px;background:#243729;color:#e3edf6;border:2px solid #304761;border-radius:9px}
 .osdActions button.active{background:#b4ed70;color:#101b13;border-color:#b4ed70;font-weight:bold}
 .epBadge{display:inline-block;margin-left:10px;padding:2px 8px;border-radius:5px;background:#2b4327;color:#c9f39a;font-size:16px;font-weight:bold;vertical-align:middle}
 .keycap{white-space:nowrap;color:#fff;font-weight:bold}.keycap .kred{color:#ff5757}.keycap .kblue{color:#589eff}.keycap .kgreen{color:#52e393}.keycap .kyellow{color:#ffcf48}.keycap .kwhite{color:white}
-footer{white-space:nowrap;font-size:16px;letter-spacing:0}footer .keycap{font-weight:bold}footer.modeHints{display:table;width:1184px}footer.modeHints .hintLeft,footer.modeHints .hintRight{display:table-cell;white-space:nowrap}footer.modeHints .hintRight{text-align:right;padding-left:24px}
+footer{white-space:nowrap;font-size:16px;letter-spacing:0}footer .keycap{font-weight:bold}
 
 /* TV-style EPG Timeline Grid */
 #epg{display:none;position:absolute;top:0;left:0;width:1280px;height:720px;background:#101b13;padding:20px 34px;z-index:8}
@@ -70,15 +70,15 @@ footer{white-space:nowrap;font-size:16px;letter-spacing:0}footer .keycap{font-we
 .epgProg .epgPbar i{display:block;height:3px;background:#b4ed70}
 .epgProg.sel .epgPbar{background:rgba(9,28,36,.25)}
 .epgProg.sel .epgPbar i{background:#091c24}
-#epgFoot{margin-top:8px;height:28px;line-height:28px;font-size:15px;color:#c3d1dd;white-space:nowrap;overflow:hidden}
+#tvCanvas #epgFoot{left:34px;right:34px;bottom:21px;font-size:15px;color:#c3d1dd}
 #epgAct{display:none;position:absolute;top:175px;left:350px;width:580px;padding:24px 28px;background:#16293d;border-radius:14px;box-shadow:0 0 0 2000px rgba(0,0,0,.72);z-index:11}
 #epgAct h3{margin:0 0 6px;font-size:24px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #epgAct p{margin:0 0 16px;font-size:17px;color:#9fc0d8;max-height:46px}
 #epgAct button{padding:11px 16px;margin:6px 0;font-size:19px}
 #epgAct button:focus{background:#b4ed70;color:#091c24;font-weight:bold;outline:none}
-</style><script src="$WEBAPIS/webapis/webapis.js"></script></head><body>
+</style><link rel="stylesheet" href="screen.css"><script src="$WEBAPIS/webapis/webapis.js"></script></head><body class="iptv-screen">
 <object type="application/avplayer"></object><video></video>
-<main><header><div id="clock"></div><div id="state"></div>IPTV<em>.ER</em><span id="brandSwitch"><b class="keycap">[ <b class="kred">PLAY.ER</b> ]</b></span></header><span id="count" style="font-size:18px;margin-top:12px;color:#b1c0d0"></span><nav></nav><div id="list"></div><article></article>
-<footer class="modeHints"><span class="hintLeft"><b class="keycap">[ ← → ]</b> KATEGORIE　 <b class="keycap">[ ↑ ↓ ]</b> STANICE　 <b class="keycap">[ OK ]</b> SLEDOVAT　 <b class="keycap">[ INFO ]</b> NÁPOVĚDA　 <b class="keycap">[ 0 ]</b> TUBE|HAUS</span><span class="hintRight"><b class="keycap">[ <b class="kred">PLAY.ER</b> ]</b>　 <b class="keycap">[ <b class="kgreen">MENU</b> ]</b>　 <b class="keycap">[ <b class="kyellow">OBLÍBENÉ</b> ]</b>　 <b class="keycap">[ <b class="kblue">PROGRAM</b> ]</b></span></footer></main>
-<div id="epg"></div><div id="epgAct"></div><div id="dialog"></div><div id="osd"></div><div id="notice"></div><div id="channelPreview" role="status"></div><div id="bufferStatus" role="status">Načítání streamu…</div>
-<script src="pako_inflate.es5.min.js"></script><script src="seed.js"></script><script src="lan.js"></script><script src="guide.js"></script><script src="data.js"></script><script src="trakt.js"></script><script src="iptv-art/stations.js"></script><script src="nova.js"></script><script src="tube-media.js"></script><script src="tube-pair.js"></script><script src="tube-wake.js"></script><script src="tv.js"></script></body></html>
+<div id="tvCanvas"><main><header><div id="clock"></div><div id="state"></div>IPTV<em>.ER</em><span id="brandSwitch"><b class="keycap">[ <b class="kred">PLAY.ER</b> ]</b></span></header><span id="count" style="font-size:18px;margin-top:12px;color:#b1c0d0"></span><nav></nav><div id="list"></div><article></article>
+<footer class="modeHints screenFooter"><span class="hintLeft"><span class="hintItem"><b class="keycap">[ ← → ]</b> KATEGORIE</span> <span class="hintItem"><b class="keycap">[ ↑ ↓ ]</b> STANICE</span> <span class="hintItem"><b class="keycap">[ OK ]</b> SLEDOVAT</span> <span class="hintItem"><b class="keycap">[ INFO ]</b> NÁPOVĚDA</span> <span class="hintItem"><b class="keycap">[ 0 ]</b> TUBE|HAUS</span></span><span class="hintRight"><span class="hintItem"><b class="keycap">[ <b class="kred">PLAY.ER</b> ]</b></span> <span class="hintItem"><b class="keycap">[ <b class="kgreen">MENU</b> ]</b></span> <span class="hintItem"><b class="keycap">[ <b class="kyellow">OBLÍBENÉ</b> ]</b></span> <span class="hintItem"><b class="keycap">[ <b class="kblue">PROGRAM</b> ]</b></span></span></footer></main>
+<div id="epg"></div><div id="epgAct" class="screenDialog"></div><div id="dialog" class="screenDialog"></div><div id="osd"></div><div id="notice"></div><div id="channelPreview" role="status"></div><div id="bufferStatus" role="status">Načítání streamu…</div>
+</div><script src="screen.js"></script><script src="pako_inflate.es5.min.js"></script><script src="seed.js"></script><script src="lan.js"></script><script src="guide.js"></script><script src="data.js"></script><script src="trakt.js"></script><script src="iptv-art/stations.js"></script><script src="nova.js"></script><script src="tube-media.js"></script><script src="tube-pair.js"></script><script src="tube-wake.js"></script><script src="tv.js"></script></body></html>

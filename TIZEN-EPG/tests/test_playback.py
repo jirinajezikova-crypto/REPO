@@ -15,6 +15,69 @@ from watch_yatse import sample as sample_yatse
 
 
 class PlaybackTest(unittest.TestCase):
+    def test_web_remote_puts_zero_above_the_pad_and_forwards_it_to_the_tv(self):
+        with (patch.object(bridge, "tv_cmd_seq", 0), patch.object(bridge, "tv_cmds", []),
+              bridge.Server(("127.0.0.1", 0), bridge.Handler) as server):
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            base = f"http://127.0.0.1:{server.server_port}"
+            try:
+                with urllib.request.urlopen(base + "/remote", timeout=2) as response:
+                    page = response.read().decode()
+                self.assertLess(page.index('onclick="k(48)"'), page.index('onclick="k(457)"'))
+                req = urllib.request.Request(base + "/tv/cmd", data=b'{"action":"key","code":48}',
+                                             headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(req, timeout=2) as response:
+                    self.assertTrue(json.load(response)["ok"])
+                with urllib.request.urlopen(base + "/tv/poll?since=0", timeout=2) as response:
+                    commands = json.load(response)["cmds"]
+                self.assertEqual([(cmd["action"], cmd["code"]) for cmd in commands], [("key", 48)])
+            finally:
+                server.shutdown()
+                worker.join(2)
+
+    def test_current_tubehaus_queue_preserves_order_repeats_and_current_metadata(self):
+        state = dict(bridge.tv_state, page="tube", playing=True, mediaType="audio", position=51,
+                     tubeQueueSession="queue-1-1", queueId="", stateSession="queue-test", stateSeq=1,
+                     tubeQueueBlock={"start": 50, "size": 53, "rows": [
+                         ["abcdefghij1", "First", "Band", 11, 70],
+                         ["abcdefghij2", "Old label", "", 12, 80],
+                         ["abcdefghij1", "Again", "Band", 13, 70],
+                     ]},
+                     item={"type": "song", "title": "Now Playing", "artist": ["Actual Band"],
+                           "thumb": "https://example.test/cover.jpg", "duration": 90})
+        with (patch.object(bridge, "tv_state", bridge.tv_state.copy()),
+              patch.object(bridge, "tv_state_seen", None), patch.object(bridge, "tv_state_order", {}),
+              patch.object(bridge, "tv_last_report_session", ""), patch.object(bridge, "tv_report_trace", bridge.deque(maxlen=24)),
+              patch.object(bridge, "kodi_audio_playlist", []), patch.object(bridge, "kodi_playlist", [])):
+            bridge.update_tv_state(state)
+            def request(method, **params):
+                return bridge.handle_jsonrpc_one({"id": 1, "method": method, "params": params})["result"]
+
+            self.assertEqual(request("Playlist.GetProperties", playlistid=0), {"size": 53, "type": "audio"})
+            page = request("Playlist.GetItems", playlistid=0, limits={"start": 50})
+            self.assertEqual(page["limits"], {"start": 50, "end": 53, "total": 53})
+            self.assertEqual([item["title"] for item in page["items"]], ["First", "Now Playing", "Again"])
+            self.assertEqual(page["items"][1]["artist"], ["Actual Band"])
+            self.assertIn("cover.jpg", page["items"][1]["thumbnail"])
+            self.assertEqual(request("Playlist.GetProperties", playlistid=1)["size"], 0)
+            bridge.update_tv_state({"page": "tube", "playing": False, "stateSession": "queue-test", "stateSeq": 2})
+            self.assertEqual(request("Playlist.GetProperties", playlistid=0)["size"], 0)
+
+    def test_a_direct_play_er_video_has_a_current_item_and_a_single_video_playlist_entry(self):
+        item = {"title": "Film", "type": "movie", "year": 2020, "plot": "Český popis",
+                "genre": ["Drama"], "rating": "86%", "poster": "https://example.test/poster.jpg"}
+        with (patch.object(bridge, "tv_state_snapshot", return_value={"page": "play", "playing": True, "item": item}),
+              patch.object(bridge, "kodi_playlist", [])):
+            calls = [
+                {"id": 1, "method": "Player.GetItem", "params": {"playerid": 1}},
+                {"id": 2, "method": "Playlist.GetItems", "params": {"playlistid": 1}},
+            ]
+            now, queue = [row["result"] for row in bridge.handle_jsonrpc_batch(calls)]
+            self.assertEqual(queue["items"], [now["item"]])
+            self.assertEqual((now["item"]["plot"], now["item"]["genre"], now["item"]["rating"]),
+                             ("Český popis", ["Drama"], 8.6))
+
     def test_iptv_read_batch_keeps_title_and_timeline_on_the_same_programme(self):
         state = dict(bridge.tv_state, page="iptv", playing=True, item=None, channelKey="news")
         channel = {"num": 1, "name": "News", "key": "news", "epg": "news", "logo": ""}

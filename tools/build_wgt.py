@@ -32,7 +32,7 @@ def station_art_files():
 
 
 ASSETS = (
-    "config.xml", "icon.png", "index.html", "play.html", "tube.html",
+    "config.xml", "icon.png", "index.html", "play.html", "tube.html", "screen.css", "screen.js",
     "data.js", "guide.js", "lan.js", "legacy.js", "login.js", "pako_inflate.es5.min.js",
     "parser.js", "seed.js", "nova.js", "trakt.js", "tube-boot.js", "tube-media.js", "tube-pair.js", "tube-wake.js", "tube.js", "tv.js", "yatse.js",
     "LICENSE-pako.txt", "SOURCES.txt",

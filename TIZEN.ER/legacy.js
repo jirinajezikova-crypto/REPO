@@ -1024,6 +1024,10 @@
             title: (remoteMatch && remoteSearch.epTitle) || (source && !isSeries && source.n) || row.title,
             showtitle: isSeries && ((source && source.n) || (parsed && parsed.title)) || '',
             season: sn, episode: en, year: source ? source.y : (parsed && parsed.year),
+            originaltitle: (source && (source.origTitle || source.alt)) || '',
+            plot: (source && (source.c || source.overview)) || '',
+            genre: source && typeof source.g === 'string' ? source.g.split(',').map(function (genre) { return genre.trim(); }).filter(Boolean) : [],
+            rating: source && source.r || '',
             poster: poster || '', fanart: (source && source.fanart) || poster || '', thumb: row.thumb || ''
         };
     }
@@ -2128,6 +2132,9 @@
                                       alt: cmd.altTitle || '',
                                       y: cmd.year || '',
                                       series: isSer,
+                                      c: cmd.plot || '',
+                                      g: Array.isArray(cmd.genre) ? cmd.genre.join(', ') : '',
+                                      r: cmd.rating || '',
                                       poster: cmd.poster || '',
                                       fanart: cmd.fanart || '',
                                       traktIds: cmd.traktIds || null

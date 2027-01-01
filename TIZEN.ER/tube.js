@@ -2166,6 +2166,22 @@
         paintPlayer();
         if (castPlaying && Date.now() - castReportedAt >= 4000) reportCast(false);
     }, 1000);
+    var reportedQueue = null, reportedRows;
+    function queueRowForYatse(entry) {
+        var title = typeof entry.title === 'string' ? entry.title.slice(0, 120) : '';
+        return [entry.id, castPlaying && title === 'TubeHaus' && !entry.castTitleKnown ? '' : title,
+            typeof entry.artist === 'string' ? entry.artist.slice(0, 100) : '',
+            entry.libraryId || 0, mediaDuration(entry.duration)];
+    }
+    function queueBlockForYatse() {
+        if (reportedQueue !== queue) {
+            reportedQueue = queue;
+            reportedRows = queue.map(queueRowForYatse);
+        }
+        // Stream metadata can improve the current row without replacing the queue.
+        if (queue[position]) reportedRows[position] = queueRowForYatse(queue[position]);
+        return {start: queueStart, size: queueSize, rows: reportedRows};
+    }
     var remoteOptions = {syncTrakt: false, onCmd: onCommand, getState: function () {
         var row = queue[position];
         var loading = playing && !ready && !blockPending && row &&
@@ -2180,6 +2196,7 @@
             position: blockPending ? blockTarget : position < 0 ? position : position + queueStart,
             seekPending: seekTarget !== null || activeSeek !== null,
             queueId: playing && !queueBridge ? queueId : '', tubeQueueJump: true, tubeQueueSession: session,
+            tubeQueueBlock: session ? queueBlockForYatse() : null,
             tubeQueuePaused: session ? (ready ? paused : wantPause) : null,
             tubeCanShuffle: canShuffle(), tubeShuffled: canShuffle() && !!shuffleOrder,
             tubeCanRepeat: playing && !castPlaying, tubeRepeat: playing && !castPlaying ? queueRepeat : 'off', duration: duration,

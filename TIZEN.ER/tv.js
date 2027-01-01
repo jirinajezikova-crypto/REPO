@@ -781,8 +781,13 @@ function buildEpgPage(pageBase, data){
         });
     }
 
-    var foot = node(el, 'div', '', ''); foot.id = 'epgFoot';
-    foot.innerHTML = '<b class="keycap">[ <b class="kwhite">↑ ↓</b> ]</b> STANICE　 <b class="keycap">[ <b class="kwhite">← →</b> ]</b> POŘAD / ČAS　 <b class="keycap">[ <b class="kwhite">CH ±</b> ]</b> STRÁNKA　 <b class="keycap">[ <b class="kwhite">OK</b> ]</b> AKCE　 <b class="keycap">[ <b class="kwhite">▶</b> ]</b> SLEDOVAT　 <b class="keycap">[ <b class="kgreen">KATEGORIE</b> ]</b>　 <b class="keycap">[ <b class="kyellow">OBLÍBENÉ</b> ]</b>　 <b class="keycap">[ <b class="kred">PLAY.ER</b> ]</b>　 <b class="keycap">[ <b class="kwhite">ZPĚT</b> ]</b> ZAVŘÍT';
+    var foot = node(el, 'div', '', 'modeHints screenFooter'); foot.id = 'epgFoot';
+    foot.innerHTML = '<span class="hintLeft"><span class="hintItem"><b class="keycap">[ ↑ ↓ ]</b> STANICE</span> ' +
+        '<span class="hintItem"><b class="keycap">[ ← → ]</b> POŘAD / ČAS</span> <span class="hintItem"><b class="keycap">[ CH ± ]</b> STRÁNKA</span> ' +
+        '<span class="hintItem"><b class="keycap">[ OK ]</b> AKCE</span> <span class="hintItem"><b class="keycap">[ ▶ ]</b> SLEDOVAT</span> ' +
+        '<span class="hintItem"><b class="keycap">[ ZPĚT ]</b> ZAVŘÍT</span></span><span class="hintRight">' +
+        '<b class="keycap hintItem">[ <b class="kred">PLAY.ER</b> ]</b> <b class="keycap hintItem">[ <b class="kgreen">KATEGORIE</b> ]</b> ' +
+        '<b class="keycap hintItem">[ <b class="kyellow">OBLÍBENÉ</b> ]</b></span>';
     return view;
 }
 
@@ -979,7 +984,7 @@ function cleanup(keepScrobble){
     vid.style.display=obj.style.display=$('#osd').style.display='none'
 }
 function reportIptvState(){if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState()}
-function stop(error){cancelNumberTune();cleanup();playing=false;refreshFavoriteSelection();if(typeof scheduleGuideSave==='function')scheduleGuideSave();schedulePlaylistSave();$('main').style.display='block';flush();draw();reportIptvState();if(error)notice(error)}
+function stop(error){cancelNumberTune();cleanup();playing=false;if(document.body)document.body.style.background='';refreshFavoriteSelection();if(typeof scheduleGuideSave==='function')scheduleGuideSave();schedulePlaylistSave();$('main').style.display='block';flush();draw();reportIptvState();if(error)notice(error)}
 function liveElapsedClock(){
     var perf=window.performance;
     return perf&&typeof perf.now==='function'?perf.now():Date.now()
@@ -992,6 +997,7 @@ function play(html,retries){
     var v=current(),token=seq,lastPosition=-1,firstAdvance=null,lastAdvance=null,announced=false,buffering=false;
     activeIptvTune={station:v,source:source,fallback:sourceFallback};
     playing=true;$('main').style.display='none';
+    if(document.body)document.body.style.background='transparent';
     if(typeof pauseExternalGuide==='function')pauseExternalGuide();
     osd(retries?'Obnovuji připojení…':'Připojuji…');
     if(!continuing)reportIptvState();

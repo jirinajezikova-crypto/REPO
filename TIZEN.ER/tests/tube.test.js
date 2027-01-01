@@ -4087,6 +4087,17 @@ function readyAndroidVideo(options = {}) {
     return tv;
 }
 
+test('TubeHaus exposes the active queue block to the TV bridge in playback order', () => {
+    const tv = screen();
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', items: [items[1], items[0], items[1]], position: 1});
+    const {tubeQueueBlock: block} = tv.remote.getState();
+    assert.equal(block.size, 3);
+    assert.equal(block.start, 0);
+    assert.deepEqual(Array.from(block.rows, row => row[0]), [items[1].id, items[0].id, items[1].id]);
+    tv.press(413);
+    assert.equal(tv.remote.getState().tubeQueueBlock, null);
+});
+
 test('Android receives the current TubeHaus position immediately when the TV reconnects', () => {
     const tv = readyAndroidVideo();
     const reports = () => tv.requests.filter(r => r.x.url.endsWith('/cast/state'));

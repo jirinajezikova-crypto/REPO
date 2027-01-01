@@ -69,10 +69,12 @@ test('the TubeHaus zero shortcut is shown in PLAY.ER and TubeHaus footers', () =
 });
 
 test('main TV footers align navigation left and colored controls right', () => {
+    const shared=fs.readFileSync(require.resolve('../screen.css'),'utf8');
+    assert.match(shared, /\.modeHints\s*\{[^}]*flex-wrap:wrap/);
+    assert.match(shared, /\.modeHints \.hintRight\s*\{[^}]*margin-left:auto;text-align:right/);
     for (const name of ['index.html','play.html','tube.html']) {
         const html=fs.readFileSync(require.resolve('../'+name),'utf8');
-        assert.match(html, /footer\.modeHints\s*\{[^}]*display:table/);
-        assert.match(html, /footer\.modeHints \.hintRight\s*\{[^}]*text-align:right/);
-        assert.match(html, /<footer class="modeHints"><span class="hintLeft">[\s\S]*?<\/span><span class="hintRight">/);
+        assert.match(html, /<link rel="stylesheet" href="screen.css">/);
+        assert.match(html, /<footer class="modeHints screenFooter"><span class="hintLeft">[^]*?<\/span><span class="hintRight">/);
     }
 });

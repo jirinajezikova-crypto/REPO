@@ -145,7 +145,15 @@ Při souběžném načítání stejného seznamu Trakt může server při vyšš
 
 <!-- coderabbit-ai-generated-section:v1:d1df71cf726565a3883f71adbe625e504214714b0c2c2b6695ec7f4830b7a35e -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c96b3bd72326b5bc2cee961393f73564c3538c808e14eef019a4121cc156beba -->
+
 ## Stav přehrávání v Yatse
+
+Fronta zobrazuje položky, které TV právě zná, v původním pořadí včetně opakování. U rozsáhlé fronty mají položky mimo načtený blok název ze seznamu v Yatse, pokud je dostupný, nebo číslo pozice. Po načtení bloku TV doplní názvy. U jednotlivě spuštěného videa v PLAY.ER se při prázdné video frontě zobrazí právě přehrávaný titul. Popis, žánr, hodnocení a obrázky se zobrazí, pokud je TV pro titul zná.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 
@@ -271,7 +279,13 @@ Aplikace posílá stav průběžně ze všech tří obrazovek. Opožděná zprá
 
 ## Webový ovladač
 
-Na adrese serveru TIZEN-EPG otevřete v domácí síti cestu `/remote`. Ovladač ukazuje aktivní sekci TV, přípravu položky nebo probíhající přehrávání. Pokud TV přestane hlásit stav, uvidíte „Čekám na TV“. Tlačítko **0 · SEKCE** funguje stejně jako nula na TV ovladači, **STOP** ukončí přehrávání a **PLAY** ho spustí nebo obnoví. Text se hledá v otevřené sekci; vložené odkazy používají stávající sdílení.
+Na adrese serveru TIZEN-EPG otevřete v domácí síti cestu `/remote`. Ovladač ukazuje aktivní sekci TV, přípravu položky nebo probíhající přehrávání. Pokud TV přestane hlásit stav, uvidíte „Čekám na TV“. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:18024c30f1ea67d34e0e1a1592c17347d982b1a7dc23380f5e19b09e0de841bf -->
+
+Samostatné tlačítko **0** nahoře pod stavem TV funguje stejně jako nula na TV ovladači. **STOP** ukončí přehrávání a **PLAY** ho spustí nebo obnoví.
+
+<!-- /coderabbit-ai-generated:v1 --> Text se hledá v otevřené sekci; vložené odkazy používají stávající sdílení.
 
 ## Místní ověření
 
