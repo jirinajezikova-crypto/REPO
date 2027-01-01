@@ -3150,12 +3150,18 @@ def tube_audio_library(method, params, *, cached_only=False):
     if method in ("AudioLibrary.GetAlbums", "AudioLibrary.GetRecentlyAddedAlbums"):
         rows = [tubehaus.album_object(a, kodi_image_uri) for a in albums]
         return kodi_page("albums", tubehaus.ordered(rows, params), params)
-    songs = tubehaus.music_rows(albums, kodi_image_uri, cached_only=cached_only)
     filters = params.get("filter") or {}
-    if isinstance(filters, dict) and filters.get("artistid"):
-        songs = [song for song in songs if filters["artistid"] in song["artistid"]]
+    artistid = filters.get("artistid") if isinstance(filters, dict) else None
     if method in ("AudioLibrary.GetSongs", "AudioLibrary.GetRecentlyAddedSongs"):
-        return kodi_page("songs", tubehaus.ordered(songs, params), params)
+        tracks = [track for track in tubehaus.music_tracks(albums, cached_only=cached_only)
+                  if not artistid or tubehaus.track_artist_id(track[1]) == artistid]
+        page = kodi_page("songs", tubehaus.ordered(tracks, params, tubehaus.track_value), params,
+                         render=lambda track: tubehaus.song_object(*track, kodi_image_uri))
+        tubehaus.catalog.remember_songs(page["songs"])
+        return page
+    songs = tubehaus.music_rows(albums, kodi_image_uri, cached_only=cached_only)
+    if artistid:
+        songs = [song for song in songs if artistid in song["artistid"]]
     artists = {}
     for song in songs:
         aid, artist = song["artistid"][0], song["artist"][0]

@@ -151,6 +151,27 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(bridge.tv_cmds[-1]["position"], 2)
         self.assertEqual(len(self.requests), 2)
 
+    def test_song_pages_render_only_selected_artwork_and_keep_original_track_numbers(self):
+        self.payloads["/api/p/yt/pl?id=my-music"]["items"] = [
+            {"id": f"sample{n:05}", "title": f"Skladba {n:03}", "artist": "První" if n % 2 == 0 else "Druhý"}
+            for n in reversed(range(150))
+        ]
+        with patch.object(bridge, "kodi_image_uri", wraps=bridge.kodi_image_uri) as render_image:
+            result = self.rpc("AudioLibrary.GetSongs", sort={"method": "title", "order": "descending"},
+                              filter={"artistid": tubehaus.media_id("tube-artist", "První")},
+                              limits={"start": 14, "end": 17})["result"]
+            self.assertEqual(render_image.call_count, 3)
+        self.assertEqual(result["limits"], {"start": 14, "end": 17, "total": 75})
+        songs = result["songs"]
+        self.assertEqual([(song["title"], song["track"]) for song in songs],
+                         [("Skladba 120", 30), ("Skladba 118", 32), ("Skladba 116", 34)])
+        self.assertTrue(all(song["thumbnail"] == song["art"]["thumb"] for song in songs))
+        self.assertEqual(self.rpc("AudioLibrary.GetSongDetails", songid=songs[0]["songid"])["result"]["songdetails"], songs[0])
+        self.assertEqual(self.rpc("Player.Open", item={"songid": songs[0]["songid"]})["result"], "OK")
+        self.assertEqual(bridge.tv_cmds[-1]["position"], 29)
+        self.assertEqual(bridge.tv_cmds[-1]["items"][29]["id"], "sample00120")
+        self.assertEqual(self.requests, [("/api/p/yt/lib", True), ("/api/p/yt/pl?id=my-music", True)])
+
     def test_music_health_distinguishes_configuration_auth_and_an_empty_account(self):
         self.assertEqual(tubehaus.Catalog().music_health(), {
             "state": "disabled", "missing": ["TUBEHAUS_URL", "TUBEHAUS_AUTH_FILE"]})

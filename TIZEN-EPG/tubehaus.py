@@ -395,15 +395,35 @@ def song_object(album, row, number, image):
     source, pid = album.get("source", "playlist"), album["id"]
     return {"songid": song_id(song_collection(source, pid), row),
             "albumid": album["albumid"], "label": row["title"], "title": row["title"],
-            "artist": [artist], "artistid": [media_id("tube-artist", artist)], "album": album["title"],
+            "artist": [artist], "artistid": [track_artist_id(row)], "album": album["title"],
             "duration": row["duration"], "track": number, "disc": 1, "genre": ["TubeHaus"],
             "thumbnail": cover, "art": {"thumb": cover} if cover else {}, "playcount": 0,
             "file": path_for("music", source, pid, row["id"], row["occurrence"])}
 
 
+def track_artist_id(row):
+    return media_id("tube-artist", row["artist"] or "TubeHaus")
+
+
+def music_tracks(albums, *, cached_only=False):
+    for album, items in catalog.collections(albums, cached_only=cached_only):
+        for number, row in enumerate(items, 1):
+            yield album, row, number
+
+
+def track_value(track, key):
+    album, row, number = track
+    if key == "album":
+        return album["title"]
+    if key == "track":
+        return number
+    if key == "label":
+        return row["title"]
+    return row.get(key, 0)
+
+
 def music_rows(albums, image, *, cached_only=False):
-    songs = [song_object(album, row, i, image) for album, items in catalog.collections(albums, cached_only=cached_only)
-             for i, row in enumerate(items, 1)]
+    songs = [song_object(album, row, number, image) for album, row, number in music_tracks(albums, cached_only=cached_only)]
     catalog.remember_songs(songs)
     return songs
 
@@ -466,14 +486,16 @@ def pick_albums(params, albums):
             and (not title or a["title"] == title)]
 
 
-def ordered(items, params):
+def ordered(items, params, value=None):
     sort = params.get("sort") or {}
     key = {"title": "title", "label": "label", "album": "album", "artist": "label",
            "track": "track", "duration": "duration"}.get(sort.get("method"))
     if not key:
         return items
-    return sorted(items, key=lambda item: item[key].casefold() if isinstance(item.get(key), str) else item.get(key, 0),
-                  reverse=sort.get("order") == "descending")
+    def sort_key(item):
+        field = value(item, key) if value else item.get(key, 0)
+        return field.casefold() if isinstance(field, str) else field
+    return sorted(items, key=sort_key, reverse=sort.get("order") == "descending")
 
 
 def play_queue(files, position, kind="music", *, cached_only=False):
