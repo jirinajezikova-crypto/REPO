@@ -1992,10 +1992,22 @@ def pending_tv_commands(since):
             for cmd in tv_cmds if cmd["seq"] > since and cmd["_queued_at"] > cutoff]
 
 
-def start_tube_queue(cmd, files):
+def queue_block_display_rows(cmd):
+    return dict(enumerate((tubehaus.queue_display_row(row) for row in cmd["items"]), cmd.get("queueStart", 0)))
+
+
+def start_tube_queue(cmd, files, prepared, playlist):
+    display = dict(enumerate(prepared))
+    if not display and playlist:
+        # A Yatse edit after Player.Open must not change the visible playing queue.
+        for i, entry in enumerate(playlist):
+            label = entry.get("label")
+            if isinstance(label, str) and label != entry["file"]:
+                display[i] = ("", label[:120], "", 0, 0)
+    display.update(queue_block_display_rows(cmd))
     with tv_cond:
         queue_id = f"{tv_epoch}-{tv_cmd_seq + 1}"
-        tube_queue_sessions[queue_id] = (files, cmd["kind"])
+        tube_queue_sessions[queue_id] = (files, cmd["kind"], display)
         if len(tube_queue_sessions) > 8:
             del tube_queue_sessions[next(iter(tube_queue_sessions))]
         push_tv_cmd(dict(cmd, queueId=queue_id, queueSize=len(files), queueBlockSize=tubehaus.MAX_QUEUE))
@@ -2010,8 +2022,16 @@ def resolve_tube_queue_block(queue_id, saved, position, *, cached_only=False):
     if not saved or type(position) is not int or not 0 <= position < len(saved[0]):
         return None
     cmd = tubehaus.play_queue(saved[0], position, kind=saved[1], cached_only=cached_only)
-    return dict(cmd, queueId=queue_id, queueSize=len(saved[0]), queueBlockSize=tubehaus.MAX_QUEUE,
-                continuation=True) if cmd else None
+    if not cmd:
+        return None
+    labels = queue_block_display_rows(cmd)
+    with tv_cond:
+        current = tube_queue_sessions.get(queue_id)
+        if current and current[0] is saved[0]:
+            # Replace the index so concurrent playlist reads retain their snapshot.
+            display = current[2] if len(current) > 2 else {}
+            tube_queue_sessions[queue_id] = (current[0], current[1], {**display, **labels})
+    return dict(cmd, queueId=queue_id, queueSize=len(saved[0]), queueBlockSize=tubehaus.MAX_QUEUE, continuation=True)
 
 
 def dispatch_kodi_action_or_button(name):
@@ -2359,7 +2379,9 @@ def kodi_playlist_rows(state, playlistid, entries):
         current = kodi_current_item(state)
         saved = saved_tube_queue(state.get("queueId"))
         files = saved[0] if saved and len(saved[0]) == size else ()
-        labels = {entry["file"]: entry["label"] for entry in entries if entry.get("file") and entry.get("label")}
+        display = saved[2] if files and len(saved) > 2 else {}
+        labels = ({entry["file"]: entry["label"] for entry in entries if entry.get("file") and entry.get("label")}
+                  if files and not display else {})
         audio = playlistid == 0
 
         def render(position):
@@ -2367,15 +2389,21 @@ def kodi_playlist_rows(state, playlistid, entries):
             if current and position == selected:
                 return {**kodi_playing_item(state), "file": file}
             entry = {"type": "song" if audio else "musicvideo", "file": file}
+            known = display.get(position, ("", "", "", 0, 0))
             if 0 <= position - start < len(rows):
-                media, title, artist, library_id, duration = rows[position - start]
-                title = title or labels.get(file) or media
-                thumb = kodi_image_uri(f"https://i.ytimg.com/vi/{media}/mqdefault.jpg")
-                entry.update(artist=[artist] if artist else [], duration=duration, thumbnail=thumb, art={"thumb": thumb})
-                if library_id:
-                    entry["id"] = library_id
+                live = rows[position - start]
+                if known[0] and known[0] != live[0]:
+                    known = live
+                media, title, artist, library_id, duration = (value or fallback for value, fallback in zip(live, known))
             else:
-                title = labels.get(file) or f"{'Skladba' if audio else 'Video'} {position + 1}"
+                media, title, artist, library_id, duration = known
+            title = title or labels.get(file) or media or f"{'Skladba' if audio else 'Video'} {position + 1}"
+            thumb = kodi_image_uri(tubehaus.uri(media)) if media else ""
+            entry.update(artist=[artist] if artist else [], duration=duration)
+            if thumb:
+                entry.update(thumbnail=thumb, art={"thumb": thumb})
+            if library_id:
+                entry["id"] = library_id
             return {**entry, "label": title, "title": title}
 
         return range(size), render
@@ -4248,6 +4276,7 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
                 return err(-32602, "Invalid local selection ticket")
             cmd["openTicket"] = ticket
         source_files = cmd.pop("_queueFiles", None)
+        prepared = cmd.pop("_queueRows", ())
         queue_files = queue_files or source_files
         if cmd["action"] == "search":
             resume = (params.get("options") or {}).get("resume")
@@ -4259,7 +4288,7 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
             if open_intent is not None and open_intent != playback_intent:
                 return err(-32100, "Playback selection superseded")
             if queue_files:
-                start_tube_queue(cmd, queue_files)
+                start_tube_queue(cmd, queue_files, prepared, open_playlist)
             else:
                 push_tv_cmd(cmd)
         return ok("OK")

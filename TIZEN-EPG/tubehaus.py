@@ -895,6 +895,7 @@ def source_queue(kind, source, pid, query, rows, index, capture_queue):
         cmd["queueStart"] = start
         files = tuple(path_for(kind, source, pid, row["id"], row["occurrence"], query) for row in rows)
         cmd["_queueFiles"] = files
+        cmd["_queueRows"] = tuple(queue_display_row(row) for row in rows)
         if source == "playlist":
             cmd["queueOrigin"] = path_for(kind, source, pid)
             cmd["queueOrder"] = hashlib.sha256("\n".join(files).encode("utf-8")).hexdigest()
@@ -1140,6 +1141,11 @@ def song_collection(source, pid):
     if source == "album" or (source == "mix" and pid and SEEDED_MIX.fullmatch(pid)):
         return f"{source}:{pid}"
     return None
+
+
+def queue_display_row(row):
+    return (row["id"], text(row.get("title"), 120), text(row.get("artist"), 100),
+            row.get("libraryId") or 0, seconds(row.get("duration")))
 
 
 def track_command(row, kind, source, pid):

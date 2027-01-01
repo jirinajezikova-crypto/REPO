@@ -151,7 +151,15 @@ Při souběžném načítání stejného seznamu Trakt může server při vyšš
 
 ## Stav přehrávání v Yatse
 
-Fronta zobrazuje položky, které TV právě zná, v původním pořadí včetně opakování. U rozsáhlé fronty mají položky mimo načtený blok název ze seznamu v Yatse, pokud je dostupný, nebo číslo pozice. Po načtení bloku TV doplní názvy. U jednotlivě spuštěného videa v PLAY.ER se při prázdné video frontě zobrazí právě přehrávaný titul. Popis, žánr, hodnocení a obrázky se zobrazí, pokud je TV pro titul zná.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:2d3196fbe6fdd992f68e131f5a16300bf5f20134c8a5ea641f1e1fb300db6984 -->
+
+Fronta zachovává původní pořadí včetně opakování. U rozsáhlé fronty server uchová názvy, které už znal při spuštění seznamu nebo získal při předchozím načtení části fronty. Při zobrazení fronty kvůli nim znovu nekontaktuje TubeHaus. Položky, které ještě nezná, zobrazí podle pozice.
+
+U jednotlivě spuštěného videa v PLAY.ER se při prázdné video frontě zobrazí právě přehrávaný titul. Popis, žánr, hodnocení a obrázky se zobrazí, pokud je TV pro titul zná.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

@@ -1444,6 +1444,55 @@ class TubeHausTest(unittest.TestCase):
             self.assertEqual(len(bridge.tv_cmds), count)
             self.assertEqual(self.rpc("TubeHaus.GetQueueBlock", queueId="expired", position=2)["error"]["code"], -32602)
 
+    def test_active_queue_names_survive_between_blocks_without_an_upstream_request(self):
+        view = "tizen://dir/tube/music/playlist/my-music"
+        with (patch.object(tubehaus, "MAX_QUEUE", 2),
+              patch.object(bridge, "tube_queue_sessions", {}),
+              patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "tv_state", {"page": "tube", "playing": True, "mediaType": "audio",
+                                               "tubeQueueSession": "queue-1-1"})):
+            self.assertEqual(self.rpc("Player.Open", item={"path": view})["result"], "OK")
+            opened = bridge.tv_cmds[-1]
+            self.assertEqual([row["title"] for row in opened["items"]], ["Jedna", "Druhá"])
+            self.assertNotIn("_queueRows", opened)
+            bridge.tv_state.update(queueId=opened["queueId"], position=0,
+                                   tubeQueueBlock={"start": 0, "size": 3,
+                                                   "rows": (("abcdefghi01", "", "", 0, 0),)})
+            self.outage.set()
+            calls = self.requests[:]
+            tiles = self.rpc("Playlist.GetItems", playlistid=0, limits={"start": 1})["result"]
+            self.assertEqual(tiles["limits"], {"start": 1, "end": 3, "total": 3})
+            self.assertEqual([row["title"] for row in tiles["items"]], ["Druhá", "Jedna"])
+            self.assertEqual(tiles["items"][-1]["artist"], ["Interpret"])
+            self.assertEqual(tiles["items"][-1]["duration"], 210)
+            self.assertEqual(self.requests, calls)
+
+    def test_resolved_blocks_of_a_mixed_queue_keep_their_titles_after_a_jump(self):
+        clip = tubehaus.path_for("video", "playlist", "clip-set", "abcdefghiv1")
+        feed = tubehaus.path_for("video", "feed", None, "abcdefghiv2")
+        with (patch.object(tubehaus, "MAX_QUEUE", 1),
+              patch.object(bridge, "tube_queue_sessions", {}),
+              patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "tv_state", {"page": "tube", "playing": True, "mediaType": "video",
+                                               "tubeQueueSession": "queue-2-1"})):
+            self.rpc("Playlist.Add", playlistid=1, item=[{"file": clip}, {"file": feed, "label": "Saved channel"}, {"file": clip}])
+            self.assertEqual(self.rpc("Player.Open", item={"playlistid": 1, "position": 0})["result"], "OK")
+            opened = bridge.tv_cmds[-1]
+            self.rpc("Playlist.Clear", playlistid=1)
+            bridge.tv_state.update(queueId=opened["queueId"], position=0,
+                                   tubeQueueBlock={"start": 0, "size": 3, "rows": (("abcdefghiv1", "Klip", "", 0, 0),)})
+            first = self.rpc("Playlist.GetItems", playlistid=1)["result"]["items"]
+            self.assertEqual(first[1]["title"], "Saved channel")
+            self.assertEqual(self.rpc("TubeHaus.GetQueueBlock", queueId=opened["queueId"], position=1)["result"]["queueStart"], 1)
+            self.assertEqual(self.rpc("TubeHaus.GetQueueBlock", queueId=opened["queueId"], position=2)["result"]["queueStart"], 2)
+            bridge.tv_state.update(position=2, tubeQueueBlock={"start": 2, "size": 3, "rows": (("abcdefghiv1", "Klip", "", 0, 0),)})
+            self.outage.set()
+            calls = self.requests[:]
+            tiles = self.rpc("Playlist.GetItems", playlistid=1)["result"]["items"]
+            self.assertEqual([row["title"] for row in tiles], ["Klip", "Odběr", "Klip"])
+            self.assertEqual([row["file"] for row in tiles], [clip, feed, clip])
+            self.assertEqual(self.requests, calls)
+
     def test_yatse_jumps_keep_queue_identity_while_tv_loads(self):
         clip = tubehaus.path_for("video", "playlist", "clip-set", "abcdefghiv1")
         feed = tubehaus.path_for("video", "feed", None, "abcdefghiv2")
