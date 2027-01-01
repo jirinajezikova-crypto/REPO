@@ -228,6 +228,34 @@ class TubeHausTest(unittest.TestCase):
                          filter={"albumid": albumid, "artistid": artistid})["result"]["albums"]], [albumid])
         self.assertEqual(self.requests, upstream_before)
 
+    def test_optional_unique_music_playlists_keep_first_ids_without_deduplicating_client_queues(self):
+        self.payloads["/api/p/yt/pl?id=my-music"]["items"][0] = "abcdefghi01"
+        self.payloads["/api/p/yt/lib"]["playlists"]["other"] = {"title": "Další hudba", "music": True}
+        self.payloads["/api/p/yt/pl?id=other"] = {"items": ["abcdefghi01"]}
+        self.payloads["/api/p/yt/pl?id=clip-set"]["items"] = ["abcdefghiv1"] * 2
+        self.payloads["/api/p/yt/mstate"] = {"likes": [], "recent": ["abcdefghi01"] * 2}
+        albumid = tubehaus.media_id("tube-album", "my-music")
+        def songs():
+            return self.rpc("AudioLibrary.GetSongs", filter={"albumid": albumid})["result"]["songs"]
+        first, middle, repeated = songs()
+        self.assertNotEqual(first["songid"], repeated["songid"])
+
+        self.catalog.unique_music_playlists = True
+        self.assertEqual(songs(), [first, middle])
+        all_songs = self.rpc("AudioLibrary.GetSongs")["result"]["songs"]
+        self.assertEqual(sum(row["file"].endswith("/play/abcdefghi01") for row in all_songs), 2)
+        music = self.rpc("Files.GetDirectory", media="music", directory="tizen://dir/tube/music/playlist/my-music")
+        self.assertEqual([row["file"] for row in music["result"]["files"]], [first["file"], middle["file"]])
+        self.assertEqual(music["result"]["files"][0]["title"], "Jedna")
+        direct = self.catalog.play(repeated["file"])
+        self.assertEqual(direct["position"], 0)
+        self.assertEqual([row["libraryId"] for row in direct["items"]], [first["songid"], middle["songid"]])
+        explicit = tubehaus.play_queue([first["file"], repeated["file"], first["file"]], 1)
+        self.assertEqual([row["libraryId"] for row in explicit["items"]],
+                         [first["songid"], repeated["songid"], first["songid"]])
+        self.assertEqual(len(self.catalog.entries("music", "recent")), 2)
+        self.assertEqual(len(self.catalog.entries("video", "playlist", "clip-set")), 2)
+
     def test_equal_song_and_artist_sort_values_do_not_repeat_across_refreshed_pages(self):
         playlists = self.payloads["/api/p/yt/lib"]["playlists"]
         playlists["another"] = {"title": "Jiný seznam", "music": True}

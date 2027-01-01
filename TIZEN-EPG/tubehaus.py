@@ -58,6 +58,24 @@ def seconds(value):
     return min(604800, timestamp(value))
 
 
+def unique_playlist_tracks(rows):
+    result, positions = [], {}
+    for row in rows:
+        mid = row["id"]
+        if mid not in positions:
+            positions[mid] = len(result)
+            result.append(row)
+        else:
+            index = positions[mid]
+            first = result[index]
+            title = row["title"] if first["title"] == mid else first["title"]
+            artist = first["artist"] or row["artist"]
+            duration = first["duration"] or row["duration"]
+            if (title, artist, duration) != (first["title"], first["artist"], first["duration"]):
+                result[index] = dict(first, title=title, artist=artist, duration=duration)
+    return result
+
+
 def split_path(path):
     base, _, query = path.partition("?")
     if not query:
@@ -93,9 +111,10 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class Catalog:
-    def __init__(self, base="", auth_file=""):
+    def __init__(self, base="", auth_file="", *, unique_music_playlists=False):
         self.base = base.rstrip("/")
         self.auth_file = auth_file
+        self.unique_music_playlists = unique_music_playlists
         self._credential = None
         self.cache = OrderedDict()
         self.search_cache = OrderedDict()
@@ -441,10 +460,13 @@ class Catalog:
                          "first": text(row.get("first"))})
         return sorted(rows, key=lambda row: (-row["updated"], row["title"].casefold(), row["id"]))
 
-    def entries(self, kind, source, pid=None, query="", *, cached_only=False):
+    def entries(self, kind, source, pid=None, query="", *, cached_only=False, preserve_repeats=False):
         if source == "playlist" and pid and PLAYLIST_ID.fullmatch(pid):
             data = self.fetch("/api/p/yt/pl", id=pid, cached_only=cached_only)
-            return self._playlist_entries(pid, data)
+            rows = self._playlist_entries(pid, data)
+            if self.hides_repeats(kind, source) and not preserve_repeats:
+                return unique_playlist_tracks(rows)
+            return rows
         elif kind == "music" and source in ("likes", "recent"):
             data = self.fetch("/api/p/yt/mstate", cached_only=cached_only)
             items = data.get(source) if isinstance(data, dict) else []
@@ -459,6 +481,9 @@ class Catalog:
         else:
             return []
         return self._normalize_entries(items)
+
+    def hides_repeats(self, kind, source):
+        return self.unique_music_playlists and kind == "music" and source == "playlist"
 
     def _playlist_entries(self, pid, data):
         endpoint = "/api/p/yt/pl?id=" + pid  # PLAYLIST_ID allows only URL-safe characters.
@@ -554,14 +579,19 @@ class Catalog:
         kind, source, pid, mid, occurrence = match.groups()
         if (source == "playlist") != bool(pid) or (source == "search") != bool(query):
             return None
-        rows = self.entries(kind, source, pid, query, cached_only=cached_only)
+        rows = self.entries(kind, source, pid, query, cached_only=cached_only, preserve_repeats=True)
         index = next((i for i, row in enumerate(rows) if row["id"] == mid and row["occurrence"] == int(occurrence or 0)), None)
         if index is None:
             return None
+        if self.hides_repeats(kind, source):
+            # Accept an existing bookmark to a hidden occurrence; start at its visible counterpart.
+            rows = unique_playlist_tracks(rows)
+            index = next(i for i, row in enumerate(rows) if row["id"] == mid)
         return source_queue(kind, source, pid, query, rows, index, capture_queue)
 
 
-catalog = Catalog(os.environ.get("TUBEHAUS_URL", ""), os.environ.get("TUBEHAUS_AUTH_FILE", ""))
+catalog = Catalog(os.environ.get("TUBEHAUS_URL", ""), os.environ.get("TUBEHAUS_AUTH_FILE", ""),
+                  unique_music_playlists=os.environ.get("TUBEHAUS_UNIQUE_MUSIC_PLAYLISTS") == "1")
 
 
 def path_for(kind, source, pid=None, mid=None, occurrence=0, query=""):
@@ -751,7 +781,7 @@ def play_queue(files, position, kind="music", *, cached_only=False):
     def load(key):
         source, pid, query = key
         return {(row["id"], row["occurrence"]): row for row in
-                catalog.entries(kind, source, pid, query, cached_only=cached_only)}
+                catalog.entries(kind, source, pid, query, cached_only=cached_only, preserve_repeats=True)}
 
     if cached_only or len(keys) < 2:
         sources = {key: load(key) for key in keys}

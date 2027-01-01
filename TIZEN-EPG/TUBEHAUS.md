@@ -27,9 +27,12 @@ Aktualizujte službu `TIZEN-EPG`. Používá dva různé cíle:
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:5c4a7537b1863cba94e7f40b4d642980c8de153eff4603ff9c93d46cedbae9bf -->
+<!-- coderabbit-ai-generated-section:v1:ff6733d8ad3090de3494c0d34d7cf563a70aa828a06e86a5fe34e69dc6bb67d3 -->
 
 1. Nastavte v prostředí nebo v `TIZEN-EPG/.env` hodnoty `TUBEHAUS_URL` a `TUBEHAUS_AUTH_FILE`. První musí označovat přímo službu TubeHaus dostupnou z kontejneru EPG. Druhá je cesta k souboru **uvnitř** kontejneru, například `/app/data/.tubehaus-account.json`. Pokud jste EPG připojili k existující síti Docker, například Inviduous, použijte jméno nebo alias služby TubeHaus v této síti a její interní port. Při aktualizaci zdrojových souborů ponechte vlastní `docker-compose.yml`, `.env` a `DATA`.
+
+   Volitelně nastavte v `.env` hodnotu `TUBEHAUS_UNIQUE_MUSIC_PLAYLISTS=1`. Pokud používáte vlastní Compose, doplňte do `tizen-epg.environment` také `TUBEHAUS_UNIQUE_MUSIC_PLAYLISTS: "${TUBEHAUS_UNIQUE_MUSIC_PLAYLISTS:-0}"`. Potom použijte `docker compose up -d tizen-epg`, aby služba převzala nové nastavení. V uložených hudebních playlistech ponechá EPG první výskyt každé nahrávky, se stejným ID a pořadím. Platí pro knihovnu, Soubory i spuštění celého playlistu. Nemění uložený obsah TubeHaus, historii, video ani frontu sestavenou ručně v Yatse. Výchozí hodnota `0` zachovává všechny položky.
+
 
 <!-- /coderabbit-ai-generated:v1 -->
 <!-- coderabbit-ai-generated:v1 -->
