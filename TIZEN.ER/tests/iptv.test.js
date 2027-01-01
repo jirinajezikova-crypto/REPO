@@ -522,6 +522,107 @@ test('disabling IPTV scrobbling finishes the active session and re-enabling star
     assert.deepEqual(calls, ['start', 'pause']);
 });
 
+test('disabling IPTV scrobbling pauses a recently started session without marking it watched', () => {
+    for (const late of [false, true]) for (const highProgress of [false, true]) {
+        const now = Date.now() / 1000, calls = [];
+        const start = highProgress ? now - 2700 : now - 300;
+        const end = highProgress ? now + 300 : now + 2700;
+        const tv = boot('First', {cachedIds: ['First'], saved: {iptvScrobble:true},
+            programs: () => [[start, end, 'Series', 'S01E01']]});
+        let finishStart;
+        Object.assign(tv.ctx.trakt, {
+            isSignedIn: () => true, getAuth: () => ({}),
+            parseTitle: () => ({title: 'Series', season: 1, episode: 1, isSeries: true}),
+            hasEpisode: () => true,
+            resolveMedia(info, done) { done({...info, traktType: 'show', traktIds: {trakt: 42}}); },
+            scrobble(action, _media, pct, done) {
+                calls.push({action, pct});
+                if (action === 'start') { if (late) finishStart = done; else done(true); }
+            },
+        });
+        tv.prepared[0].ready();
+        tv.ctx.iptvScrobble.startedAt -= 121000;
+        tv.ctx.tickIptvScrobble();
+        assert.deepEqual(calls.map(x => x.action), ['start']);
+        tv.ctx.sources();
+        tv.nodes.get('#dialog').children.find(el => el.textContent.startsWith('Trakt.tv scrobbling v IPTV:')).onclick();
+        assert.equal(tv.ctx.iptvScrobble, null);
+        assert.equal(tv.remote.getState().playing, true);
+        if (late) {
+            assert.deepEqual(calls.map(x => x.action), ['start']);
+            tv.flush(60000);
+            finishStart(true);
+        }
+        assert.deepEqual(calls.map(x => x.action), ['start', 'pause']);
+        assert.equal(calls[1].pct, calls[0].pct);
+        tv.ctx.tickIptvScrobble();
+        assert.equal(calls.length, 2);
+    }
+});
+
+test('a rejected IPTV start after disabling does not send a pause', () => {
+    const now = Date.now() / 1000, calls = [];
+    const tv = boot('First', {cachedIds: ['First'], saved: {iptvScrobble:true},
+        programs: () => [[now - 300, now + 2700, 'Series', 'S01E01']]});
+    let finishStart;
+    Object.assign(tv.ctx.trakt, {
+        isSignedIn: () => true, getAuth: () => ({}),
+        parseTitle: () => ({title: 'Series', season: 1, episode: 1, isSeries: true}),
+        hasEpisode: () => true,
+        resolveMedia(info, done) { done({...info, traktType: 'show', traktIds: {trakt: 42}}); },
+        scrobble(action, _media, _pct, done) { calls.push(action); if (action === 'start') finishStart = done; },
+    });
+    tv.prepared[0].ready();
+    tv.ctx.iptvScrobble.startedAt -= 121000;
+    tv.ctx.tickIptvScrobble();
+    tv.ctx.sources();
+    tv.nodes.get('#dialog').children.find(el => el.textContent.startsWith('Trakt.tv scrobbling v IPTV:')).onclick();
+    finishStart(false);
+    assert.deepEqual(calls, ['start']);
+});
+
+test('ordinary IPTV Stop retains the existing short-view and completed-programme rules', () => {
+    for (const completed of [false, true]) {
+        const now = Date.now() / 1000, calls = [];
+        const tv = boot('First', {cachedIds: ['First'], saved: {iptvScrobble:true},
+            programs: () => [[now - (completed ? 2700 : 300), now + (completed ? 300 : 2700), 'Series', 'S01E01']]});
+        Object.assign(tv.ctx.trakt, {
+            isSignedIn: () => true,
+            parseTitle: () => ({title: 'Series', season: 1, episode: 1, isSeries: true}),
+            hasEpisode: () => true,
+            resolveMedia(info, done) { done({...info, traktType: 'show', traktIds: {trakt: 42}}); },
+            scrobble(action, _media, _pct, done) { calls.push(action); if (done) done(true); },
+        });
+        tv.prepared[0].ready();
+        tv.ctx.iptvScrobble.startedAt -= 121000;
+        tv.ctx.tickIptvScrobble();
+        tv.ctx.stop();
+        assert.deepEqual(calls, completed ? ['start', 'stop'] : ['start']);
+    }
+});
+
+test('a successful late IPTV lookup after disabling never starts scrobbling', () => {
+    const now = Date.now() / 1000, calls = [];
+    const tv = boot('First', {cachedIds: ['First'], saved: {iptvScrobble:true},
+        programs: () => [[now - 300, now + 2700, 'Series', 'S01E01']]});
+    let finishLookup;
+    Object.assign(tv.ctx.trakt, {
+        isSignedIn: () => true, getAuth: () => ({}),
+        parseTitle: () => ({title: 'Series', season: 1, episode: 1, isSeries: true}),
+        hasEpisode: () => true,
+        resolveMedia(info, done) { finishLookup = () => done({...info, traktType: 'show', traktIds: {trakt: 42}}); },
+        scrobble(action) { calls.push(action); },
+    });
+    tv.prepared[0].ready();
+    tv.ctx.iptvScrobble.startedAt -= 121000;
+    tv.ctx.tickIptvScrobble();
+    tv.ctx.sources();
+    tv.nodes.get('#dialog').children.find(el => el.textContent.startsWith('Trakt.tv scrobbling v IPTV:')).onclick();
+    finishLookup();
+    assert.deepEqual(calls, []);
+    assert.equal(tv.ctx.iptvScrobble, null);
+});
+
 test('IPTV scrobbles an explicitly identified season-zero special', () => {
     const now = Date.now() / 1000;
     const tv = boot('First', {cachedIds: ['First'], saved: {iptvScrobble:true}, programs: () => [[now - 300, now + 3000, 'Series', 'S00E01']]});

@@ -324,7 +324,7 @@ function sources(){
     names.forEach(function(n,i){var b=node(dialog,'button',n+(source===urls[i]?'   ✓':''));b.onclick=function(){closeMenu();fetchList(urls[i],true)}});
     node(dialog,'button','Obnovit playlist a program').onclick=function(){closeMenu();fetchList(load('source',source),true);updateGuide(true)};
     var trLabel='Trakt.tv scrobbling v IPTV: '+(iptvScrobbleEnabled?'Zapnuto':'Vypnuto');
-    node(dialog,'button',trLabel).onclick=function(){iptvScrobbleEnabled=!iptvScrobbleEnabled;save('iptvScrobble',iptvScrobbleEnabled);if(!iptvScrobbleEnabled)finishIptvScrobble();sources()};
+    node(dialog,'button',trLabel).onclick=function(){iptvScrobbleEnabled=!iptvScrobbleEnabled;save('iptvScrobble',iptvScrobbleEnabled);if(!iptvScrobbleEnabled)finishIptvScrobble(true);sources()};
     node(dialog,'button','Buffer při obnovení: '+(iptvRebuffer==='tv'?'Dle TV':iptvRebuffer+' s')).onclick=function(){
         iptvRebuffer=rebufferOptions[(rebufferOptions.indexOf(iptvRebuffer)+1)%rebufferOptions.length];
         save('iptv.rebuffer.seconds',iptvRebuffer);sources()
@@ -810,7 +810,7 @@ function helpTV(){
 var iptvScrobble = null;
 var IPTV_SKIP_GROUPS = { 'Zprávy':1, 'Sport':1, 'Hudba':1, 'Politika':1, 'Náboženství':1 };
 
-function finishIptvScrobble(){
+function finishIptvScrobble(disabling){
     var s = iptvScrobble;
     iptvScrobble = null;
     if(!s || (!s.scrobbled && !s.resolving) || !s.media || typeof trakt === 'undefined' || !trakt.isSignedIn()) return;
@@ -818,7 +818,7 @@ function finishIptvScrobble(){
     var dur = Math.max(1, s.progStop - s.progStart);
     var pct = Math.max(0, Math.min(100, (now - s.progStart) / dur * 100));
     var watchedSec = (Date.now() - s.startedAt) / 1000;
-    var action = pct >= 80 ? 'stop' : watchedSec >= 600 ? 'pause' : '';
+    var action = disabling ? 'pause' : pct >= 80 ? 'stop' : watchedSec >= 600 ? 'pause' : '';
     if(!action) return;
     if(s.scrobbled) trakt.scrobble(action, s.media, pct);
     else s.finish = {action: action, pct: pct};
