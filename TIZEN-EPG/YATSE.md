@@ -143,7 +143,15 @@
 
 <!-- coderabbit-ai-generated-section:v1:26a64ab26b89d8b08b064b9fb9665dfe2f190b39ff1ef01b292d0bb56027d0d0 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:272f4906135693716caa4927c22a6e5d6def4805e45a4c90e00b081ff03b2f3d -->
+
 Po obnovení sítě se TV hned pokusí obnovit příjem příkazů Yatse a odešle svůj aktuální stav. Pokračuje od posledního zpracovaného příkazu. Pokud se odeslání stavu zasekne, TV po několika sekundách zkusí odeslat nejnovější stav znovu. Opakovaný povel ze stejné relace už TV neprovede podruhé; po restartu serveru přijme povely z nové relace.
+
+Při potížích s posuvníkem nebo stavem přehrávání obsahuje `/health` položka `tvBridge` stáří posledního hlášení TV (`stateAgeSeconds`), časový limit (`stateTimeoutSeconds`) a posledních nejvýše 24 hlášení (`recentReports`). `connected` vyjadřuje čerstvost hlášení TV, nikoliv připojení aplikace Yatse. `sessionChanged` upozorňuje na změnu relace, `accepted` na přijetí hlášení a `durationKnown` na známou délku. Výpis neobsahuje názvy médií ani identifikátory zařízení.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

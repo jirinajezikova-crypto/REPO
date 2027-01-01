@@ -83,6 +83,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         preparedHandle() { return prepared; },
         timerHandle(delay) { return [...timers.values()].find(timer => timer.delay === delay)?.fn; },
         setDuration(ms) { nativeDuration = ms; },
+        setTime(ms) { nativeTime = ms; },
         setDurationSequence(values) { durationSequence = values.slice(); },
         finishSeek() { seekCallbacks.shift()(); },
         fireTimers(delay) {
@@ -91,6 +92,25 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         pageHide() { if (events['window:pagehide']) events['window:pagehide'](); },
         hide() { document.hidden = true; events.visibilitychange(); }};
 }
+
+test('PLAY.ER keeps Yatse timeline stable when AVPlay temporarily loses duration', () => {
+    const tv = openCatalog({remoteEnabled:true});
+    tv.remote.onCmd({action:'play_url', title:'Film', url:'https://example.test/film.mp4'});
+    tv.setTime(30000);
+    tv.prepared();
+    assert.equal(tv.remote.getState().duration, 120);
+    tv.setDuration(0);
+    tv.setTime(32000);
+    const during = tv.remote.getState();
+    assert.equal(during.playing, true);
+    assert.equal(during.duration, 120);
+    assert.equal(during.time, 32);
+    tv.setDuration(180000);
+    assert.equal(tv.remote.getState().duration, 180);
+    tv.remote.onCmd({action:'play_url', title:'Jiný film', url:'https://example.test/other.mp4'});
+    tv.setDuration(0);
+    assert.equal(tv.remote.getState().duration, 0, 'a new stream must not inherit the previous length');
+});
 
 test('PLAY.ER cancels automatic search on pagehide or visibility loss and ignores its late result', () => {
     for (const hide of ['pageHide', 'hide']) {

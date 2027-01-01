@@ -22,7 +22,7 @@ import xml.etree.ElementTree as ET
 import zlib
 
 from bisect import bisect_right
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from concurrent.futures import Future
 from email.utils import parsedate_to_datetime
 from functools import lru_cache
@@ -1788,6 +1788,8 @@ tv_cmds = []
 tv_epoch = str(time.time_ns())
 tv_state_order = {}
 tv_state_seen = None
+tv_last_report_session = ""
+tv_report_trace = deque(maxlen=24)
 TV_STATE_TTL = 20.0
 TV_COMMAND_TTL = 15.0
 tv_state = {
@@ -2043,20 +2045,23 @@ def queue_seek(cmd, scope):
 
 
 def update_tv_state(state):
-    global tv_state_seen, pending_pause, pending_seek
+    global tv_state_seen, tv_last_report_session, pending_pause, pending_seek
     with tv_cond:
         state = dict(state)
         session = state.pop("stateSession", "")
         revision = state.pop("stateSeq", 0)
-        if isinstance(session, str) and re.fullmatch(r"[a-z0-9-]{1,48}", session) and type(revision) is int and revision > 0:
+        valid_session = isinstance(session, str) and re.fullmatch(r"[a-z0-9-]{1,48}", session) and type(revision) is int and revision > 0
+        if valid_session:
             previous, initial_cursor, first_seen = tv_state_order.get(session, (0, tv_cmd_seq, time.monotonic()))
             if revision <= previous:
+                trace_tv_report(state, False, False)
                 return
             # Keep the first advertised cursor across reports and bound the tracked sessions.
             tv_state_order.pop(session, None)
             tv_state_order[session] = (revision, initial_cursor, first_seen)
             if len(tv_state_order) > 16:
                 del tv_state_order[next(iter(tv_state_order))]
+        changed_session = bool(valid_session and tv_last_report_session and tv_last_report_session != session)
         seq = state.pop("audioSeq", 0)
         command_seq = state.pop("commandSeq", 0)
         if state.pop("epoch", tv_epoch) != tv_epoch:
@@ -2129,6 +2134,32 @@ def update_tv_state(state):
             pending_audio.pop(key, None)
         tv_state.update(state, updated=int(time.time()))
         tv_state_seen = now
+        if valid_session:
+            tv_last_report_session = session
+        trace_tv_report(state, True, changed_session)
+
+
+def trace_tv_report(state, accepted, changed_session):
+    # Called under tv_cond; keep only coarse diagnostics, never media or device identifiers.
+    page = state.get("page")
+    duration = state.get("duration")
+    tv_report_trace.append((time.monotonic(), {
+        "accepted": accepted, "sessionChanged": changed_session,
+        "page": page if page in ("iptv", "play", "tube") else "other",
+        "playing": state.get("playing") is True,
+        "durationKnown": (type(duration) is int and duration > 0 or
+                          type(duration) is float and math.isfinite(duration) and duration > 0),
+    }))
+
+
+def tv_bridge_health():
+    now = time.monotonic()
+    with tv_cond:
+        seen = tv_state_seen
+        reports = [dict(entry, ageSeconds=max(0, int(now - when))) for when, entry in tv_report_trace]
+    age = max(0, int(now - seen)) if seen is not None else None
+    return {"connected": seen is not None and now - seen < TV_STATE_TTL,
+            "stateAgeSeconds": age, "stateTimeoutSeconds": TV_STATE_TTL, "recentReports": reports}
 
 
 def tv_state_snapshot():
@@ -4491,7 +4522,8 @@ class Handler(BaseHTTPRequestHandler):
                                                      "uniqueMusicPlaylists": (tubehaus.catalog.enabled and
                                                                               tubehaus.catalog.unique_music_playlists)},
                                                  "tubehausMusicRequests": tubehaus.catalog.music_rpc_health(),
-                                                 "tubehausMusicTrace": tubehaus.catalog.music_trace_health()})
+                                                 "tubehausMusicTrace": tubehaus.catalog.music_trace_health(),
+                                                 "tvBridge": tv_bridge_health()})
 
         if path == "/refresh":
             now = time.time()

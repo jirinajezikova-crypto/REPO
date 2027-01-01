@@ -13,6 +13,40 @@ import epg_server as bridge
 
 
 class PlaybackTest(unittest.TestCase):
+    def test_health_shows_bounded_tv_report_cadence_without_private_metadata(self):
+        with (patch.object(bridge, 'tv_state', {}), patch.object(bridge, 'tv_state_seen', None),
+              patch.object(bridge, 'tv_state_order', {}), patch.object(bridge, 'tv_last_report_session', ''),
+              patch.object(bridge, 'tv_report_trace', bridge.deque(maxlen=24)),
+              bridge.Server(('127.0.0.1', 0), bridge.Handler) as server):
+            runner = threading.Thread(target=server.serve_forever, daemon=True)
+            runner.start()
+            try:
+                bridge.update_tv_state({'stateSession':'private-session-a', 'stateSeq':2, 'page':'play',
+                                        'playing':True, 'duration':120, 'title':'private-title'})
+                bridge.update_tv_state({'stateSession':'private-session-a', 'stateSeq':1, 'page':'play',
+                                        'playing':False, 'title':'private-title'})
+                bridge.update_tv_state({'stateSession':'private-session-b', 'stateSeq':1, 'page':'tube',
+                                        'playing':True, 'duration':0, 'title':'private-title'})
+                bridge.tv_state_seen = bridge.time.monotonic() - bridge.TV_STATE_TTL - 1
+                with urllib.request.urlopen('http://127.0.0.1:%d/health' % server.server_port, timeout=2) as response:
+                    health = json.load(response)['tvBridge']
+                self.assertFalse(health['connected'])
+                self.assertGreaterEqual(health['stateAgeSeconds'], 20)
+                self.assertEqual(health['stateTimeoutSeconds'], 20)
+                reports = health['recentReports']
+                self.assertEqual([row['accepted'] for row in reports], [True, False, True])
+                self.assertEqual([row['sessionChanged'] for row in reports], [False, False, True])
+                self.assertEqual([row['durationKnown'] for row in reports], [True, False, False])
+                self.assertNotIn('private-title', json.dumps(health))
+                self.assertNotIn('private-session', json.dumps(health))
+                for i in range(30):
+                    bridge.update_tv_state({'stateSession':'private-session-b', 'stateSeq':i+2,
+                                            'page':'tube', 'playing':True})
+                self.assertEqual(len(bridge.tv_bridge_health()['recentReports']), 24)
+            finally:
+                server.shutdown()
+                runner.join(2)
+
     def test_first_poll_keeps_commands_queued_after_the_tv_announced_itself(self):
         with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_order", {}),
               patch.object(bridge, "tv_state_seen", None), patch.object(bridge, "tv_cmds", []),

@@ -2168,6 +2168,8 @@
                 trakt.startRemote({
                     getState: function () {
                         var a = playing ? values() : { t: 0, len: 0, paused: false };
+                        var reportedLength = a.len || (playing ? lastLen : 0);
+                        var reportedTime = a.len || a.t > 0 ? a.t : (playing ? lastTime : 0);
                         var loading = !playing && remoteSearch && remoteSearch.autoPending;
                         return {
                             page: 'play',
@@ -2183,8 +2185,9 @@
                             playLoadingPaused: loading ? !!remoteSearch.paused : null,
                             seekPending: goal >= 0 || busySeek || deferredSeeks.length > 0,
                                   show: nowPlaying ? nowPlaying.showtitle || '' : ((selected && selected.n) || ''),
-                                  time: Math.round(deferredSeeks.length && a.len ? deferredSeekTarget(a) : a.t),
-                                  duration: Math.round(a.len),
+                                  time: Math.round(deferredSeeks.length && reportedLength ?
+                                      deferredSeekTarget({t:reportedTime,len:reportedLength}) : reportedTime),
+                                  duration: Math.round(reportedLength),
                                   channel: '',
                                   channelKey: ''
                         };
