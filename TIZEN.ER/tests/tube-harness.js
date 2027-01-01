@@ -18,7 +18,7 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
     function element() {
         return {style: {}, value: '', textContent: '', children: [], set innerHTML(_value) { this.children = []; },
             appendChild(child) { this.children.push(child); },
-            focus() { d.activeElement = this; }, blur() {}, tagName: 'DIV'};
+            focus() { d.activeElement = this; }, blur() {}, click() { if (this.onclick) this.onclick(); }, tagName: 'DIV'};
     }
     const storage = new Map(paired ? [['tubeBridge', JSON.stringify({address: 'http://bridge.invalid:58081', code: 'fictional-code'})]] : []);
     if (launch) storage.set('tubeLaunch', JSON.stringify(launch));

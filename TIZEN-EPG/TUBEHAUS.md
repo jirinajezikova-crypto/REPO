@@ -300,7 +300,15 @@ Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původ
 <!-- /coderabbit-ai-generated:v1 -->
 
 1. Aktualizujte balíček TIZEN.ER. Na TV otevřete **PLAY.ER → Nastavení → TubeHaus · Hudba a videoklipy** nebo **IPTV.ER → zelené tlačítko → TubeHaus · Hudba a videoklipy**.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:05d67490c6571dddcbdc551a37299c7cfdd9e2cb3d46177bb8d25e69175802a7 -->
+
 2. Zeleným tlačítkem na obrazovce TubeHaus otevřete nastavení mostu a uložte jeho adresu a existující párovací klíč. Při prvním přehrávání je možné klíč zadat i z výzvy na TV. Klíč se ukládá lokálně na TV a neodesílá se Yatse.
+
+   Tlačítkem **Ověřit spojení** zkontrolujete právě zadanou adresu a párovací klíč bez jejich uložení. Kontrola rozliší nedostupný most, odmítnutý přístup, nedostupný server TubeHaus a odmítnutý účet. Vyžaduje aktualizovanou aplikaci i most ZMRD-TV. Nespouští přehrávání.
+
+<!-- /coderabbit-ai-generated:v1 -->
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:1114c50122e7e0a7efcd4dd5c4d515c82ed584310b1157b70c57e794c5798fdb -->

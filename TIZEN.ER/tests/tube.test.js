@@ -2098,6 +2098,59 @@ test('a matching remote queue continuation keeps the current pause', () => {
 });
 
 
+test('TV remote can check the bridge without saving settings or starting a stream', () => {
+    const tv = screen({loadPage: true});
+    const saved = tv.storage.get('tubeBridge');
+    tv.press(404);
+    tv.nodes.get('bridgeAddress').value = 'http://test-bridge.invalid:58081';
+    tv.press(40);
+    tv.press(40);
+    tv.press(13);
+    const check = tv.requests.at(-1);
+    assert.equal(check.x.method, 'GET');
+    assert.match(check.x.url, /test-bridge\.invalid:58081\/fictional-code\/check$/);
+    tv.respond({tubeBridge: 1, upstream: 'ready'}, check);
+    assert.match(tv.nodes.get('setupStatus').textContent, /Most i účet TubeHaus odpovídají/);
+    assert.equal(tv.nodes.get('setup').style.display, 'block');
+    assert.equal(tv.storage.get('tubeBridge'), saved);
+    assert.equal(tv.played.length, 0);
+    assert.equal(tv.avAccesses(), 0);
+});
+
+test('TV bridge check distinguishes account and pairing failures and ignores replies after closing', () => {
+    const tv = screen();
+    tv.press(404);
+    const check = () => {
+        tv.nodes.get('probeBridge').onclick();
+        return tv.requests.at(-1);
+    };
+    tv.respond({tubeBridge: 1, upstream: 'account'}, check());
+    assert.match(tv.nodes.get('setupStatus').textContent, /TubeHaus nepotvrdil účet/);
+    const denied = check();
+    denied.x.status = 403;
+    denied.x.responseText = '{}';
+    denied.x.onload();
+    assert.match(tv.nodes.get('setupStatus').textContent, /IP televizoru a párovací klíč/);
+    const legacy = check();
+    legacy.x.status = 404;
+    legacy.x.responseText = '{}';
+    legacy.x.onload();
+    assert.match(tv.nodes.get('setupStatus').textContent, /aktualizuj most ZMRD-TV/);
+    const silent = check();
+    tv.flush(5500);
+    assert.equal(silent.x.aborted, true);
+    assert.match(tv.nodes.get('setupStatus').textContent, /Most neodpovídá/);
+    const stale = check();
+    const late = stale.x.onload;
+    tv.press(10009);
+    assert.equal(stale.x.aborted, true);
+    tv.press(404);
+    stale.x.status = 200;
+    stale.x.responseText = JSON.stringify({tubeBridge: 1, upstream: 'ready'});
+    late();
+    assert.equal(tv.nodes.get('setupStatus').textContent, '');
+});
+
 test('Android selections arriving during bridge setup are delivered after closing it', () => {
     const tv = screen();
     tv.flush(80);

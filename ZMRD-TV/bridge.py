@@ -51,6 +51,22 @@ def first_mux_bytes(source):
             raise TimeoutError('No MPEG-TS data from FFmpeg')
         return source.read1(65536)
 
+def check_tubehaus():
+    # Use the configured account; return only a coarse health result to the TV.
+    conn=http.client.HTTPConnection(*UPSTREAM,timeout=4)
+    try:
+        conn.request('GET','/api/p/auth/me',headers={'Authorization':auth,'Accept-Encoding':'identity'})
+        response=conn.getresponse()
+        if response.status in (401,403):return 'account'
+        if response.status!=200:return 'unavailable'
+        data=json.loads(response.read(16385))
+        if isinstance(data,dict) and isinstance(data.get('user'),str) and data['user'].strip():
+            return 'ready'
+        return 'account'
+    except (OSError,http.client.HTTPException,ValueError):
+        return 'unavailable'
+    finally:conn.close()
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*a):pass
     def end_headers(self):
@@ -87,6 +103,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(400)
             state['id']=SCREEN
             return self.forward('/api/p/yt/cast/state',False,json.dumps(state).encode())
+        if not local and self.command=='GET' and path=='/check':
+            data=json.dumps({'tubeBridge':1,'upstream':check_tubehaus()}).encode()
+            self.send_response(200)
+            self.send_header('Content-Type','application/json')
+            self.send_header('Content-Length',str(len(data)))
+            self.end_headers()
+            self.started=True
+            self.wfile.write(data)
+            return
         poll=re.fullmatch(r'/cast/wait[?]since=(-1|[0-9]{1,16})(&music=1)?',path)
         if poll and not local and self.command=='GET':
             return self.forward('/api/p/yt/cast/wait?id='+SCREEN+

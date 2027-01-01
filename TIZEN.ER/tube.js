@@ -41,6 +41,7 @@
     var seekTimer = 0, seekTarget = null, activeSeek = null, seekLimit = 0;
     var settings = false, searching = false, pending = null, leaving = false, hudTimer = 0, browserStatus = '';
     var detailOpen = false, loadingStatus = '';
+    var bridgeProbe = null, probeDeadline = 0;
     var castRequest = null, castTimer = 0, castDeadline = 0, castCursor = -1, castPlaying = false;
     var castPollFailures = 0;
     var castReports = Object.create(null), castReportedAt = 0;
@@ -455,7 +456,53 @@
         search(el('query').value);
     };
 
+    function cancelBridgeProbe() {
+        clearTimeout(probeDeadline);
+        probeDeadline = 0;
+        if (bridgeProbe) abortRequest(bridgeProbe);
+        bridgeProbe = null;
+    }
+
+    function clearProbeStatus() {
+        cancelBridgeProbe();
+        put('setupStatus', '');
+    }
+
+    el('bridgeAddress').oninput = el('bridgeCode').oninput = clearProbeStatus;
+    el('probeBridge').onclick = function () {
+        cancelBridgeProbe();
+        var base = tubeMedia.bridgeBase(el('bridgeAddress').value.trim(), el('bridgeCode').value.trim());
+        if (!base) return put('setupStatus', 'Zkontroluj adresu a párovací klíč.');
+        put('setupStatus', 'Kontroluji spojení s mostem…');
+        var waitMs = 5000, active = xhr('GET', base + '/check', null, waitMs, done, 1024);
+        bridgeProbe = active;
+        probeDeadline = setTimeout(function () {
+            if (bridgeProbe !== active) return;
+            abortRequest(active);
+            done(null, 0);
+        }, waitMs + 500);
+
+        function done(result, status) {
+            if (bridgeProbe !== active) return;
+            clearTimeout(probeDeadline);
+            probeDeadline = 0;
+            bridgeProbe = null;
+            if (!settings) return;
+            var message;
+            if (!status) message = 'Most neodpovídá. Ověř adresu a domácí síť.';
+            else if (status === 403 || status === 401) message = 'Most odmítl přístup. Ověř IP televizoru a párovací klíč.';
+            else if (status === 404) message = 'Kontrola není dostupná. Ověř adresu nebo aktualizuj most ZMRD-TV.';
+            else if (status === 200 && result && result.tubeBridge === 1) {
+                if (result.upstream === 'ready') message = 'Most i účet TubeHaus odpovídají.';
+                else if (result.upstream === 'account') message = 'Most odpovídá. TubeHaus nepotvrdil účet z konfigurace mostu.';
+                else message = 'Most odpovídá, ale server TubeHaus je nedostupný.';
+            } else message = 'Most nevrátil výsledek kontroly.';
+            put('setupStatus', message);
+        }
+    };
+
     function closeSetup() {
+        cancelBridgeProbe();
         settings = false;
         show('setup', false);
         show('browser', !playing);
@@ -1069,6 +1116,7 @@
     function leave(page, cmd) {
         if (leaving) return;
         leaving = true;
+        cancelBridgeProbe();
         clearTimeout(intentDeadline);
         intentDeadline = 0;
         if (intentRequest) abortRequest(intentRequest);
@@ -1325,9 +1373,10 @@
         }
         if (settings) {
             if (back) { pending = null; closeSetup(); return resumeCatalog(); }
-            var controls = [el('bridgeAddress'), el('bridgeCode'), el('apply')];
-            if (code === 38 || code === 40) controls[(controls.indexOf(d.activeElement) + (code === 38 ? 2 : 1)) % 3].focus();
-            if (code === 13 && d.activeElement === el('apply')) el('apply').click();
+            var controls = [el('bridgeAddress'), el('bridgeCode'), el('apply'), el('probeBridge')];
+            if (code === 38 || code === 40) controls[(controls.indexOf(d.activeElement) +
+                (code === 38 ? controls.length - 1 : 1)) % controls.length].focus();
+            if (code === 13 && (d.activeElement === el('apply') || d.activeElement === el('probeBridge'))) d.activeElement.click();
             return;
         }
         if (playing) {
