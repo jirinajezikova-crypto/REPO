@@ -79,7 +79,7 @@
             intentAckEpoch = intentAck && typeof reply.epoch === 'string' ? reply.epoch : '';
             var callbacks = intentWaiters;
             intentWaiters = [];
-            if (intentAck) callbacks.forEach(function (callback) { callback(); });
+            callbacks.forEach(function (callback) { callback(!!intentAck); });
         });
         intentRequest = active;
     }
@@ -102,7 +102,7 @@
             });
         }
         if (intentAck === token) verify();
-        else { intentWaiters.push(verify); registerLocalIntent(); }
+        else { intentWaiters.push(function (ok) { if (ok) verify(); }); registerLocalIntent(); }
     }
 
     function paintTheme(mode) {
@@ -245,14 +245,19 @@
             openFile = file;
             openingItems[file] = ticket;
             put('status', 'Načítám přehrávání…');
-            rpc('Player.Open', {item: {file: file}, tizenOpenTicket: ticket}, function (ok) {
-                if (openingItems[file] === ticket) delete openingItems[file];
-                if (!ok && openTicket === ticket) {
-                    openTicket = openFile = '';
-                    if (token === generation && !playing && rows[pointer] && rows[pointer].file === file)
-                        put('status', 'Položku nelze otevřít.');
-                }
-            });
+            function sendOpen() {
+                if (openTicket !== ticket || leaving) return;
+                rpc('Player.Open', {item: {file: file}, tizenOpenTicket: ticket}, function (ok) {
+                    if (openingItems[file] === ticket) delete openingItems[file];
+                    if (!ok && openTicket === ticket) {
+                        openTicket = openFile = '';
+                        if (token === generation && !playing && rows[pointer] && rows[pointer].file === file)
+                            put('status', 'Položku nelze otevřít.');
+                    }
+                });
+            }
+            if (intentRequest) intentWaiters.push(sendOpen);
+            else sendOpen();
         }
     }
 

@@ -1984,6 +1984,83 @@ test('rapid Android selections report the latest intent after an earlier notific
     assert.match(second.body.intent, /-2$/);
 });
 
+test('TV selection waits for an earlier Android intent and can be cancelled with Stop', () => {
+    for (const cancel of [false, true]) {
+        const tv = screen();
+        tv.respond({result: {files: [{label: 'Skladba', filetype: 'file',
+            file: 'tizen://tube/music/likes/play/abcdefghi01'}]}});
+        tv.flush(80);
+        tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[1].id}}]},
+            tv.requests.findLast(r => r.x.url.includes('/cast/wait?')));
+        const intent = tv.requests.findLast(r => r.x.url.endsWith('/tv/intent'));
+        tv.press(413);
+        tv.press(13);
+        const opens = () => tv.requests.filter(r => r.body && r.body.method === 'Player.Open');
+        assert.equal(opens().length, 0);
+        if (cancel) tv.press(413);
+        tv.respond({ok: true, epoch: 'server-a'}, intent);
+        assert.equal(opens().length, cancel ? 0 : 1);
+        if (!cancel) assert.equal(opens()[0].body.params.item.file, 'tizen://tube/music/likes/play/abcdefghi01');
+    }
+});
+
+test('TV selection proceeds when Android intent notification is unsupported', () => {
+    const tv = screen();
+    tv.respond({result: {files: [{label: 'Skladba', filetype: 'file',
+        file: 'tizen://tube/music/likes/play/abcdefghi01'}]}});
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[1].id}}]},
+        tv.requests.findLast(r => r.x.url.includes('/cast/wait?')));
+    const intent = tv.requests.findLast(r => r.x.url.endsWith('/tv/intent'));
+    tv.press(413);
+    tv.press(13);
+    assert.equal(tv.requests.filter(r => r.body && r.body.method === 'Player.Open').length, 0);
+    intent.x.status = 404;
+    intent.x.responseText = '{}';
+    intent.x.onload();
+    assert.equal(tv.requests.filter(r => r.body && r.body.method === 'Player.Open').length, 1);
+});
+
+test('only the latest TV selection is sent after an Android notification', () => {
+    const tv = screen();
+    tv.respond({result: {files: [
+        {label: 'First', filetype: 'file', file: 'tizen://tube/music/likes/play/abcdefghi01'},
+        {label: 'Second', filetype: 'file', file: 'tizen://tube/music/likes/play/abcdefghi02'},
+    ]}});
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[1].id}}]},
+        tv.requests.findLast(r => r.x.url.includes('/cast/wait?')));
+    const intent = tv.requests.findLast(r => r.x.url.endsWith('/tv/intent'));
+    tv.press(413);
+    tv.press(13);
+    tv.press(40);
+    tv.press(13);
+    tv.respond({ok: true, epoch: 'server-a'}, intent);
+    const opens = tv.requests.filter(r => r.body && r.body.method === 'Player.Open');
+    assert.equal(opens.length, 1);
+    assert.equal(opens[0].body.params.item.file, 'tizen://tube/music/likes/play/abcdefghi02');
+});
+
+test('a newer Android selection cancels a TV selection waiting for notification', () => {
+    const tv = screen();
+    tv.respond({result: {files: [{label: 'Skladba', filetype: 'file',
+        file: 'tizen://tube/music/likes/play/abcdefghi01'}]}});
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[0].id}}]},
+        tv.requests.findLast(r => r.x.url.includes('/cast/wait?')));
+    const intent = tv.requests.findLast(r => r.x.url.endsWith('/tv/intent'));
+    tv.press(413);
+    tv.press(13);
+    tv.flush(80);
+    tv.respond({seq: 2, cmds: [{cmd: {type: 'play', id: items[1].id}}]},
+        tv.requests.findLast(r => r.x.url.includes('/cast/wait?')));
+    tv.respond({ok: true, epoch: 'server-a'}, intent);
+    const nextIntent = tv.requests.findLast(r => r.x.url.endsWith('/tv/intent'));
+    tv.respond({ok: true, epoch: 'server-a'}, nextIntent);
+    assert.equal(tv.requests.filter(r => r.body && r.body.method === 'Player.Open').length, 0);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/videos/abcdefghi02?')).length, 1);
+});
+
 test('a TV seek immediately reports the requested position to Android and Yatse', () => {
     const tv = readyAndroidVideo({deferSeek: true});
     tv.press(39);
