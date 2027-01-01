@@ -786,7 +786,7 @@ test('Android video sent through the existing TubeHaus receiver opens without fe
     const poll = tv.requests.at(-1);
     assert.match(poll.x.url, /\/cast\/wait\?since=-1&music=1$/);
     tv.respond({seq: 7, cmds: [{cmd: {type: 'play', id: items[0].id, t: 18}}]}, poll);
-    assert.equal(tv.requests.length, 4);
+    assert.equal(tv.requests.filter(r => r.x.url.endsWith('/jsonrpc')).length, 1);
     const loading = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
     const media = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
     assert.match(media.x.url, /\/api\/v1\/videos\/abcdefghi01\?local=true&fast=1$/);
@@ -1867,6 +1867,122 @@ function readyAndroidVideo(options = {}) {
     tv.respond({}, ready);
     return tv;
 }
+
+test('Android selection defers an older Yatse command until the server confirms its intent', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[0].id}}]});
+    const registered = tv.requests.findLast(r => r.x.url.endsWith('/tv/intent'));
+    const media = tv.requests.findLast(r => r.x.url.includes('/videos/abcdefghi01?'));
+    assert.match(registered.body.intent, /^\d+-\d+$/);
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items: [items[1]], position: 0,
+        intentVersion: 5, tvLocalIntent: ''});
+    assert.equal(media.x.aborted, undefined);
+    assert.equal(tv.requests.filter(r => r.x.url.endsWith('/tv/intent/validate')).length, 0);
+    tv.respond({ok: true}, registered);
+    const check = tv.requests.findLast(r => r.x.url.endsWith('/tv/intent/validate'));
+    assert.equal(check.body.intent, registered.body.intent);
+    assert.equal(check.body.version, 5);
+    tv.respond({ok: false}, check);
+    assert.equal(media.x.aborted, undefined);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/videos/abcdefghi02?')).length, 0);
+});
+
+test('a newer Yatse choice is accepted after the Android intent is acknowledged', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[0].id}}]});
+    const registered = tv.requests.findLast(r => r.x.url.endsWith('/tv/intent'));
+    const media = tv.requests.findLast(r => r.x.url.includes('/videos/abcdefghi01?'));
+    tv.respond({ok: true}, registered);
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items: [items[1]], position: 0,
+        intentVersion: 7, tvLocalIntent: ''});
+    const check = tv.requests.findLast(r => r.x.url.endsWith('/tv/intent/validate'));
+    tv.respond({ok: true}, check);
+    assert.equal(media.x.aborted, true);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/videos/abcdefghi02?')).length, 1);
+});
+
+test('a later Android choice cancels an outstanding Yatse intent verification', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[0].id}}]});
+    const firstIntent = tv.requests.findLast(r => r.x.url.endsWith('/tv/intent'));
+    tv.respond({ok: true}, firstIntent);
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', items: [items[0]], position: 0,
+        intentVersion: 7, tvLocalIntent: ''});
+    const check = tv.requests.findLast(r => r.x.url.endsWith('/tv/intent/validate'));
+    tv.flush(80);
+    tv.respond({seq: 2, cmds: [{cmd: {type: 'play', id: items[1].id}}]},
+        tv.requests.findLast(r => r.x.url.includes('/cast/wait?')));
+    const newer = tv.requests.findLast(r => r.x.url.includes('/videos/abcdefghi02?'));
+    tv.respond({ok: true}, check);
+    assert.equal(newer.x.aborted, undefined);
+    assert.equal(tv.remote.getState().mediaType, 'video');
+});
+
+test('a delayed Yatse verification cannot undo a newer accepted Yatse selection', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[0].id}}]});
+    const registration = tv.requests.findLast(r => r.x.url.endsWith('/tv/intent'));
+    tv.respond({ok: true, epoch: 'server-a'}, registration);
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', items: [items[0]], position: 0,
+        intentVersion: 7, intentEpoch: 'server-a', tvLocalIntent: ''});
+    const check = tv.requests.findLast(r => r.x.url.endsWith('/tv/intent/validate'));
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items: [items[1]], position: 0,
+        intentVersion: 8, intentEpoch: 'server-a', tvLocalIntent: registration.body.intent});
+    const newer = tv.requests.findLast(r => r.x.url.includes('/videos/abcdefghi02?'));
+    tv.respond({ok: true}, check);
+    assert.equal(newer.x.aborted, undefined);
+    assert.equal(tv.remote.getState().mediaType, 'video');
+});
+
+test('a Yatse selection works after the server restarts following an acknowledged Android cast', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[0].id}}]});
+    const registration = tv.requests.findLast(r => r.x.url.endsWith('/tv/intent'));
+    const media = tv.requests.findLast(r => r.x.url.includes('/videos/abcdefghi01?'));
+    tv.respond({ok: true, epoch: 'server-a'}, registration);
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items: [items[1]], position: 0,
+        intentVersion: 1, intentEpoch: 'server-b', tvLocalIntent: ''});
+    assert.equal(media.x.aborted, true);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/videos/abcdefghi02?')).length, 1);
+});
+
+test('a failed Android intent notification is retried for a later Yatse command', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[0].id}}]});
+    const first = tv.requests.findLast(r => r.x.url.endsWith('/tv/intent'));
+    first.x.status = 503;
+    first.x.responseText = '{}';
+    first.x.onload();
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items: [items[1]], position: 0,
+        intentVersion: 7, intentEpoch: 'server-a', tvLocalIntent: ''});
+    const retry = tv.requests.findLast(r => r.x.url.endsWith('/tv/intent'));
+    assert.notEqual(retry, first);
+    assert.equal(retry.body.intent, first.body.intent);
+    tv.respond({ok: true, epoch: 'server-a'}, retry);
+    const check = tv.requests.findLast(r => r.x.url.endsWith('/tv/intent/validate'));
+    tv.respond({ok: true}, check);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/videos/abcdefghi02?')).length, 1);
+});
+
+test('rapid Android selections report the latest intent after an earlier notification completes', () => {
+    const tv = screen();
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[0].id}}]});
+    const first = tv.requests.findLast(r => r.x.url.endsWith('/tv/intent'));
+    tv.flush(80);
+    tv.respond({seq: 2, cmds: [{cmd: {type: 'play', id: items[1].id}}]},
+        tv.requests.findLast(r => r.x.url.includes('/cast/wait?')));
+    tv.respond({ok: true, epoch: 'server-a'}, first);
+    const second = tv.requests.findLast(r => r.x.url.endsWith('/tv/intent'));
+    assert.notEqual(second.body.intent, first.body.intent);
+    assert.match(second.body.intent, /-2$/);
+});
 
 test('a TV seek immediately reports the requested position to Android and Yatse', () => {
     const tv = readyAndroidVideo({deferSeek: true});

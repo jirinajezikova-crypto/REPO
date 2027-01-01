@@ -92,6 +92,49 @@ class TubeHausTest(unittest.TestCase):
     def rpc(self, method, **params):
         return bridge.handle_jsonrpc_one({"jsonrpc": "2.0", "id": 7, "method": method, "params": params})
 
+    def test_android_intent_cancels_pending_selection_and_validates_current_command(self):
+        old = tubehaus.path_for("video", "playlist", "clip-set", "abcdefghiv1")
+        entered, release = threading.Event(), threading.Event()
+        original = self.catalog.entries
+        def slow(*args, **kwargs):
+            entered.set()
+            if not release.wait(4): raise TimeoutError("fixture was not released")
+            return original(*args, **kwargs)
+        with patch.object(bridge, "tv_local_order", {}), patch.object(bridge, "tv_local_intent", ""), \
+             patch.object(self.catalog, "entries", side_effect=slow), \
+             bridge.Server(("127.0.0.1", 0), bridge.Handler) as server:
+            runner = threading.Thread(target=server.serve_forever, daemon=True)
+            runner.start()
+            base = f"http://127.0.0.1:{server.server_port}"
+            def post(path, data):
+                with urllib.request.urlopen(base + path, data=json.dumps(data).encode(), timeout=3) as response:
+                    return json.load(response)
+            try:
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    pending = pool.submit(self.rpc, "Player.Open", item={"file": old})
+                    try:
+                        self.assertTrue(entered.wait(2))
+                        self.assertTrue(post("/tv/intent", {"intent": "1700000000000-2"})["ok"])
+                    finally:
+                        release.set()
+                    self.assertIn("error", pending.result(timeout=3))
+                self.assertEqual(bridge.tv_cmds, [])
+                self.assertEqual(self.rpc("Player.Open", item={"file": "tizen://play?title=New"})["result"], "OK")
+                cmd = bridge.tv_cmds[-1]
+                check = {"intent": "1700000000000-2", "version": cmd["intentVersion"], "epoch": cmd["intentEpoch"]}
+                self.assertEqual(cmd["tvLocalIntent"], check["intent"])
+                self.assertTrue(post("/tv/intent", {"intent": check["intent"]})["ok"])
+                self.assertFalse(post("/tv/intent", {"intent": "1700000000000-1"})["ok"])
+                self.assertTrue(post("/tv/intent/validate", check)["ok"])
+                self.assertFalse(post("/tv/intent/validate", dict(check, epoch="previous-server"))["ok"])
+                self.assertTrue(post("/tv/intent", {"intent": "1700000000001-1"})["ok"])
+                self.assertFalse(post("/tv/intent", {"intent": "1700000000000-3"})["ok"])
+                self.assertFalse(post("/tv/intent/validate", check)["ok"])
+            finally:
+                release.set()
+                server.shutdown()
+                runner.join(2)
+
     def test_music_album_and_tracks_lazy_and_cached(self):
         album, = self.rpc("AudioLibrary.GetAlbums")["result"]["albums"]
         self.assertEqual(album["title"], "Hudba")

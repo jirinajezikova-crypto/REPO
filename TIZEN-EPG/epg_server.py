@@ -1496,6 +1496,8 @@ def read_or_download_image(url, cache_dir, timeout):
 tv_cond = threading.Condition()
 tv_cmd_seq = 0
 playback_intent = 0
+tv_local_intent = ""
+tv_local_order = {}
 tv_cmds = []
 tv_epoch = str(time.time_ns())
 tv_state_order = {}
@@ -1588,12 +1590,15 @@ def push_tv_cmd(cmd):
     global tv_cmd_seq, playback_intent
     with tv_cond:
         action = cmd.get("action")
-        if ((action in ("tune", "search", "play_url", "nav") or
+        selection = ((action in ("tune", "search", "play_url", "nav") or
              (action == "tube_play" and not cmd.get("continuation") and not cmd.get("queueSession"))) or
-                (action == "key" and cmd.get("code") == 413)):
+                (action == "key" and cmd.get("code") == 413))
+        if selection:
             playback_intent += 1
         tv_cmd_seq += 1
         entry = dict(cmd)
+        if selection:
+            entry.update(intentVersion=playback_intent, intentEpoch=tv_epoch, tvLocalIntent=tv_local_intent)
         entry["seq"] = tv_cmd_seq
         entry["ts"] = time.time()
         tv_cmds.append(entry)
@@ -3939,6 +3944,39 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, {"ok": True})
             except Exception:
                 return self.send_json(400, {"error": "invalid state"})
+
+        if path == "/tv/intent":
+            global playback_intent, tv_local_intent
+            try:
+                token = json.loads(self.read_body().decode("utf-8")).get("intent")
+                match = re.fullmatch(r"(\d{1,16})-(\d{1,10})", token) if isinstance(token, str) else None
+                if not match or int(match[2]) < 1:
+                    return self.send_json(400, {"ok": False})
+                session, revision = match[1], int(match[2])
+                with tv_cond:
+                    current_session = tv_local_intent.partition("-")[0]
+                    if (session not in tv_local_order or session == current_session) and revision > tv_local_order.get(session, 0):
+                        tv_local_order.pop(session, None)
+                        tv_local_order[session] = revision
+                        if len(tv_local_order) > 16:
+                            del tv_local_order[next(iter(tv_local_order))]
+                        tv_local_intent = token
+                        playback_intent += 1
+                    accepted = tv_local_intent == token
+                return self.send_json(200, {"ok": accepted, "epoch": tv_epoch})
+            except (ValueError, TypeError, AttributeError):
+                return self.send_json(400, {"ok": False})
+
+        if path == "/tv/intent/validate":
+            try:
+                data = json.loads(self.read_body().decode("utf-8"))
+                with tv_cond:
+                    valid = (type(data.get("version")) is int and data["version"] == playback_intent and
+                             data.get("epoch") == tv_epoch and isinstance(data.get("intent"), str) and
+                             data["intent"] == tv_local_intent)
+                return self.send_json(200, {"ok": valid})
+            except (ValueError, TypeError, AttributeError):
+                return self.send_json(400, {"ok": False})
 
         if path == "/tv/cmd":
             raw = self.read_body()

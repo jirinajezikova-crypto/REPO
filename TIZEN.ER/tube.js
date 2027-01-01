@@ -33,6 +33,8 @@
     var castRequest = null, castTimer = 0, castCursor = -1, castPlaying = false;
     var castPollFailures = 0;
     var castReports = Object.create(null), castReportedAt = 0;
+    var localIntent = null, localIntentCounter = 0, intentRequest = null, intentAck = '', intentAckEpoch = '', intentWaiters = [];
+    var remoteIntentEpoch = '', remoteIntentVersion = 0;
     var address = lan.replace(/:\d+\/?$/, '').replace(/\/+$/, '') + ':58081';
 
     function xhr(method, url, body, limit, cb) {
@@ -65,6 +67,42 @@
     function rpc(method, params, done) {
         return xhr('POST', lan + '/jsonrpc', {jsonrpc: '2.0', id: ++rpcId, method: method, params: params}, 15000,
             function (res) { done(res && !res.error ? res.result : null); });
+    }
+
+    function registerLocalIntent() {
+        if (!lan || !localIntent || intentRequest) return;
+        var token = localIntent, active = xhr('POST', lan + '/tv/intent', {intent: token}, 4000, function (reply, status) {
+            if (intentRequest !== active) return;
+            intentRequest = null;
+            if (token !== localIntent) return registerLocalIntent();
+            intentAck = status === 200 && reply && reply.ok === true ? token : '';
+            intentAckEpoch = intentAck && typeof reply.epoch === 'string' ? reply.epoch : '';
+            var callbacks = intentWaiters;
+            intentWaiters = [];
+            if (intentAck) callbacks.forEach(function (callback) { callback(); });
+        });
+        intentRequest = active;
+    }
+
+    function markLocalIntent() {
+        localIntent = tubeBootAt + '-' + (++localIntentCounter);
+        intentAck = '';
+        intentAckEpoch = '';
+        intentWaiters = [];
+        registerLocalIntent();
+    }
+
+    function verifyRemoteIntent(cmd) {
+        var token = localIntent, epoch = typeof cmd.intentEpoch === 'string' ? cmd.intentEpoch : '';
+        function verify() {
+            if (token !== localIntent || leaving || epoch !== remoteIntentEpoch || cmd.intentVersion !== remoteIntentVersion) return;
+            xhr('POST', lan + '/tv/intent/validate', {intent: token, version: cmd.intentVersion, epoch: epoch}, 4000, function (reply, status) {
+                if (token === localIntent && !leaving && epoch === remoteIntentEpoch && cmd.intentVersion === remoteIntentVersion &&
+                    status === 200 && reply && reply.ok === true) onCommand(cmd, true);
+            });
+        }
+        if (intentAck === token) verify();
+        else { intentWaiters.push(verify); registerLocalIntent(); }
     }
 
     function paintTheme(mode) {
@@ -731,7 +769,7 @@
             (cmd.kind !== 'music' && cmd.kind !== 'video')) return;
         if (cmd.continuation && (!playing || cmd.queueId !== queueId)) return;
         closeDetail();
-        if (fromCast === true) cancelLocalOpen();
+        if (fromCast === true) { cancelLocalOpen(); markLocalIntent(); }
         if (cmd.continuation && typeof keepPaused !== 'boolean') keepPaused = wantPause;
         if (searching) closeSearch();
         if (!tubeMedia.bridgeBase(cfg.address, cfg.code)) {
@@ -969,9 +1007,19 @@
     function playSession() { return playing && ready ? 'tube-' + tubeBootAt + '-' + serial : ''; }
     function queueSession() { return playing ? 'queue-' + tubeBootAt + '-' + queueGeneration : ''; }
 
-    function onCommand(cmd) {
+    function onCommand(cmd, verified) {
         if (!cmd || (cmd.playSession && cmd.playSession !== playSession()) ||
             (cmd.queueSession && cmd.queueSession !== queueSession())) return;
+        if (typeof cmd.intentVersion === 'number') {
+            var epoch = typeof cmd.intentEpoch === 'string' ? cmd.intentEpoch : '';
+            if (!verified && epoch !== remoteIntentEpoch) { remoteIntentEpoch = epoch; remoteIntentVersion = 0; }
+            if (epoch !== remoteIntentEpoch || cmd.intentVersion < remoteIntentVersion) return;
+            remoteIntentVersion = cmd.intentVersion;
+        }
+        if (!verified && localIntent !== null && typeof cmd.intentVersion === 'number' &&
+            typeof cmd.tvLocalIntent === 'string' && cmd.tvLocalIntent !== localIntent &&
+            !(intentAck === localIntent && intentAckEpoch && cmd.intentEpoch && intentAckEpoch !== cmd.intentEpoch))
+            return verifyRemoteIntent(cmd);
         if (cmd.action === 'key') return key(cmd.code);
         if (cmd.action === 'tube_play') {
             if (cmd.openTicket && cmd.openTicket !== openTicket) return;
