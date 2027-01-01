@@ -193,6 +193,187 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(cmd["position"], 1)
         self.assertEqual([item["title"] for item in cmd["items"]], ["Klip", "Odběr", "Klip"])
 
+    def test_queue_resolves_distinct_sources_concurrently_and_preserves_order(self):
+        clip = tubehaus.path_for("video", "playlist", "clip-set", "abcdefghiv1")
+        feed = tubehaus.path_for("video", "feed", None, "abcdefghiv2")
+        self.rpc("Playlist.Add", playlistid=1, item=[{"file": clip}, {"file": feed}, {"file": clip}])
+        started = {"playlist": threading.Event(), "feed": threading.Event()}
+        release = threading.Event()
+        original = self.catalog.entries
+        calls = []
+        def slow_entries(kind, source, *args, **kwargs):
+            calls.append(source)
+            started[source].set()
+            if not release.wait(4):
+                raise TimeoutError("fixture was not released")
+            return original(kind, source, *args, **kwargs)
+        with patch.object(self.catalog, "entries", side_effect=slow_entries), ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(self.rpc, "Player.Open", item={"playlistid": 1, "position": 1})
+            try:
+                both_started = started["playlist"].wait(1) and started["feed"].wait(1)
+            finally:
+                release.set()
+            response = pending.result(timeout=4)
+        self.assertTrue(both_started, "independent sources should load together")
+        self.assertEqual(sorted(calls), ["feed", "playlist"])
+        self.assertEqual(response["result"], "OK")
+        cmd = bridge.tv_cmds[-1]
+        self.assertEqual(cmd["position"], 1)
+        self.assertEqual([row["title"] for row in cmd["items"]], ["Klip", "Odběr", "Klip"])
+
+    def test_invalid_mixed_queue_is_rejected_before_fetching_any_source(self):
+        clip = tubehaus.path_for("video", "playlist", "clip-set", "abcdefghiv1")
+        self.rpc("Playlist.Add", playlistid=1, item=[{"file": clip}, {"file": "tizen://play?title=Film"}])
+        result = self.rpc("Player.Open", item={"playlistid": 1, "position": 0})
+        self.assertEqual(result["error"]["code"], -32602)
+        self.assertEqual(self.requests, [])
+        self.assertEqual(bridge.tv_cmds, [])
+
+    def test_queue_source_loading_is_bounded_and_stops_scheduling_after_failure(self):
+        files = [tubehaus.path_for("video", "playlist", "list%d" % i, "abcdefghiv1") for i in range(8)]
+        self.rpc("Playlist.Add", playlistid=1, item=[{"file": file} for file in files])
+        release, four_started, failure_observed = threading.Event(), threading.Event(), threading.Event()
+        calls, lock = [], threading.Lock()
+        original_wait = tubehaus.wait
+        def load(_kind, _source, pid, *_args, **_kwargs):
+            with lock:
+                calls.append(pid)
+                if len(calls) == 4: four_started.set()
+            if not four_started.wait(3): raise TimeoutError("fixture did not start four sources")
+            if pid == "list0": raise tubehaus.Unavailable("fixture failure")
+            if not release.wait(3): raise TimeoutError("fixture was not released")
+            return [{"id": "abcdefghiv1", "occurrence": 0, "title": pid, "artist": "", "duration": 0, "thumb": ""}]
+        def observe_wait(*args, **kwargs):
+            done, pending = original_wait(*args, **kwargs)
+            if any(f.exception() is not None for f in done): failure_observed.set()
+            return done, pending
+        with patch.object(self.catalog, "entries", side_effect=load), \
+             patch.object(tubehaus, "wait", side_effect=observe_wait), ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(self.rpc, "Player.Open", item={"playlistid": 1})
+            try:
+                self.assertTrue(four_started.wait(2))
+                self.assertTrue(failure_observed.wait(2))
+                with lock: self.assertEqual(len(calls), 4)
+            finally:
+                release.set()
+            self.assertEqual(pending.result(timeout=4)["error"]["code"], -32100)
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(bridge.tv_cmds, [])
+
+    def test_late_tube_selection_cannot_override_a_newer_choice_or_stop(self):
+        old = tubehaus.path_for("video", "playlist", "clip-set", "abcdefghiv1")
+        new = tubehaus.path_for("video", "feed", None, "abcdefghiv2")
+        original = self.catalog.entries
+        for later in ("tube", "play", "stop"):
+            with self.subTest(later=later):
+                bridge.tv_cmds.clear()
+                entered, release = threading.Event(), threading.Event()
+                def slow_entries(kind, source, *args, **kwargs):
+                    if source == "playlist":
+                        entered.set()
+                        if not release.wait(4): raise TimeoutError("fixture was not released")
+                    return original(kind, source, *args, **kwargs)
+                with patch.object(self.catalog, "entries", side_effect=slow_entries), ThreadPoolExecutor(max_workers=1) as pool:
+                    pending = pool.submit(self.rpc, "Player.Open", item={"file": old})
+                    try:
+                        self.assertTrue(entered.wait(2))
+                        if later == "tube":
+                            response = self.rpc("Player.Open", item={"file": new})
+                        elif later == "play":
+                            response = self.rpc("Player.Open", item={"file": "tizen://play?title=Film"})
+                        else:
+                            response = self.rpc("Player.Stop", playerid=1)
+                        self.assertEqual(response["result"], "OK")
+                    finally:
+                        release.set()
+                    old_response = pending.result(timeout=4)
+                self.assertIn("error", old_response)
+                self.assertEqual(len(bridge.tv_cmds), 1)
+                last = bridge.tv_cmds[0]
+                if later == "tube": self.assertEqual(last["items"][0]["id"], "abcdefghiv2")
+                elif later == "play": self.assertEqual((last["action"], last["title"]), ("search", "Film"))
+                else: self.assertEqual((last["action"], last["code"]), ("key", 413))
+
+    def test_volume_and_invalid_requests_do_not_cancel_a_pending_selection(self):
+        old = tubehaus.path_for("video", "playlist", "clip-set", "abcdefghiv1")
+        entered, release = threading.Event(), threading.Event()
+        original = self.catalog.entries
+        def slow_entries(*args, **kwargs):
+            entered.set()
+            if not release.wait(4): raise TimeoutError("fixture was not released")
+            return original(*args, **kwargs)
+        with patch.object(self.catalog, "entries", side_effect=slow_entries), ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(self.rpc, "Player.Open", item={"file": old})
+            try:
+                self.assertTrue(entered.wait(2))
+                self.assertIn("result", self.rpc("Application.SetVolume", volume=25))
+                self.assertIn("error", self.rpc("Player.Open", item={}))
+                self.assertIn("error", self.rpc("Player.Open", item={"unrelated": 1}))
+                self.assertIn("error", self.rpc("Player.Open", item={"file": ""}))
+                self.assertIn("error", self.rpc("Player.Open", item={"file": "tizen://play?title=Other"}, tizenOpenTicket="invalid"))
+                self.assertIn("error", self.rpc("Player.Open", item={"file": "tizen://play?title=Other"},
+                                                 tizenOpenTicket="1700000000000-1"))
+            finally:
+                release.set()
+            self.assertEqual(pending.result(timeout=4)["result"], "OK")
+        self.assertEqual([cmd["action"] for cmd in bridge.tv_cmds], ["volume", "tube_play"])
+
+    def test_newer_pending_selection_supersedes_earlier_one_before_either_finishes(self):
+        old = tubehaus.path_for("video", "playlist", "clip-set", "abcdefghiv1")
+        new = tubehaus.path_for("video", "feed", None, "abcdefghiv2")
+        entered = {name: threading.Event() for name in ("playlist", "feed")}
+        release = {name: threading.Event() for name in ("playlist", "feed")}
+        original = self.catalog.entries
+        def slow_entries(kind, source, *args, **kwargs):
+            entered[source].set()
+            if not release[source].wait(4): raise TimeoutError("fixture was not released")
+            return original(kind, source, *args, **kwargs)
+        with patch.object(self.catalog, "entries", side_effect=slow_entries), ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(self.rpc, "Player.Open", item={"file": old})
+            second = None
+            try:
+                self.assertTrue(entered["playlist"].wait(2))
+                second = pool.submit(self.rpc, "Player.Open", item={"file": new})
+                self.assertTrue(entered["feed"].wait(2))
+                release["playlist"].set()
+                self.assertIn("error", first.result(timeout=2))
+                self.assertEqual(bridge.tv_cmds, [])
+            finally:
+                for event in release.values(): event.set()
+            self.assertEqual(second.result(timeout=2)["result"], "OK")
+        self.assertEqual([cmd["items"][0]["id"] for cmd in bridge.tv_cmds], ["abcdefghiv2"])
+
+    def test_slow_shared_link_cannot_override_newer_yatse_selection(self):
+        with bridge.Server(("127.0.0.1", 0), bridge.Handler) as server:
+            runner = threading.Thread(target=server.serve_forever, daemon=True)
+            runner.start()
+            base = f"http://127.0.0.1:{server.server_port}"
+            try:
+                for method in ("get", "post"):
+                    with self.subTest(method=method):
+                        bridge.tv_cmds.clear()
+                        entered, release = threading.Event(), threading.Event()
+                        def resolve(_uri):
+                            entered.set()
+                            if not release.wait(4): raise TimeoutError("fixture was not released")
+                            return {"action": "search", "title": "Old"}
+                        def share():
+                            data = json.dumps({"action": "share", "uri": "old"}).encode() if method == "post" else None
+                            with urllib.request.urlopen(base + ("/tv/cmd" if data else "/share?url=old"), data=data, timeout=4) as reply:
+                                return json.load(reply)
+                        with patch.object(bridge, "resolve_external_share", side_effect=resolve), ThreadPoolExecutor(max_workers=1) as pool:
+                            pending = pool.submit(share)
+                            try:
+                                self.assertTrue(entered.wait(2))
+                                self.assertEqual(self.rpc("Player.Open", item={"file": "tizen://play?title=New"})["result"], "OK")
+                            finally:
+                                release.set()
+                            self.assertFalse(pending.result(timeout=2)["ok"])
+                        self.assertEqual([(cmd["action"], cmd["title"]) for cmd in bridge.tv_cmds], [("search", "New")])
+            finally:
+                server.shutdown()
+                runner.join(2)
+
     def test_reordered_queue_opens_exact_position_and_rejects_stale_selection(self):
         clip = tubehaus.path_for("video", "playlist", "clip-set", "abcdefghiv1")
         feed = tubehaus.path_for("video", "feed", None, "abcdefghiv2")

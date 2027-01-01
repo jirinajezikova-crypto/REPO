@@ -9,7 +9,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zlib
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 
 PLAYLIST_ID = re.compile(r"[\w-]{1,128}", re.ASCII)
 MEDIA_ID = re.compile(r"[A-Za-z0-9_-]{11}")
@@ -416,7 +416,7 @@ def play_queue(files, position, kind="music", *, cached_only=False):
         return None
     if kind not in ("music", "video") or not 0 <= position < len(files):
         return None
-    items, sources = [], {}
+    selections = []
     start = (position // MAX_QUEUE) * MAX_QUEUE
     for file in files[start:start + MAX_QUEUE]:
         base, query = split_path(file)
@@ -427,14 +427,39 @@ def play_queue(files, position, kind="music", *, cached_only=False):
         source, pid, mid, occurrence = match.groups()
         if (source == "playlist") != bool(pid) or (source == "search") != bool(query):
             return None
-        key = (source, pid, query)
-        if key not in sources:
-            sources[key] = {(row["id"], row["occurrence"]): row for row in
-                            catalog.entries(kind, source, pid, query, cached_only=cached_only)}
-        track = sources[key].get((mid, int(occurrence or 0)))
+        selections.append(((source, pid, query), mid, int(occurrence or 0)))
+
+    keys = list(dict.fromkeys(key for key, _, _ in selections))
+    def load(key):
+        source, pid, query = key
+        return {(row["id"], row["occurrence"]): row for row in
+                catalog.entries(kind, source, pid, query, cached_only=cached_only)}
+
+    if cached_only or len(keys) < 2:
+        sources = {key: load(key) for key in keys}
+    else:
+        sources, remaining = {}, iter(keys)
+        with ThreadPoolExecutor(max_workers=min(4, len(keys))) as pool:
+            pending = {pool.submit(load, key): key for key in (next(remaining) for _ in range(min(4, len(keys))))}
+            try:
+                while pending:
+                    done, _ = wait(pending, return_when=FIRST_COMPLETED)
+                    resolved = [(pending.pop(future), future.result()) for future in done]
+                    sources.update(resolved)
+                    for _ in done:
+                        key = next(remaining, None)
+                        if key is not None:
+                            pending[pool.submit(load, key)] = key
+            finally:
+                for future in pending:
+                    future.cancel()
+
+    items = []
+    for key, mid, occurrence in selections:
+        track = sources[key].get((mid, occurrence))
         if not track:
             return None
-        items.append(track_command(track, kind, pid))
+        items.append(track_command(track, kind, key[1]))
     return {"action": "tube_play", "kind": kind, "items": items, "position": position - start,
             "queueStart": start}
 

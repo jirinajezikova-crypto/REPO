@@ -109,7 +109,13 @@ Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původ
 
 <!-- coderabbit-ai-generated-section:v1:96daf082f6ae5f4e8055592b3c7139bf1815481186b367d7b13417ae7b1fb2af -->
 
-Výchozí chování při výběru skladby nebo videoklipu z playlistu je přehrát vybranou položku a pokračovat v seznamu. Fronty Hudby a Videa v Yatse jsou nezávislé. Pokud v Yatse sestavíte vlastní frontu výhradně ze skladeb TubeHaus nebo výhradně z videoklipů TubeHaus, zachová se jejich pořadí i opakované položky. <!-- coderabbit-ai-generated:v1 -->
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:9f8a9d7aedbb6e3ba49d18acc00ab092105e9936d46c02d5d3729cfd7823fd3b -->
+
+Výchozí chování při výběru skladby nebo videoklipu z playlistu je přehrát vybranou položku a pokračovat v seznamu. Fronty Hudby a Videa v Yatse jsou nezávislé. Pokud v Yatse sestavíte vlastní frontu výhradně ze skladeb TubeHaus nebo výhradně z videoklipů TubeHaus, zachová se jejich pořadí i opakované položky. Při načítání různých zdrojů jedné fronty server zpracuje až čtyři zdroje současně; neúplnou frontu nespustí. Při výběru přes Yatse nebo sdílení přes server novější výběr či Stop z Yatse zabrání spuštění staršího, dosud vyřizovaného požadavku.
+
+<!-- /coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:f576bd11eaa2ee089aa5c82418529d1d85ae0392ca24160d97e221f785f6b700 -->
 

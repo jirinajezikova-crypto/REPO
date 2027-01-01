@@ -1495,6 +1495,7 @@ def read_or_download_image(url, cache_dir, timeout):
 
 tv_cond = threading.Condition()
 tv_cmd_seq = 0
+playback_intent = 0
 tv_cmds = []
 tv_epoch = str(time.time_ns())
 tv_state_order = {}
@@ -1569,9 +1570,28 @@ KEY_NAME_TO_CODE = {
 }
 
 
-def push_tv_cmd(cmd):
-    global tv_cmd_seq
+def reserve_playback_intent():
+    global playback_intent
     with tv_cond:
+        playback_intent += 1
+        return playback_intent
+
+
+def push_current_playback(cmd, intent):
+    with tv_cond:
+        if intent != playback_intent:
+            return None
+        return push_tv_cmd(cmd)
+
+
+def push_tv_cmd(cmd):
+    global tv_cmd_seq, playback_intent
+    with tv_cond:
+        action = cmd.get("action")
+        if ((action in ("tune", "search", "play_url", "nav") or
+             (action == "tube_play" and not cmd.get("continuation") and not cmd.get("queueSession"))) or
+                (action == "key" and cmd.get("code") == 413)):
+            playback_intent += 1
         tv_cmd_seq += 1
         entry = dict(cmd)
         entry["seq"] = tv_cmd_seq
@@ -2833,6 +2853,29 @@ def tube_rpc_error(req, message):
 
 
 def handle_jsonrpc_one(req):
+    intent = None
+    if isinstance(req, dict) and req.get("method") == "Player.Open":
+        params = req.get("params")
+        item = params.get("item") if isinstance(params, dict) else None
+        ticket = params.get("tizenOpenTicket") if isinstance(params, dict) else None
+        if isinstance(item, dict) and isinstance(item.get("file"), str):
+            valid_item = bool(item["file"])
+        elif isinstance(item, dict):
+            valid_item = (isinstance(item.get("path"), str) and item["path"].startswith(tubehaus.ROOT + "/") or
+                          any(key in item for key in ("broadcastid", "channelid", "songid", "albumid", "movieid",
+                                                      "episodeid", "tvshowid", "playlistid")))
+        else:
+            valid_item = False
+        if valid_item and ticket is not None:
+            if isinstance(item.get("file"), str):
+                valid_item = item["file"].startswith((tubehaus.ROOT + "/", tubehaus.PLAY_ROOT + "/"))
+            elif isinstance(item.get("path"), str) and item["path"].startswith(tubehaus.ROOT + "/"):
+                valid_item = True
+            else:
+                valid_item = any(key in item for key in ("albumid", "songid", "playlistid"))
+        if (valid_item and
+                (ticket is None or isinstance(ticket, str) and re.fullmatch(r"\d{1,16}-\d{1,10}", ticket))):
+            intent = reserve_playback_intent()
     # Use the same queue version for the provider limit and track resolution.
     open_playlist = open_playlist_snapshot(req)
     limited = uses_tubehaus(req, open_playlist)
@@ -2846,14 +2889,14 @@ def handle_jsonrpc_one(req):
                     return {"jsonrpc": "2.0", "id": req.get("id"), "result": {"songdetails": song}}
         if tube_cache_safe(req, open_playlist) and tube_cached_rpc_slots.acquire(blocking=False):
             try:
-                return _handle_jsonrpc_one(req, open_playlist, tube_cached_only=True)
+                return _handle_jsonrpc_one(req, open_playlist, tube_cached_only=True, open_intent=intent)
             except tubehaus.Unavailable:
                 pass
             finally:
                 tube_cached_rpc_slots.release()
         return tube_rpc_error(req, "TubeHaus catalog busy")
     try:
-        return _handle_jsonrpc_one(req, open_playlist)
+        return _handle_jsonrpc_one(req, open_playlist, open_intent=intent)
     except tubehaus.Unavailable:
         return tube_rpc_error(req, "TubeHaus catalog unavailable")
     finally:
@@ -2877,7 +2920,7 @@ def resolve_external_share(uri):
         tube_rpc_slots.release()
 
 
-def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False):
+def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_intent=None):
     if not isinstance(req, dict):
         return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}
     rid = req.get("id")
@@ -3289,6 +3332,9 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False):
         item = params.get("item") or {}
         if not isinstance(item, dict):
             return err(-32602, "Invalid player item")
+        ticket = params.get("tizenOpenTicket")
+        if ticket is not None and (not isinstance(ticket, str) or not re.fullmatch(r"\d{1,16}-\d{1,10}", ticket)):
+            return err(-32602, "Invalid local selection ticket")
         cmd, queue_files = None, None
         if isinstance(item.get("file"), str):
             file = item["file"]
@@ -3346,9 +3392,8 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False):
                 cmd = resolve_share_uri(playlist[pos].get("file") or "")
         if not cmd:
             return err(-32602, "Unknown library item")
-        ticket = params.get("tizenOpenTicket")
         if ticket is not None:
-            if cmd.get("action") != "tube_play" or not isinstance(ticket, str) or not re.fullmatch(r"\d{1,16}-\d{1,10}", ticket):
+            if cmd.get("action") != "tube_play":
                 return err(-32602, "Invalid local selection ticket")
             cmd["openTicket"] = ticket
         source_files = cmd.pop("_queueFiles", None)
@@ -3359,10 +3404,13 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False):
                 cmd["progress"] = 0
             elif type(resume) in (float, int) and 0 <= resume <= 100:
                 cmd["progress"] = resume
-        if queue_files:
-            start_tube_queue(cmd, queue_files)
-        else:
-            push_tv_cmd(cmd)
+        with tv_cond:
+            if open_intent is not None and open_intent != playback_intent:
+                return err(-32100, "Playback selection superseded")
+            if queue_files:
+                start_tube_queue(cmd, queue_files)
+            else:
+                push_tv_cmd(cmd)
         return ok("OK")
 
     if method == "Playlist.GetPlaylists":
@@ -3813,12 +3861,13 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/share":
             uri = (qs.get("url") or qs.get("q") or [""])[0]
+            intent = reserve_playback_intent() if uri.strip() else None
             try:
                 cmd = resolve_external_share(uri)
             except tubehaus.Unavailable:
                 return self.send_json(503, {"ok": False, "error": "TubeHaus catalog unavailable"})
-            if cmd:
-                push_tv_cmd(cmd)
+            if cmd and push_current_playback(cmd, intent) is None:
+                return self.send_json(200, {"ok": False, "error": "Playback selection superseded"})
             return self.send_json(200, {"ok": bool(cmd), "cmd": cmd})
 
         if path == "/remote":
@@ -3895,10 +3944,16 @@ class Handler(BaseHTTPRequestHandler):
             raw = self.read_body()
             try:
                 cmd = json.loads(raw.decode("utf-8"))
+                intent = None
                 if cmd.get("action") == "share":
-                    cmd = resolve_external_share(cmd.get("uri") or "")
+                    uri = cmd.get("uri") or ""
+                    if isinstance(uri, str) and uri.strip():
+                        intent = reserve_playback_intent()
+                    cmd = resolve_external_share(uri)
                 if cmd:
-                    entry = push_tv_cmd(cmd)
+                    entry = push_current_playback(cmd, intent) if intent is not None else push_tv_cmd(cmd)
+                    if entry is None:
+                        return self.send_json(200, {"ok": False, "error": "Playback selection superseded"})
                     return self.send_json(200, {"ok": True, "cmd": entry})
                 return self.send_json(400, {"ok": False})
             except tubehaus.Unavailable:
