@@ -66,7 +66,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:dff680ee0c8114d669fc87e1718d07ba892e55763f24377310d68155412026bb -->
 
-- Plakát a pozadí se zobrazí podle dostupných obrázků. Při dočasném výpadku Traktu server ponechá uložené obrázky a při dalším načtení zkusí chybějící obrázky znovu. Stopy lze přepínat, pokud je Samsung AVPlay pro daný soubor a stav přehrávače zpřístupní. Vlastní zobrazení titulků podporuje textové stopy.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0f7400aca2dbbaeda7383046883ec39380f1f879e4bed74c1e16c26182039b1a -->
+
+- Plakát a pozadí se zobrazí podle dostupných obrázků. Při dočasném výpadku Traktu server ponechá uložené obrázky a při dalším načtení zkusí chybějící obrázky znovu. Stopy lze přepínat, pokud je Samsung AVPlay pro daný soubor a stav přehrávače zpřístupní. Vlastní zobrazení titulků podporuje textové stopy. Pokud při zapnutí titulků není zvolená žádná stopa, PLAY.ER použije první dostupnou. Vypnutí a opětovné zapnutí zachová předchozí výběr.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

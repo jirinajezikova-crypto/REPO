@@ -663,6 +663,34 @@ test('track names are readable on TV and still carry their original language and
     assert.equal(tracks.audiostreams[1].channels, 6);
 });
 
+test('Yatse can enable the first subtitle when AVPlay has not selected one, and stale controls cannot change the next video', () => {
+    const tv = openCatalog({remoteEnabled: true, tracks: [
+        {type: 'AUDIO', index: 1}, {type: 'TEXT', index: 5}, {type: 'TEXT', index: 8},
+    ]});
+    function start(url) {
+        tv.remote.onCmd({action: 'play_url', url});
+        tv.prepared();
+        return tv.remote.getState().playSession;
+    }
+    const first = start('https://video.prehrajto.cz/first.mp4');
+    const enable = {action: 'track', kind: 'subtitle', enabled: true, playSession: first};
+    tv.remote.onCmd(enable);
+    assert.deepEqual(tv.audioSelections, [['TEXT', 5]]);
+    assert.equal(tv.remote.getState().tracks.currentsubtitle.index, 5);
+    assert.equal(tv.remote.getState().tracks.subtitleenabled, true);
+    tv.remote.onCmd({...enable, index: 8});
+    tv.remote.onCmd({...enable, enabled: false});
+    tv.remote.onCmd(enable);
+    assert.deepEqual(tv.audioSelections, [['TEXT', 5], ['TEXT', 8]], 'turning subtitles back on keeps the selected track');
+    const next = start('https://video.prehrajto.cz/second.mp4');
+    assert.notEqual(next, first);
+    tv.remote.onCmd(enable);
+    assert.equal(tv.remote.getState().tracks.subtitleenabled, false);
+    tv.remote.onCmd({...enable, playSession: next});
+    assert.equal(tv.remote.getState().tracks.subtitleenabled, true);
+    assert.deepEqual(tv.audioSelections.at(-1), ['TEXT', 5]);
+});
+
 test('rapid Yatse track commands advance from the last selection even if AVPlay reports the old track', () => {
     const tv = openCatalog({remoteEnabled: true, lagAudio: true, tracks: [
         {type: 'AUDIO', index: 1}, {type: 'AUDIO', index: 3}, {type: 'AUDIO', index: 5},

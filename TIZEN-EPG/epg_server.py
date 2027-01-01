@@ -3504,11 +3504,13 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
     active_type = "audio" if audio else "video"
     transport_scope = {}
     is_transport = method in ("Player.PlayPause", "Player.Stop", "Player.Seek", "Player.GoTo")
-    if (is_transport or method in ("Player.GetItem", "Player.GetProperties")) and "playerid" in params:
+    is_track_control = method in ("Player.SetAudioStream", "Player.SetSubtitle")
+    is_player_control = is_transport or is_track_control
+    if (is_player_control or method in ("Player.GetItem", "Player.GetProperties")) and "playerid" in params:
         player_id = params["playerid"]
         if type(player_id) is not int or player_id not in (0, 1):
             return err(-32602, "Invalid player ID")
-        if player_id != active_id and (is_transport or has_player):
+        if player_id != active_id and (is_player_control or has_player):
             return err(-32100, "This player is not active")
         if is_transport:
             transport_scope["playerId"] = player_id
@@ -3573,7 +3575,7 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
                                                   "currentsubtitle", "subtitleenabled") if k in tracks})
         return ok({k: result[k] for k in props if k in result} if props else result)
 
-    if method in ("Player.SetAudioStream", "Player.SetSubtitle"):
+    if is_track_control:
         is_audio = method == "Player.SetAudioStream"
         tracks = state.get("tracks") or {}
         streams = tracks.get("audiostreams" if is_audio else "subtitles") or []
@@ -3581,6 +3583,10 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
             return err(-32100, "No selectable tracks")
         value = params.get("stream" if is_audio else "subtitle")
         command = {"action": "track", "kind": "audio" if is_audio else "subtitle"}
+        if "playerid" in params:
+            command["playerId"] = active_id
+        if state.get("playSession"):
+            command["playSession"] = state["playSession"]
         session = state.get("trackSession")
         if isinstance(session, str) and re.fullmatch(r"[0-9]{1,17}-[0-9]{1,10}", session):
             command["trackSession"] = session

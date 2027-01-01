@@ -917,6 +917,11 @@
         var relative = cmd.step === 'next' || cmd.step === 'previous';
         var index = relative ? adjacentTrack(cmd.kind, cmd.step) : cmd.index;
         if (relative && index < 0) return;
+        if (!audio && cmd.enabled === true && typeof index === 'undefined') {
+            var tracks = playbackTracks();
+            if (!tracks.subtitles.length) return;
+            if (typeof tracks.currentsubtitle.index === 'undefined') index = tracks.subtitles[0].index;
+        }
         try {
             if (index >= 0) {
                 selectTrack(cmd.kind, index);

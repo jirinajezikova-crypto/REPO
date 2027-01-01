@@ -573,6 +573,26 @@ class PlaybackTest(unittest.TestCase):
             self.assertEqual(bridge.tv_cmds[-1]["step"], "next")
             self.assertEqual(bridge.tv_cmds[-1]["trackSession"], "1700000000000-5")
 
+    def test_track_controls_check_player_id_and_keep_the_playback_session(self):
+        with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "tv_cmds", [])):
+            bridge.update_tv_state({"page": "play", "playing": True, "playSession": "play-100-3",
+                                    "tracks": {"audiostreams": [{"index": 1}], "subtitles": [{"index": 5}]}})
+
+            def rpc(method, **params):
+                return bridge.handle_jsonrpc_one({"id": 1, "method": method, "params": params})
+
+            for method, params in (("Player.SetAudioStream", {"stream": 1}), ("Player.SetSubtitle", {"subtitle": "on"})):
+                before = len(bridge.tv_cmds)
+                self.assertEqual(rpc(method, playerid=0, **params)["error"]["code"], -32100)
+                self.assertEqual(rpc(method, playerid=True, **params)["error"]["code"], -32602)
+                self.assertEqual(len(bridge.tv_cmds), before)
+                self.assertEqual(rpc(method, playerid=1, **params)["result"], "OK")
+                command = bridge.tv_cmds[-1]
+                self.assertEqual((command["action"], command["playerId"], command["playSession"]), ("track", 1, "play-100-3"))
+                self.assertEqual(rpc(method, **params)["result"], "OK")
+                self.assertNotIn("playerId", bridge.tv_cmds[-1])
+
     def test_yatse_transport_does_not_send_music_commands_to_a_video_player(self):
         with (patch.object(bridge, "tv_state", {}), patch.object(bridge, "tv_state_seen", None),
               patch.object(bridge, "tv_cmds", []), patch.object(bridge, "pending_pause", None),
