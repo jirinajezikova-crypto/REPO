@@ -1925,7 +1925,7 @@
                         var x = request = new XMLHttpRequest();
                         x.open('GET', base + (n ? '?from=100' : ''), true);
                         x.timeout = 14000;
-                        function failRequest() { if (request === x) fail(); }
+                        var failRequest = function () { if (request === x) fail(); };
                         x.onerror = x.ontimeout = failRequest;
                         x.onload = function () {
                             if (request !== x) return;

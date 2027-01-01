@@ -532,18 +532,18 @@
             openTicket = ticket;
             openFile = file;
             put('status', 'Načítám přehrávání…');
-            function failOpen(message) {
+            var failOpen = function (message) {
                 if (openTicket !== ticket) return;
                 cancelLocalOpen();
                 if (token === generation && !playing && rowAt(pointer) && rowAt(pointer).file === file)
                     put('status', message);
-            }
-            function timedOut() {
+            };
+            var timedOut = function () {
                 if (openTicket === ticket && localOpenRequest && openWithoutEpg(file)) return;
                 failOpen('Přehrávání se nepodařilo potvrdit. [ PLAY ] ZKUSIT ZNOVU');
-            }
+            };
             localOpenTimer = setTimeout(timedOut, 20000);
-            function sendOpen() {
+            var sendOpen = function () {
                 if (openTicket !== ticket || leaving) return;
                 localOpenRequest = rpc('Player.Open', {item: {file: file}, tizenOpenTicket: ticket}, function (ok, status) {
                     if (openTicket !== ticket) return;
@@ -556,7 +556,7 @@
                     clearTimeout(localOpenTimer);
                     localOpenTimer = setTimeout(timedOut, 15000);
                 });
-            }
+            };
             if (intentRequest) intentWaiters.push(sendOpen);
             else sendOpen();
         }
@@ -1399,7 +1399,7 @@
             stop(expired ? 'Platnost fronty vypršela. Vyber položku znovu.' : 'Další část fronty nelze načíst.');
         }
         if (base) {
-            function usePreloaded(next, status) {
+            var usePreloaded = function (next, status) {
                 if (token !== serial) return;
                 if (validBridgeBlock(next, status, preloaded.target) && next.items[target - next.queueStart]) {
                     next.position = target - next.queueStart;
@@ -1409,7 +1409,7 @@
                 if (status === 410) return complete(null, status);
                 // A speculative read cannot replace the normal attempt if the network briefly failed.
                 bridgeRequest(bridgeBlockUrl(base, target), complete);
-            }
+            };
             if (!preloaded) bridgeRequest(bridgeBlockUrl(base, target), complete);
             else if (preloaded.next) usePreloaded(preloaded.next, 200);
             else {
@@ -1503,7 +1503,7 @@
         if (ready && source && !source.joined) {
             var token = serial, finished = false;
             activeSeek = target;
-            function done(applied, rejected) {
+            var done = function (applied, rejected) {
                 if (finished || token !== serial) return;
                 finished = true;
                 clearTimeout(seekLimit);
@@ -1535,8 +1535,8 @@
                 reveal();
                 remote.pushState();
                 reportCast(false);
-            }
-            function rejected() { done(false, true); }
+            };
+            var rejected = function () { done(false, true); };
             seekLimit = setTimeout(function () { done(false); }, 7500);
             try { av.seekTo(target * 1000, function () { done(true); }, rejected); }
             catch (e) { rejected(); }
