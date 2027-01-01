@@ -6,17 +6,21 @@ export const validReceiver = id => typeof id === 'string' && /^[a-z0-9_-]{8,64}$
 const handoffId = /^[a-z0-9_-]{20}$/i;
 const reportRevision = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
 
-export async function receivers(read) {
+export async function receivers(read, {selfId = '', includeSamsung = false} = {}) {
   const answer = await read(base + 'devices');
   const devices = Array.isArray(answer.devices) ? answer.devices : [];
-  return devices.filter(d => validReceiver(d?.id) && d.id !== samsungCastId
+  const seen = new Set();
+  return devices.filter(d => validReceiver(d?.id) && d.id !== selfId
+    && (d.id !== samsungCastId || (includeSamsung && d.tv === true))
     && d.mine === true && d.remote === true && d.music === true)
-    .map(d => ({id:d.id, name:typeof d.name === 'string' && d.name.trim().slice(0,40) || 'TubeHaus Android'}));
+    .filter(d => { if (seen.has(d.id)) return false; seen.add(d.id); return true; })
+    .map(d => ({id:d.id, name:typeof d.name === 'string' && d.name.trim().slice(0,40) || 'TubeHaus přijímač',
+      ...(d.id === samsungCastId && {kind:'tv'})}));
 }
 
 export function queueCommand(p) {
   if (p?.truncated || p?.queue?.length > 500)
-    throw Error('Android může převzít nejvýše 500 skladeb.');
+    throw Error('Přijímač může převzít nejvýše 500 skladeb.');
   if (!Array.isArray(p?.queue) || !Number.isSafeInteger(p.index) || !p.queue[p.index]
       || !p.queue.every(song => validId(song?.id)) || typeof p.playing !== 'boolean'
       || !Number.isFinite(p.position) || p.position < 0 || p.position >= 86401)
@@ -58,7 +62,7 @@ export async function receiverReport(read, id, after = null) {
 
 export async function confirm(read, id, handoff, command, sentAt, signal) {
   if (typeof handoff !== 'string' || !handoffId.test(handoff))
-    throw Error('Server nevrátil potvrzovací ID. Použij server s podporou předání Androidu.');
+    throw Error('Server nevrátil potvrzovací ID. Použij server s podporou předání přijímači.');
   const path = statePath(id, handoff);
   for (;;) {
     signal.throwIfAborted();
@@ -76,7 +80,7 @@ export async function confirm(read, id, handoff, command, sentAt, signal) {
     if (answer.now?.handoff !== handoff || !now || now.ended || now.index !== command.index
         || now.size !== command.queue.length || now.id !== command.queue[command.index]
         || now.playing !== !command.paused || delta < -1.5 || delta > 1.5 + lead)
-      throw Error('Android nepotvrdil správnou skladbu, pozici nebo stav přehrávání.');
+      throw Error('Přijímač nepotvrdil správnou skladbu, pozici nebo stav přehrávání.');
     return now;
   }
 }
@@ -86,7 +90,7 @@ export function control(type, position) {
   if (type === 'back' || type === 'forward') return {type:'seek', d:type === 'back' ? -15 : 15};
   if (type === 'seek' && Number.isSafeInteger(position) && position >= 0 && position <= 86400)
     return {type:'seek',to:position};
-  throw Error('Neznámý příkaz Androidu.');
+  throw Error('Neznámý příkaz přijímače.');
 }
 
 export const sameCursor = (a,b) => !!a && !!b && a.id === b.id && a.index === b.index && a.size === b.size;

@@ -56,3 +56,23 @@ test('TV playback control is sent with the stable Chrome sender name', async () 
   assert.equal(sent.to, 'samsung-fixture');
   assert.equal(sent.cmd.type, 'toggle');
 });
+
+test('device discovery removes only the active Chrome receiver identity', async () => {
+  let listener;
+  const local = {async get() { return {accountsV2: {fixture: {fx:{}, token:'synthetic'}}}; }};
+  const session = {async get() { return {active:'fixture', epoch:'test-epoch',
+    chromeReceiverIdentity:{active:'fixture', epoch:'test-epoch', id:'chrome-self'}}; }};
+  const chrome = {storage:{local,session}, declarativeNetRequest:{}, runtime:{id:'fixture',
+    getURL:path=>path,onMessage:{addListener(fn){listener=fn;}}}};
+  const found = [{id:'chrome-self',name:'Self'}, {id:'chrome-peer',name:'Peer'},
+    {id:'samsung-fixture',name:'TV',kind:'tv'}];
+  vm.runInNewContext(source, {chrome, BASE:'https://example.test',DEFAULT:{},settings:x=>x,
+    songs:x=>x,validId:()=>true,deviceNameProvider:()=>async()=> 'Chrome',
+    crypto:{randomUUID:()=> 'fixture-id'},console,setTimeout,clearTimeout,performance,
+    AbortController,AbortSignal,createMetadataReader:()=>({}),playerOverview:x=>x,musicArtPath:()=>'',
+    kodi:{},android:{receivers:async(_read, opts)=>{assert.equal(opts.includeSamsung,true);return found;}},
+    receiverPort:'receiver'});
+  const result = await new Promise(resolve => listener({target:'worker',action:'androidDevices'}, {id:'fixture'}, resolve));
+  assert.equal(result.ok,true);
+  assert.deepEqual(Array.from(result.value, item=>item.id), ['chrome-peer','samsung-fixture']);
+});

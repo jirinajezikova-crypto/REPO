@@ -586,9 +586,15 @@ Instalace a přehrávání na skutečné TV s Tizen 2.3, Yatse a Androidem nebyl
 
 ## Chrome Music Connect
 
-Stáhněte [Music Connect 0.4.73](packages/ZMRD-HAUS-Music-Connect-0.4.73.zip). Při aktualizaci rozbalte obsah složky `ZMRD-HAUS-Connect` do původní složky rozšíření a v `chrome://extensions` zvolte Znovu načíst; zachováte tím jeho ID a uložená nastavení. Při nové instalaci zapněte režim pro vývojáře a vyberte tuto rozbalenou složku.
+<!-- coderabbit-ai-generated:v1 -->
 
-Místní zařízení má název `[ CHROME ] :: ID`. Pro příjem z Androidu použijte stejný účet, otevřete CONNECT a zapněte příjem v Chrome; panel nebo popup musí zůstat otevřený. Pro odeslání hudby na TV otevřete v TIZEN.ER TUBE|HAUS MUSIC, nastavte spárovaný most a v CONNECT použijte TV · SAMSUNG. Funkce příjmu vyžaduje kompatibilní server TubeHaus. Podrobnosti jsou v `README.txt` rozšíření.
+<!-- coderabbit-ai-generated-section:v1:edfc07111b0d353d77e437d72cbde5801071fdc4d8888e45e1aa11c4ed2b4020 -->
+
+Stáhněte [Music Connect 0.4.74](packages/ZMRD-HAUS-Music-Connect-0.4.74.zip). Při aktualizaci rozbalte obsah složky `ZMRD-HAUS-Connect` do původní složky rozšíření a v `chrome://extensions` zvolte Znovu načíst; zachováte tím jeho ID a uložená nastavení. Při nové instalaci zapněte režim pro vývojáře a vyberte tuto rozbalenou složku.
+
+V CONNECT vyberte místní Chrome, ručně přidané Kodi nebo nalezený přijímač TubeHaus z jednoho seznamu. Označení rozlišuje způsob spojení; jedno Kodi dostupné oběma cestami se může zobrazit dvakrát. Vlastní přijímač Chrome se mezi cíli neopakuje. Pro příjem do Chrome použijte stejný účet a zapněte příjem v Chrome; panel nebo popup musí zůstat otevřený. Pro odeslání hudby na TV otevřete v TIZEN.ER TUBE|HAUS MUSIC, nastavte spárovaný most a v CONNECT vyhledejte a vyberte Samsung TV. Odeslání na TV ponechá zdroj hrát. Funkce příjmu vyžaduje kompatibilní server TubeHaus. Podrobnosti jsou v `README.txt` rozšíření.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Přenosy mezi skutečným Chromem, Androidem, Kodi a TV nebyly v tomto prostředí ověřeny.
 

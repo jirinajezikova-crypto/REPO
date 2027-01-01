@@ -1,3 +1,12 @@
+ZMRD|HAUS – Music Connect 0.4.74
+
+CONNECT nabízí jeden seznam: místní Chrome, ručně přidané Kodi a nalezené
+přijímače TubeHaus včetně Samsung TV. Typ spojení je uveden u názvu. Kodi
+dostupné oběma cestami se může zobrazit dvakrát. Vlastní přijímač Chrome se
+mezi cíli neopakuje. Vyber zařízení a použij Připojit / ovládat nebo Přenést
+přehrávání; ovládání TubeHaus přijímače se zobrazí pod výběrem. Hlavní
+přehrávač dál ovládá zdroj. Při odeslání na Samsung TV zůstává zdroj hrát.
+
 ZMRD|HAUS – Music Connect 0.4.73
 
 Zařízení se zobrazuje jako [ CHROME ] :: ID. Chrome neposkytuje hostname počítače, proto používá trvalé místní ID. U již spárovaného účtu se název párování na serveru změní při novém přihlášení. Příjem z Androidu dál vyžaduje otevřený panel nebo popup.
@@ -107,8 +116,8 @@ Přenos nahradí hudební frontu cíle. Při chybě zkontroluj oba přehrávače
 
 Samsung
 Použij ZMRD.TV 1.0.5 nebo v TIZEN.ER otevři TUBE|HAUS MUSIC / VIDEO. Na TV
-nastav stejný most ZMRD-TV a účet jako v TubeHaus. V CONNECT otevři TV · SAMSUNG
-a použij Poslat frontu na TV. TV přehraje
+nastav stejný most ZMRD-TV a účet jako v TubeHaus. V CONNECT vyhledej a vyber
+Samsung TV a použij Poslat frontu na TV. TV přehraje
 jen zvuk a pokračuje sama i po zavření prohlížeče. Odeslání fronty ponechá
 zdroj hrát. V sekci TV lze měnit skladbu, pozici, pauzu a zastavit přehrávání.
 Příkazy se vztahují na přehrávání odeslané přes cast. Android dál posílá video.
@@ -470,10 +479,10 @@ spouštění cíle. Připravená pozice se použije jen tehdy, když je stále
 prázdné fronty Kodi, pokud nic nehraje. Pořadí se dál ověřuje před
 spuštěním. Delší fronty používají dosavadní přípravu zvuku.
 
-ANDROID CONNECT: Open CONNECT > ANDROID · TUBEHAUS and find a device under the
-same account. The receiver needs TubeHaus Connect Preview and the corresponding
+TUBEHAUS CONNECT: Open CONNECT, scan and select the receiver under the same
+account. The receiver needs TubeHaus Connect Preview and the corresponding
 server patch. Keep the receiver open with Nearby devices enabled. This action
 uses the current Chrome or Kodi queue, including duplicate tracks, position and
 pause. Chrome only stops the source after the Android player confirms the
 matching queue cursor. While waiting, source controls are still available.
-Use the Android section for pause/resume, skipping and seeking on the receiver.
+Use the receiver controls below the selector for pause, skipping and seeking.

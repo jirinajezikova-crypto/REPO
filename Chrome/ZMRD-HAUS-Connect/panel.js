@@ -1,6 +1,7 @@
 import { deviceURL } from './kodi.js';
 import { BANDS, PRESETS, settings, artworkURL, thumbnailURL } from './common.js';
 import { receiverPort } from './chrome-receiver.js';
+import { deviceEntries, parseDevice } from './connect-devices.js';
 const $ = (id) => document.getElementById(id);
 const version = chrome.runtime.getManifest?.().version;
 if (version) $('extensionVersion').textContent = ' · ' + version;
@@ -33,6 +34,7 @@ const panelArtEdge = 224;
 const artworkPreviewDelay = 150;
 let displayedArt = '', videoThumbnail = '', albumArtwork = [], imageGeneration = 0;
 let loadingAlbum = false, previewTimer = null, artworkPreview = null;
+let receiverChoices = [];
 
 function clearArtworkPreview() {
   clearTimeout(previewTimer);
@@ -797,31 +799,29 @@ function renderDevices(v) {
     if ($('receiveMusic').disabled) closeReceiver();
   }
   const select = $('devices');
-  const sig = JSON.stringify([v.localName, v.devices]);
+  const entries = deviceEntries(v.localName, v.devices, receiverChoices);
+  const sig = JSON.stringify(entries);
   if (select.dataset.sig !== sig) {
     const last = select.value;
     select.dataset.sig = sig;
-    select.replaceChildren(
-      new Option(v.localName || '[ CHROME ]', ''),
-      ...(v.devices || []).map((d) => new Option(d.name, d.id)),
-    );
-    select.value = (v.devices || []).some((d) => d.id === last) ? last : v.target || '';
+    select.replaceChildren(...entries.map(d => new Option(d.label, d.value)));
+    select.value = entries.some(d => d.value === last) ? last : v.target ? 'kodi:' + v.target : '';
   }
   if (select.dataset.target !== v.target) {
     select.dataset.target = v.target;
-    select.value = v.target || '';
+    select.value = v.target ? 'kodi:' + v.target : '';
   }
   $('targetLabel').textContent = (v.devices || []).find((d) => d.id === v.target)?.name || v.localName || '[ CHROME ]';
-  $('deviceRemove').disabled = !select.value;
   $('eqBox').hidden = !!v.target;
   $('effectsBox').hidden = !!v.target;
   $('stop').textContent = v.target ? 'Zastavit Kodi' : 'Zastavit a vymazat frontu';
   $('connectHint').textContent = v.target
     ? 'Kodi zpracovává zvuk. EQ a efekty Chrome jsou vypnuté. Ovládání nezmění účet TUBE.ER.'
     : 'Přenos nahradí hudební frontu cíle. Připojit = pouze vzdálený ovladač.';
+  updateDeviceSelection();
 }
 $('devices').onchange = () => {
-  $('deviceRemove').disabled = !$('devices').value;
+  updateDeviceSelection(true);
 };
 $('deviceForm').onsubmit = (e) => {
   e.preventDefault();
@@ -856,8 +856,8 @@ $('deviceForm').onsubmit = (e) => {
     const r = await rpc('kodiAdd', p);
     if ($('devicePassword').value === password) $('devicePassword').value = '';
     render(await rpc('overview'));
-    $('devices').value = r.id;
-    $('deviceRemove').disabled = false;
+    $('devices').value = 'kodi:' + r.id;
+    updateDeviceSelection(true);
     $('deviceFormBox').open = false;
     status('Kodi přidáno · TUBE.ER ' + (r.enabled ? r.addon : 'není aktivní'));
   });
@@ -872,41 +872,94 @@ async function connectDevice(id, transfer) {
 }
 $('attach').onclick = () =>
   run(async () => {
+    const choice = parseDevice($('devices').value);
+    if (choice.kind === 'receiver') { androidBox.open = true; await refreshAndroid(); return; }
+    if (choice.kind === 'tv') { $('tvBox').open = true; return; }
+    if (choice.kind === 'invalid') throw Error('Vyber zařízení.');
     if (
-      $('devices').value &&
+      choice.kind === 'kodi' &&
       !state?.target &&
       state?.player?.playing &&
       !confirm('Připojení zastaví místní audio. Chceš pokračovat bez přenosu fronty?')
     )
       return;
-    await connectDevice($('devices').value, false);
+    await connectDevice(choice.id, false);
   });
 $('transfer').onclick = () =>
   run(async () => {
-    const id = $('devices').value;
-    if (id === state?.target) throw Error('Vyber jiné cílové zařízení. Pro návrat z Kodi vyber zařízení CHROME.');
+    const choice = parseDevice($('devices').value);
+    if (choice.kind === 'receiver') {
+      if (confirm('Přenést hudební frontu a nahradit přehrávání na přijímači?')) await androidCommand('androidTransfer');
+      return;
+    }
+    if (choice.kind === 'tv') {
+      if (!confirm('Poslat kopii hudební fronty na Samsung TV? Zdroj zůstane hrát.')) return;
+      await rpc('tvCommand', {command:'play'});
+      status('Fronta odeslána na Samsung TV.');
+      return;
+    }
+    if (choice.kind === 'invalid') throw Error('Vyber zařízení.');
+    const id = choice.id;
+    if (id === (state?.target || '')) throw Error('Vyber jiné cílové zařízení. Pro návrat z Kodi vyber zařízení CHROME.');
     if (!confirm('Přenést aktuální frontu a nahradit hudební frontu cíle?')) return;
     status('Přenáším přehrávání…');
     await connectDevice(id, true);
   });
 $('deviceRemove').onclick = () =>
   run(async () => {
-    const id = $('devices').value;
-    if (id && confirm('Odebrat vybrané zařízení? Kodi může dál přehrávat.'))
-      render(await rpc('kodiRemove', { id }));
+    const choice = parseDevice($('devices').value);
+    if (choice.kind === 'kodi' && confirm('Odebrat vybrané zařízení? Kodi může dál přehrávat.'))
+      render(await rpc('kodiRemove', { id:choice.id }));
   });
 
-let androidRevision = 0, androidBusy = false, androidReading, androidScanned = false;
+let androidRevision = 0, androidBusy = false, androidBusyOwner = null, androidReading, androidScanned = false;
 let androidState = null, androidError = '', androidScrub;
 const androidBox = $('androidBox'), androidSelect = $('androidDevices'), androidNotice = $('androidStatus');
 const androidSeek = $('androidSeek'), androidSeekTime = $('androidSeekTime');
 const androidButtons = [...document.querySelectorAll('[data-android]')];
 
+function updateDeviceSelection(refresh = false) {
+  const choice = parseDevice($('devices').value);
+  const receiver = choice.kind === 'receiver';
+  const tvWasHidden = $('tvBox').hidden;
+  $('deviceRemove').disabled = choice.kind !== 'kodi';
+  $('attach').textContent = receiver || choice.kind === 'tv' ? 'Ovládat' : 'Připojit / ovládat';
+  $('transfer').textContent = choice.kind === 'tv' ? 'Poslat frontu na TV' : 'Přenést přehrávání';
+  androidBox.hidden = !receiver;
+  $('tvBox').hidden = choice.kind !== 'tv';
+  if (receiver) {
+    const changed = androidSelect.value !== choice.id;
+    androidSelect.value = choice.id;
+    if (changed || refresh) androidBox.open = true;
+    if (changed) {
+      androidRevision++;
+      androidError = '';
+      androidScrub = undefined;
+      displayAndroid(null);
+    }
+    $('connectHint').textContent = 'Hlavní přehrávač ovládá zdroj; vybraný TubeHaus přijímač má vlastní ovládání níže.';
+    if (changed || refresh) refreshAndroid();
+  } else if (androidSelect.value) {
+    androidSelect.value = '';
+    androidRevision++;
+    androidError = '';
+    androidScrub = undefined;
+    displayAndroid(null);
+  }
+  if (choice.kind === 'tv') {
+    if (tvWasHidden || refresh) $('tvBox').open = true;
+    $('connectHint').textContent = 'Na TV se odešle kopie fronty; hlavní přehrávač dál ovládá zdroj.';
+  }
+  showAndroid();
+}
+
 function showAndroid() {
   if (!androidBox) return;
   androidSelect.disabled = androidBusy;
   $('androidScan').disabled = androidBusy;
-  $('androidTransfer').disabled = androidBusy || !androidSelect.value;
+  const receiver = parseDevice($('devices').value).kind === 'receiver';
+  $('attach').disabled = receiver && androidBusy;
+  $('transfer').disabled = receiver && androidBusy;
   for (const b of androidButtons) b.disabled = androidBusy || !androidState || androidState.ended;
   if (androidSeek) {
     androidSeek.disabled = androidBusy || !androidState || androidState.ended || androidState.duration < 1;
@@ -934,23 +987,27 @@ function resetAndroid() {
   androidError = '';
   androidScanned = false;
   androidBusy = false;
+  androidBusyOwner = null;
   androidScrub = undefined;
+  receiverChoices = [];
   androidSelect.replaceChildren(new Option('Vyber Android', ''));
   androidNotice.textContent = '';
+  $('discoveryStatus').textContent = '';
+  if (state) renderDevices(state);
   showAndroid();
-  if (androidBox.open && state?.active && !document.hidden) scanAndroid();
+  if ($('connectBox').open && state?.active && !document.hidden) scanAndroid();
 }
 
 function displayAndroid(value) {
   androidState = value;
   androidNotice.textContent = androidError || (value
     ? `${value.title || value.id} · ${value.index + 1}/${value.size} · ${time(value.position)} / ${time(value.duration)}`
-    : 'Android zatím nepřehrává přenesenou frontu.');
+    : 'Přijímač zatím nepřehrává přenesenou frontu.');
   showAndroid();
 }
 
 async function refreshAndroid() {
-  if (!androidBox?.open || !$('connectBox').open || document.hidden ||
+  if (!androidBox?.open || androidBox.hidden || !$('connectBox').open || document.hidden ||
       !state?.active || !androidSelect.value || androidBusy || androidReading === androidRevision) return;
   const revision = androidRevision;
   androidReading = revision;
@@ -970,27 +1027,31 @@ async function refreshAndroid() {
 async function scanAndroid() {
   if (!state?.active || androidBusy) return;
   const revision = ++androidRevision;
+  const owner = androidBusyOwner = {};
   androidBusy = true;
   androidError = '';
   androidScrub = undefined;
-  androidNotice.textContent = 'Hledám zařízení Android…';
+  $('discoveryStatus').textContent = 'Hledám zařízení TubeHaus…';
   showAndroid();
   try {
     const devices = await rpc('androidDevices');
     if (revision !== androidRevision) return;
     const prior = androidSelect.value;
-    androidSelect.replaceChildren(new Option('Vyber Android', ''), ...devices.map(d => new Option(d.name, d.id)));
-    androidSelect.value = devices.some(d => d.id === prior) ? prior : devices.length === 1 ? devices[0].id : '';
+    receiverChoices = devices;
+    androidSelect.replaceChildren(new Option('Vyber přijímač', ''),
+      ...devices.filter(d => d.kind !== 'tv').map(d => new Option(d.name, d.id)));
+    androidSelect.value = devices.some(d => d.id === prior && d.kind !== 'tv') ? prior : '';
+    renderDevices(state);
     androidScanned = true;
-    androidState = null;
-    androidNotice.textContent = devices.length ? '' : 'Pod tímto účtem není dostupný žádný přijímač hudby.';
+    $('discoveryStatus').textContent = devices.length ? `Nalezeno zařízení TubeHaus: ${devices.length}` : 'Žádný další přijímač pod tímto účtem.';
   } catch (e) {
-    if (revision === androidRevision) androidNotice.textContent = e.message;
+    if (revision === androidRevision) $('discoveryStatus').textContent = e.message;
   } finally {
-    if (revision === androidRevision) {
+    if (androidBusyOwner === owner) {
       androidBusy = false;
+      androidBusyOwner = null;
       showAndroid();
-      refreshAndroid();
+      if (revision === androidRevision) refreshAndroid();
     }
   }
 }
@@ -998,10 +1059,11 @@ async function scanAndroid() {
 async function androidCommand(action, command, payload = {}) {
   if (androidBusy || !androidSelect.value) return;
   const revision = ++androidRevision;
+  const owner = androidBusyOwner = {};
   androidBusy = true;
   androidError = '';
   androidScrub = undefined;
-  androidNotice.textContent = 'Čekám na potvrzení z Androidu…';
+  androidNotice.textContent = 'Čekám na potvrzení přijímače…';
   showAndroid();
   try {
     const value = await rpc(action, {id:androidSelect.value, command, ...payload});
@@ -1016,8 +1078,9 @@ async function androidCommand(action, command, payload = {}) {
     }
     return;
   } finally {
-    if (revision === androidRevision) {
+    if (androidBusyOwner === owner) {
       androidBusy = false;
+      androidBusyOwner = null;
       showAndroid();
     }
   }
@@ -1029,15 +1092,15 @@ if (androidBox) {
     else if (androidBox.open) refreshAndroid();
   });
   $('androidScan').onclick = scanAndroid;
+  $('connectBox').addEventListener('toggle', () => {
+    if ($('connectBox').open && !androidScanned && !document.hidden) scanAndroid();
+  });
   androidSelect.onchange = () => {
     androidRevision++;
     androidError = '';
     androidScrub = undefined;
     displayAndroid(null);
     refreshAndroid();
-  };
-  $('androidTransfer').onclick = () => {
-    if (confirm('Přenést hudební frontu a nahradit přehrávání na Androidu?')) androidCommand('androidTransfer');
   };
   for (const b of androidButtons) b.onclick = () => androidCommand('androidControl', b.dataset.android);
   if (androidSeek) {

@@ -1137,7 +1137,10 @@ async function androidContext(signal = catalogController.signal, timeout = 5500)
 }
 
 async function discoverAndroid(scope) {
-  const devices = await android.receivers(scope.read);
+  const found = await android.receivers(scope.read, {includeSamsung:true});
+  const saved = (await session.get('chromeReceiverIdentity')).chromeReceiverIdentity;
+  const selfId = saved?.active === scope.d.active && saved.epoch === scope.d.epoch ? saved.id : '';
+  const devices = found.filter(d => d.id !== selfId);
   if (!sameAndroidAccount(scope.d, await data({includePlayer:false})))
     throw Error('Během vyhledávání se změnil účet.');
   androidDevices = {d:{active:scope.d.active, epoch:scope.d.epoch}, devices, expires:performance.now() + 60000};
@@ -1145,7 +1148,7 @@ async function discoverAndroid(scope) {
 }
 
 function requireAndroid(scope, id) {
-  if (!android.validReceiver(id) || id === android.samsungCastId) throw Error('Vyber zařízení Android.');
+  if (!android.validReceiver(id) || id === android.samsungCastId) throw Error('Vyber přijímač TubeHaus.');
   const cache = androidDevices;
   const check = devices => {
     if (!devices.some(d => d.id === id)) throw Error('Zařízení s podporou hudby není dostupné pod tímto účtem.');
@@ -1163,18 +1166,18 @@ async function androidStatus(id) {
 
 async function sendAndroidControl({id, command, position, expected}) {
   const cmd = android.control(command, position);
-  if (!android.validReceiver(id)) throw Error('Vyber zařízení Android.');
+  if (!android.validReceiver(id)) throw Error('Vyber přijímač TubeHaus.');
   if (androidControls.get(id) && !androidControls.get(id).aborted)
-    throw Error('Android ještě nepotvrdil předchozí povel.');
+    throw Error('Přijímač ještě nepotvrdil předchozí povel.');
   const signal = AbortSignal.any([catalogController.signal, AbortSignal.timeout(7500)]);
   androidControls.set(id, signal);
   try {
     const scope = await androidContext(signal, 3000);
     await requireAndroid(scope, id);
     const before = await android.receiverReport(scope.read, id);
-    if (!before.state || before.state.ended) throw Error('Android už nepřehrává hudební frontu.');
+    if (!before.state || before.state.ended) throw Error('Přijímač už nepřehrává hudební frontu.');
     if (cmd.to !== undefined && !android.sameCursor(before.state,expected))
-      throw Error('Android mezitím přešel na jinou skladbu. Zkus posun znovu.');
+      throw Error('Přijímač mezitím přešel na jinou skladbu. Zkus posun znovu.');
     if (!sameAndroidAccount(scope.d, await data({includePlayer:false})))
       throw Error('Během ovládání se změnil účet.');
     signal.throwIfAborted();
@@ -1185,7 +1188,7 @@ async function sendAndroidControl({id, command, position, expected}) {
       receipt = await android.send(scope.read,id,cmd,before.state,await deviceName());
     } catch (e) {
       if (e.status === 409)
-        throw Error('Android mezitím změnil přehrávanou skladbu. Zkus příkaz znovu.');
+        throw Error('Přijímač mezitím změnil přehrávanou skladbu. Zkus příkaz znovu.');
       throw e;
     }
     const deadline = AbortSignal.timeout(3000);
@@ -1195,7 +1198,7 @@ async function sendAndroidControl({id, command, position, expected}) {
       state = await android.confirmControl(path => scope.read(path,undefined,watch), id,cmd,before,sentAt,watch,
                                            receipt?.ok === true ? receipt.revision : undefined);
     } catch (e) {
-      if (deadline.aborted || e.name === 'TimeoutError') throw Error('Android nepotvrdil provedení povelu.');
+      if (deadline.aborted || e.name === 'TimeoutError') throw Error('Přijímač nepotvrdil provedení povelu.');
       throw e;
     }
     if (!sameAndroidAccount(scope.d, await data({includePlayer:false})))
@@ -1262,7 +1265,7 @@ async function transferAndroid(id) {
   } catch (e) {
     if (operation.signal.aborted) throw operation.signal.reason;
     if (deadline.aborted || e.name === 'TimeoutError')
-      throw Error('Android nestihl potvrdit převzetí.');
+      throw Error('Přijímač nestihl potvrdit převzetí.');
     throw e;
   } finally {
     // A failed prerequisite can leave its companion read in flight.
