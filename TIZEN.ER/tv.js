@@ -1095,6 +1095,7 @@ function handleEpgKey(k, back, repeat){
 
 function handleKey(k, repeat, e){
     var back=k===10009||k===27||k===461;
+    if(jump==='0'&&(k<48||k>57)&&!back&&k!==413){cancelNumberTune();flush()}
     if(back||k===413){pendingTune='';cancelChannelStep();var hadNumber=!!jump;cancelNumberTune();if(hadNumber)flush()}
     if(k===413&&playing){if(e)e.preventDefault();if(menu)closeMenu(true);return stop()}
     if(menu==='guide'){if(e)e.preventDefault();return handleEpgKey(k,back,repeat)}

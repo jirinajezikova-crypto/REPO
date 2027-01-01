@@ -740,6 +740,7 @@ var trakt = (function () {
     }
 
     function toggleFavorite(item, add, cb) {
+        var generation = authGeneration;
         resolveMedia({
             title: item.origTitle || item.n,
             altTitle: item.alt || '',
@@ -747,6 +748,7 @@ var trakt = (function () {
             isSeries: !!(item.series || item.traktType === 'show'),
                      traktIds: item.traktIds
         }, function (resolved) {
+            if (generation !== authGeneration) return cb({ error: 'Zrušeno' });
             if (!resolved || !resolved.traktIds) return cb({ error: 'Titul se nepodařilo najít na Trakt.tv' });
             item.traktIds = resolved.traktIds;
             item.traktType = resolved.traktType;
@@ -758,6 +760,7 @@ var trakt = (function () {
     }
 
     function toggleWatchlist(item, add, cb) {
+        var generation = authGeneration;
         resolveMedia({
             title: item.origTitle || item.n,
             altTitle: item.alt || '',
@@ -765,10 +768,14 @@ var trakt = (function () {
             isSeries: !!(item.series || item.traktType === 'show'),
                      traktIds: item.traktIds
         }, function (resolved) {
+            if (generation !== authGeneration) return cb({ error: 'Zrušeno' });
             if (!resolved || !resolved.traktIds) return cb({ error: 'Titul se nepodařilo najít na Trakt.tv' });
             item.traktIds = resolved.traktIds;
             item.traktType = resolved.traktType;
-            api('POST', add ? '/sync/watchlist' : '/sync/watchlist/remove', buildSyncPayload(item), { auth: true }, function (err) {
+            api('POST', add ? '/sync/watchlist' : '/sync/watchlist/remove', buildSyncPayload(item), { auth: true }, function (err, data) {
+                var missing = data && data.not_found;
+                if (!err && missing && ((Array.isArray(missing.movies) && missing.movies.length) ||
+                    (Array.isArray(missing.shows) && missing.shows.length))) err = {error:'Titul Trakt.tv nepřijal.'};
                 if (!err) delete memLists[7];
                 cb(err);
             });

@@ -400,6 +400,30 @@
     function hasSeriesEpisode(v){
         return series(v) && v.seasonKnown !== false && typeof trakt !== 'undefined' && trakt.hasEpisode(v);
     }
+    var watchPending = null, watchRevision = 0;
+    function addToWatchlist() {
+        var v = inCat && db[ci][cp];
+        if (!v || watchPending) return;
+        if (typeof trakt === 'undefined' || !trakt.isSignedIn()) {
+            hint('Pro Watchlist se nejprve připoj k Trakt.tv.');
+            return traktUI.open();
+        }
+        if (ci === 7) return hint('Titul už je ve Watchlistu.');
+        var item = JSON.parse(JSON.stringify(v)), ticket = watchPending = {};
+        item.series = series(v);
+        hint('Přidávám do Trakt Watchlistu…');
+        trakt.toggleWatchlist(item, true, function (err) {
+            if (watchPending !== ticket) return;
+            watchPending = null;
+            if (err) return hint(err.error || 'Chyba Trakt.tv');
+            watchRevision++;
+            traktLoading[7] = false;
+            traktLoaded[7] = false;
+            db[7] = [];
+            if (inCat && ci === 7 && !modal && !traktUI.visible()) showCat();
+            hint('Přidáno do Trakt Watchlistu');
+        });
+    }
     function toggle(){
         var v=inCat?db[ci][cp]:(fromCat?selected:null);
         if(!v){hint('Žluté tlačítko ukládá tituly z katalogu.');return;}
@@ -1216,7 +1240,7 @@
             draw();msg.textContent='Načítání zrušeno.';
             return
         }
-        if(!playing&&!modal&&inCat&&i<0&&(k===405||k===70)&&repeat){ev.preventDefault();return;}
+        if(!playing&&!modal&&inCat&&i<0&&(k===405||k===70||k===406)&&repeat){ev.preventDefault();return;}
         if(!playing&&k===457&&!modal){ev.preventDefault();openAccount();return;}
         if(!playing&&!modal&&pending&&[37,38,39,40,406].indexOf(k)>=0){
             cancel();endAutoLoading(remoteSearch,false);msg.textContent='Načítání zrušeno.';if(i<0){tabs[1].focus();i=1;f=tabs[1];}
@@ -1428,6 +1452,8 @@
         }
 
         function resetTraktTabs() {
+            watchPending = null;
+            watchRevision++;
             traktLoading = {};
             traktLoaded = {};
             traktErr = {};
@@ -1452,9 +1478,9 @@
             traktErr[tabIdx] = '';
             if (inCat && ci === tabIdx) showCat();
             var fn = tabIdx === 5 ? trakt.loadInProgress : (tabIdx === 6 ? trakt.loadFavorites : (tabIdx === 7 ? trakt.loadWatchlist : trakt.loadRecommended));
-            var loading = traktLoading;
+            var loading = traktLoading, requestedWatchRevision = watchRevision;
             fn(!!force, function (err, items) {
-                if (loading !== traktLoading) return;
+                if (loading !== traktLoading || (tabIdx === 7 && requestedWatchRevision !== watchRevision)) return;
                 traktLoading[tabIdx] = false;
                 traktLoaded[tabIdx] = true;
                 if (err && (!items || !items.length)) {
@@ -1487,7 +1513,7 @@
             var favWord = ci === 7 ? 'ODEBRAT Z WATCHLISTU' : '★ OBLÍBENÉ';
             var footerHtml='<span class="hintLeft"><b class="keycap">[ ← → ]</b> SEZNAM　 <b class="keycap">[ ↑ ↓ ]</b> TITUL　 <b class="keycap">[ OK ]</b> VYBRAT　 <b class="keycap">[ 0 ]</b> TUBE|HAUS　 <b class="keycap">[ INFO ]</b> ÚČET　 <b class="keycap">[ ZPĚT ]</b> MENU</span><span class="hintRight"><b class="keycap">[ <b class="kred">IPTV.ER</b> ]</b>';
             if(ci!==4||read('fav').length)footerHtml+='　<b class="keycap">[ <b class="kgreen">'+(ci===4?'STARÁ VIDEA':'OBNOVIT')+'</b> ]</b>';
-            footerHtml+='　<b class="keycap">[ <b class="kyellow">'+favWord+'</b> ]</b></span>';
+            footerHtml+='　<b class="keycap">[ <b class="kyellow">'+favWord+'</b> ]</b>　<b class="keycap">[ <b class="kblue">WATCHLIST</b> ]</b></span>';
             el('footer').innerHTML=footerHtml;
             var a = db[ci], nav = el('#types');
             nav.innerHTML = '';
@@ -1706,6 +1732,10 @@
                         var a = pop.querySelectorAll('button'), j = Array.prototype.indexOf.call(a, f);
                         a[Math.max(0, Math.min(a.length - 1, j + (k === 37 ? -1 : 1)))].focus();
                     }
+                    return true;
+                }
+                if (k === 406 && inCat && i < 0 && db[ci][cp]) {
+                    addToWatchlist();
                     return true;
                 }
                 if (k === 406) {

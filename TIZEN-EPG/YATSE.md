@@ -34,7 +34,14 @@
 - Plakát a pozadí se zobrazí podle dostupných obrázků. Stopy lze přepínat, pokud je Samsung AVPlay pro daný soubor a stav přehrávače zpřístupní. Vlastní zobrazení titulků podporuje textové stopy.
 
 <!-- /coderabbit-ai-generated:v1 -->
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5f14ae2c4b20ca2d1f539224bf46f3b6a87104d4dd21be1ef0d0772f99e7c813 -->
+
 - U ovládání hlasitosti a ztlumení se používá systémový zvuk televizoru, takže funguje z IPTV.ER i PLAY.ER.
+- V katalogu PLAY.ER vyberte film nebo seriál a modrým tlačítkem jej přidejte do Trakt Watchlistu. Ve Watchlistu se položka odebírá žlutým tlačítkem. Mimo výběr titulu modré tlačítko otevírá katalog.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 

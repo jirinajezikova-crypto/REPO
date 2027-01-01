@@ -113,6 +113,31 @@ test('IPTV zero from Yatse uses the same shortcut', () => {
     assert.deepEqual(tv.redirects, ['tube.html']);
 });
 
+test('a newer local selection or menu cancels the pending TubeHaus shortcut', () => {
+    const tv = boot(null, {cachedIds:['First','Second']});
+    tv.press(48);
+    tv.press(40);
+    tv.press(13);
+    tv.flush(1050);
+    assert.deepEqual(tv.redirects, []);
+    assert.equal(tv.opened.at(-1), 'https://stream.invalid/Second.m3u8');
+
+    const menu = boot(null, {cachedIds:['First','Second']});
+    menu.press(48);
+    menu.press(404);
+    menu.flush(1050);
+    assert.deepEqual(menu.redirects, []);
+});
+
+test('a newer Yatse tune cancels the pending TubeHaus shortcut', () => {
+    const tv = boot(null, {cachedIds:['First','Second']});
+    tv.press(48);
+    tv.remote.onCmd({action:'tune',key:'Second'});
+    tv.flush(1050);
+    assert.deepEqual(tv.redirects, []);
+    assert.equal(tv.opened.at(-1), 'https://stream.invalid/Second.m3u8');
+});
+
 test('stopping IPTV schedules guide persistence without doing so on channel change', () => {
     const tv = boot('First', {cachedIds: ['First', 'Second']});
     tv.prepared[0].ready();

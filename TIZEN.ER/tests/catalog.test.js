@@ -119,6 +119,22 @@ test('PLAY.ER movie action uses the same key styling as series', () => {
         '<b class="keycap">[ <b class="kwhite">OK</b> ]</b> VYHLEDAT TITUL');
 });
 
+test('blue adds the selected movie or series to the Trakt watchlist once', () => {
+    for (const isSeries of [false,true]) {
+        const calls=[];
+        const tv=openCatalog({remoteEnabled:true,series:[{u:'/film/series',n:'Seriál',y:'2020'}],
+            traktMock:{isSignedIn:()=>true,getAuth:()=>({username:'fixture'}),
+                toggleWatchlist:(item,add,cb)=>calls.push({item,add,cb})}});
+        if (isSeries) tv.nodes.get('#types').children[2].onclick();
+        tv.key(406); tv.key(406);
+        assert.equal(calls.length,1);
+        assert.equal(calls[0].add,true);
+        assert.equal(calls[0].item.series,isSeries);
+        assert.match(tv.nodes.get('footer').innerHTML, /WATCHLIST/);
+        calls[0].cb(null);
+    }
+});
+
 test('PLAY.ER catalog footer prominently shows the TubeHaus zero shortcut', () => {
     const tv = openCatalog();
     const footer = tv.nodes.get('footer').innerHTML;
@@ -127,6 +143,7 @@ test('PLAY.ER catalog footer prominently shows the TubeHaus zero shortcut', () =
     assert.ok(footer.indexOf('[ ZPĚT ]') < footer.indexOf('kred'));
     assert.ok(footer.indexOf('kred') < footer.indexOf('kgreen'));
     assert.ok(footer.indexOf('kgreen') < footer.indexOf('kyellow'));
+    assert.ok(footer.indexOf('kyellow') < footer.indexOf('kblue'));
     assert.match(footer, /<span class="hintLeft">[\s\S]*<\/span><span class="hintRight">[\s\S]*<\/span>$/);
 });
 

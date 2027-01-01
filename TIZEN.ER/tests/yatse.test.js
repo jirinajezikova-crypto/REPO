@@ -151,6 +151,38 @@ function scrobbleFixture(timers = {clearTimeout() {}}) {
     }};
 }
 
+test('a delayed title lookup cannot write a watchlist or favorite after sign out', () => {
+    for (const method of ['toggleWatchlist','toggleFavorite']) {
+        const fx=scrobbleFixture(); let result;
+        fx.trakt[method]({n:'Fixture Movie',y:'2020'},true,err=>{result=err;});
+        const lookup=fx.requests[0];
+        fx.trakt.signOut();
+        fx.localStorage.setItem('traktAuth',JSON.stringify({access_token:'other-fixture',created_at:Math.floor(Date.now()/1000),expires_in:86400}));
+        fx.finish(lookup,200,[{type:'movie',score:100,movie:{title:'Fixture Movie',year:2020,ids:{trakt:42}}}]);
+        assert.ok(result && result.error);
+        assert.equal(fx.requests.filter(r=>/\/sync\/(watchlist|favorites)/.test(r.url)).length,0);
+    }
+});
+
+test('a title rejected by Trakt is not reported as added to the watchlist', () => {
+    const fx=scrobbleFixture(); let result;
+    fx.trakt.toggleWatchlist({n:'Fixture',traktIds:{trakt:42}},true,err=>{result=err;});
+    fx.finish(fx.requests[0],200,{not_found:{movies:[{ids:{trakt:42}}]}});
+    assert.ok(result && result.error);
+});
+
+test('watchlist addition sends the correct movie or show identifier', () => {
+    for (const series of [false,true]) {
+        const fx=scrobbleFixture(); let result='pending';
+        fx.trakt.toggleWatchlist({n:'Fixture',series,traktIds:{trakt:42}},true,err=>{result=err;});
+        const req=fx.requests[0], kind=series?'shows':'movies';
+        assert.match(req.url,/\/sync\/watchlist$/);
+        assert.equal(req.body[kind][0].ids.trakt,42);
+        fx.finish(req,201,{added:{[kind]:1},not_found:{movies:[],shows:[]}});
+        assert.equal(result,null);
+    }
+});
+
 test('failed scrobbles can be retried without a false success', () => {
     const fx = scrobbleFixture(), media = {traktType: 'movie', traktIds: {trakt: 42}};
     let first, second;
