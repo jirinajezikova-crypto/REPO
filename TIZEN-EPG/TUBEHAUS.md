@@ -185,7 +185,13 @@ Výchozí chování při výběru skladby nebo videoklipu z playlistu je přehr�
 
 <!-- coderabbit-ai-generated-section:v1:34e60c0b59709f1bbe848363696cdacfb41d2bc474c3d186933f72005fd6bdcc -->
 
-TV načítá nejvýše 500 položek najednou. U vlastní fronty Yatse odpovídá zobrazená pozice celé frontě a přímý skok na pozici načte potřebný blok ze stejné fronty.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:bfb1f3bf41a599525130b03b50c7dc06c9fa0c64c55fa43865083b0382fe34cf -->
+
+TV načítá nejvýše 500 položek najednou. U vlastní fronty Yatse odpovídá zobrazená pozice celé frontě a přímý skok na pozici načte potřebný blok ze stejné fronty. Po aktualizaci aplikace i serveru sdílí rychlé přeskoky uvnitř stejného bloku jedno načtení a přehraje se až poslední zvolená položka.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Od verze 1.0.56 server předá skok TV bez čekání na katalog. Pokud část fronty není dostupná, TV zobrazí chybu při načítání. Starší verze TV nadále ověřují blok na serveru před předáním skoku.
 

@@ -1841,7 +1841,7 @@ def start_tube_queue(cmd, files):
         tube_queue_sessions[queue_id] = (files, cmd["kind"])
         if len(tube_queue_sessions) > 8:
             del tube_queue_sessions[next(iter(tube_queue_sessions))]
-        push_tv_cmd(dict(cmd, queueId=queue_id, queueSize=len(files)))
+        push_tv_cmd(dict(cmd, queueId=queue_id, queueSize=len(files), queueBlockSize=tubehaus.MAX_QUEUE))
 
 
 def saved_tube_queue(queue_id):
@@ -1853,7 +1853,8 @@ def resolve_tube_queue_block(queue_id, saved, position, *, cached_only=False):
     if not saved or type(position) is not int or not 0 <= position < len(saved[0]):
         return None
     cmd = tubehaus.play_queue(saved[0], position, kind=saved[1], cached_only=cached_only)
-    return dict(cmd, queueId=queue_id, queueSize=len(saved[0]), continuation=True) if cmd else None
+    return dict(cmd, queueId=queue_id, queueSize=len(saved[0]), queueBlockSize=tubehaus.MAX_QUEUE,
+                continuation=True) if cmd else None
 
 
 def dispatch_kodi_action_or_button(name):

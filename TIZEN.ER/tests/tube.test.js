@@ -657,10 +657,36 @@ test('a scoped Yatse jump reloads its block when TV has already moved to another
     assert.equal(tv.remote.getState().paused, true);
 });
 
-test('a later scoped jump cancels a pending block and ignores its delayed response', () => {
+test('direct Yatse jumps inside the same block use one request and keep the last selection paused', () => {
+    const tv = screen();
+    const cmd = {action: 'tube_play', kind: 'music', queueId: 'current', queueStart: 0,
+        queueSize: 1001, queueBlockSize: 500, position: 0, items: [items[0]]};
+    tv.remote.onCmd(cmd);
+    tv.respond({adaptiveFormats: [audio]});
+    tv.press(19);
+    const jump = position => tv.remote.onCmd({action: 'tube_step', queueId: 'current', position});
+    jump(500);
+    const pending = tv.requests.at(-1);
+    const count = tv.requests.length;
+    assert.equal(pending.body.method, 'TubeHaus.GetQueueBlock');
+    jump(501);
+    jump(502);
+    assert.equal(tv.requests.length, count);
+    assert.equal(pending.x.aborted, undefined);
+    assert.equal(tv.remote.getState().position, 502);
+    tv.respond({result: {...cmd, queueStart: 500, items: [items[0], items[1], {id: 'abcdefghi03', title: 'Three'}],
+        continuation: true}}, pending);
+    assert.match(tv.requests.at(-1).x.url, /\/videos\/abcdefghi03\?/);
+    tv.respond({adaptiveFormats: [audio]});
+    assert.equal(tv.remote.getState().item.title, 'Three');
+    assert.equal(tv.remote.getState().position, 502);
+    assert.equal(tv.remote.getState().paused, true);
+});
+
+test('a later scoped jump to a different block cancels the pending request and ignores its delayed response', () => {
     const tv = screen();
     const cmd = {action: 'tube_play', kind: 'video', queueId: 'current', queueStart: 500,
-        queueSize: 1001, position: 0, items: [items[0]]};
+        queueSize: 1001, queueBlockSize: 500, position: 0, items: [items[0]]};
     tv.remote.onCmd(cmd);
     tv.respond({formatStreams: [progressive]});
     tv.remote.onCmd({action: 'tube_step', queueId: 'current', position: 0});

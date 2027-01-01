@@ -219,7 +219,9 @@ class TubeHausTest(unittest.TestCase):
             opened = bridge.tv_cmds[-1]
             self.assertNotIn("_queueFiles", opened)
             self.assertEqual((opened["queueStart"], opened["position"], opened["queueSize"]), (2, 0, 3))
+            self.assertEqual(opened["queueBlockSize"], 2)
             first = self.rpc("TubeHaus.GetQueueBlock", queueId=opened["queueId"], position=0)["result"]
+            self.assertEqual(first["queueBlockSize"], opened["queueBlockSize"])
             self.assertEqual([row["title"] for row in first["items"]], ["Jedna", "Druhá"])
             self.assertNotEqual(opened["items"][0]["libraryId"], first["items"][0]["libraryId"])
             self.assertEqual(self.rpc("Player.Open", item={"path": path})["result"], "OK")

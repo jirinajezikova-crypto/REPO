@@ -24,7 +24,8 @@
     var PAGE_ROWS = 7, RETURN_CACHE_MS = 30000;
     var queue = [], position = -1, playing = false, ready = false, paused = false, wantPause = false;
     var queueRepeat = 'off', shuffleOrder = null, queueGeneration = 0;
-    var queueId = '', queueStart = 0, queueSize = 0, blockPending = false, blockTarget = -1;
+    var queueId = '', queueStart = 0, queueSize = 0, queueBlockSize = 0;
+    var blockPending = false, blockTarget = -1, blockRequested = -1;
     var tubeBootAt = Date.now();
     var serial = 0, request = null, timeout = 0, source = null, offset = 0, duration = 0, streamCache = [];
     var STREAM_CACHE_LIMIT = 8, STREAM_CACHE_MS = 90000;
@@ -391,6 +392,7 @@
         serial++;
         blockPending = false;
         blockTarget = -1;
+        blockRequested = -1;
         clearTimeout(timeout);
         clearTimeout(hudTimer);
         clearTimeout(seekTimer);
@@ -669,9 +671,16 @@
     function loadQueueBlock(target) {
         if (!queueId || typeof target !== 'number' || !isFinite(target) || Math.floor(target) !== target ||
             target < 0 || target >= queueSize) return;
+        if (blockPending && request && (target === blockRequested || (queueBlockSize &&
+            Math.floor(target / queueBlockSize) === Math.floor(blockRequested / queueBlockSize)))) {
+            if (target === blockTarget) return;
+            blockTarget = target;
+            trakt.pushState();
+            return reveal();
+        }
         clearPlayer();
         blockPending = true;
-        blockTarget = target;
+        blockRequested = blockTarget = target;
         var token = serial;
         trakt.pushState();
         reveal();
@@ -834,11 +843,14 @@
             queueGeneration++;
             queueRepeat = 'off';
             shuffleOrder = null;
+            queueBlockSize = 0;
         }
         queue = cmd.items;
         queueId = typeof cmd.queueId === 'string' ? cmd.queueId : '';
         queueStart = queueId && typeof cmd.queueStart === 'number' ? cmd.queueStart : 0;
         queueSize = queueId && typeof cmd.queueSize === 'number' ? cmd.queueSize : queue.length;
+        if (queueId && typeof cmd.queueBlockSize === 'number' && cmd.queueBlockSize >= 1 &&
+            cmd.queueBlockSize <= 500 && Math.floor(cmd.queueBlockSize) === cmd.queueBlockSize) queueBlockSize = cmd.queueBlockSize;
         castPlaying = fromCast === true;
         if (stopImmediately) {
             stop('');
