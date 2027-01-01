@@ -594,6 +594,49 @@ test('repeated OK sends one request per pending TubeHaus item and permits retry 
     assert.equal(tv.requests.at(-1).body.params.item.file, second.body.params.item.file);
 });
 
+test('latest local selection wins over delayed server commands and Stop cancels pending selection', () => {
+    const tv = screen();
+    tv.respond({result: {files: [
+        {label: 'One', filetype: 'file', file: 'tizen://tube/music/likes/play/abcdefghi01'},
+        {label: 'Two', filetype: 'file', file: 'tizen://tube/music/likes/play/abcdefghi02'},
+    ]}});
+    tv.press(13);
+    const first = tv.requests.at(-1);
+    tv.press(40);
+    tv.press(13);
+    const second = tv.requests.at(-1);
+    assert.notEqual(first.body.params.tizenOpenTicket, second.body.params.tizenOpenTicket);
+    const cmd = {action: 'tube_play', kind: 'music', position: 0, items};
+    tv.remote.onCmd({...cmd, position: 1, openTicket: second.body.params.tizenOpenTicket});
+    const media = tv.requests.at(-1);
+    assert.match(media.x.url, /abcdefghi02/);
+    tv.remote.onCmd({...cmd, openTicket: first.body.params.tizenOpenTicket});
+    assert.equal(tv.requests.at(-1), media);
+    tv.respond({adaptiveFormats: [audio]}, media);
+    assert.equal(tv.remote.getState().item.title, 'Two');
+    tv.press(413);
+    tv.press(13);
+    const pending = tv.requests.at(-1);
+    tv.press(413);
+    tv.remote.onCmd({...cmd, position: 1, openTicket: pending.body.params.tizenOpenTicket});
+    assert.equal(tv.remote.getState().playing, false);
+});
+
+test('an Android selection supersedes a pending local selection', () => {
+    const tv = screen();
+    tv.respond({result: {files: [{label: 'One', filetype: 'file',
+        file: 'tizen://tube/music/likes/play/abcdefghi01'}]}});
+    tv.press(13);
+    const ticket = tv.requests.at(-1).body.params.tizenOpenTicket;
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[1].id}}]});
+    const media = tv.requests.findLast(r => r.x.url.includes('/videos/abcdefghi02?'));
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', position: 0, items, openTicket: ticket});
+    assert.equal(tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/')), media);
+    tv.respond({formatStreams: [progressive]}, media);
+    assert.equal(tv.remote.getState().mediaType, 'video');
+});
+
 test('Back restores the selected folder and cancels its unfinished request', () => {
     const tv = screen();
     tv.respond({result: {files: [

@@ -3224,6 +3224,11 @@ def _handle_jsonrpc_one(req, open_playlist):
                 cmd = resolve_share_uri(playlist[pos].get("file") or "")
         if not cmd:
             return err(-32602, "Unknown library item")
+        ticket = params.get("tizenOpenTicket")
+        if ticket is not None:
+            if cmd.get("action") != "tube_play" or not isinstance(ticket, str) or not re.fullmatch(r"\d{1,16}-\d{1,10}", ticket):
+                return err(-32602, "Invalid local selection ticket")
+            cmd["openTicket"] = ticket
         source_files = cmd.pop("_queueFiles", None)
         queue_files = queue_files or source_files
         if cmd["action"] == "search":

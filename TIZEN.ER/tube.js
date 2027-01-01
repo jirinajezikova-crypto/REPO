@@ -19,6 +19,7 @@
     var folders = [], rows = [], pointer = 0, directory = root + kind, generation = 0, rpcId = 0;
     var listRequest = null, rowsAt = null, slots = [], paintedRows = null, paintedStart = -1, paintedPointer = -1;
     var openingItems = Object.create(null);
+    var openTicket = '', openCounter = 0;
     var PAGE_ROWS = 7, RETURN_CACHE_MS = 30000;
     var queue = [], position = -1, playing = false, ready = false, paused = false, wantPause = false;
     var queueRepeat = 'off', shuffleOrder = null, queueGeneration = 0;
@@ -124,6 +125,7 @@
 
     function browse(path, selected, saved) {
         var token = ++generation;
+        cancelLocalOpen();
         cancelBrowse();
         directory = path;
         if (saved && saved.at !== null && Date.now() - saved.at < RETURN_CACHE_MS) {
@@ -184,15 +186,22 @@
             browse(row.file, 0);
         } else {
             var token = generation, file = row.file;
-            if (typeof file !== 'string' || !file || openingItems[file]) return;
-            openingItems[file] = true;
+            if (typeof file !== 'string' || !file || (openingItems[file] && openingItems[file] === openTicket)) return;
+            var ticket = tubeBootAt + '-' + (++openCounter);
+            openTicket = ticket;
+            openingItems[file] = ticket;
             put('status', 'Načítám přehrávání…');
-            rpc('Player.Open', {item: {file: file}}, function (ok) {
-                delete openingItems[file];
-                if (!ok && token === generation && !playing && rows[pointer] && rows[pointer].file === file)
+            rpc('Player.Open', {item: {file: file}, tizenOpenTicket: ticket}, function (ok) {
+                if (openingItems[file] === ticket) delete openingItems[file];
+                if (!ok && openTicket === ticket && token === generation && !playing && rows[pointer] && rows[pointer].file === file)
                     put('status', 'Položku nelze otevřít.');
             });
         }
+    }
+
+    function cancelLocalOpen() {
+        openTicket = '';
+        openingItems = Object.create(null);
     }
 
     function openSetup() {
@@ -655,6 +664,7 @@
             !cmd.items.every(function (row) { return row && idPattern.test(row.id); }) ||
             (cmd.kind !== 'music' && cmd.kind !== 'video')) return;
         if (cmd.continuation && (!playing || cmd.queueId !== queueId)) return;
+        if (fromCast === true) cancelLocalOpen();
         if (cmd.continuation && typeof keepPaused !== 'boolean') keepPaused = wantPause;
         if (searching) closeSearch();
         if (!tubeMedia.bridgeBase(cfg.address, cfg.code)) {
@@ -683,6 +693,7 @@
     function leave(page, cmd) {
         if (leaving) return;
         leaving = true;
+        cancelLocalOpen();
         stopCastPoll();
         endCast(false);
         generation++;
@@ -850,6 +861,11 @@
             var previous = folders.pop();
             return browse(previous.path, previous.pointer, previous);
         }
+        if (code === 413 && openTicket) {
+            cancelLocalOpen();
+            put('status', browserStatus);
+            return;
+        }
         if (code === 403 || code === 37 || code === 39) return switchKind(kind === 'music' ? 'video' : 'music');
         if (code === 404) return openSetup();
         if (code === 406) return openSearch();
@@ -868,7 +884,11 @@
         if (!cmd || (cmd.playSession && cmd.playSession !== playSession()) ||
             (cmd.queueSession && cmd.queueSession !== queueSession())) return;
         if (cmd.action === 'key') return key(cmd.code);
-        if (cmd.action === 'tube_play') return playCommand(cmd);
+        if (cmd.action === 'tube_play') {
+            if (cmd.openTicket && cmd.openTicket !== openTicket) return;
+            if (!cmd.continuation) cancelLocalOpen();
+            return playCommand(cmd);
+        }
         if (cmd.action === 'tube_search') return search(cmd.query);
         if (cmd.action === 'tube_shuffle') return setShuffle(cmd.mode);
         if (cmd.action === 'tube_repeat') return setRepeat(cmd.mode);

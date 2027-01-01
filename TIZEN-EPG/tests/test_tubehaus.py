@@ -154,6 +154,16 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(self.rpc("Player.Open", item={"file": compact["files"][1]["file"]})["result"], "OK")
         self.assertEqual(bridge.tv_cmds[-1]["items"][1]["title"], "Druhá")
 
+    def test_tv_local_selection_ticket_is_returned_with_the_queue(self):
+        file = tubehaus.path_for("video", "playlist", "clip-set", "abcdefghiv1")
+        self.assertEqual(self.rpc("Player.Open", item={"file": file}, tizenOpenTicket="1700000000000-1")["result"], "OK")
+        self.assertEqual(bridge.tv_cmds[-1]["openTicket"], "1700000000000-1")
+        count = len(bridge.tv_cmds)
+        self.assertIn("error", self.rpc("Player.Open", item={"file": file}, tizenOpenTicket="invalid"))
+        self.assertEqual(len(bridge.tv_cmds), count)
+        self.assertEqual(self.rpc("Player.Open", item={"file": file})["result"], "OK")
+        self.assertNotIn("openTicket", bridge.tv_cmds[-1])
+
     def test_video_queue_uses_yatse_order_across_sources_and_keeps_duplicates(self):
         clip = tubehaus.path_for("video", "playlist", "clip-set", "abcdefghiv1")
         feed = tubehaus.path_for("video", "feed", None, "abcdefghiv2")
