@@ -125,7 +125,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:1ca486f1aed056a011f0fbe1c63f4b694627d1d2315825c62b8481836d0c178c -->
 
-Aplikace posílá stav průběžně ze všech tří obrazovek. Opožděná zpráva ze stejné relace nepřepíše novější obrazovku. Pokud TV 20 sekund nic neohlásí, server přestane zobrazovat poslední přehrávanou položku. Po návratu aplikace se přehrávání znovu zobrazí podle čerstvého stavu. Detail přehrávané položky a obal přehrávače používají stejný výběr grafiky. Po přepnutí mezi hudbou a videem se opožděný dotaz na předchozí přehrávač nespojí s novou položkou. Při startu TV dostane i příkazy odeslané po jejím prvním ohlášení serveru, pokud ještě nevypršely.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:1385b7296efe17245a2997b2425df819fb407eb8ef39e0be37bc8167509490b5 -->
+
+Aplikace posílá stav průběžně ze všech tří obrazovek. Opožděná zpráva ze stejné relace nepřepíše novější obrazovku. Pokud TV 20 sekund nic neohlásí, server přestane zobrazovat poslední přehrávanou položku. Po návratu aplikace se přehrávání znovu zobrazí podle čerstvého stavu. Detail přehrávané položky a obal přehrávače používají stejný výběr grafiky. Po přepnutí mezi hudbou a videem se opožděný dotaz na předchozí přehrávač nespojí s novou položkou. Při startu TV dostane i příkazy odeslané po jejím prvním ohlášení serveru, pokud ještě nevypršely. Když se hlášení stavu nezdaří, TV zkusí odeslat čerstvý stav znovu. Při delším výpadku pokusy zpomalí a po obnově spojení odešle aktuální stav hned.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

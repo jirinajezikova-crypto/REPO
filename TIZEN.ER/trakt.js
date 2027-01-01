@@ -995,6 +995,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
 
     var remRunning = false, remPollXhr = null, remNextTimer = 0, remStateTimer = 0, remSeq = -1, remOpts = null;
     var remStateXhr = null, remStatePending = false;
+    var remStateRetry = 0, remStateFailures = 0;
     var remStateSession = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
     var remStateSeq = 0;
     var remAudioSeq = 0;
@@ -1040,6 +1041,8 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
         remRunning = false;
         clearTimeout(remNextTimer);
         clearInterval(remStateTimer);
+        clearTimeout(remStateRetry);
+        remStateRetry = remStateFailures = 0;
         if (remPollXhr) {
             remPollXhr.onload = remPollXhr.onerror = remPollXhr.ontimeout = null;
             try { remPollXhr.abort(); } catch (e) {}
@@ -1053,9 +1056,20 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
         }
     }
 
+    function retryRemoteState() {
+        if (!remRunning || remStateRetry) return;
+        remStatePending = false;
+        remStateFailures = Math.min(remStateFailures + 1, 3);
+        var delay = remStateFailures === 1 ? 500 : remStateFailures === 2 ? 1500 : 3000;
+        remStateRetry = setTimeout(function () {
+            remStateRetry = 0;
+            pushState();
+        }, delay);
+    }
+
     function pushState() {
         var base = getLanBase();
-        if (!base || !remRunning || !remOpts || !remOpts.getState) return;
+        if (!base || !remRunning || !remOpts || !remOpts.getState || remStateRetry) return;
         if (remStateXhr) {
             remStatePending = true;
             return;
@@ -1085,16 +1099,21 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
             x.open('POST', base + '/tv/state', true);
             x.setRequestHeader('Content-Type', 'application/json');
             try { x.timeout = 4000; } catch (e) {}
-            x.onload = x.onerror = x.ontimeout = function () {
+            var finish = function (ok) {
                 if (remStateXhr !== x) return;
                 remStateXhr = null;
+                if (!ok) return retryRemoteState();
+                remStateFailures = 0;
                 if (!remStatePending) return;
                 remStatePending = false;
                 pushState();
             };
+            x.onload = function () { finish(x.status >= 200 && x.status < 300); };
+            x.onerror = x.ontimeout = function () { finish(false); };
             x.send(JSON.stringify(st));
         } catch (e) {
             if (remStateXhr === x) remStateXhr = null;
+            retryRemoteState();
         }
     }
 
@@ -1126,6 +1145,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
         if (!base) return;
         remOpts = opts;
         remRunning = true;
+        var pollWasDown = false;
         if (opts.syncTrakt !== false) syncSessionToServer();
         pushState();
         remStateTimer = setInterval(pushState, 3000);
@@ -1139,6 +1159,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                     '&stateSession=' + encodeURIComponent(remStateSession), true);
             } catch (e) {
                 remPollXhr = null;
+                pollWasDown = true;
                 remNextTimer = setTimeout(poll, 3000);
                 return;
             }
@@ -1146,6 +1167,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
             x.onerror = x.ontimeout = function () {
                 if (remPollXhr !== x || !remRunning) return;
                 remPollXhr = null;
+                pollWasDown = true;
                 remNextTimer = setTimeout(poll, 2000);
             };
             x.onload = function () {
@@ -1193,17 +1215,24 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                         if (remRunning && res && typeof res.seq === 'number') {
                             remSeq = res.seq;
                             saveRemoteCursor();
-                            if (audioBaseline !== null) pushState();
+                            if (pollWasDown) {
+                                pollWasDown = false;
+                                clearTimeout(remStateRetry);
+                                remStateRetry = 0;
+                                pushState();
+                            } else if (audioBaseline !== null) pushState();
                         }
                     } catch (e) {}
                     if (remRunning) remNextTimer = setTimeout(poll, 80);
                 } else {
+                    pollWasDown = true;
                     remNextTimer = setTimeout(poll, 3000);
                 }
             };
             try { x.send(); } catch (e) {
                 if (remPollXhr !== x || !remRunning) return;
                 remPollXhr = null;
+                pollWasDown = true;
                 remNextTimer = setTimeout(poll, 3000);
             }
         }

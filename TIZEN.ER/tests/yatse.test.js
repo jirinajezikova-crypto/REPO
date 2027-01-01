@@ -487,6 +487,7 @@ test('the shared bridge coalesces absolute audio writes while preserving command
     assert.deepEqual(audioWrites, [['volume', 34], ['volume', 35], ['mute', true]]);
     const reports = () => requests.filter(x => x.request.url.pathname === '/tv/state');
     assert.equal(reports().length, 1);
+    reports()[0].request.status = 200;
     reports()[0].request.onload();
     assert.equal(reports().length, 2);
     const {stateSession, stateSeq, ...state} = reports()[1].body;
@@ -516,6 +517,7 @@ test('a freshly started TV reports its actual audio state from the new server cu
     poll.status = 200;
     poll.responseText = JSON.stringify({seq: 17, epoch: 'bridge-epoch', cmds: []});
     poll.onload();
+    initial.status = 200;
     initial.onload();
     const state = requests.at(-1).body;
     assert.deepEqual([state.volume, state.muted, state.audioSeq, state.epoch], [27, true, 17, 'bridge-epoch']);
@@ -543,6 +545,7 @@ test('the initial Yatse poll names the announced session and acknowledges only t
     poll.status = 200;
     poll.responseText = JSON.stringify({baseline: 9, seq: 10, epoch: 'bridge-epoch', cmds: [{action: 'key', code: 413, seq: 10}]});
     poll.onload();
+    initial.status = 200;
     initial.onload();
     const state = requests.at(-1).body;
     assert.deepEqual(delivered, [413]);
@@ -679,6 +682,7 @@ test('playback reports acknowledge the command cursor independently of Samsung T
     poll.status = 200;
     poll.responseText = JSON.stringify({seq: 4, epoch: 'fixture', cmds: [{seq: 4, code: 19, action: 'key'}]});
     poll.onload();
+    initial.status = 200;
     initial.onload();
     const report = requests.at(-1);
     assert.equal(report.body.commandSeq, 4);
@@ -710,6 +714,7 @@ test('a loading TubeHaus queue acknowledges only commands addressed to its queue
         {seq: 2, action: 'key', code: 19, playerId: 1, queueSession: 'queue-100-2'},
     ]});
     poll.onload();
+    initial.status = 200;
     initial.onload();
     assert.deepEqual(delivered, [2]);
     const report = requests.at(-1).body;
@@ -884,6 +889,57 @@ test('Yatse polling recovers after the TV rejects opening a request', () => {
     assert.equal(timers.size, 0);
 });
 
+test('Yatse retries failed state reports with a delay and reports the latest state when polling recovers', () => {
+    const requests = [], timers = new Map();
+    let timerId = 0, title = 'First';
+    function Xhr() {
+        this.open = (_method, url) => { this.url = new URL(url); };
+        this.setRequestHeader = () => {};
+        this.abort = () => {};
+        this.send = body => { this.body = body && JSON.parse(body); requests.push(this); };
+    }
+    const ctx = vm.createContext({window: {}, localStorage: storage(), XMLHttpRequest: Xhr,
+        setTimeout(fn, ms) { timers.set(++timerId, {fn, ms}); return timerId; },
+        clearTimeout(id) { timers.delete(id); }, setInterval: () => 1, clearInterval() {}});
+    loadScript('trakt.js', ctx);
+    ctx.trakt.startRemote({syncTrakt: false, getState: () => ({page: 'play', title}), onCmd() {}});
+    const reports = () => requests.filter(x => x.url.pathname === '/tv/state');
+    const latestPoll = () => requests.findLast(x => x.url.pathname === '/tv/poll');
+    const fire = ms => {
+        const [id, timer] = [...timers].find(([, t]) => t.ms === ms);
+        timers.delete(id);
+        timer.fn();
+    };
+    latestPoll().onerror();
+    reports()[0].ontimeout();
+    title = 'Second';
+    ctx.trakt.pushState();
+    ctx.trakt.pushState();
+    assert.equal(reports().length, 1);
+    fire(500);
+    assert.equal(reports()[1].body.title, 'Second');
+    reports()[1].status = 503;
+    reports()[1].onload();
+    fire(1500);
+    reports()[2].onerror();
+    assert.equal([...timers.values()].some(t => t.ms === 3000), true);
+    fire(2000);
+    title = 'Latest';
+    latestPoll().status = 200;
+    latestPoll().responseText = JSON.stringify({seq: 4, cmds: []});
+    latestPoll().onload();
+    assert.equal(reports().length, 4);
+    assert.equal(reports()[3].body.title, 'Latest');
+    assert.equal([...timers.values()].some(t => t.ms === 3000), false);
+    reports()[3].status = 200;
+    reports()[3].onload();
+    ctx.trakt.pushState();
+    reports()[4].onerror();
+    assert.equal([...timers.values()].some(t => t.ms === 500), true);
+    ctx.trakt.stopRemote();
+    assert.equal(timers.size, 0);
+});
+
 test('a delayed LAN list from a signed-out account cannot repopulate recommendations', () => {
     const fx = scrobbleFixture();
     let previous, current;
@@ -1004,6 +1060,7 @@ test('scoped automatic search controls cannot reach IPTV after a handoff', () =>
     ]});
     state.page = 'iptv';
     poll.onload();
+    initial.status = 200;
     initial.onload();
     assert.deepEqual(delivered, []);
 });
@@ -1030,6 +1087,7 @@ test('automatic search state acknowledges a scoped pause command', () => {
         {seq: 4, action: 'key', code: 19, playerId: 1, playLoadingSession: 'load-100-1'},
     ]});
     poll.onload();
+    initial.status = 200;
     initial.onload();
     const report = requests.at(-1).body;
     assert.equal(report.commandSeq, 4);
