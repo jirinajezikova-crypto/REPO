@@ -118,6 +118,59 @@ class PlaybackTest(unittest.TestCase):
             following = bridge.handle_jsonrpc_one(requests[0])
             self.assertEqual(following["result"]["item"]["title"], "Corrected")
 
+    def test_live_iptv_metadata_tracks_programme_changes_over_http(self):
+        with (tempfile.TemporaryDirectory() as directory,
+              patch.object(bridge, "DATA_DIR", directory),
+              patch.object(bridge, "tv_state", {}),
+              patch.object(bridge, "tv_state_seen", None),
+              patch.object(bridge, "tv_state_order", {}),
+              patch.object(bridge, "tv_last_report_session", ""),
+              patch.object(bridge, "tv_report_trace", bridge.deque(maxlen=24)),
+              patch.object(bridge, "time", wraps=bridge.time) as clock,
+              bridge.Server(("127.0.0.1", 0), bridge.Handler) as server):
+            Path(directory, "ces.m3u").write_text(
+                '#EXTM3U\n#EXTINF:-1 tvg-id="Fixture.cz",Fixture TV\nhttps://tv.test/live.m3u8\n')
+            def write_guide(first_title):
+                bridge.atomic_write("epg.json", json.dumps({
+                    "Fixture.cz": [[990, 1004, first_title], [1004, 1100, "Next programme"]]
+                }).encode())
+
+            write_guide("Current programme")
+            clock.time.return_value = 1000
+            runner = threading.Thread(target=server.serve_forever, daemon=True)
+            runner.start()
+            self.addCleanup(runner.join, 2)
+            self.addCleanup(server.shutdown)
+            base = f"http://127.0.0.1:{server.server_port}"
+            def post(path, value):
+                request = urllib.request.Request(base + path, data=json.dumps(value).encode(),
+                                                 headers={"Content-Type": "application/json"})
+                with urllib.request.urlopen(request, timeout=2) as response:
+                    return json.load(response)
+
+            self.assertTrue(post("/tv/state", {"stateSession": "fixture", "stateSeq": 1, "page": "iptv",
+                "playing": True, "channel": "Fixture TV", "channelKey": "Fixture.cz",
+                "title": "TV report", "time": 10, "duration": 14})["ok"])
+            requests = [
+                {"id": 1, "method": "Player.GetItem", "params": {"playerid": 1}},
+                {"id": 2, "method": "Player.GetProperties",
+                 "params": {"playerid": 1, "properties": ["time", "totaltime", "canseek"]}},
+                {"id": 3, "method": "XBMC.GetInfoLabels", "params": {"labels": ["Player.Title"]}},
+            ]
+            def snapshot(expected, elapsed, duration):
+                item, props, labels = [row["result"] for row in post("/jsonrpc", requests)]
+                self.assertEqual(item["item"]["title"], expected)
+                self.assertEqual(labels["Player.Title"], expected)
+                self.assertEqual(props["time"], bridge.kodi_time_obj(elapsed))
+                self.assertEqual(props["totaltime"], bridge.kodi_time_obj(duration))
+                self.assertFalse(props["canseek"])
+            snapshot("Current programme", 10, 14)
+            write_guide("Corrected programme")
+            snapshot("Corrected programme", 10, 14)
+            clock.time.return_value = 1005
+            snapshot("Next programme", 1, 96)
+            self.assertTrue(post("/jsonrpc", {"id": 4, "method": "Player.GetActivePlayers"})["result"])
+
     def test_recorder_observes_tv_expiry_and_recovery_over_epg_http(self):
         now = bridge.time.monotonic()
         with (patch.object(bridge, "time", wraps=bridge.time) as clock,
