@@ -546,14 +546,16 @@
                     if (!currentFormat()) return;
                     try {
                         av.play();
-                        if (!source.joined) {
-                            if (offset) av.seekTo(offset * 1000);
-                            offset = 0;
-                        }
+                        var initialPosition = source.joined ? 0 : offset;
+                        if (!source.joined) offset = 0;
                         clearTimeout(timeout);
                         ready = true;
+                        // AVPlay seeks asynchronously. Keep the requested start visible and
+                        // serialize later seeks until this first one completes or times out.
+                        if (initialPosition) activeSeek = initialPosition;
                         show('stage', playbackKind === 'music');
                         setPaused(wantPause);
+                        if (initialPosition) seek(initialPosition);
                     } catch (e) { streamFailed(); }
                 }, streamFailed);
             } catch (e) { streamFailed(); }

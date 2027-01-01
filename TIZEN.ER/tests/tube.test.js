@@ -798,12 +798,60 @@ test('Android video sent through the existing TubeHaus receiver opens without fe
     assert.equal(firstReport.body.v, items[0].id);
     assert.equal(firstReport.body.playing, true);
     tv.respond({}, firstReport);
+    const seekCompleteReport = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    assert.notEqual(seekCompleteReport, firstReport);
+    tv.respond({}, seekCompleteReport);
     tv.flush(80);
     const next = tv.requests.at(-1);
     assert.match(next.x.url, /\/cast\/wait\?since=7&music=1$/);
     tv.respond({seq: 8, cmds: [{cmd: {type: 'pause'}}]}, next);
     assert.equal(tv.requests.at(-1).body.playing, false);
     assert.equal(tv.remote.getState().paused, true);
+});
+
+test('Android start position remains pending until AVPlay finishes seeking', () => {
+    const tv = screen({deferSeek: true});
+    tv.setPlayerTime(0);
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[0].id, t: 18}}]});
+    tv.respond({}, tv.requests.findLast(r => r.x.url.endsWith('/cast/state')));
+    const media = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+    tv.respond({formatStreams: [progressive], lengthSeconds: 100}, media);
+
+    assert.deepEqual(tv.seeks, [18000]);
+    assert.equal(tv.remote.getState().time, 18);
+    assert.equal(tv.requests.findLast(r => r.x.url.endsWith('/cast/state')).body.pos, 18000);
+    assert.equal(tv.seekCallbacks.length, 1);
+    tv.remote.onCmd({action: 'seek_sec', sec: 60});
+    tv.flush(250);
+    assert.deepEqual(tv.seeks, [18000]);
+    assert.equal(tv.remote.getState().time, 60);
+    tv.setPlayerTime(18000);
+    tv.seekCallbacks.shift()();
+    assert.deepEqual(tv.seeks, [18000, 60000]);
+    tv.setPlayerTime(60000);
+    tv.seekCallbacks.shift()();
+    assert.equal(tv.remote.getState().time, 60);
+});
+
+test('a paused Android start discards queued seeks when playback stops', () => {
+    const tv = screen({deferSeek: true});
+    tv.setPlayerTime(0);
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [
+        {cmd: {type: 'play', id: items[0].id, t: 18}},
+        {cmd: {type: 'pause'}},
+    ]});
+    tv.respond({formatStreams: [progressive], lengthSeconds: 100},
+        tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/')));
+    assert.equal(tv.remote.getState().paused, true);
+    assert.equal(tv.remote.getState().time, 18);
+    tv.remote.onCmd({action: 'seek_sec', sec: 60});
+    tv.flush(250);
+    tv.press(413);
+    tv.seekCallbacks.shift()();
+    assert.deepEqual(tv.seeks, [18000]);
+    assert.equal(tv.remote.getState().playing, false);
 });
 
 test('a malformed receiver reply backs off without blocking catalog browsing or starting an invalid clip', () => {
