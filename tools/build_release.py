@@ -30,6 +30,8 @@ def build(output_dir):
         for name in SERVER_FILES:
             files[f"TIZEN-EPG/{name}"] = (ROOT / "TIZEN-EPG" / name).read_bytes()
         files.update({f"TIZEN-EPG/{name}": data for name, data in build_wgt.station_art_files().items()})
+        for name in ("Dockerfile", "bridge.py", "check.py"):
+            files[f"ZMRD-TV/{name}"] = (ROOT / "ZMRD-TV" / name).read_bytes()
 
     sums = "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in sorted(files.items()))
     digest = hashlib.sha256(sums.encode("utf-8")).hexdigest()[:12]

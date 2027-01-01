@@ -15,7 +15,13 @@ Aktualizujte službu `TIZEN-EPG`. Používá dva různé cíle:
 
 1. Nastavte v prostředí nebo v `TIZEN-EPG/.env` hodnoty `TUBEHAUS_URL` a `TUBEHAUS_AUTH_FILE`. První musí označovat přímo službu TubeHaus dostupnou z kontejneru EPG. Druhá je cesta k souboru **uvnitř** kontejneru, například `/app/data/.tubehaus-account.json`.
 2. Do místního souboru `TIZEN-EPG/DATA/.tubehaus-account.json` uložte JSON s polem `account` se dvěma prvky: existujícím jménem a heslem TubeHaus. Soubor je ignorovaný v Gitu. Zpřístupněte jej pro čtení uživateli kontejneru EPG (UID 65534) a nezpřístupňujte jej jako veřejný soubor.
-3. Vytvořte nový kontejner EPG s aktualizovaným Compose, aby převzal příslušné proměnné a nový modul. Most ZMRD-TV na portu 58081 se nemění; pořád přijímá přehrávání jen od své spárované TV.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:9718d4b07e02a3ce443a43ef0d704cf79e5ce8ad09cfdb9f9c75c545d32cef5a -->
+
+3. Vytvořte nový kontejner EPG s aktualizovaným Compose, aby převzal příslušné proměnné a nový modul. Most ZMRD-TV na portu 58081 zůstává samostatný a přijímá přehrávání jen od své spárované TV. Zdrojové soubory mostu jsou v balíčku ve složce `ZMRD-TV/`; aktualizovaná verze předává TV i autora videa. Pro aktualizaci mostu přeneste soubory do jeho stávající sestavy a znovu vytvořte jeho kontejner se stejnou konfigurací, sítí, `TV_IP` a připojeným souborem `/run/zmrd-tv.json`.
+
+<!-- /coderabbit-ai-generated:v1 -->
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:ee7d66326ca1dc97b949d1d6fe03225dfc90ccb404cf5dd42516713065b8e77b -->

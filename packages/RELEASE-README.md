@@ -18,7 +18,13 @@ Serverové soubory jsou ve složce `TIZEN-EPG/`. Před aktualizací si zálohujt
 
 Zkontrolujte a případně přeneste svá nastavení do dodaného `docker-compose.yml` — zejména porty, síť, adresy, úložiště, restart a časové pásmo. Nahrajte oba soubory `epg_server.py` a `tubehaus.py` a upravený Compose do stávající složky služby. Až po kontrole konfigurace službu znovu vytvořte, aby načetla novou verzi a bind mounty. Návod pro připojení Yatse a TubeHaus je ve stejné složce.
 
-TubeHaus je volitelný. Dokud nenastavíte `TUBEHAUS_URL` a `TUBEHAUS_AUTH_FILE`, IPTV.ER a PLAY.ER fungují samostatně. Most ZMRD-TV pro přehrávání TubeHaus zůstává samostatnou službou. Pro zapnutí TubeHaus použijte existující účet a párování podle `TIZEN-EPG/TUBEHAUS.md`.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5faa1a6832c30df1aa07bc3bc192ead02bcc937bfc3501a88dfe6d77f2b49be5 -->
+
+TubeHaus je volitelný. Dokud nenastavíte `TUBEHAUS_URL` a `TUBEHAUS_AUTH_FILE`, IPTV.ER a PLAY.ER fungují samostatně. Most ZMRD-TV pro přehrávání TubeHaus zůstává samostatnou službou. Pro zapnutí TubeHaus použijte existující účet a párování podle `TIZEN-EPG/TUBEHAUS.md`. Aktualizované zdroje mostu jsou ve složce `ZMRD-TV/`. Při jeho aktualizaci zachovejte stávající konfiguraci, síť, `TV_IP` a připojený soubor `/run/zmrd-tv.json`; postup je v návodu TubeHaus.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Kontrola
 

@@ -34,6 +34,9 @@ class ReleaseArchiveTest(unittest.TestCase):
 
             target = base / "installation"
             server = target / "TIZEN-EPG"
+            bridge = target / "ZMRD-TV"
+            bridge.mkdir(parents=True)
+            (bridge / "local-config.json").write_text('{"fixture":true}')
             (server / "DATA").mkdir(parents=True)
             (server / ".env").write_text("LOCAL_SETTINGS=fixture\n")
             (server / "DATA" / "existing.json").write_text('{"fixture":true}')
@@ -55,6 +58,7 @@ class ReleaseArchiveTest(unittest.TestCase):
                     "TIZEN-EPG/docker-compose.yml", "TIZEN-EPG/epg_server.py",
                     "TIZEN-EPG/tubehaus.py", "TIZEN-EPG/YATSE.md", "TIZEN-EPG/TUBEHAUS.md",
                     "TIZEN-EPG/iptv-art/nova.m3u",
+                    "ZMRD-TV/Dockerfile", "ZMRD-TV/bridge.py", "ZMRD-TV/check.py",
                 } | {"TIZEN-EPG/" + name for name in art_names | {station_manifest}})
                 with ZipFile(BytesIO(archive.read(f"app/{widget_name}"))) as widget:
                     nova_js = widget.read("nova.js").decode().split("var novaPlaylist = ", 1)[1].strip().removesuffix(";")
@@ -75,6 +79,9 @@ class ReleaseArchiveTest(unittest.TestCase):
                     self.assertEqual(hashlib.sha256(archive.read(name)).hexdigest(), digest)
                 archive.extractall(target)
 
+            self.assertEqual((bridge / "local-config.json").read_text(), '{"fixture":true}')
+            for name in ("Dockerfile", "bridge.py", "check.py"):
+                self.assertEqual((bridge / name).read_bytes(), (ROOT / "ZMRD-TV" / name).read_bytes())
             self.assertEqual((server / ".env").read_text(), "LOCAL_SETTINGS=fixture\n")
             self.assertEqual((server / "DATA" / "existing.json").read_text(), '{"fixture":true}')
             self.assertEqual((server / "tubehaus.py").read_bytes(), (ROOT / "TIZEN-EPG" / "tubehaus.py").read_bytes())
