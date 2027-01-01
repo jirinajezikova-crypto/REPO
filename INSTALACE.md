@@ -542,7 +542,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:410d9e4c88fcd06a3e0b9e5c31099db12e098bc066182c7658d6e74ec3be81f9 -->
 
-Tento návod platí pro [TIZEN.ER 1.0.241 a odpovídající servery](packages/TIZEN.ER-1.0.241-server-0b5ae84fec25.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu. Pokud již používáte server z balíčku 1.0.235 s označením `4053e86692c5`, pro přesnější započítávání sledování IPTV stačí aktualizovat WGT. Most ZMRD-TV je shodný s balíčkem 1.0.230.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:d11ef5e7709617fd032c43d6c7748df3ec793b414caea353bb97cd9caa9c21d5 -->
+
+Tento návod platí pro [TIZEN.ER 1.0.242 a odpovídající servery](packages/TIZEN.ER-1.0.242-server-636bfe8dc7c2.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu. Pokud již používáte server z balíčku 1.0.235 s označením `4053e86692c5`, pro příjem výběru z telefonu v IPTV.ER a PLAY.ER stačí aktualizovat WGT. Most ZMRD-TV je shodný s balíčkem 1.0.230.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -1225,7 +1231,13 @@ Při aktualizaci zazálohujte stávající `docker-compose.yml`, `.env` a adres�
 
 <!-- coderabbit-ai-generated-section:v1:7a608a12d37a9144f83cf6d7190e2068ab1f969591d1f454220ada2d36e00fb6 -->
 
-2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.241-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:d5c03c4d19bbec08d9822f027a1905c57a8e6cddebb54ba39045202ec8482d00 -->
+
+2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.242-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -1534,7 +1546,13 @@ Stáhněte [Music Connect 0.4.78](packages/ZMRD-HAUS-Music-Connect-0.4.78.zip). 
 
 <!-- /coderabbit-ai-generated:v1 -->
 
-V CONNECT vyberte místní Chrome, ručně přidané Kodi nebo nalezený přijímač TubeHaus z jednoho seznamu. Označení rozlišuje způsob spojení; jedno Kodi dostupné oběma cestami se může zobrazit dvakrát. Vlastní přijímač Chrome se mezi cíli neopakuje. Pro příjem do Chrome použijte stejný účet a zapněte příjem v Chrome; panel nebo popup musí zůstat otevřený. Pro odeslání hudby na TV otevřete v TIZEN.ER TUBE|HAUS MUSIC, nastavte spárovaný most a v CONNECT vyhledejte a vyberte Samsung TV. Odeslání na TV ponechá zdroj hrát. Funkce příjmu vyžaduje kompatibilní server TubeHaus. Podrobnosti jsou v `README.txt` rozšíření.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4039f89c35f83c8e8e97bbecfc68384ed9eb3172543b6fc4d173ae97a7d2a664 -->
+
+V CONNECT vyberte místní Chrome, ručně přidané Kodi nebo nalezený přijímač TubeHaus z jednoho seznamu. Označení rozlišuje způsob spojení; jedno Kodi dostupné oběma cestami se může zobrazit dvakrát. Vlastní přijímač Chrome se mezi cíli neopakuje. Pro příjem do Chrome použijte stejný účet a zapněte příjem v Chrome; panel nebo popup musí zůstat otevřený. Pro odeslání hudby na TV nastavte v TIZEN.ER spárovaný most a v CONNECT vyhledejte a vyberte Samsung TV. TV může být v IPTV.ER, PLAY.ER nebo TubeHaus; při přijetí se přepne do TubeHaus. Odeslání na TV ponechá zdroj hrát. Funkce příjmu vyžaduje kompatibilní server TubeHaus. Podrobnosti jsou v `README.txt` rozšíření.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

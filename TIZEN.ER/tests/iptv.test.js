@@ -11,7 +11,7 @@ const playlist = (...ids) => '#EXTM3U\n' + ids.map(entry => {
 
 function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3u", programs = () => [], saved = {},
                     hasBuffer = true, bufferThrows = false, deferNative = false, monotonicPlayer = false, storageFail = [], nova = playlist('Nova'),
-                    actualGuide = false, failFirstRequest = false} = {}) {
+                    actualGuide = false, failFirstRequest = false, wakeMock = null} = {}) {
     const nodes = new Map();
     const requests = [], opened = [], prepared = [], intervals = [], played = [], listeners = [], htmlPlayed = [], redirects = [];
     const buffers = [], playerCalls = [], htmlCleanup = [];
@@ -95,6 +95,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         setInterval(fn) { intervals.push(fn); }, clearTimeout(id) { timers.delete(id); },
         trakt: {syncLocalCsfd() {}, isSignedIn() { return false; }, pushState() { reports++; }, startRemote(options) { remote = options; }},
     });
+    if (wakeMock) ctx.tubeWake = wakeMock;
     if (actualGuide) {
         Object.assign(ctx, {localStorage, seed: {}});
         vm.runInContext(fs.readFileSync(require.resolve('../guide.js'), 'utf8'), ctx);
@@ -461,6 +462,31 @@ test('a refreshed normal playlist keeps NOVA channels after playback stops', () 
     assert.equal(tv.ctx.current().key, 'First');
     tv.press(413);
     assert.deepEqual(Array.from(tv.ctx.all, row => row.key), ['Second', 'nova:Nova']);
+});
+
+test('a phone selection stops the IPTV stream and transfers its full command batch', () => {
+    let receive, stopped = 0;
+    const wake = {start(callback) { receive = callback; return () => { stopped++; }; }};
+    const tv = boot('First', {cachedIds:['First'], wakeMock:wake});
+    tv.prepared[0].ready();
+    const cast = {seq:5, at:Date.now(), events:[{cmd:{type:'play', id:'abcdefghi01'}}]};
+    assert.equal(receive(cast), true);
+    assert.deepEqual(tv.redirects, ['tube.html']);
+    assert.equal(tv.stored.tubeLaunch.from, 'iptv');
+    assert.equal(tv.stored.tubeLaunch.cast.events[0].cmd.id, 'abcdefghi01');
+    assert.equal(stopped, 1);
+    assert.equal(tv.remote.getState().playing, false);
+});
+
+test('a phone handoff leaves IPTV playing if the launch cannot be saved', () => {
+    let receive, stopped = 0;
+    const wake = {start(callback) { receive = callback; return () => { stopped++; }; }};
+    const tv = boot('First', {cachedIds:['First'], wakeMock:wake, storageFail:['tubeLaunch']});
+    tv.prepared[0].ready();
+    assert.equal(receive({seq:5, at:Date.now(), events:[{cmd:{type:'play', id:'abcdefghi01'}}]}), false);
+    assert.deepEqual(tv.redirects, []);
+    assert.equal(tv.remote.getState().playing, true);
+    assert.equal(stopped, 0);
 });
 
 test('IPTV requests a balanced resume buffer before preparing the live stream', () => {

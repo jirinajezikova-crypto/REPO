@@ -1,0 +1,116 @@
+'use strict';
+// Listen for phone selections while IPTV.ER or PLAY.ER is in the foreground.
+var tubeWake = (function () {
+    var id = /^[A-Za-z0-9_-]{11}$/;
+    function selection(cmd) {
+        if (!cmd) return false;
+        if (cmd.type === 'play') return typeof cmd.id === 'string' && id.test(cmd.id);
+        return cmd.type === 'music' && Array.isArray(cmd.queue) && cmd.queue.length > 0 &&
+            cmd.queue.length <= 500 && typeof cmd.index === 'number' &&
+            Math.floor(cmd.index) === cmd.index && cmd.index >= 0 && cmd.index < cmd.queue.length &&
+            cmd.queue.every(function (value) { return typeof value === 'string' && id.test(value); });
+    }
+    function start(handoff) {
+        var cfg;
+        try { cfg = JSON.parse(localStorage.getItem('tubeBridge') || '{}'); } catch (e) { cfg = {}; }
+        if (!cfg || typeof cfg !== 'object') cfg = {};
+        var base = tubeMedia.bridgeBase(cfg.address, cfg.code);
+        if (!base) return function () {};
+        var cursor = -1, timer = 0, deadline = 0, request = null, stopped = false, failures = 0;
+        function pause() {
+            clearTimeout(timer);
+            clearTimeout(deadline);
+            timer = deadline = 0;
+            if (request) {
+                request.onload = request.onerror = request.ontimeout = null;
+                try { request.abort(); } catch (e) {}
+                request = null;
+            }
+        }
+        function stop() {
+            if (stopped) return;
+            stopped = true;
+            pause();
+            document.removeEventListener('visibilitychange', visibility);
+            if (window.removeEventListener) window.removeEventListener('online', online);
+        }
+        function schedule(delay) {
+            if (!stopped && !document.hidden) timer = setTimeout(poll, delay);
+        }
+        function visibility() {
+            if (document.hidden) pause();
+            else if (!request && !timer) schedule(80);
+        }
+        function online() {
+            if (stopped || document.hidden) return;
+            pause();
+            failures = 0;
+            schedule(80);
+        }
+        function poll() {
+            timer = 0;
+            if (stopped || document.hidden || request) return;
+            var x;
+            function done(status) {
+                if (request !== x || stopped) return;
+                clearTimeout(deadline);
+                deadline = 0;
+                request = null;
+                var response;
+                try {
+                    if (status === 200 && x.responseText.length <= 160000) response = JSON.parse(x.responseText);
+                } catch (e) {}
+                if (!response || typeof response.seq !== 'number' || response.seq < 0 ||
+                    response.seq > 9007199254740991 || Math.floor(response.seq) !== response.seq ||
+                    !Array.isArray(response.cmds) || response.cmds.length > 128) {
+                    failures = Math.min(failures + 1, 3);
+                    return schedule(failures === 1 ? 500 : failures === 2 ? 1500 : 5000);
+                }
+                failures = 0;
+                if (response.seq < cursor) {
+                    cursor = -1;
+                    return schedule(80);
+                }
+                if (response.seq > cursor) {
+                    var selected = false;
+                    response.cmds.forEach(function (event) {
+                        var cmd = event && event.cmd;
+                        if (selection(cmd)) selected = true;
+                        else if (cmd && cmd.type === 'stop') selected = false;
+                    });
+                    if (selected) {
+                        // Preserve all controls after the selection; the player validates them again.
+                        if (handoff({seq: response.seq, events: response.cmds, at: Date.now()})) return stop();
+                        return schedule(5000);
+                    }
+                    cursor = response.seq;
+                }
+                schedule(80);
+            }
+            try {
+                x = new XMLHttpRequest();
+                request = x;
+                x.open('GET', base + '/cast/wait?since=' + cursor + '&music=1', true);
+                x.timeout = 35000;
+                x.onload = function () { done(x.status); };
+                x.onerror = x.ontimeout = function () { done(0); };
+                deadline = setTimeout(function () {
+                    if (request !== x) return;
+                    try { x.abort(); } catch (e) {}
+                    done(0);
+                }, 36000);
+                x.send();
+            } catch (e) {
+                if (request === x) request = null;
+                clearTimeout(deadline);
+                deadline = 0;
+                schedule(1000);
+            }
+        }
+        document.addEventListener('visibilitychange', visibility);
+        if (window.addEventListener) window.addEventListener('online', online);
+        schedule(80);
+        return stop;
+    }
+    return {start: start};
+}());

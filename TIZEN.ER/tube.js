@@ -21,8 +21,12 @@
     var root = 'tizen://dir/tube/', bridgeRoot = 'tizen://dir/tube-bridge/', idPattern = /^[A-Za-z0-9_-]{11}$/;
     var cfg = read('tubeBridge', {}), launch = read('tubeLaunch', {}), returnTo = launch.from === 'play' ? 'play' : 'iptv';
     try { localStorage.removeItem('tubeLaunch'); } catch (e) {}
+    var launchCast = launch.cast && typeof launch.cast.at === 'number' && Date.now() >= launch.cast.at &&
+        Date.now() - launch.cast.at < 30000 && typeof launch.cast.seq === 'number' &&
+        launch.cast.seq >= 0 && launch.cast.seq <= 9007199254740991 && Math.floor(launch.cast.seq) === launch.cast.seq &&
+        Array.isArray(launch.cast.events) && launch.cast.events.length <= 128 ? launch.cast : null;
     var kind = launch.cmd && launch.cmd.kind === 'video' ? 'video' : 'music';
-    var deferCatalog = !!(launch.cmd && launch.cmd.action === 'tube_play');
+    var deferCatalog = !!(launchCast || (launch.cmd && launch.cmd.action === 'tube_play'));
     var playbackKind = kind;
     var folders = [], rows = [], pointer = 0, directory = root + kind, generation = 0, rpcId = 0;
     var modeViews = {}, requestedPointer = 0, requestedFile = '';
@@ -2001,6 +2005,10 @@
     }, 40);
     try { remote.startRemote(remoteOptions); } catch (e) {}
     if (launch.cmd) onCommand(launch.cmd);
+    if (launchCast && tubeMedia.bridgeBase(cfg.address, cfg.code)) {
+        castCursor = launchCast.seq;
+        applyCastBatch(launchCast.events);
+    }
     resumeCatalog();
     startCastPoll();
 }());

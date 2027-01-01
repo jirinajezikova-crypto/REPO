@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false, traktMock = {}, series = [], captureWindowTimers = false, delaySeek = false} = {}) {
+function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false, traktMock = {}, series = [], captureWindowTimers = false, delaySeek = false, wakeMock = null} = {}) {
     const nodes = new Map(), events = {}, requests = [], opened = [], audioSelections = [], subtitleSilence = [], transport = [], nativeSeeks = [], seekCallbacks = [], redirects = [];
     const stored = new Map();
     const timers = new Map();
@@ -77,6 +77,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         scope.parseSearchResults = html => JSON.parse(html.slice(html.indexOf('\n') + 1));
         vm.runInContext(fs.readFileSync(require.resolve('../yatse.js'), 'utf8'), scope);
     }
+    if (wakeMock) scope.tubeWake = wakeMock;
     vm.runInContext(fs.readFileSync(require.resolve('../legacy.js'), 'utf8'), scope);
     return {nodes, document, requests, opened, remote, stored, redirects, audioSelections, subtitleSilence, transport, nativeSeeks, prepared() { prepared(); }, failPrepare() { failed(); }, nativeEnded() { nativeListener.onstreamcompleted(); }, nativeErrorAt(ms) { nativeTime = ms; nativeListener.onerror(); },
         preparedHandle() { return prepared; },
@@ -107,6 +108,20 @@ test('PLAY.ER zero leaves active playback for TubeHaus', () => {
     assert.equal(tv.remote.getState().playing, true);
     tv.key(48);
     assert.deepEqual(tv.redirects, ['tube.html']);
+});
+
+test('a phone selection stops PLAY.ER and hands the command batch to TubeHaus', () => {
+    let receive, stopped = 0;
+    const wake = {start(callback) { receive = callback; return () => { stopped++; }; }};
+    const tv = openCatalog({remoteEnabled:true, wakeMock:wake});
+    tv.remote.onCmd({action:'play_url', title:'Film', url:'https://example.test/film.mp4'});
+    const cast = {seq:5, at:Date.now(), events:[{cmd:{type:'music', queue:['abcdefghi01'], index:0}}]};
+    assert.equal(receive(cast), true);
+    assert.deepEqual(tv.redirects, ['tube.html']);
+    assert.equal(JSON.parse(tv.stored.get('tubeLaunch')).from, 'play');
+    assert.equal(JSON.parse(tv.stored.get('tubeLaunch')).cast.events[0].cmd.queue[0], 'abcdefghi01');
+    assert.equal(stopped, 1);
+    assert.equal(tv.remote.getState().playing, false);
 });
 
 test('PLAY.ER zero from Yatse opens TubeHaus', () => {

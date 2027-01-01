@@ -249,7 +249,13 @@ Pokud jsou všechna spojení obsazená, další požadavek čeká na volný slot
 
 ## Odesílání z TubeHaus na Androidu
 
-Na TV otevřete obrazovku **TubeHaus · Hudba a videoklipy** v TIZEN.ER a nastavte stejný most jako pro ZMRD.TV. V telefonu vyberte přijímač **[ ZMRD.TV ] :: SAMSUNG**. Jeho název a párování určuje stávající most. Pro příjem používejte jednu aplikaci na TV.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:1c4864fede7f4ae81b96291339eb706d7047ba9ee8ecfa5c23c25db9909b8410 -->
+
+Na TV v TIZEN.ER jednou otevřete **TUBE|HAUS MUSIC** nebo **TUBE|HAUS VIDEO** a nastavte stejný most jako pro ZMRD.TV. V telefonu vyberte přijímač **[ ZMRD.TV ] :: SAMSUNG**. Jeho název a párování určuje stávající most. Po výběru hudby nebo videa z telefonu se TubeHaus otevře i z IPTV.ER nebo PLAY.ER; dosavadní přehrávání na TV se ukončí. Pro příjem používejte jednu aplikaci na TV.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 
@@ -327,7 +333,13 @@ Pokud při přehrávání TV déle než 20 sekund hlásí načítání a čas se
 
 <!-- coderabbit-ai-generated-section:v1:5f7b9d67cd6ba0c550dcdd7ef7e9be00a663620e5c146cc1d092a1d1d336f528 -->
 
-Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původního seznamu. Při odchodu z obrazovky TubeHaus aplikace ukončí čekání na příkazy. Při otevření nastavení mostu TV pozastaví příjem a po zavření naváže od poslední přijaté pozice, pokud most příkazy dosud uchovává. Po změně adresy nebo párování začne nové spojení.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:445b8446bb2b0ad4dcf8ebfee18e4d1b0302fe7480da18973c45120d4add45ce -->
+
+Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původního seznamu. Při odchodu z obrazovky TubeHaus aplikace ukončí její čekání na příkazy; IPTV.ER a PLAY.ER pak při nastaveném mostu čekají na nový výběr z telefonu. Při otevření nastavení mostu TV pozastaví příjem a po zavření naváže od poslední přijaté pozice, pokud most příkazy dosud uchovává. Po změně adresy nebo párování začne nové spojení.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

@@ -359,8 +359,9 @@ function sources(){
 }
 var av=window.webapis&&window.webapis.avplay,vid=$('video'),obj=$('object'),nativeMode=false,webSourceActive=false,iptvReady=false,seq=0,watch,reconnectTimer,bufferTimer=0;
 var LIVE_STALL_MS=18000,LIVE_STABLE_MS=60000,LIVE_RETRY_MS=1000;
-var osdPinned=false,osdIndex=0,activeShow='',activeEp='',swapping=false;
+var osdPinned=false,osdIndex=0,activeShow='',activeEp='',swapping=false,stopTubeWake=null;
 function leaveIptvPage(url){
+    if(stopTubeWake)stopTubeWake();
     playing=false;
     cancelListRequest();
     function navigate(){location.replace(url)}
@@ -401,16 +402,20 @@ function openRemoteInPlayer(cmd){
     if(playing)cleanup();
     leaveIptvPage('play.html#remote=1');
 }
-function openTube(cmd){
-    if(swapping)return;
+function openTube(cmd,cast){
+    if(swapping)return false;
+    if(!save('tubeLaunch',{from:'iptv',cmd:cmd||null,cast:cast||null})){
+        notice('TubeHaus nelze otevřít: úložiště TV není dostupné.');
+        return false;
+    }
     var v=current();
     save('tvBookmark',{key:v?v.key:'',group:groups[group]});
-    save('tubeLaunch',{from:'iptv',cmd:cmd||null});
     swapping=true;
     if(typeof trakt!=='undefined'&&trakt.stopRemote)trakt.stopRemote();
     clearTimeout(jt);clearTimeout(ot);
     if(playing)cleanup();
     leaveIptvPage('tube.html');
+    return true;
 }
 function liveData(){
     var v=current(),now=Date.now()/1000,a=v?epgProgsInWin(v,now,Infinity,2):[];
@@ -1301,3 +1306,5 @@ setInterval(function(){
         else updateGuide(false);
     }
 },30000);
+
+if(typeof tubeWake!=='undefined')stopTubeWake=tubeWake.start(function(cast){return openTube(null,cast)});

@@ -1972,9 +1972,10 @@
                 fetchPage(0);
             }
 
-            var leaving = false;
+            var leaving = false, stopTubeWake = null;
             function leavePlaybackPage(url) {
                 leaving = true;
+                if (stopTubeWake) stopTubeWake();
                 Object.keys(chartRefreshes).forEach(function (which) { chartRefreshes[which](); });
                 function navigate() { location.replace(url); }
                 if (typeof trakt !== 'undefined' && trakt.afterScrobbles) trakt.afterScrobbles(navigate);
@@ -1982,10 +1983,10 @@
             }
 
             // ---- Remote & Yatse Share Handler ----
-            function openTube(cmd) {
-                if (leaving) return;
-                try { localStorage.setItem('tubeLaunch', JSON.stringify({from:'play', cmd:cmd||null})); }
-                catch (e) { return hint('TubeHaus nelze otevřít: úložiště TV není dostupné.'); }
+            function openTube(cmd, cast) {
+                if (leaving) return false;
+                try { localStorage.setItem('tubeLaunch', JSON.stringify({from:'play', cmd:cmd||null, cast:cast||null})); }
+                catch (e) { hint('TubeHaus nelze otevřít: úložiště TV není dostupné.'); return false; }
                 trakt.stopRemote();
                 trakt.stopDeviceAuth();
                 ptLogin.stop();
@@ -1994,7 +1995,10 @@
                 quiet();
                 if(playing)stop();
                 leavePlaybackPage('tube.html');
+                return true;
             }
+            if (typeof tubeWake !== 'undefined')
+                stopTubeWake = tubeWake.start(function (cast) { return openTube(null, cast); });
 
             function runRemoteCmd(cmd) {
                 if (leaving || !cmd || !cmd.action) return;

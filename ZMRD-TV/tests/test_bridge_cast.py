@@ -115,14 +115,19 @@ class CastWireTest(unittest.TestCase):
                 for worker in workers:
                     worker.start()
                 try:
-                    for kind, identifier, command, codecs in (
+                    for kind, identifier, command, codecs, source in (
                         ("music", "abcdsong001",
                          {"type": "music", "queue": ["abcdsong000", "abcdsong001"], "index": 1, "t": 1, "paused": True},
-                         {("audio", "aac")}),
+                         {("audio", "aac")}, "tube"),
                         ("video", "abcdclip001", {"type": "play", "id": "abcdclip001", "t": 1},
-                         {("video", "h264"), ("audio", "aac")}),
+                         {("video", "h264"), ("audio", "aac")}, "tube"),
+                        ("music", "abcdsong001",
+                         {"type": "music", "queue": ["abcdsong000", "abcdsong001"], "index": 1, "t": 1, "paused": True},
+                         {("audio", "aac")}, "wake"),
+                        ("video", "abcdclip001", {"type": "play", "id": "abcdclip001", "t": 1},
+                         {("video", "h264"), ("audio", "aac")}, "wake"),
                     ):
-                        with self.subTest(kind=kind):
+                        with self.subTest(kind=kind, source=source):
                             selection.clear()
                             selection.update(command)
                             polls.clear()
@@ -130,7 +135,7 @@ class CastWireTest(unittest.TestCase):
                             reports.clear()
                             base = f"http://127.0.0.1:{receiver.server_port}"
                             run = subprocess.run([
-                                "node", str(ROOT / "TIZEN.ER/tests/tube-cast-wire-check.js"), base, kind,
+                                "node", str(ROOT / "TIZEN.ER/tests/tube-cast-wire-check.js"), base, kind, source,
                             ], check=True, capture_output=True, text=True, timeout=15)
                             self.assertEqual(metadata, [identifier])
                             self.assertEqual(polls, [{"id": [bridge.SCREEN], "tv": ["1"], "remote": ["1"],
