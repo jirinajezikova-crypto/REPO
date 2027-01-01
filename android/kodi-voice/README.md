@@ -20,13 +20,29 @@ Aplikace pro přirozený český rozhovor s Gemini Live. V místní knihovně Ko
 4. Zadej vlastní klíč pro [Gemini API](https://aistudio.google.com/apikey). Klíč se neukládá a aplikace ho neposílá do Kodi. Zkontroluj dostupnost modelu `gemini-live-1`, [podmínky Developer API](https://aistudio.google.com/docs/terms) a [limity a ceny](https://aistudio.google.com/docs/pricing#gemini-live-1) pro svůj účet. Volitelné vyhledávání Google může spotřebovat odlišnou kvótu.
 5. Stiskni **Začít hlasový rozhovor** a povol mikrofon. Aplikace posílá zvuk a výsledky dotazů potřebné k rozhovoru do Gemini. Odchod z aplikace rozhovor ukončí. Pro ověření bez mikrofonu použij **Začít textový rozhovor**.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:17fc369ec5337fc47478f162e43833f6376da13dc45590205d1bebfbe501491e -->
+
+## Addony a Trakt
+
+VOICER vyhledává ve třech nainstalovaných doplňcích Kodi: TUBE.ER (videa), IPTV.ER (stanice) a PLAY.ER (filmy, seriály nebo zdroje). Gemini nabídne výsledky, vybranou složku otevře a vybranou položku pošle přehrávači. Pro Trakt umí přes přihlášený PLAY.ER zobrazit první stránku doporučení, historie nebo watchlistu. Neúplná historie nedokazuje, že titul nebyl zhlédnut. Výběr českého dabingu a chování na skutečném Kodi je nutné ověřit.
+
 ## Příklady
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 - „Najdi v knihovně Kodi film Matrix.“ Potom: „Pusť ten první.“
 - „Jaký film právě běží? Pozastav ho.“
 - Se zapnutým vyhledáváním Google: „Najdi oficiální trailer k filmu na YouTube a pošli ho do Kodi.“
 
-YATSE.ER může u filmového odkazu zobrazit výsledky na TV. Přijetí požadavku neznamená, že už Kodi přehrává. Aplikace nečte soukromou historii Traktu; označení „nezhlédnuté“ odpovídá počtu přehrání v knihovně Kodi.
+YATSE.ER může u filmového odkazu zobrazit výsledky na TV. Přijetí požadavku neznamená, že už Kodi přehrává. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ab5f361585a18beb9d2b0360f18aa11d406cf78af4f274894bc3b8e7961a6942 -->
+
+Označení „nezhlédnuté“ v knihovně Kodi odpovídá jejímu počtu přehrání. Historii Traktu zobrazí jen na žádost a pouze jako první stránku výsledků.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Sestavení
 

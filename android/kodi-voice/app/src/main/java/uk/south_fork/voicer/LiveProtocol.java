@@ -18,6 +18,14 @@ final class LiveProtocol {
                         obj("dotaz", type("STRING"), "typ", options("movie", "tvshow", "episode"),
                                 "pole", options("title", "genre"), "jen_nezhlednute", type("BOOLEAN")),
                         arr("dotaz", "typ")),
+                tool("hledat_v_addonu", "Vyhledá v PLAY.ER (filmy, seriály nebo zdroje), IPTV.ER (televizní stanice) nebo TUBE.ER (YouTube). Vrať uživateli názvy výsledků. Otevři až podle jeho výběru.",
+                        obj("addon", options("PLAY_ER", "IPTV_ER", "TUBE_ER"), "dotaz", type("STRING"),
+                                "typ", options("filmy", "serialy", "zdroje")), arr("addon", "dotaz")),
+                tool("zobrazit_trakt", "Na výslovnou žádost načte první stránku doporučení, historie nebo watchlistu Trakt pomocí přihlášeného PLAY.ER. První stránka není úplná historie.",
+                        obj("seznam", options("doporucene", "historie", "watchlist"),
+                                "typ", options("filmy", "serialy")), arr("seznam", "typ")),
+                tool("otevrit_vyber_addonu", "Po výslovné žádosti uživatele otevře vybranou složku nebo přehraje položku podle vyber z posledního seznamu addonu.",
+                        obj("vyber", type("STRING")), arr("vyber")),
                 tool("prehrat_z_knihovny", "Po výslovné žádosti otevře konkrétní film nebo epizodu. "
                                 + "Použij vyber z posledního výsledku Kodi.",
                         obj("vyber", type("STRING")), arr("vyber")),
@@ -37,7 +45,7 @@ final class LiveProtocol {
                 Pro odkazy používej skutečné adresy z ověřených výsledků nebo od uživatele, nevymýšlej je.
                 Přijetí požadavku v Kodi neznamená, že video běží. Úspěšné přehrávání potvrď až po ověření stavu.
                 Pokud nemáš ověřený český dabing, řekni to. Český název ani titulky dabing nedokládají.
-                Nemáš přístup k osobní historii Traktu. Počet zhlédnutí znáš jen z knihovny Kodi.
+                Trakt můžeš číst přes PLAY.ER jen na výslovnou žádost. Historie je omezená na první stránku a neúplná; nepovažuj nepřítomnost titulu za důkaz, že nebyl zhlédnut. Počet zhlédnutí z knihovny Kodi je samostatný údaj.
                 """;
         return obj("setup", obj("model", "models/" + MODEL,
                 "generationConfig", obj("responseModalities", arr("AUDIO")),

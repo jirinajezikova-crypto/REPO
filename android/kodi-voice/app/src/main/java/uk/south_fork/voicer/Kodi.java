@@ -5,6 +5,10 @@ import static uk.south_fork.voicer.Json.obj;
 
 import java.io.IOException;
 import java.net.Proxy;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +40,15 @@ final class Kodi {
     private static final OkHttpClient HTTP = new OkHttpClient.Builder()
             .proxy(Proxy.NO_PROXY).followRedirects(false).followSslRedirects(false)
             .callTimeout(8, TimeUnit.SECONDS).build();
+
+    private static final OkHttpClient DIRECTORY_HTTP = HTTP.newBuilder()
+            .callTimeout(35, TimeUnit.SECONDS).build();
+    private static final Map<String, String> ADDONS = Map.of(
+            "PLAY_ER", "plugin.video.play_er", "IPTV_ER", "plugin.video.iptv_er",
+            "TUBE_ER", "plugin.video.tube_er");
+    private final Map<String, AddonItem> addonItems = new java.util.HashMap<>();
+    private int addonGeneration;
+    private record AddonItem(String path, String addon, boolean directory) {}
 
     private final HttpUrl endpoint;
     private final String authorization;
@@ -78,7 +91,8 @@ final class Kodi {
                 .post(RequestBody.create(obj("jsonrpc", "2.0", "method", method,
                         "id", 1, "params", params).toString(), JSON));
         if (authorization != null) request.header("Authorization", authorization);
-        try (Response response = HTTP.newCall(request.build()).execute()) {
+        try (Response response = (method.equals("Files.GetDirectory") ? DIRECTORY_HTTP : HTTP)
+                .newCall(request.build()).execute()) {
             if (response.code() == 401 || response.code() == 403)
                 throw new IOException("Kodi odmítlo přihlášení.");
             if (!response.isSuccessful() || response.body() == null)
@@ -96,6 +110,9 @@ final class Kodi {
         try {
             return switch (name) {
                 case "hledat_v_kodi" -> search(args);
+                case "hledat_v_addonu" -> searchAddon(args);
+                case "zobrazit_trakt" -> traktList(args);
+                case "otevrit_vyber_addonu" -> openAddonChoice(args);
                 case "prehrat_z_knihovny" -> playLibrary(args);
                 case "otevrit_odkaz" -> openLink(args);
                 case "ovladat_kodi" -> control(args);
@@ -162,6 +179,127 @@ final class Kodi {
         if (type.equals("tvshow")) return fail("Nejdřív vyber konkrétní epizodu.");
         call("Player.Open", obj("item", obj(LIBRARY_IDS.get(type), Integer.parseInt(choice.substring(colon + 1)))));
         return accepted();
+    }
+
+    private JSONObject searchAddon(JSONObject args) throws IOException, JSONException {
+        String source = args.optString("addon");
+        String query = args.optString("dotaz").strip();
+        String kind = args.optString("typ", "filmy");
+        if (!ADDONS.containsKey(source) || query.isEmpty() || query.length() > 100
+                || query.chars().anyMatch(Character::isISOControl))
+            return fail("Zadej název a dostupný addon.");
+        String action;
+        String parameter;
+        if (source.equals("IPTV_ER")) {
+            action = "search"; parameter = "q";
+        } else if (source.equals("TUBE_ER")) {
+            if (query.length() < 3) return fail("Pro TUBE.ER zadej alespoň tři znaky.");
+            action = "af3_search"; parameter = "q";
+        } else if (kind.equals("zdroje")) {
+            action = "listing_search"; parameter = "name";
+        } else if (kind.equals("filmy") || kind.equals("serialy")) {
+            action = "search_tmdb"; parameter = "name";
+        } else {
+            return fail("Vyber filmy, seriály nebo zdroje.");
+        }
+        String directory = "plugin://" + ADDONS.get(source) + "/?action=" + action + "&"
+                + parameter + "=" + URLEncoder.encode(query, StandardCharsets.UTF_8);
+        if (source.equals("PLAY_ER") && !kind.equals("zdroje"))
+            directory += "&type=" + (kind.equals("serialy") ? "tv" : "movie");
+        return addonDirectory(directory, source, "Výsledky hledání v " + source + ".");
+    }
+
+    private JSONObject traktList(JSONObject args) throws IOException, JSONException {
+        String list = args.optString("seznam");
+        String category = args.optString("typ", "filmy");
+        if (!Set.of("doporucene", "historie", "watchlist").contains(list)
+                || !Set.of("filmy", "serialy").contains(category))
+            return fail("Vyber doporučení, historii nebo watchlist a typ obsahu.");
+        String action = switch (list) {
+            case "doporucene" -> "trakt_recommended";
+            case "historie" -> "trakt_history";
+            default -> "trakt_watchlist";
+        };
+        String type = category.equals("filmy") ? "movies"
+                : list.equals("historie") ? "episodes" : "shows";
+        String directory = "plugin://plugin.video.play_er/?action=" + action
+                + "&category=" + type + "&widget=1";
+        return addonDirectory(directory, "PLAY_ER",
+                "První stránka Trakt " + list + " přes PLAY.ER. Historie nemusí být úplná; "
+                + "z této stránky nelze potvrdit, že zbývající tituly jsou nezhlédnuté.");
+    }
+
+    private JSONObject openAddonChoice(JSONObject args) throws IOException, JSONException {
+        AddonItem item = addonItems.get(args.optString("vyber"));
+        if (item == null) return fail("Nejdřív znovu vyhledej položku v addonu.");
+        if (item.directory())
+            return addonDirectory(item.path(), item.addon(), "Obsah výběru v " + item.addon() + ".");
+        call("Player.Open", obj("item", obj("file", item.path())));
+        return obj("ok", true, "stav", "Kodi přijalo požadavek; skutečné přehrávání zatím nepotvrzeno.");
+    }
+
+    private JSONObject addonDirectory(String directory, String source, String context)
+            throws IOException, JSONException {
+        addonItems.clear();
+        addonGeneration++;
+        JSONObject result = (JSONObject) call("Files.GetDirectory", obj("directory", directory,
+                "media", "video", "properties", arr("title", "year"),
+                "limits", obj("start", 0, "end", 30)));
+        JSONArray files = result.optJSONArray("files");
+        if (files == null) return fail("Kodi nevrátilo seznam. Zkontroluj addon a jeho přihlášení.");
+        JSONArray visible = new JSONArray();
+        for (int i = 0; i < files.length() && visible.length() < 10; i++) {
+            JSONObject row = files.optJSONObject(i);
+            if (row == null) continue;
+            boolean isDirectory = row.optString("filetype").equals("directory");
+            if (!isDirectory && !row.optString("filetype").equals("file")) continue;
+            String path = row.optString("file");
+            if (!validAddonResult(path, source, isDirectory)) continue;
+            String title = cleanLabel(row.optString("title"));
+            if (title.isEmpty()) title = cleanLabel(row.optString("label"));
+            if (title.isEmpty()) continue;
+            String id = "addon:" + addonGeneration + ":" + visible.length();
+            addonItems.put(id, new AddonItem(path, source, isDirectory));
+            JSONObject item = obj("vyber", id, "nazev", title,
+                    "typ", isDirectory ? "složka" : "přehratelná položka");
+            int year = row.optInt("year");
+            if (year > 1800 && year < 2200) item.put("rok", year);
+            visible.put(item);
+        }
+        return obj("ok", true, "zdroj", context, "vysledky", visible,
+                "poznamka", "Odkazy zůstávají v telefonu. Prázdný seznam může znamenat "
+                        + "žádné výsledky, chybějící addon nebo chybějící přihlášení.");
+    }
+
+    private static String cleanLabel(String value) {
+        String text = value.replaceAll("(?i)\\[/?(?:B|I|LIGHT|UPPERCASE|LOWERCASE|COLOR(?: [^\\]]+)?)\\]", "")
+                .replaceAll("[\\p{Cntrl}]", " ").replaceAll("\\s+", " ").strip();
+        return safeTitle(text);
+    }
+
+    private static boolean validAddonResult(String path, String source, boolean directory) {
+        if (path.length() > 16384 || path.chars().anyMatch(Character::isISOControl)) return false;
+        try {
+            URI uri = new URI(path);
+            if (!"plugin".equals(uri.getScheme()) || !ADDONS.get(source).equals(uri.getRawAuthority())
+                    || uri.getRawFragment() != null || !(uri.getRawPath().isEmpty() || uri.getRawPath().equals("/"))
+                    || uri.getRawQuery() == null) return false;
+            String action = null;
+            for (String part : uri.getRawQuery().split("&")) {
+                String[] pair = part.split("=", 2);
+                if (pair[0].equals("action")) {
+                    if (action != null || pair.length != 2) return false;
+                    action = pair[1];
+                }
+            }
+            if (action == null) return false;
+            if (source.equals("TUBE_ER")) return !directory && action.equals("play");
+            if (source.equals("IPTV_ER")) return !directory && action.equals("play");
+            return directory ? Set.of("find_sources", "listing_tmdb_tv", "tmdb_tv_season").contains(action)
+                    : Set.of("play", "create_movie_playlist_action").contains(action);
+        } catch (URISyntaxException | NullPointerException e) {
+            return false;
+        }
     }
 
     private JSONObject openLink(JSONObject args) throws IOException, JSONException {

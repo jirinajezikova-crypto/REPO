@@ -90,6 +90,81 @@ public class KodiTest {
         }
     }
 
+    @Test public void searchesTubeAndPlaysOnlyTheOfferedItem() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            String path = "plugin://plugin.video.tube_er/?action=play&videoId=dQw4w9WgXcQ";
+            server.enqueue(rpc(obj("files", arr(
+                    obj("filetype", "file", "file", path, "label", "[B]Trailer[/B]"),
+                    obj("filetype", "file", "file", "plugin://plugin.video.tube_er/?action=delete&id=1", "label", "bad"),
+                    obj("filetype", "file", "file", "plugin://evil/?action=play", "label", "bad")))));
+            server.enqueue(rpc("OK"));
+            Kodi kodi = new Kodi(loopback(server), "", "");
+            JSONObject results = kodi.execute("hledat_v_addonu", obj("addon", "TUBE_ER", "dotaz", "český trailer"));
+            assertTrue(results.getBoolean("ok"));
+            assertEquals(1, results.getJSONArray("vysledky").length());
+            assertEquals("Trailer", results.getJSONArray("vysledky").getJSONObject(0).getString("nazev"));
+            assertFalse(results.toString().contains("plugin://"));
+            String id = results.getJSONArray("vysledky").getJSONObject(0).getString("vyber");
+            JSONObject request = take(server);
+            assertEquals("Files.GetDirectory", request.getString("method"));
+            assertEquals("plugin://plugin.video.tube_er/?action=af3_search&q=%C4%8Desk%C3%BD+trailer",
+                    request.getJSONObject("params").getString("directory"));
+            assertFalse(kodi.execute("otevrit_vyber_addonu", obj("vyber", "addon:1:99")).getBoolean("ok"));
+            assertTrue(kodi.execute("otevrit_vyber_addonu", obj("vyber", id)).getBoolean("ok"));
+            assertEquals(path, take(server).getJSONObject("params").getJSONObject("item").getString("file"));
+        }
+    }
+
+    @Test public void playErFoldersCanBeBrowsedBeforeChoosingSource() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            String folder = "plugin://plugin.video.play_er/?action=find_sources&meta=example";
+            String file = "plugin://plugin.video.play_er/?action=play&link=private-data";
+            server.enqueue(rpc(obj("files", arr(obj("filetype", "directory", "file", folder, "title", "Film")))));
+            server.enqueue(rpc(obj("files", arr(obj("filetype", "file", "file", file, "title", "Zdroj")))));
+            server.enqueue(rpc("OK"));
+            Kodi kodi = new Kodi(loopback(server), "", "");
+            JSONObject initial = kodi.execute("hledat_v_addonu", obj("addon", "PLAY_ER", "dotaz", "Film"));
+            String firstId = initial.getJSONArray("vysledky").getJSONObject(0).getString("vyber");
+            assertTrue(take(server).getJSONObject("params").getString("directory").contains("action=search_tmdb"));
+            JSONObject next = kodi.execute("otevrit_vyber_addonu", obj("vyber", firstId));
+            assertEquals(folder, take(server).getJSONObject("params").getString("directory"));
+            assertFalse(next.toString().contains("private-data"));
+            assertFalse(kodi.execute("otevrit_vyber_addonu", obj("vyber", firstId)).getBoolean("ok"));
+            String secondId = next.getJSONArray("vysledky").getJSONObject(0).getString("vyber");
+            assertTrue(kodi.execute("otevrit_vyber_addonu", obj("vyber", secondId)).getBoolean("ok"));
+            assertEquals(file, take(server).getJSONObject("params").getJSONObject("item").getString("file"));
+        }
+    }
+
+    @Test public void iptvSearchAndTraktFeedUseTheirDocumentedRoutes() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(rpc(obj("files", arr(obj("filetype", "file",
+                    "file", "plugin://plugin.video.iptv_er/?action=play&id=CT1.cz", "label", "ČT1")))));
+            server.enqueue(rpc(obj("files", arr())));
+            Kodi kodi = new Kodi(loopback(server), "", "");
+            assertTrue(kodi.execute("hledat_v_addonu", obj("addon", "IPTV_ER", "dotaz", "ČT1")).getBoolean("ok"));
+            assertTrue(take(server).getJSONObject("params").getString("directory").contains("action=search&q=%C4%8CT1"));
+            JSONObject trakt = kodi.execute("zobrazit_trakt", obj("seznam", "historie", "typ", "serialy"));
+            assertTrue(trakt.getString("zdroj").contains("Historie nemusí být úplná"));
+            assertEquals("plugin://plugin.video.play_er/?action=trakt_history&category=episodes&widget=1",
+                    take(server).getJSONObject("params").getString("directory"));
+        }
+    }
+
+    @Test public void rejectsMalformedOrUnexpectedAddonPaths() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(rpc(obj("files", arr(
+                    obj("filetype", "file", "file", "plugin://plugin.video.play_er/?action=play&action=delete", "label", "bad"),
+                    obj("filetype", "directory", "file", "plugin://plugin.video.play_er/?action=clear_history", "label", "bad"),
+                    obj("filetype", "file", "file", "https://attacker.invalid/video", "label", "bad")))));
+            Kodi kodi = new Kodi(loopback(server), "", "");
+            assertFalse(kodi.execute("hledat_v_addonu", obj("addon", "MISSING", "dotaz", "abc")).getBoolean("ok"));
+            JSONObject results = kodi.execute("hledat_v_addonu", obj("addon", "PLAY_ER", "dotaz", "abc", "typ", "zdroje"));
+            assertEquals(0, results.getJSONArray("vysledky").length());
+            assertEquals(1, server.getRequestCount());
+        }
+    }
+
     private static String loopback(MockWebServer server) {
         return server.url("/").newBuilder().host("127.0.0.1").build().toString();
     }
