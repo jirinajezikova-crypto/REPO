@@ -34,7 +34,7 @@
     var seekTimer = 0, seekTarget = null, activeSeek = null, seekLimit = 0;
     var settings = false, searching = false, pending = null, leaving = false, hudTimer = 0, browserStatus = '';
     var detailOpen = false;
-    var castRequest = null, castTimer = 0, castCursor = -1, castPlaying = false;
+    var castRequest = null, castTimer = 0, castDeadline = 0, castCursor = -1, castPlaying = false;
     var castPollFailures = 0;
     var castReports = Object.create(null), castReportedAt = 0;
     var localIntent = null, localIntentCounter = 0, intentRequest = null, intentAck = '', intentAckEpoch = '', intentWaiters = [];
@@ -1111,39 +1111,54 @@
         castTimer = 0;
         var base = tubeMedia.bridgeBase(cfg.address, cfg.code);
         if (castRequest || !base || leaving || d.hidden || settings) return;
-        var active = xhr('GET', base + '/cast/wait?since=' + castCursor + '&music=1', null, 35000,
-            function (reply, status) {
-                if (castRequest !== active) return;
-                castRequest = null;
-                var valid = status === 200 && reply && typeof reply.seq === 'number' &&
-                    reply.seq >= 0 && reply.seq <= 9999999999999999 && Math.floor(reply.seq) === reply.seq &&
-                    Array.isArray(reply.cmds);
-                if (valid) {
-                    castCursor = reply.seq;
-                    castPollFailures = 0;
-                    applyCastBatch(reply.cmds);
-                }
-                var delay = 80;
-                if (!valid) {
-                    if (!status || status >= 500) {
-                        castPollFailures = Math.min(3, castPollFailures + 1);
-                        delay = castPollFailures === 1 ? 500 : castPollFailures === 2 ? 1500 : 5000;
-                    } else {
-                        castPollFailures = 3;
-                        delay = 5000;
-                    }
-                }
-                if (!leaving && !d.hidden) castTimer = setTimeout(pollCast, delay);
-            });
+        var waitMs = 35000;
+        var active = xhr('GET', base + '/cast/wait?since=' + castCursor + '&music=1', null, waitMs, completeCastPoll);
         castRequest = active;
+        // A stalled WebKit request can outlive its own timeout callback.
+        castDeadline = setTimeout(function () {
+            if (castRequest !== active) return;
+            cancelCastRequest(active);
+            completeCastPoll(null, 0);
+        }, waitMs + 1000);
+
+        function completeCastPoll(reply, status) {
+            if (castRequest !== active) return;
+            clearTimeout(castDeadline);
+            castDeadline = 0;
+            castRequest = null;
+            var valid = status === 200 && reply && typeof reply.seq === 'number' &&
+                reply.seq >= 0 && reply.seq <= 9999999999999999 && Math.floor(reply.seq) === reply.seq &&
+                Array.isArray(reply.cmds);
+            if (valid) {
+                castCursor = reply.seq;
+                castPollFailures = 0;
+                applyCastBatch(reply.cmds);
+            }
+            var delay = 80;
+            if (!valid) {
+                if (!status || status >= 500) {
+                    castPollFailures = Math.min(3, castPollFailures + 1);
+                    delay = castPollFailures === 1 ? 500 : castPollFailures === 2 ? 1500 : 5000;
+                } else {
+                    castPollFailures = 3;
+                    delay = 5000;
+                }
+            }
+            if (!leaving && !d.hidden && !settings) castTimer = setTimeout(pollCast, delay);
+        }
+    }
+
+    function cancelCastRequest(active) {
+        active.onload = active.onerror = active.ontimeout = null;
+        try { active.abort(); } catch (e) {}
     }
 
     function pauseCastPoll() {
         clearTimeout(castTimer);
-        castTimer = 0;
+        clearTimeout(castDeadline);
+        castTimer = castDeadline = 0;
         if (!castRequest) return;
-        castRequest.onload = castRequest.onerror = castRequest.ontimeout = null;
-        try { castRequest.abort(); } catch (e) {}
+        cancelCastRequest(castRequest);
         castRequest = null;
     }
 
