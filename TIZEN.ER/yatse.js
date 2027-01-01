@@ -42,6 +42,7 @@ var yatse = (function () {
 
     function rankSearchRows(rows, media, year) {
         var titles = media ? [media.title || media.n, media.altTitle || media.alt, media.origTitle].map(normalize) : [];
+        var exactEpisode = media && media.isSeries && media.episode;
         return rows.map(function (row, index) {
             var title = normalize(row.title), tags = title, start = 0;
             titles.forEach(function (name) {
@@ -51,9 +52,10 @@ var yatse = (function () {
             if (start) tags = title.slice(start);
             var score = (year && (' ' + tags + ' ').indexOf(' ' + year + ' ') >= 0 ? 20 : 0) +
                 playbackLanguage(tags) + (row.duration > 2400 ? 2 : 0) - (extras.test(tags) ? 15 : 0);
-            return {row: row, index: index, score: score};
+            return {row: row, index: index, score: score,
+                exact: exactEpisode && canAutoplay(media, row) ? 1 : 0};
         }).sort(function (a, b) {
-            return b.score - a.score || a.index - b.index;
+            return b.exact - a.exact || b.score - a.score || a.index - b.index;
         }).map(function (result) { return result.row; });
     }
 

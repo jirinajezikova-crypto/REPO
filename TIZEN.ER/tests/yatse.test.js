@@ -42,6 +42,16 @@ test('auto play requires the title plus the exact episode, including specials', 
     assert.equal(ctx.yatse.canAutoplay({...show, season: 0}, {title: 'Příběh S00E01'}), true);
 });
 
+test('shared episode results put matching titles before other shows with Czech dubbing', () => {
+    const ctx = vm.createContext({});
+    loadScript('yatse.js', ctx);
+    const media = {title: 'Příběh', altTitle: 'A Story', year: 2020, isSeries: true, season: 2, episode: 1};
+    const rows = ['Other Story S02E01 CZ dabing', 'A Story 2021 S02E01 CZ dabing',
+        'A Story S02E01', 'Příběh S02E01 CZ dabing'].map(title => ({title}));
+    const sorted = ctx.yatse.rankSearchRows(rows, media, '');
+    assert.deepEqual(Array.from(sorted, row => row.title), [rows[3].title, rows[2].title, rows[0].title, rows[1].title]);
+});
+
 test('a remake, sequel and trailer are not selected for the original movie', () => {
     const ctx = vm.createContext({});
     loadScript('yatse.js', ctx);
