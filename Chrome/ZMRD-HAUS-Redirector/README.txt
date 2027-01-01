@@ -1,4 +1,4 @@
-ZMRD|HAUS :: REDIRECTOR 1.5.9
+ZMRD|HAUS :: REDIRECTOR 1.5.10
 SOUTH-FORK NETWORK | https://yt.south-fork.uk
 
 INSTALACE:
@@ -130,3 +130,6 @@ a otevřené výsledky obnov klávesou F5.
 
 1.5.9: Pokud odeslání videa z výsledků Google selže, zobrazí se
 krátká zpráva přímo na stránce. Úspěšné odeslání stránku neruší.
+
+1.5.10: Při rychlém výběru více výsledků Google nezmění pomalejší
+načítání nastavení pořadí výběrů. Ještě neodeslané starší volby se zruší.

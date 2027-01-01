@@ -21,6 +21,7 @@ function workerFixture({regexSupported = () => true, withholdGoogleTabUrl = fals
     let allowed = true;
     let healthResult;
     let rpcGate;
+    let storageHook;
     let rpcResult = {id: 1, result: 'OK'};
     const credentials = {};
     const extension = 'chrome-extension://fixture/';
@@ -47,7 +48,10 @@ function workerFixture({regexSupported = () => true, withholdGoogleTabUrl = fals
         },
         chrome: {
             storage: {local: {
-                get: async defaults => ({...defaults, ...state}),
+                get: async defaults => {
+                    if (storageHook) await storageHook(defaults);
+                    return {...defaults, ...state};
+                },
                 set: async data => Object.assign(state, data)
             }, session:{
                 get: async defaults => ({...defaults, ...credentials}),
@@ -103,6 +107,7 @@ function workerFixture({regexSupported = () => true, withholdGoogleTabUrl = fals
         setAllowed: value => { allowed = value; },
         setRpcResult: value => { rpcResult = value; },
         holdRpc: value => { rpcGate = value; },
+        hookStorage: value => { storageHook = value; },
         setHealth: value => { healthResult = value; },
         tabUrl: () => tabUrl,
         beforeNavigate: (url, reportedPending) => {
@@ -797,6 +802,29 @@ test('Google results display only the latest send error without replaying uncert
     assert.match(notices.at(-1).textContent,/Odeslání se nepodařilo/);
     assert.equal(navigated,undefined,'an uncertain send must not navigate or replay the video');
     assert.equal(calls.length,3);
+});
+
+test('a slow earlier Google click cannot replace a newer click before either is queued', async () => {
+    const tv=workerFixture(), page=previewUrl.split('#')[0];
+    const popup={url:tv.extension+'popup.html'};
+    await tv.message({type:'deviceSettings',mode:'kodi',endpoint:'http://kodi.invalid:8080'},popup);
+    tv.state.keepGoogleResults=true;
+    tv.navigate(page);
+    await flushWorker();
+    let release, calls=0;
+    const blocked=new Promise(resolve=>{release=resolve;});
+    tv.hookStorage(async defaults=>{
+        if (Object.hasOwn(defaults,'keepGoogleResults') && ++calls===1) await blocked;
+    });
+    const sender={url:page,tab:{id:5},frameId:0,documentId:'document-google'};
+    const first=tv.message({type:'googleLink',url:'https://youtu.be/abcdefghij1'},sender);
+    await flushWorker();
+    const second=tv.message({type:'googleLink',url:'https://youtu.be/abcdefghij2'},sender);
+    assert.equal((await second).handled,true);
+    release();
+    assert.equal((await first).handled,true);
+    assert.deepEqual(tv.deliveries.map(row=>row.payload.params.item.file),
+        [KODI_PLUGIN+'action=play&videoId=abcdefghij2']);
 });
 
 test('Kodi controls read volume and timeline, then seek only if the same item is still playing', async () => {

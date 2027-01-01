@@ -6,6 +6,7 @@ const stateDefaults={until:0,online:false,checked:0,fallback:true,keepGoogleResu
 const devicePage=()=>chrome.runtime.getURL('device-send.html');
 const pendingDevice=new Map();
 const googlePreviews=new Map();
+const googleLinkIntents=new Map();
 
 function isEnabled(s){
  return !(s.until===-1||s.until>Date.now())&&(s.device.mode!=='browser'||!s.fallback||s.online);
@@ -339,17 +340,19 @@ async function googleFrameUrl(d){
  return frame?.documentLifecycle==='active'?frame.url:'';
 }
 
-async function sendFromGoogle(d,state,playback,preview){
+async function sendFromGoogle(d,state,playback,preview,isCurrent=()=>true){
  try{
+  if(!isCurrent())return {handled:true};
   await queueDeviceSend(state.device,playback,async latest=>{
-   if(!latest.enabled||(!preview&&!latest.keepGoogleResults)||latest.device.mode!==state.device.mode||
+   if(!isCurrent()||!latest.enabled||(!preview&&!latest.keepGoogleResults)||latest.device.mode!==state.device.mode||
       latest.device.endpoint!==state.device.endpoint||
       (await D.getSessionRules()).some(r=>r.id===100000+d.tabId))return false;
-   return await googleFrameUrl(d)===d.url;
+   return await googleFrameUrl(d)===d.url&&isCurrent();
   });
-  await chrome.storage.session.remove('googleSendError').catch(()=>{});
+  if(isCurrent())await chrome.storage.session.remove('googleSendError').catch(()=>{});
   return {handled:true};
  }catch(error){
+  if(!isCurrent())return {handled:true};
   const message='Odeslání se nepodařilo: '+error.message;
   await chrome.storage.session.set({googleSendError:message}).catch(()=>{});
   return {handled:true,notice:message};
@@ -358,12 +361,23 @@ async function sendFromGoogle(d,state,playback,preview){
 
 async function sendGoogleLink(message,sender){
  if(sender.frameId!==0||!Number.isInteger(sender.tab?.id)||!isGoogleResults(new URL(sender.url)))return {handled:false};
- const state=await readState();
- if(!state.keepGoogleResults||!state.enabled||state.device.mode==='browser'||
-    (await D.getSessionRules()).some(r=>r.id===100000+sender.tab.id))return {handled:false};
- const playback=deviceMedia(googlePreviewLink(message.url)||searchResultLink(message.url),state.device.mode);
- if(!playback)return {handled:false};
- return sendFromGoogle({tabId:sender.tab.id,documentId:sender.documentId,url:sender.url},state,playback,false);
+ const url=googlePreviewLink(message.url)||searchResultLink(message.url);
+ if(!deviceMedia(url,'kodi')&&!deviceMedia(url,'tv'))return {handled:false};
+ const tabId=sender.tab.id, intent={};
+ googleLinkIntents.set(tabId,intent);
+ const current=()=>googleLinkIntents.get(tabId)===intent;
+ try{
+  const state=await readState();
+  if(!current())return {handled:true};
+  if(!state.keepGoogleResults||!state.enabled||state.device.mode==='browser'||
+     (await D.getSessionRules()).some(r=>r.id===100000+tabId))return {handled:false};
+  if(!current())return {handled:true};
+  const playback=deviceMedia(url,state.device.mode);
+  if(!playback)return {handled:false};
+  return await sendFromGoogle({tabId,documentId:sender.documentId,url:sender.url},state,playback,false,current);
+ }finally{
+  if(current())googleLinkIntents.delete(tabId);
+ }
 }
 
 function handleNavigation(d, early){
@@ -422,7 +436,7 @@ function handleNavigation(d, early){
   if(target)await chrome.tabs.update(d.tabId,{url:target});
  })().catch(console.error);
 }
-chrome.tabs.onRemoved.addListener(id=>{pendingDevice.delete(id);googlePreviews.delete(id);});
+chrome.tabs.onRemoved.addListener(id=>{pendingDevice.delete(id);googlePreviews.delete(id);googleLinkIntents.delete(id);});
 chrome.webNavigation.onHistoryStateUpdated.addListener(handleNavigation);
 chrome.webNavigation.onCommitted.addListener(handleNavigation);
 chrome.webNavigation.onBeforeNavigate.addListener(d=>handleNavigation(d,true));
