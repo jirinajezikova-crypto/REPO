@@ -7,6 +7,7 @@ body.play-screen{background:#1b1410}
 /* Each group can move to its own line if larger TV fonts make them too wide. */
 #tvCanvas .modeHints{display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;width:100%;height:auto;line-height:1.35;white-space:normal}
 #tvCanvas .modeHints .hintLeft,#tvCanvas .modeHints .hintRight{display:block;min-width:0;max-width:100%;white-space:normal}
+#tvCanvas .modeHints .hintLeft,#tvCanvas .modeHints .hintRight,#tvCanvas .modeHints .hintItem{color:inherit}
 #tvCanvas .modeHints .hintRight{margin-left:auto;text-align:right;padding-left:0}
 #tvCanvas .hintItem{display:inline-block;white-space:nowrap;margin-right:12px}
 #tvCanvas .hintRight .hintItem{margin-right:0;margin-left:12px}
