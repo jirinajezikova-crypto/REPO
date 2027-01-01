@@ -39,10 +39,36 @@ async function readState(){
  return {...s,enabled:!(s.until===-1||s.until>Date.now())&&(!s.fallback||s.online)};
 }
 function refresh(check){return serial(()=>sync(check));}
-async function boot(){await chrome.alarms.create('health',{periodInMinutes:1});await refresh(true);}
-chrome.runtime.onInstalled.addListener(()=>{chrome.contextMenus.removeAll(()=>{chrome.contextMenus.create({id:'original',title:'ZMRD|HAUS – otevřít originál na YouTube',contexts:['link','page']});});boot().catch(console.error);});chrome.runtime.onStartup.addListener(()=>boot().catch(console.error));chrome.alarms.onAlarm.addListener(()=>refresh(true).catch(console.error));
+const resumeAlarm='resume-redirects';
+async function scheduleResume(until){
+ if(until>Date.now())await chrome.alarms.create(resumeAlarm,{when:until});
+ else await chrome.alarms.clear(resumeAlarm);
+}
+function setMode(until){
+ if(!Number.isSafeInteger(until)||until< -1)throw Error('Neplatná doba pozastavení');
+ return serial(async()=>{
+  await chrome.storage.local.set({until});
+  await scheduleResume(until);
+  return sync(false);
+ });
+}
+function boot(){
+ return serial(async()=>{
+  await chrome.alarms.create('health',{periodInMinutes:1});
+  await scheduleResume((await readState()).until);
+  return sync(true);
+ });
+}
+chrome.runtime.onInstalled.addListener(()=>{chrome.contextMenus.removeAll(()=>{chrome.contextMenus.create({id:'original',title:'ZMRD|HAUS – otevřít originál na YouTube',contexts:['link','page']});});boot().catch(console.error);});chrome.runtime.onStartup.addListener(()=>boot().catch(console.error));chrome.alarms.onAlarm.addListener(alarm=>{
+ if(alarm.name==='health')refresh(true).catch(console.error);
+ if(alarm.name===resumeAlarm)serial(async()=>{
+  const state=await readState();
+  // A queued alarm from an earlier pause cannot override a newer mode.
+  if(state.until>0&&state.until<=Date.now())await sync(false);
+ }).catch(console.error);
+});
 chrome.contextMenus.onClicked.addListener((i)=>{if(i.menuItemId==='original'){const u=convert(i.linkUrl||i.pageUrl,true);if(u)chrome.tabs.create({url:u});}});
-chrome.runtime.onMessage.addListener((m,s,reply)=>{(async()=>{if(m.type==='state')return readState();if(m.type==='probe')return refresh(true);if(m.type==='mode')return serial(async()=>{await chrome.storage.local.set({until:m.until});return sync(false);});if(m.type==='fallback')return serial(async()=>{await chrome.storage.local.set({fallback:!!m.value});return sync(true);});if(m.type==='tab'){const tabId=m.tabId??s.tab?.id;if(!Number.isInteger(tabId)||tabId<0)throw Error('Chybí panel');const id=100000+tabId;const old=await D.getSessionRules();const active=old.some(r=>r.id===id);if(!m.read)await D.updateSessionRules({removeRuleIds:[id],addRules:active?[]:[{id,priority:20,action:{type:'allow'},condition:{tabIds:[tabId],resourceTypes:['main_frame'],requestDomains:hosts}}]});return {bypass:m.read?active:!active};}if(m.type==='spa'){const tabId=s.tab?.id;if(!Number.isInteger(tabId))return;const state=await readState();const bypass=(await D.getSessionRules()).some(r=>r.id===100000+tabId);const current=await chrome.tabs.get(tabId);if(state.enabled&&!bypass&&current.url===m.url&&!new URL(m.url).searchParams.has('yt')){const u=convert(m.url,false,0,state.destination);if(u&&u!==m.url)await chrome.tabs.update(tabId,{url:u});}return {};}})().then(reply,e=>reply({error:String(e)}));return true;});
+chrome.runtime.onMessage.addListener((m,s,reply)=>{(async()=>{if(m.type==='state')return readState();if(m.type==='probe')return refresh(true);if(m.type==='mode')return setMode(m.until);if(m.type==='fallback')return serial(async()=>{await chrome.storage.local.set({fallback:!!m.value});return sync(true);});if(m.type==='tab'){const tabId=m.tabId??s.tab?.id;if(!Number.isInteger(tabId)||tabId<0)throw Error('Chybí panel');const id=100000+tabId;const old=await D.getSessionRules();const active=old.some(r=>r.id===id);if(!m.read)await D.updateSessionRules({removeRuleIds:[id],addRules:active?[]:[{id,priority:20,action:{type:'allow'},condition:{tabIds:[tabId],resourceTypes:['main_frame'],requestDomains:hosts}}]});return {bypass:m.read?active:!active};}if(m.type==='spa'){const tabId=s.tab?.id;if(!Number.isInteger(tabId))return;const state=await readState();const bypass=(await D.getSessionRules()).some(r=>r.id===100000+tabId);const current=await chrome.tabs.get(tabId);if(state.enabled&&!bypass&&current.url===m.url&&!new URL(m.url).searchParams.has('yt')){const u=convert(m.url,false,0,state.destination);if(u&&u!==m.url)await chrome.tabs.update(tabId,{url:u});}return {};}})().then(reply,e=>reply({error:String(e)}));return true;});
 chrome.tabs.onRemoved.addListener(id=>D.updateSessionRules({removeRuleIds:[100000+id]}).catch(console.error));
 function handleNavigation(d){if(d.frameId===0&&hosts.includes(new URL(d.url).hostname)){(async()=>{const state=await readState();const bypass=(await D.getSessionRules()).some(r=>r.id===100000+d.tabId);const t=await chrome.tabs.get(d.tabId);if(state.enabled&&!bypass&&t.url===d.url&&!new URL(d.url).searchParams.has('yt')){const u=convert(d.url,false,0,state.destination);if(u)await chrome.tabs.update(d.tabId,{url:u});}})().catch(console.error);}}
 chrome.webNavigation.onHistoryStateUpdated.addListener(handleNavigation);

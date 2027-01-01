@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const source = name => readFileSync(new URL('../ZMRD-HAUS-Redirector/' + name, import.meta.url), 'utf8');
 
-test('a failing navigation switches to the next healthy TubeHaus even if the first health endpoint still works', async () => {
+function workerFixture() {
     const domain = 'https://yt.south-fork.uk';
     const fallback = 'https://tube.haus';
     const page = '/watch?v=abcdefghijk&t=30s';
@@ -13,8 +13,11 @@ test('a failing navigation switches to the next healthy TubeHaus even if the fir
     const captured = {};
     const requests = [];
     let publishedRules = [];
+    let now = 1000;
+    const alarms = new Map();
+    class Clock extends Date { static now() { return now; } }
     const context = vm.createContext({
-        URL, AbortSignal, console,
+        URL, AbortSignal, console, Date: Clock,
         fetch: async url => {
             requests.push(url);
             return {ok: url.startsWith(fallback)||url.startsWith(domain), json: async () => ({ok: true})};
@@ -25,13 +28,17 @@ test('a failing navigation switches to the next healthy TubeHaus even if the fir
                 set: async data => Object.assign(state, data)
             }},
             declarativeNetRequest: {
-                getDynamicRules: async () => [],
+                getDynamicRules: async () => publishedRules,
                 updateDynamicRules: async ({addRules}) => { publishedRules = addRules; }
             },
             action: {setBadgeText: async () => {}},
-            alarms: {onAlarm: {addListener() {}}},
+            alarms: {
+                create: async (name, options) => { alarms.set(name, options); },
+                clear: async name => alarms.delete(name),
+                onAlarm: {addListener(fn) { captured.alarmListener = fn; }}
+            },
             contextMenus: {onClicked: {addListener() {}}},
-            runtime: Object.fromEntries(['onInstalled', 'onStartup', 'onMessage'].map(k => [k, {addListener() {}}])),
+            runtime: Object.fromEntries(['onInstalled', 'onStartup', 'onMessage'].map(k => [k, {addListener(fn) { captured[k] = fn; }}])),
             tabs: {
                 onRemoved: {addListener() {}},
                 get: async () => ({url: domain + page}),
@@ -46,18 +53,29 @@ test('a failing navigation switches to the next healthy TubeHaus even if the fir
     });
     context.importScripts = file => vm.runInContext(source(file), context);
     vm.runInContext(source('worker.js'), context);
+    return {
+        domain, fallback, page, state, captured, requests, alarms,
+        rules: () => publishedRules,
+        setNow: value => { now = value; },
+        message: data => new Promise(resolve => captured.onMessage(data, {}, resolve))
+    };
+}
 
+const flushWorker = () => new Promise(resolve => setImmediate(resolve));
+
+test('a failing navigation switches to the next healthy TubeHaus even if the first health endpoint still works', async () => {
+    const {domain, fallback, page, state, captured, requests, rules} = workerFixture();
     captured.errorListener({tabId: 5, frameId: 0, url: domain + page, error: 'net::ERR_CONNECTION_RESET'});
-    await new Promise(resolve => setImmediate(resolve));
+    await flushWorker();
     assert.equal(state.destination, fallback);
     assert.deepEqual(requests.sort(), ['http://192.168.200.100:58080/api/p/health', fallback + '/api/p/health']);
     assert.equal(captured.url, fallback + page);
-    const transforms = publishedRules.filter(rule => rule.action.type === 'redirect')
+    const transforms = rules().filter(rule => rule.action.type === 'redirect')
         .map(rule => rule.action.redirect.transform).filter(Boolean);
     assert.ok(transforms.length);
     assert.ok(transforms.every(rule => rule.host === 'tube.haus'));
 
-    const fastRules = publishedRules.filter(rule => rule.condition.regexFilter);
+    const fastRules = rules().filter(rule => rule.condition.regexFilter);
     const direct = url => {
         for (const rule of fastRules) {
             assert.deepEqual(Array.from(rule.condition.resourceTypes), ['main_frame']);
@@ -79,6 +97,34 @@ test('a failing navigation switches to the next healthy TubeHaus even if the fir
         'https://youtu.be.example.com/abcdefghijk',
         'https://www.youtube.com/redirect?video=abcdefghijk'
     ]) assert.equal(direct(url), null, url);
+});
+
+test('temporary pause restores redirect rules without waiting for another health check', async () => {
+    const {captured, requests, alarms, rules, setNow, message} = workerFixture();
+    assert.equal((await message({type: 'mode', until: 301000})).enabled, false);
+    assert.equal(alarms.get('resume-redirects').when, 301000);
+    assert.equal(rules().length, 0);
+
+    captured.onStartup();
+    await flushWorker();
+    assert.equal(alarms.get('resume-redirects').when, 301000, 'startup restores the pause alarm');
+    assert.equal(rules().length, 0);
+    const healthChecks = requests.length;
+
+    setNow(301000);
+    captured.alarmListener({name: 'resume-redirects'});
+    await flushWorker();
+    assert.ok(rules().some(rule => rule.action.type === 'redirect'));
+    assert.equal(requests.length, healthChecks);
+
+    await message({type: 'mode', until: 601000});
+    await message({type: 'mode', until: -1});
+    assert.equal(alarms.has('resume-redirects'), false);
+    setNow(601000);
+    captured.alarmListener({name: 'resume-redirects'});
+    await flushWorker();
+    assert.equal((await message({type: 'state'})).enabled, false);
+    assert.equal(rules().length, 0);
 });
 
 test('video filtering recognizes TikTok links without hiding mixed cards or non-video results', () => {
