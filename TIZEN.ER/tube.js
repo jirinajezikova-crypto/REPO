@@ -229,6 +229,7 @@
         var id = row.filetype === 'directory' ? row.coverId : media && media[3];
         // Load only the settled selection, not every thumbnail while scrolling.
         previewTimer = setTimeout(function () {
+            previewTimer = 0;
             if (row !== rowAt(pointer) || leaving) return;
             paintArtwork('browseImage', id);
             image.style.display = 'block';
@@ -763,6 +764,8 @@
 
     function clearPlayer() {
         serial++;
+        clearTimeout(previewTimer);
+        previewTimer = 0;
         cancelPlaybackPrefetch();
         stopBufferWatch();
         bufferRecovery = null;
@@ -804,6 +807,7 @@
         paused = false;
         position = -1;
         show('browser', !settings);
+        if (!settings && !leaving) updateBrowsePreview(rowAt(pointer));
         put('status', message || browserStatus);
         remote.pushState();
         // Leave a failed launch visible. OK or a mode change can load the catalog on demand.

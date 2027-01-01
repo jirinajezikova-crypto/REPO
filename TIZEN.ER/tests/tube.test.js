@@ -1554,6 +1554,21 @@ test('video browsing previews only the settled selection and keeps a local fallb
     assert.equal(tv.nodes.get('browseTitle').textContent, 'Bez obrázku');
 });
 
+test('starting playback cancels a pending browser thumbnail and restores it after Stop', () => {
+    const tv = screen({launch: {cmd: {kind: 'video'}}});
+    tv.respond({result: {files: [{label: 'Klip', filetype: 'file',
+        file: 'tizen://tube/video/search/play/abcdefghi01?q=A'}]}});
+    const image = tv.nodes.get('browseImage');
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+    const stream = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/abcdefghi01'));
+    tv.flush(180);
+    assert.equal(image.children.length, 0, 'hidden browsing must not start an image download during playback startup');
+    tv.respond({formatStreams: [progressive]}, stream);
+    tv.press(413);
+    tv.flush(180);
+    assert.equal(image.children[0].src, 'https://i.ytimg.com/vi/abcdefghi01/mqdefault.jpg');
+});
+
 test('TubeHaus loads only the requested detail artwork and keeps a local fallback for missing art', () => {
     const tv = screen({launch: {cmd: {kind: 'video'}}});
     tv.respond({result: {files: [
