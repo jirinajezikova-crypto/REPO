@@ -2743,6 +2743,13 @@ def handle_jsonrpc_one(req):
     open_playlist = open_playlist_snapshot(req)
     limited = uses_tubehaus(req, open_playlist)
     if limited and not tube_rpc_slots.acquire(blocking=False):
+        params = req.get("params")
+        if req.get("method") == "AudioLibrary.GetSongDetails" and isinstance(params, dict):
+            song_id = params.get("songid")
+            if type(song_id) is int and song_id > 0:
+                song = tubehaus.catalog.lookup_song(song_id)
+                if song:
+                    return {"jsonrpc": "2.0", "id": req.get("id"), "result": {"songdetails": song}}
         return tube_rpc_error(req, "TubeHaus catalog busy")
     try:
         return _handle_jsonrpc_one(req, open_playlist)

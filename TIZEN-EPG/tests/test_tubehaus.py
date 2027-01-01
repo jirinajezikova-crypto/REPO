@@ -488,6 +488,23 @@ class TubeHausTest(unittest.TestCase):
             self.assertEqual(self.rpc("JSONRPC.Ping")["result"], "pong")
         self.assertFalse(self.requests)
 
+    def test_cached_song_details_remain_available_when_catalog_slots_are_full(self):
+        album, = self.rpc("AudioLibrary.GetAlbums")["result"]["albums"]
+        song = self.rpc("AudioLibrary.GetSongs", filter={"albumid": album["albumid"]})["result"]["songs"][1]
+        song_id = song["songid"]
+        request_count = len(self.requests)
+        limit = threading.BoundedSemaphore(1)
+        with limit, patch.object(bridge, "tube_rpc_slots", limit):
+            self.assertEqual(self.rpc("AudioLibrary.GetSongDetails", songid=song_id)["result"]["songdetails"], song)
+            self.assertEqual(self.rpc("AudioLibrary.GetSongDetails", songid=song_id + 1)["error"]["message"], "TubeHaus catalog busy")
+            self.assertEqual(self.rpc("AudioLibrary.GetAlbums")["error"]["message"], "TubeHaus catalog busy")
+            self.assertEqual(self.rpc("JSONRPC.Ping")["result"], "pong")
+            with self.catalog.lock:
+                _, cached = self.catalog.songs[song_id]
+                self.catalog.songs[song_id] = (tubehaus.time.monotonic() - 601, cached)
+            self.assertEqual(self.rpc("AudioLibrary.GetSongDetails", songid=song_id)["error"]["message"], "TubeHaus catalog busy")
+        self.assertEqual(len(self.requests), request_count)
+
     def test_search_error_payload_keeps_last_valid_results_and_recovers(self):
         path = "/api/v1/search?type=video&q=A%26B"
         directory = "tizen://dir/tube/video/search?q=A%26B"
