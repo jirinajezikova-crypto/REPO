@@ -19,6 +19,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
             tagName: tag, children: [], style: {}, textContent: '',
             appendChild(child) { this.children.push(child); this.lastChild = child; },
             focus() { document.activeElement = this; },
+            click() { if (this.onclick) this.onclick(); },
             hasAttribute(name) { return this[name] !== undefined; },
             get innerHTML() { return this.markup || ''; },
             set innerHTML(value) { this.markup = value; this.children = []; this.lastChild = null; },
@@ -272,6 +273,42 @@ test('a Yatse special starts scrobbling the correct season-zero episode', () => 
     assert.equal(tv.remote.getState().item.season, 0);
     assert.equal(tv.remote.getState().item.episode, 1);
     assert.deepEqual(scrobbles, [{action: 'start', season: 0, episode: 1}]);
+});
+
+test('a shared Moviebase show lets the viewer choose a season and searches only that episode', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'search', title: 'Series', altTitle: 'Original', isSeries: true,
+        season: 2, episode: null, chooseEpisode: true, traktIds: {tmdb: 1396}});
+    assert.equal(tv.requests.length, 0);
+    assert.equal(tv.nodes.get('#pop').children[1].textContent, 'Řada  02');
+    assert.equal(tv.nodes.get('#pop').children[2].textContent, 'Díl  01');
+    tv.nodes.get('#pop').children[3].onclick();
+    assert.match(tv.requests[0].url, /Series%20S02E01$/);
+    searchResult(tv.requests[0], [resultRow('01'), resultRow('02')]);
+    assert.equal(tv.nodes.get('#list').children.length, 1);
+});
+
+test('the shared-show episode picker works with the TV remote', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, chooseEpisode: true});
+    tv.key(37);
+    tv.key(38);
+    assert.equal(tv.nodes.get('#pop').children[2].textContent, 'Díl  02');
+    tv.key(39);
+    tv.key(13);
+    assert.match(tv.requests[0].url, /Series%20S02E02$/);
+    searchResult(tv.requests[0], [resultRow('01'), resultRow('02')]);
+    assert.equal(tv.nodes.get('#list').children.length, 1);
+});
+
+test('a shared Moviebase episode searches and keeps only the exact episode', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 1, episode: 2});
+    assert.match(tv.requests[0].url, /Series%20S01E02$/);
+    searchResult(tv.requests[0], [{title: 'Series S01E01', href: '/first'},
+                                  {title: 'Series S01E02', href: '/second'}]);
+    assert.equal(tv.nodes.get('#list').children.length, 1);
+    assert.match(tv.nodes.get('#list').children[0].lastChild.nodeValue, /S01E02/);
 });
 
 test('a late Trakt match reports Pause when the viewer already paused', () => {

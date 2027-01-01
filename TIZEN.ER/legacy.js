@@ -1700,6 +1700,8 @@
                 remoteSearch = null;
                 var v = selected, tag = ep ? ' S' + pad(season) + 'E' + pad(episode) : '';
                 var primaryTitle = v.csTitle || v.n;
+                if(v.fromShare && ep)remoteSearch={title:primaryTitle,altTitle:v.alt||'',isSeries:true,
+                    season:season,episode:episode,autoplay:false};
                 year = series(v) ? '' : v.y;
                 fallbacks = [];
                 if (ep) {
@@ -1722,7 +1724,7 @@
                 list.innerHTML = '';
                 input.value = primaryTitle + tag;
                 tabs[1].focus();
-                search(1, true);
+                search(1, true, !!(v.fromShare && ep));
             }
             function catKey(k, f, i) {
                 if (modal) {
@@ -1985,6 +1987,18 @@
                                       fanart: cmd.fanart || '',
                                       traktIds: cmd.traktIds || null
                     };
+                    if(isSer && !hasEp && cmd.chooseEpisode === true){
+                        cancel();
+                        endAutoLoading(remoteSearch,false);
+                        remoteSearch=null;
+                        selected.fromShare=true;
+                        season=typeof cmd.season==='number' && cmd.season>=0 && cmd.season<=99 && Math.floor(cmd.season)===cmd.season ? cmd.season : 1;
+                        episode=1;part=2;
+                        rows=[];list.innerHTML=choices.innerHTML='';
+                        episodeMenu();
+                        if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
+                        return;
+                    }
                     year = isSer ? '' : (cmd.year || '');
                     fallbacks = [];
                     if (hasEp) fallbacks.push(cmd.title + ' ' + season + 'x' + pad(episode));

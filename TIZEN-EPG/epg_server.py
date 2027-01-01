@@ -2225,6 +2225,40 @@ def resolve_share_uri(uri, *, capture_tube_queue=False, tube_cached_only=False):
             value = qs.get(key) or ""
             cmd[key] = value if value.startswith(("https://", "http://")) else ""
         return cmd
+    # Moviebase public media links use TMDB IDs. Never fall back to searching
+    # the URL itself if the identifier cannot be resolved.
+    moviebase = re.search(r"https?://(?:www\.)?moviebase\.app/(movie|show)/([1-9][0-9]{0,9})(?=[/?#\s.,!)]|$)", uri, re.I)
+    if moviebase:
+        kind = moviebase.group(1).lower()
+        tmdb_id = int(moviebase.group(2))
+        status, rows = trakt_api_json(f"/search/tmdb/{tmdb_id}?type={kind}", auth=False)
+        if status != 200 or not isinstance(rows, list):
+            return None
+        obj = next((row[kind] for row in rows if isinstance(row, dict) and row.get("type") == kind
+                    and isinstance(row.get(kind), dict) and str(clean_ids(row[kind].get("ids")).get("tmdb")) == str(tmdb_id)), None)
+        if not obj or not isinstance(obj.get("title"), str) or not obj["title"].strip():
+            return None
+        ids = clean_ids(obj.get("ids"))
+        translation = lookup_cs_translation(kind, ids) or {}
+        title = obj["title"].strip()
+        season = episode = None
+        if kind == "show":
+            path_part = re.match(r"/s(\d{1,2})(?:e(\d{1,3}))?(?=[/?#\s.,!)]|$)", uri[moviebase.end():], re.I)
+            if path_part:
+                season = int(path_part.group(1))
+                if path_part.group(2) and int(path_part.group(2)) > 0:
+                    episode = int(path_part.group(2))
+            else:
+                episodes = list(re.finditer(r"(?<![A-Za-z0-9])S(\d{1,2})[ ._-]*E(\d{1,3})(?![A-Za-z0-9])", uri, re.I))
+                seasons = list(re.finditer(r"(?<![A-Za-z0-9])S(\d{1,2})(?![A-Za-z0-9])", uri, re.I))
+                if len(episodes) == 1 and int(episodes[0].group(2)) > 0:
+                    season, episode = int(episodes[0].group(1)), int(episodes[0].group(2))
+                elif not episodes and len(seasons) == 1:
+                    season = int(seasons[0].group(1))
+        return {"action": "search", "title": translation.get("title") or title,
+                "altTitle": title, "year": str(obj.get("year") or ""), "isSeries": kind == "show",
+                "season": season, "episode": episode, "chooseEpisode": kind == "show" and episode is None,
+                "traktIds": ids}
     m_csfd = re.search(r"csfd\.(?:cz|sk)/film/(\d+[^/?#\s]*)", uri, re.I)
     if m_csfd:
         try:
@@ -2244,21 +2278,24 @@ def resolve_share_uri(uri, *, capture_tube_queue=False, tube_cached_only=False):
             slug = re.sub(r"^\d+-", "", m_csfd.group(1)).replace("-", " ").strip()
             if slug:
                 return {"action": "search", "title": slug, "altTitle": "", "year": "", "isSeries": False, "season": 0, "episode": 0}
-    m_trakt = re.search(r"trakt\.tv/(movies|shows)/([^/?#\s]+)(?:/seasons/(\d+)/episodes/(\d+))?", uri, re.I)
+    m_trakt = re.search(r"trakt\.tv/(movies|shows)/([^/?#\s]+)(?:/seasons/(\d+)(?:/episodes/(\d+))?)?", uri, re.I)
     if m_trakt:
         kind = "movie" if m_trakt.group(1).lower() == "movies" else "show"
         slug = m_trakt.group(2)
-        season, episode = int(m_trakt.group(3) or 0), int(m_trakt.group(4) or 0)
+        season = int(m_trakt.group(3)) if m_trakt.group(3) is not None else None
+        episode = int(m_trakt.group(4)) if m_trakt.group(4) and int(m_trakt.group(4)) > 0 else None
         st, data = trakt_api_json(f"/{'movies' if kind == 'movie' else 'shows'}/{urllib.parse.quote(slug)}", auth=False)
         if st == 200 and isinstance(data, dict):
             ids = clean_ids(data.get("ids"))
             tr = lookup_cs_translation(kind, ids) or {}
             orig = data.get("title") or slug.replace("-", " ")
-            return {"action": "search", "title": tr.get("title") or orig, "altTitle": orig, "year": str(data.get("year") or ""), "isSeries": kind == "show", "season": season, "episode": episode, "traktIds": ids}
-    m_tmdb = re.search(r"themoviedb\.org/(movie|tv)/(\d+)(?:[^?#\s]*?/season/(\d+)/episode/(\d+))?", uri, re.I)
+            return {"action": "search", "title": tr.get("title") or orig, "altTitle": orig, "year": str(data.get("year") or ""), "isSeries": kind == "show", "season": season, "episode": episode, "chooseEpisode": kind == "show" and episode is None, "traktIds": ids}
+    m_tmdb = re.search(r"themoviedb\.org/(movie|tv)/(\d+)(?:[^/?#\s]*)?(?:/season/(\d+)(?:/episode/(\d+))?)?", uri, re.I)
     if m_tmdb:
         kind = "movie" if m_tmdb.group(1).lower() == "movie" else "show"
-        tmdb_id, season, episode = m_tmdb.group(2), int(m_tmdb.group(3) or 0), int(m_tmdb.group(4) or 0)
+        tmdb_id = m_tmdb.group(2)
+        season = int(m_tmdb.group(3)) if m_tmdb.group(3) is not None else None
+        episode = int(m_tmdb.group(4)) if m_tmdb.group(4) and int(m_tmdb.group(4)) > 0 else None
         st, data = trakt_api_json(f"/search/tmdb/{tmdb_id}?type={kind}", auth=False)
         if st == 200 and isinstance(data, list) and data:
             obj = data[0].get(kind) or data[0].get("movie") or data[0].get("show") or {}
@@ -2266,7 +2303,7 @@ def resolve_share_uri(uri, *, capture_tube_queue=False, tube_cached_only=False):
             tr = lookup_cs_translation(kind, ids) or {}
             orig = obj.get("title") or ""
             if orig:
-                return {"action": "search", "title": tr.get("title") or orig, "altTitle": orig, "year": str(obj.get("year") or ""), "isSeries": kind == "show", "season": season, "episode": episode, "traktIds": ids}
+                return {"action": "search", "title": tr.get("title") or orig, "altTitle": orig, "year": str(obj.get("year") or ""), "isSeries": kind == "show", "season": season, "episode": episode, "chooseEpisode": kind == "show" and episode is None, "traktIds": ids}
     m_imdb = re.search(r"(tt\d{6,9})", uri, re.I)
     if m_imdb:
         st, data = trakt_api_json(f"/search/imdb/{m_imdb.group(1)}", auth=False)
