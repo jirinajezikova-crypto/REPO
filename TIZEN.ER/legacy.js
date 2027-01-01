@@ -112,13 +112,13 @@
             tabs[1].focus();
     }
     var episodeSearchPageLimit = 2;
-    function rememberEpisodeResults(remote) {
-        if (remote && remote.episode && remote.autoplay && rows.length && !remote.manualResults) {
+    function rememberAutomaticResults(remote) {
+        if (remote && remote.autoplay && rows.length && !remote.manualResults) {
             remote.manualResults = { rows: rows, query: query, page: page, next: next };
         }
     }
 
-    function restoreEpisodeResults(remote) {
+    function restoreAutomaticResults(remote) {
         var saved = remote && remote.manualResults;
         if (!saved) return false;
         remote.manualResults = null;
@@ -182,7 +182,7 @@
                     search(1, true, scanEpisode);
                     return;
                 }
-                if (restoreEpisodeResults(remote)) return;
+                if (restoreAutomaticResults(remote)) return;
                 endAutoLoading(remote,false);
                 msg.textContent = 'Web nevrátil seznam videí. Zkus to později.';
                 return;
@@ -198,23 +198,24 @@
                 });
             }
             var hasCandidate = rows.length > 0;
-            if (remote && remote.episode && remote.autoplay && scanEpisode) {
+            if (remote && remote.autoplay && (!remote.isSeries || (remote.episode && scanEpisode))) {
                 hasCandidate = rows.some(function (row) {
                     return isLocalPath(row.href) && yatse.canAutoplay(remote, row);
                 });
             }
             if (!hasCandidate && remote && remote.episode && scanEpisode && next && n < episodeSearchPageLimit) {
-                rememberEpisodeResults(remote);
+                rememberAutomaticResults(remote);
                 search(n + 1, true, scanEpisode);
                 return;
             }
             if (!hasCandidate && tryOtherTitle && fallbacks.length) {
-                rememberEpisodeResults(remote);
+                rememberAutomaticResults(remote);
                 input.value = fallbacks.shift();
                 search(1, true, scanEpisode);
                 return;
             }
-            if (!rows.length && restoreEpisodeResults(remote)) return;
+            if ((!rows.length || (remote && !remote.isSeries && !hasCandidate)) &&
+                restoreAutomaticResults(remote)) return;
             if (remote) remote.manualResults = null;
             if (auto && selected && n === 1) {
                 var hits = read('recentMatches').filter(function (x) { return x.u !== selected.u; });
@@ -231,7 +232,7 @@
                     'Bez výsledků. Uprav název nebo otevři katalog.';
             if (!rows.length && remote && remote.episode && next)
                 msg.textContent = 'Na této straně není přesný díl. [ CH + ] DALŠÍ STRANA';
-        }, null, function () { return restoreEpisodeResults(remote); });
+        }, null, function () { return restoreAutomaticResults(remote); });
     }
     function local(key) { searchReturn = null; endAutoLoading(remoteSearch,false); remoteSearch = null; leaveCat(); fromCat = false; pendingResumePct = 0; cancel(); rows = read(key); mode = key === 'fav' ? 'Oblíbené' : 'Historie'; pos = 0; draw(); }
     function openAccount(){
@@ -1310,7 +1311,7 @@
             return stop();
         if (pending) {
             cancel();
-            if (restoreEpisodeResults(remoteSearch) || (!rows.length && restoreSearchReturn())) return;
+            if (restoreAutomaticResults(remoteSearch) || (!rows.length && restoreSearchReturn())) return;
             endAutoLoading(remoteSearch,false);
             if(tvTitle&&fromCat&&!rows.length)return returnTV();
             if (fromCat && !rows.length)
@@ -1356,7 +1357,7 @@
         }
         if(!playing&&pending&&k===413){
             ev.preventDefault();cancel();
-            if(restoreEpisodeResults(remoteSearch)||(!rows.length&&restoreSearchReturn()))return;
+            if(restoreAutomaticResults(remoteSearch)||(!rows.length&&restoreSearchReturn()))return;
             if(remoteSearch)remoteSearch.autoplay=false;
             endAutoLoading(remoteSearch,false);
             draw();msg.textContent='Načítání zrušeno.';
