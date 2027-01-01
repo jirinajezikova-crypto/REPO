@@ -175,3 +175,18 @@ test('video filtering recognizes TikTok links without hiding mixed cards or non-
     frameCallbacks.shift()();
     assert.equal(hidden.size, 0);
 });
+
+test('legacy share links and fragment timestamps preserve the intended video and position', () => {
+    const context = vm.createContext({URL});
+    vm.runInContext(source('common.js'), context);
+    const {convert} = context;
+    const target = 'https://yt.south-fork.uk/watch?v=abcdefghijk';
+    assert.equal(convert('https://youtu.be/abcdefghijk#t=1m30s'), target + '&t=1m30s');
+    assert.equal(convert('https://www.youtube.com/v/abcdefghijk#t=90'), target + '&t=90');
+    assert.equal(convert('https://www.youtube.com/attribution_link?u=%2Fwatch%3Fv%3Dabcdefghijk%26t%3D12s'),
+        target + '&t=12s');
+    assert.equal(convert('https://www.youtube.com/watch?v=abcdefghijk&start=6#t=90'), target + '&start=6');
+    assert.equal(convert('https://www.youtube.com/watch?v=abcdefghijk#comments'), target + '#comments');
+    assert.equal(convert('https://www.youtube.com/attribution_link?u=https%3A%2F%2Fyoutube.com.example.org%2Fwatch'), null);
+    assert.equal(convert('https://www.youtube.com/attribution_link?u=%2Fattribution_link%3Fu%3D%2Fwatch'), null);
+});

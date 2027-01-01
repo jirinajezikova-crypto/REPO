@@ -9,7 +9,7 @@ for(const host of domains) for(const scheme of ['http','https']) for(const path 
 rules.push({id:rid++,priority:1,action:{type:'redirect',redirect:{transform:{scheme:'https',host:new URL(BASE).hostname,path:'/feed/music',query:'',fragment:''}}},condition:{...cond,requestDomains:['music.youtube.com']}});
 // Fast path for unambiguous video links. Navigation handling still covers
 // uncommon query parameters and strips any conflicting video ID.
-const videoLink = String.raw`^https?://(youtu\.be/|((www\.|m\.)?youtube\.com|www\.youtube-nocookie\.com)/(live|embed)/)([A-Za-z0-9_-]{11})/?`;
+const videoLink = String.raw`^https?://(youtu\.be/|((www\.|m\.)?youtube\.com|www\.youtube-nocookie\.com)/(live|embed|v)/)([A-Za-z0-9_-]{11})/?`;
 const videoParam = '(t|start|list|index|si)=[A-Za-z0-9_+.%:-]+';
 function directVideoRules(destination){
  return [

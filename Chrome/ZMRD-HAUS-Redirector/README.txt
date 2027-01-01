@@ -1,4 +1,4 @@
-ZMRD|HAUS :: REDIRECTOR 1.3.1
+ZMRD|HAUS :: REDIRECTOR 1.3.2
 SOUTH-FORK NETWORK | https://yt.south-fork.uk
 
 INSTALACE:
@@ -35,3 +35,6 @@ na TikTok pouze v kartě Videa. Po změně volby obnov otevřené výsledky.
 stránky přesměrují přímo pravidly prohlížeče. Čas, playlist a pozice
 v playlistu zůstanou v odkazu zachované. Vnořená videa na jiných webech
 se nemění.
+
+1.3.2: Podpora starších sdílených odkazů /attribution_link a /v/.
+Čas přehrávání ve tvaru #t=1m30s se u videa převede na parametr t.
