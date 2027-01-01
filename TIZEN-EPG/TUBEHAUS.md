@@ -283,7 +283,13 @@ Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původ
 
 <!-- coderabbit-ai-generated-section:v1:0c6c663ac55f9cc9afca89c53bcc62cac38ea09e2d33102bcb97b904651ff155 -->
 
-3. V Yatse znovu načtěte knihovnu existujícího hostitele. V **Hudba → Alba** najdete uložené hudební playlisty i kolekce **Rychlý výběr · TubeHaus**, **Poslechnout znovu · TubeHaus** a **Oblíbené · TubeHaus**, pokud k nim jsou dostupná data. Nedávno otevřená alba se zobrazí pod vlastními názvy. Nahrávky se v rámci každé automatické kolekce objeví jen jednou. V ručně uložených playlistech se zachová původní pořadí i opakování, pokud je nevypnete v nastavení serveru.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:fd61fac17e772ce0968f0ccbdfe890141e200386b0ec8fecd649d31215308def -->
+
+3. V Yatse obnovte stávajícího hostitele. Ve výchozím nastavení se TubeHaus nabízí pouze v **Soubory → TUBEHAUS : Videa**. Hudbu vybírejte přímo na TV nebo ji odešlete z aplikace TubeHaus pro Android. Níže popsané hudební zdroje Yatse se zobrazí pouze při nastavení `TUBEHAUS_YATSE_MUSIC=1` v prostředí kontejneru EPG.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 

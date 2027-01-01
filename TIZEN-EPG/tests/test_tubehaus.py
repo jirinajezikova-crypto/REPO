@@ -20,6 +20,9 @@ import tubehaus
 
 class TubeHausTest(unittest.TestCase):
     def setUp(self):
+        music = patch.object(tubehaus, "YATSE_MUSIC", True)
+        music.start()
+        self.addCleanup(music.stop)
         requests = self.requests = []
         started = self.started = threading.Event()
         resume = self.resume = threading.Event()
@@ -100,6 +103,20 @@ class TubeHausTest(unittest.TestCase):
 
     def rpc(self, method, **params):
         return bridge.handle_jsonrpc_one({"jsonrpc": "2.0", "id": 7, "method": method, "params": params})
+
+    def test_tv_first_mode_hides_yatse_music_without_disabling_tv_browsing(self):
+        with patch.object(tubehaus, "YATSE_MUSIC", False):
+            sources = self.rpc("Files.GetSources", media="video")["result"]["sources"]
+            self.assertIn("TUBEHAUS : Videa", [row["label"] for row in sources])
+            self.assertNotIn("TUBEHAUS : Hudba", [row["label"] for row in sources])
+            self.assertEqual(self.rpc("AudioLibrary.GetSongs")["result"]["songs"], [])
+            self.assertEqual(self.requests, [])
+            for kind, pid in (("music", "my-music"), ("video", "clip-set")):
+                reply = self.rpc("Files.GetDirectory", directory=f"tizen://dir/tube/{kind}", tizenCompact=True)
+                self.assertTrue(reply["result"]["files"])
+                uri = f"tizen://dir/tube/{kind}/playlist/{pid}"
+                self.assertEqual(self.rpc("Player.Open", item={"file": uri})["result"], "OK")
+                self.assertEqual(bridge.tv_cmds[-1]["kind"], kind)
 
     def test_android_intent_cancels_pending_selection_and_validates_current_command(self):
         old = tubehaus.path_for("video", "playlist", "clip-set", "abcdefghiv1")

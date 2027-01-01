@@ -41,6 +41,7 @@ CATALOG_FIELDS = {
 }
 MUSIC_GENRE = "TubeHaus"
 MUSIC_GENRE_ID = 1
+YATSE_MUSIC = os.environ.get("TUBEHAUS_YATSE_MUSIC") == "1"
 MUSIC_STATE_COLLECTIONS = (("likes", "Oblíbené"), ("recent", "Poslechnout znovu"))
 
 # Public chart IDs from the TUBE.ER Yatse Connect menu, grouped by playback mode.

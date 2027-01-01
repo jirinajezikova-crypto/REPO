@@ -3331,7 +3331,7 @@ def uses_tubehaus(req, open_playlist):
     if not isinstance(method, str) or not isinstance(params, dict):
         return False
     if method.startswith("AudioLibrary."):
-        return True
+        return tubehaus.YATSE_MUSIC
     if method == "TubeHaus.GetQueueBlock":
         return True
     if method == "Files.GetDirectory":
@@ -3584,7 +3584,7 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
         }
         requested = {str(b).lower() for b in bools}
         if "library.hascontent(music)" in requested:
-            enabled = tubehaus.catalog.enabled
+            enabled = tubehaus.catalog.enabled and tubehaus.YATSE_MUSIC
             vals["Library.HasContent(Music)"] = enabled
             tubehaus.catalog.remember_music_probe(enabled)
         if requested & {"library.hascontent(movies)", "library.hascontent(tvshows)"}:
@@ -4056,7 +4056,12 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
             items = playlist[:]
         return ok(kodi_page("items", [{"type": "unknown"} | x for x in items], params))
 
-    if method.startswith("AudioLibrary.") and tubehaus.catalog.enabled:
+    if method.startswith("AudioLibrary.") and not tubehaus.YATSE_MUSIC:
+        key = {"GetAlbums": "albums", "GetRecentlyAddedAlbums": "albums", "GetSongs": "songs",
+               "GetRecentlyAddedSongs": "songs", "GetArtists": "artists", "GetGenres": "genres"}.get(method.split(".")[1])
+        if key:
+            return ok(kodi_page(key, [], params))
+    if method.startswith("AudioLibrary.") and tubehaus.catalog.enabled and tubehaus.YATSE_MUSIC:
         result = tube_audio_library(method, params, cached_only=tube_cached_only)
         if result is not None:
             return ok(result)
@@ -4191,10 +4196,10 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
         media = params.get("media")
         music_source = {"file": tubehaus.ROOT + "/music", "label": "TUBEHAUS : Hudba"}
         if media == "music":
-            srcs = [music_source] if tubehaus.catalog.enabled else []
+            srcs = [music_source] if tubehaus.catalog.enabled and tubehaus.YATSE_MUSIC else []
         elif tubehaus.catalog.enabled:
             srcs.append({"file": tubehaus.ROOT + "/video", "label": "TUBEHAUS : Videa"})
-            if media in (None, "video", "files"):
+            if tubehaus.YATSE_MUSIC and media in (None, "video", "files"):
                 srcs.append(music_source)
         return ok(kodi_page("sources", srcs, params))
 
