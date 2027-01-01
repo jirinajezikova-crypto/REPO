@@ -32,6 +32,7 @@
     var modeViews = {}, requestedPointer = 0, requestedFile = '';
     var listRequest = null, listTimer = 0, listStart = 0, rowsAt = null, rowStart = 0, rowTotal = 0;
     var neighborPage = null, listFallback = null;
+    var epgRecovery = null, epgRecoveryTimer = 0, epgRetryAt = 0, EPG_RETRY_MS = 30000;
     var slots = [], paintedRows = null, paintedStart = -1, paintedPointer = -1, previewTimer = 0, listMetadataDirty = false;
     var titleTimer = 0, titleDeadline = 0, titleRequest = null, titleDisabled = false;
     var titleCache = Object.create(null), titleOrder = [], titleRetries = Object.create(null), titleRetryOrder = [];
@@ -315,6 +316,7 @@
     }
 
     function cancelBrowse() {
+        cancelEpgRecovery();
         clearTimeout(listTimer);
         listTimer = 0;
         if (!listRequest) return;
@@ -330,6 +332,62 @@
     }
 
     function isBridgeCatalog(path) { return path.indexOf(bridgeRoot) === 0; }
+
+    function catalogPage(res) {
+        var files = res.files, limits = res.limits;
+        if (limits == null) return {files: files, start: 0, total: files.length};
+        if (typeof limits !== 'object' || Array.isArray(limits) ||
+            typeof limits.start !== 'number' || typeof limits.total !== 'number' ||
+            limits.start < 0 || limits.total > 9007199254740991 ||
+            Math.floor(limits.start) !== limits.start || Math.floor(limits.total) !== limits.total ||
+            limits.start + files.length > limits.total || limits.end !== limits.start + files.length ||
+            (!files.length && limits.start < limits.total)) return null;
+        return {files: files, start: limits.start, total: limits.total};
+    }
+
+    function cancelEpgRecovery() {
+        clearTimeout(epgRecoveryTimer);
+        epgRecoveryTimer = 0;
+        if (epgRecovery) abortRequest(epgRecovery);
+        epgRecovery = null;
+    }
+
+    function canRecoverEpg() {
+        return lan && directory === bridgeRoot + kind && !folders.length && !listRequest &&
+            !playing && !settings && !searching && !detailOpen && !openTicket && !leaving && !d.hidden && !castPageHidden;
+    }
+
+    function recoverEpgCatalog() {
+        var wait = epgRetryAt - Date.now();
+        if (!canRecoverEpg() || epgRecovery || (wait > 0 && wait <= EPG_RETRY_MS)) return;
+        epgRetryAt = Date.now() + EPG_RETRY_MS;
+        // Bridge and EPG can use different accounts. Rejoin only at the root, without the bridge selection.
+        var path = root + kind;
+        var pendingRecovery = rpc('Files.GetDirectory', {media: kind === 'music' ? 'music' : 'video',
+            directory: path, tizenCompact: true, limits: {start: 0, end: CATALOG_PAGE_ROWS}}, function (res, status) {
+            if (epgRecovery !== pendingRecovery) return;
+            epgRecovery = null;
+            cancelEpgRecovery();
+            if (!canRecoverEpg() || status !== 200 || !res || res.tizenCatalog === 'disabled' ||
+                !Array.isArray(res.files) || !res.files.length || res.files.length > CATALOG_PAGE_ROWS ||
+                !res.files.every(function (row) {
+                    return row && row.filetype === 'directory' && typeof row.file === 'string' &&
+                        row.file.indexOf(path + '/') === 0;
+                })) return;
+            var page = catalogPage(res);
+            if (!page || page.start !== 0) return;
+            epgRetryAt = 0;
+            cancelTitleLookup();
+            generation++;
+            neighborPage = null;
+            directory = path;
+            requestedPointer = 0;
+            requestedFile = '';
+            showRows(page.files, 0, Date.now(), 0, page.total);
+        }, CATALOG_RESPONSE_LIMIT);
+        epgRecovery = pendingRecovery;
+        epgRecoveryTimer = setTimeout(cancelEpgRecovery, 8000);
+    }
 
     function browse(path, selected, saved, paging, reopenDetail) {
         cancelTitleLookup();
@@ -348,6 +406,7 @@
         function browseOnBridge() {
             var alternative = !usingBridge && base && bridgeCatalogPath(path);
             if (!alternative) return false;
+            epgRetryAt = Date.now() + EPG_RETRY_MS;
             browse(alternative, requestedPointer, null, paging, reopenDetail);
             return true;
         }
@@ -386,7 +445,7 @@
                 return displayPage(lastView.rows, lastView.pointer, lastView.at, lastView.start, lastView.total,
                     'Katalog neodpovídá · poslední načtený seznam');
             }
-            if (!browseOnBridge()) showRows([], requestedPointer, null);
+            if (!browseOnBridge()) displayPage([], requestedPointer, null, 0, 0);
         }
         listTimer = setTimeout(function () {
             if (token !== generation) return;
@@ -401,6 +460,7 @@
                 paintDetail();
                 show('itemDetail', true);
             }
+            if (usingBridge && !paging) recoverEpgCatalog();
         }
         function catalogRefused(message) {
             neighborPage = null;
@@ -417,20 +477,10 @@
                 if (browseOnBridge()) return;
                 return catalogRefused('TubeHaus není nastavený na serveru EPG. [ OK ] ZKUSIT ZNOVU');
             }
-            var files = res && Array.isArray(res.files) ? res.files : null;
-            if (!files) return lostCatalogConnection(status) ? catalogFailure() : catalogRefused();
-            var limits = res.limits, start = 0, total = files.length;
-            var wanted = requestedPointer;
-            if (limits != null) {
-                if (typeof limits !== 'object' || Array.isArray(limits) ||
-                    typeof limits.start !== 'number' || typeof limits.total !== 'number' ||
-                    limits.start < 0 || limits.total > 9007199254740991 ||
-                    Math.floor(limits.start) !== limits.start || Math.floor(limits.total) !== limits.total ||
-                    limits.start + files.length > limits.total || limits.end !== limits.start + files.length ||
-                    (!files.length && limits.start < limits.total)) return catalogFailure();
-                start = limits.start;
-                total = limits.total;
-            }
+            if (!res || !Array.isArray(res.files)) return lostCatalogConnection(status) ? catalogFailure() : catalogRefused();
+            var page = catalogPage(res);
+            if (!page) return catalogFailure();
+            var files = page.files, start = page.start, total = page.total, wanted = requestedPointer;
             if (neighborPage && neighborPage.total !== total) neighborPage = null;
             if (!files.length && total > 0 && wanted >= total) return browse(path, total - 1, null, true, reopenDetail);
             if (requestedFile) files.some(function (row, i) {
@@ -477,6 +527,7 @@
     }
 
     function movePointer(delta, detail) {
+        cancelEpgRecovery();
         if (!rowTotal) return;
         var next = Math.max(0, Math.min(rowTotal - 1, (listRequest ? requestedPointer : pointer) + delta));
         var start = Math.floor(next / CATALOG_PAGE_ROWS) * CATALOG_PAGE_ROWS;
@@ -608,9 +659,10 @@
     }
 
     function select(playFolder) {
+        cancelEpgRecovery();
         var row = rowAt(pointer);
         if (!row) {
-            if (!listRequest) browse(directory, requestedPointer, {at: null, file: requestedFile});
+            if (!listRequest) browse(directory, requestedPointer, {path: directory, at: null, file: requestedFile});
             return;
         }
         cancelTitleLookup();
@@ -690,6 +742,7 @@
     }
 
     function openSetup() {
+        cancelEpgRecovery();
         cancelTitleLookup();
         if (openOnBridge) cancelLocalOpen();
         settings = true;
@@ -703,6 +756,7 @@
     }
 
     function openSearch() {
+        cancelEpgRecovery();
         cancelTitleLookup();
         if (openOnBridge) cancelLocalOpen();
         searching = true;
@@ -1128,6 +1182,7 @@
     }
 
     function begin(index, start, pause, refreshStream, retryCount, preferJoined) {
+        cancelEpgRecovery();
         var row = queue[index], base = tubeMedia.bridgeBase(cfg.address, cfg.code), streamKind = playbackKind;
         var entry = row && !refreshStream ? findStream(row.id, streamKind) : null;
         var preloaded = row && base && !entry && !refreshStream && !preferJoined ?
@@ -2184,7 +2239,7 @@
         if (code === 403 || code === 37 || code === 39) return switchKind(kind === 'music' ? 'video' : 'music');
         if (code === 404) return openSetup();
         if (code === 406) return openSearch();
-        if (code === 457 && rowAt(pointer)) { detailOpen = true; paintDetail(); return show('itemDetail', true); }
+        if (code === 457 && rowAt(pointer)) { cancelEpgRecovery(); detailOpen = true; paintDetail(); return show('itemDetail', true); }
         if (code === 13 || playKey) return select(playKey);
         if (code === 38 || code === 40 || code === 427 || code === 428) {
             return movePointer(code === 38 ? -1 : code === 40 ? 1 : code === 427 ? PAGE_ROWS : -PAGE_ROWS, false);
@@ -2236,7 +2291,7 @@
         if (cmd.action === 'nav' && cmd.target === 'tube') {
             if (playing || settings || searching) return;
             var nextKind = cmd.kind === 'video' ? 'video' : 'music';
-            if ((cmd.kind === 'music' || cmd.kind === 'video') && nextKind === kind) return;
+            if ((cmd.kind === 'music' || cmd.kind === 'video') && nextKind === kind) return recoverEpgCatalog();
             switchKind(nextKind);
             remote.pushState();
             return;
@@ -2257,6 +2312,7 @@
         if (!e.repeat || [37,38,39,40,427,428].indexOf(code) !== -1) key(code);
     });
     function suspendTube() {
+        cancelEpgRecovery();
         cancelTitleLookup();
         // Suspend the request without discarding the last acknowledged command.
         pauseCastPoll();

@@ -1262,6 +1262,82 @@ test('without configured EPG the paired TV searches through its bridge and ignor
     assert.equal(tv.requests.some(r => r.body && r.body.method === 'Files.GetDirectory'), false);
 });
 
+test('reopening a TubeHaus root restores EPG without hiding the usable bridge catalog', () => {
+    const tv = screen();
+    const first = tv.requests[0];
+    first.x.status = 502;
+    first.x.onload();
+    const bridgeMusic = {files: [{label: 'Seznam z mostu', filetype: 'directory',
+        file: 'tizen://dir/tube-bridge/music/playlist/bridge-account'}]};
+    const bridgeVideo = {files: [{label: 'Klipy z mostu', filetype: 'directory',
+        file: 'tizen://dir/tube-bridge/video/feed'}]};
+    const rowLabel = () => tv.nodes.get('rows').children[0].children[1].textContent;
+    tv.respond(bridgeMusic);
+    tv.press(403);
+    tv.respond(bridgeVideo);
+    assert.equal(rowLabel(), 'Klipy z mostu');
+    assert.equal(tv.requests.filter(r => r.body?.method === 'Files.GetDirectory').length, 1);
+    tv.advance(31000);
+    tv.press(403);
+    tv.respond(bridgeMusic);
+    assert.equal(rowLabel(), 'Seznam z mostu');
+    const probe = tv.requests.at(-1);
+    assert.equal(probe.body?.params.directory, 'tizen://dir/tube/music');
+    assert.equal(probe.body.params.tizenFocus, undefined, 'bridge account selection must not move to EPG');
+    tv.respond({result: {files: [{label: 'MUSIC FEED', filetype: 'directory',
+        file: 'tizen://dir/tube/music/feed'}]}}, probe);
+    assert.equal(rowLabel(), 'MUSIC FEED');
+    assert.doesNotMatch(tv.nodes.get('status').textContent, /Most TV/);
+    tv.press(13);
+    assert.equal(tv.requests.at(-1).body.params.directory, 'tizen://dir/tube/music/feed');
+});
+
+test('TubeHaus keeps the bridge after an unsuccessful probe and ignores a response after opening a folder', () => {
+    const tv = screen();
+    const first = tv.requests[0], named = {action: 'nav', target: 'tube', kind: 'music'};
+    first.x.status = 502;
+    first.x.onload();
+    const bridgePath = 'tizen://dir/tube-bridge/music/playlist/bridge-account';
+    tv.respond({files: [{label: 'Seznam z mostu', filetype: 'directory', file: bridgePath}]});
+    tv.advance(31000);
+    tv.remote.onCmd(named);
+    const failed = tv.requests.at(-1);
+    assert.equal(failed.body?.params.directory, 'tizen://dir/tube/music');
+    tv.respond({result: {files: [], tizenCatalog: 'disabled'}}, failed);
+    tv.remote.onCmd(named);
+    assert.equal(tv.requests.at(-1), failed, 'an immediate retry does not keep hitting an unavailable EPG');
+    assert.match(tv.nodes.get('status').textContent, /Most TV/);
+
+    tv.advance(31000);
+    tv.remote.onCmd(named);
+    const mismatched = tv.requests.at(-1);
+    assert.notEqual(mismatched, failed);
+    tv.respond({result: {files: [{label: 'Videoklipy', filetype: 'directory', file: 'tizen://dir/tube/video/feed'}]}}, mismatched);
+    assert.equal(tv.nodes.get('rows').children[0].children[1].textContent, 'Seznam z mostu');
+
+    tv.advance(31000);
+    tv.remote.onCmd(named);
+    const silent = tv.requests.at(-1);
+    assert.notEqual(silent, mismatched);
+    tv.flush(8000);
+    assert.equal(silent.x.aborted, true);
+    assert.equal(tv.nodes.get('rows').children[0].children[1].textContent, 'Seznam z mostu');
+
+    tv.advance(31000);
+    tv.remote.onCmd(named);
+    const probe = tv.requests.at(-1), late = probe.x.onload;
+    assert.notEqual(probe, silent);
+    tv.press(13);
+    assert.equal(probe.x.aborted, true);
+    const folder = tv.requests.at(-1);
+    assert.equal(new URL(folder.x.url).searchParams.get('view'), bridgePath);
+    tv.respond({files: [{label: 'Skladba z playlistu'}]}, folder);
+    probe.x.status = 200;
+    probe.x.responseText = JSON.stringify({result: {files: [{label: 'Pozdní MUSIC FEED'}]}});
+    late();
+    assert.equal(tv.nodes.get('rows').children[0].children[1].textContent, 'Skladba z playlistu');
+});
+
 test('saving the first TV bridge opens its catalogue without EPG and explains an outdated bridge', () => {
     const tv = screen({paired: false, lan: ''});
     assert.equal(tv.requests.length, 0);

@@ -534,9 +534,11 @@ Výchozí chování při výběru skladby nebo videoklipu z playlistu je přehr�
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:afd376b15c6f0ff70279612b6258b6fadd1bc0c9e13f051457fb9fde76c3a079 -->
+<!-- coderabbit-ai-generated-section:v1:1794843dcbec7de05610017c1a4b44b61597aef531d1a342d672620d6fa3de86 -->
 
 Když TV nemůže kontaktovat EPG nebo na EPG TubeHaus není nastavený, může katalog otevřít přes spárovaný most ZMRD-TV. Použije jeho účet. Přímý režim nabízí uložené playlisty, hudební oblíbené a historii, video odběry a trendy i hledání. Při výběru skladby nebo klipu přehraje TV zbytek seznamu ve stejném pořadí. Tlačítkem PLAY na složce lze spustit celý seznam od začátku. Most posílá frontu po 50 položkách, takže TV nemusí držet celý seznam v paměti. Při rychlém listování nebo spuštění přehrávání použije most stejnou načtenou kopii seznamu nejvýše 15 sekund. Po uplynutí této doby načte změny při dalším požadavku. Pokud EPG vypadne až po načtení katalogu, TV ještě až pět minut zachová poslední zobrazenou stránku. Při spuštění položky z uloženého playlistu zkusí načíst jeho celou frontu přes most. Most musí ve svém účtu najít stejný playlist i vybraný výskyt skladby nebo klipu; pořadí fronty pak vychází z playlistu tohoto účtu. Pokud skladbu nebo playlist nenajde, most tuto funkci ještě nepodporuje nebo katalog neodpoví do pěti sekund, TV zkusí přehrát položky ze zobrazené stránky. Výslovné odmítnutí otevření položky ze serveru EPG se náhradní cestou neobchází. Pro celé fronty přes most aktualizujte WGT i most. Katalog a fronty otevřené přímo v Yatse dál obsluhuje EPG.
+
+Od verze 1.0.316 zkusí TV po návratu do hlavního seznamu hudby nebo videoklipů znovu připojit katalog EPG. Stejnou kontrolu lze v hlavním seznamu spustit opětovnou volbou daného režimu z Yatse nebo z webového ovladače. Během kontroly zůstává seznam z mostu dostupný. Pokud mezitím otevřete položku nebo složku, kontrola se zruší. TV mezi zdroji nepřenáší výběr z playlistu, protože EPG a most mohou používat různé účty.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
