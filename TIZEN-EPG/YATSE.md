@@ -28,7 +28,13 @@
 <!-- coderabbit-ai-generated-section:v1:70936d68d8cae543e592b6706742f941e896c2693bc4d8f1c814988e663201bb -->
 
 - V aplikaci **PLAY.ER → Nastavení** najdete volbu **Yatse: Zobrazit výsledky hledání / Spustit první shodu**. Výchozí režim otevře výsledky. Automatické spuštění vyžaduje odpovídající název a u epizody také řadu a číslo dílu; bez bezpečné shody zůstane hledání otevřené. V režimu automatického spuštění lze během hledání použít Pauza, Přehrát a Stop; příkazy platí pro vybraný titul.
-- Sdílené odkazy Moviebase na filmy a seriály server rozpozná podle TMDB ID, pokud je Yatse předá hostiteli jako položku `Player.Open`. U odkazu na epizodu vyhledá danou řadu a díl. U celého seriálu nebo samotné řady nabídne na TV výběr dílu, případně hledání celého seriálu. Stejná volba platí pro sdílené odkazy Trakt a TMDB. Předání z konkrétní verze Moviebase přes Yatse je nutné ověřit na telefonu; spojení obou aplikací jsme zatím nemohli vyzkoušet.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:603c1076f76c42557e18d9d0d5884436332c7a1784b331b0c3937dce036f6962 -->
+
+- Sdílené odkazy Moviebase na filmy a seriály server rozpozná podle TMDB ID, pokud je Yatse předá hostiteli jako položku `Player.Open`. U odkazu na epizodu vyhledá danou řadu a díl. U celého seriálu nebo samotné řady nabídne na TV výběr dílu, případně hledání celého seriálu. Stejná volba platí pro sdílené odkazy Trakt a TMDB. Při výpadku Traktu server zkusí ověřit údaje na veřejné stránce Moviebase; název pak může být v původním jazyce. Předání z konkrétní verze Moviebase přes Yatse je nutné ověřit na telefonu; spojení obou aplikací jsme zatím nemohli vyzkoušet.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

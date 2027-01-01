@@ -24,6 +24,7 @@ import zlib
 from bisect import bisect_right
 from concurrent.futures import Future
 from functools import lru_cache
+from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from operator import itemgetter
 
@@ -2191,6 +2192,97 @@ def channel_tune_command(channel):
             "source": "nova" if channel.get("tuneSource") == "nova" else "lan"}
 
 
+class _MoviebaseSchemaParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.active = False
+        self.parts = []
+        self.blocks = []
+
+    def handle_starttag(self, tag, attrs):
+        script_type = dict(attrs).get('type')
+        if tag == 'script' and isinstance(script_type, str) and script_type.lower() == 'application/ld+json':
+            self.active = True
+            self.parts = []
+
+    def handle_data(self, data):
+        if self.active:
+            self.parts.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == 'script' and self.active:
+            self.blocks.append(''.join(self.parts))
+            self.active = False
+
+
+def parse_moviebase_metadata(raw, kind, tmdb_id):
+    parser = _MoviebaseSchemaParser()
+    parser.feed(raw.decode('utf-8', errors='replace'))
+    expected_url = f'https://moviebase.app/{kind}/{tmdb_id}'
+    expected_type = 'Movie' if kind == 'movie' else 'TVSeries'
+    for block in parser.blocks:
+        try:
+            data = json.loads(block)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(data, dict) or data.get('@type') != expected_type or data.get('url') != expected_url:
+            continue
+        name = data.get('name')
+        if not isinstance(name, str) or not name.strip() or len(name) > 300:
+            continue
+        date = data.get('datePublished')
+        year = date[:4] if isinstance(date, str) and re.match(r'^(?:18|19|20)\d\d-\d\d-\d\d$', date) else ''
+        poster = data.get('image') if isinstance(data.get('image'), str) else ''
+        try:
+            parsed = urllib.parse.urlsplit(poster)
+            if (parsed.scheme != 'https' or parsed.netloc != 'image.tmdb.org' or
+                    not parsed.path.startswith('/t/p/')):
+                poster = ''
+        except ValueError:
+            poster = ''
+        return {'title': name.strip(), 'year': year, 'poster': poster}
+    return None
+
+
+class _MoviebaseNoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+moviebase_opener = urllib.request.build_opener(_MoviebaseNoRedirect())
+moviebase_slots = threading.BoundedSemaphore(4)
+
+
+def fetch_moviebase_metadata(kind, tmdb_id):
+    if not moviebase_slots.acquire(blocking=False):
+        return None
+    try:
+        request = urllib.request.Request(f'https://moviebase.app/{kind}/{tmdb_id}', headers={'User-Agent': UA})
+        with moviebase_opener.open(request, timeout=4) as response:
+            deadline = time.monotonic() + 5
+            chunks, size = [], 0
+            read = getattr(response, 'read1', None) or response.read
+            while True:
+                if time.monotonic() >= deadline:
+                    return None
+                chunk = read(min(65536, 262145 - size))
+                if time.monotonic() >= deadline:
+                    return None
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > 262144:
+                    return None
+                chunks.append(chunk)
+        return parse_moviebase_metadata(b''.join(chunks), kind, tmdb_id)
+    except (OSError, ValueError) as exc:
+        if isinstance(exc, urllib.error.HTTPError):
+            exc.close()
+        return None
+    finally:
+        moviebase_slots.release()
+
+
 def resolve_share_uri(uri, *, capture_tube_queue=False, tube_cached_only=False):
     uri = (uri or "").strip()
     if not uri:
@@ -2231,16 +2323,28 @@ def resolve_share_uri(uri, *, capture_tube_queue=False, tube_cached_only=False):
     if moviebase:
         kind = moviebase.group(1).lower()
         tmdb_id = int(moviebase.group(2))
-        status, rows = trakt_api_json(f"/search/tmdb/{tmdb_id}?type={kind}", auth=False)
-        if status != 200 or not isinstance(rows, list):
-            return None
-        obj = next((row[kind] for row in rows if isinstance(row, dict) and row.get("type") == kind
-                    and isinstance(row.get(kind), dict) and str(clean_ids(row[kind].get("ids")).get("tmdb")) == str(tmdb_id)), None)
-        if not obj or not isinstance(obj.get("title"), str) or not obj["title"].strip():
-            return None
-        ids = clean_ids(obj.get("ids"))
-        translation = lookup_cs_translation(kind, ids) or {}
-        title = obj["title"].strip()
+        status, rows = trakt_api_json(f"/search/tmdb/{tmdb_id}?type={kind}", auth=False, timeout=5)
+        if status != 200:
+            fallback = fetch_moviebase_metadata(kind, tmdb_id)
+            if not fallback:
+                return None
+            ids = {'tmdb': tmdb_id}
+            title = fallback['title']
+            year = fallback['year']
+            poster = fallback['poster']
+            translation = {}
+        else:
+            if not isinstance(rows, list):
+                return None
+            obj = next((row[kind] for row in rows if isinstance(row, dict) and row.get("type") == kind
+                        and isinstance(row.get(kind), dict) and str(clean_ids(row[kind].get("ids")).get("tmdb")) == str(tmdb_id)), None)
+            if not obj or not isinstance(obj.get("title"), str) or not obj["title"].strip():
+                return None
+            ids = clean_ids(obj.get("ids"))
+            translation = lookup_cs_translation(kind, ids) or {}
+            title = obj["title"].strip()
+            year = str(obj.get('year') or '')
+            poster = ''
         season = episode = None
         if kind == "show":
             path_part = re.match(r"/s(\d{1,2})(?:e(\d{1,3}))?(?=[/?#\s.,!)]|$)", uri[moviebase.end():], re.I)
@@ -2256,7 +2360,7 @@ def resolve_share_uri(uri, *, capture_tube_queue=False, tube_cached_only=False):
                 elif not episodes and len(seasons) == 1:
                     season = int(seasons[0].group(1))
         return {"action": "search", "title": translation.get("title") or title,
-                "altTitle": title, "year": str(obj.get("year") or ""), "isSeries": kind == "show",
+                "altTitle": title, "year": year, "poster": poster, "fanart": poster, "isSeries": kind == "show",
                 "season": season, "episode": episode, "chooseEpisode": kind == "show" and episode is None,
                 "traktIds": ids}
     m_csfd = re.search(r"csfd\.(?:cz|sk)/film/(\d+[^/?#\s]*)", uri, re.I)

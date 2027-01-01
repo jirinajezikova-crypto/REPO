@@ -1,4 +1,8 @@
+import io
+import json
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 import epg_server as bridge
@@ -30,7 +34,7 @@ class MoviebaseShareTest(unittest.TestCase):
                 self.api.return_value = (200, [{'type': kind, kind: {'title': 'Original', 'year': 2020,
                                                                      'ids': {'trakt': 42, 'tmdb': number}}}])
                 self.assertEqual(self.open(url)['result'], 'OK')
-                self.api.assert_called_with(f'/search/tmdb/{number}?type={kind}', auth=False)
+                self.api.assert_called_with(f'/search/tmdb/{number}?type={kind}', auth=False, timeout=5)
                 cmd = bridge.tv_cmds[-1]
                 self.assertEqual((cmd['title'], cmd['altTitle'], cmd['isSeries']),
                                  ('Český název', 'Original', kind == 'show'))
@@ -54,7 +58,7 @@ class MoviebaseShareTest(unittest.TestCase):
                      'Series S03E04 https://moviebase.app/show/72748/s1e2'):
             with self.subTest(text=text):
                 self.assertEqual(self.open(text)['result'], 'OK')
-                self.api.assert_called_with('/search/tmdb/72748?type=show', auth=False)
+                self.api.assert_called_with('/search/tmdb/72748?type=show', auth=False, timeout=5)
                 cmd = bridge.tv_cmds[-1]
                 self.assertEqual((cmd['season'], cmd['episode']), (1, 2))
                 self.assertFalse(cmd['chooseEpisode'])
@@ -71,8 +75,83 @@ class MoviebaseShareTest(unittest.TestCase):
     def test_unresolved_or_mismatched_identity_never_becomes_a_generic_search(self):
         for response in [(503, None), (200, [{'type': 'movie', 'movie': {'title': 'Wrong', 'ids': {'tmdb': 551}}}])]:
             self.api.return_value = response
-            self.assertIn('error', self.open('https://moviebase.app/movie/550'))
+            with patch.object(bridge, 'fetch_moviebase_metadata', return_value=None):
+                self.assertIn('error', self.open('https://moviebase.app/movie/550'))
             self.assertEqual(bridge.tv_cmds, [])
+
+    def test_trakt_outage_uses_verified_moviebase_metadata_without_losing_episode(self):
+        self.api.return_value = (503, None)
+        metadata = {'title': 'Original', 'year': '2020', 'poster': 'https://image.tmdb.org/t/p/w500/example.jpg'}
+        with patch.object(bridge, 'fetch_moviebase_metadata', return_value=metadata, create=True) as fetch:
+            self.assertEqual(self.open('https://moviebase.app/show/72748/s1e2')['result'], 'OK')
+        fetch.assert_called_once_with('show', 72748)
+        cmd = bridge.tv_cmds[-1]
+        self.assertEqual((cmd['title'], cmd['season'], cmd['episode']), ('Original', 1, 2))
+        self.assertEqual(cmd['traktIds'], {'tmdb': 72748})
+        self.assertEqual(cmd['poster'], metadata['poster'])
+
+    def test_mismatched_trakt_identity_does_not_trigger_fallback(self):
+        self.api.return_value = (200, [{'type': 'movie', 'movie': {'title': 'Wrong', 'ids': {'tmdb': 551}}}])
+        with patch.object(bridge, 'fetch_moviebase_metadata', create=True) as fetch:
+            self.assertIn('error', self.open('https://moviebase.app/movie/550'))
+        fetch.assert_not_called()
+
+    def test_fallback_schema_must_identify_the_requested_moviebase_media(self):
+        schema = {'@type': 'TVSeries', 'name': 'Series', 'url': 'https://moviebase.app/show/72748',
+                  'datePublished': '2017-08-27', 'image': 'https://image.tmdb.org/t/p/w500/poster.jpg'}
+        def page(value):
+            return ('<html><script type="application/ld+json">' + json.dumps(value) + '</script></html>').encode()
+        data = bridge.parse_moviebase_metadata(page(schema), 'show', 72748)
+        self.assertEqual((data['title'], data['year'], data['poster']),
+                         ('Series', '2017', 'https://image.tmdb.org/t/p/w500/poster.jpg'))
+        data = bridge.parse_moviebase_metadata(b'<script type></script>' + page(schema), 'show', 72748)
+        self.assertEqual(data['title'], 'Series')
+        for value in [dict(schema, **{'@type': 'Movie'}), dict(schema, url='https://moviebase.app/show/1'),
+                      dict(schema, url='https://evil.test/show/72748'), dict(schema, name='')]:
+            with self.subTest(value=value):
+                self.assertIsNone(bridge.parse_moviebase_metadata(page(value), 'show', 72748))
+        data = bridge.parse_moviebase_metadata(page(dict(schema, image='http://127.0.0.1/logo')), 'show', 72748)
+        self.assertEqual(data['poster'], '')
+
+    def test_fallback_fetch_is_bounded_and_targets_the_canonical_page(self):
+        schema = {'@type': 'TVSeries', 'name': 'Series', 'url': 'https://moviebase.app/show/72748'}
+        page = ('<script type="application/ld+json">' + json.dumps(schema) + '</script>').encode()
+        with patch.object(bridge.moviebase_opener, 'open', return_value=io.BytesIO(page)) as opened:
+            self.assertEqual(bridge.fetch_moviebase_metadata('show', 72748)['title'], 'Series')
+        self.assertEqual(opened.call_args.args[0].full_url, 'https://moviebase.app/show/72748')
+        self.assertEqual(opened.call_args.kwargs['timeout'], 4)
+        with patch.object(bridge.moviebase_opener, 'open', return_value=io.BytesIO(b'x' * 262145)):
+            self.assertIsNone(bridge.fetch_moviebase_metadata('show', 72748))
+        for _ in range(4):
+            self.assertTrue(bridge.moviebase_slots.acquire(blocking=False))
+        try:
+            with patch.object(bridge.moviebase_opener, 'open') as opened:
+                self.assertIsNone(bridge.fetch_moviebase_metadata('show', 72748))
+                opened.assert_not_called()
+        finally:
+            for _ in range(4):
+                bridge.moviebase_slots.release()
+
+    def test_slow_moviebase_fallback_cannot_override_a_newer_selection(self):
+        entered, release = threading.Event(), threading.Event()
+        self.api.return_value = (503, None)
+        def fetch(_kind, _tmdb):
+            entered.set()
+            if not release.wait(3):
+                raise TimeoutError('fixture not released')
+            return {'title': 'Old', 'year': '', 'poster': ''}
+        with patch.object(bridge, 'fetch_moviebase_metadata', side_effect=fetch):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pending = pool.submit(self.open, 'https://moviebase.app/show/72748/s1e2')
+                try:
+                    self.assertTrue(entered.wait(2))
+                    self.assertEqual(self.open('tizen://play?title=New')['result'], 'OK')
+                    self.assertEqual(self.open('tizen://channel/Station')['result'], 'OK')
+                finally:
+                    release.set()
+                self.assertIn('error', pending.result(timeout=3))
+        self.assertEqual([cmd['action'] for cmd in bridge.tv_cmds], ['search', 'tune'])
+        self.assertEqual((bridge.tv_cmds[0]['title'], bridge.tv_cmds[1]['key']), ('New', 'Station'))
 
     def test_ambiguous_episode_text_opens_a_picker_instead_of_guessing(self):
         self.api.return_value = (200, [{'type': 'show', 'show': {'title': 'Original', 'ids': {'tmdb': 1396}}}])
