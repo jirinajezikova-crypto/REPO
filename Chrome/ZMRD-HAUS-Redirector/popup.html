@@ -27,11 +27,26 @@
         </select>
       </label>
       <p id="route-hint" class="hint">Při zapnutí stačí kliknout na odkaz na video nebo skladbu.</p>
+      <label class="switch"><input id="keep-google-results" type="checkbox" disabled> Ponechat výsledky Google při odeslání</label>
+      <p id="google-connect-note" class="hint" role="status"></p>
       <div class="selectrow">
         <button id="send-kodi" type="button" disabled>▶ Poslat do Kodi</button>
         <button id="send-tv" type="button" disabled>▶ Poslat na TV</button>
       </div>
       <p id="send-status" class="hint" role="status"></p>
+      <details id="kodi-controls">
+        <summary>OVLÁDÁNÍ KODI</summary>
+        <div class="inside">
+          <label class="field"><span>Hlasitost <output id="kodi-volume-value"></output></span>
+            <input id="kodi-volume" type="range" min="0" max="100" value="0" disabled>
+          </label>
+          <button id="kodi-mute" type="button" aria-pressed="false" disabled>Ztlumit</button>
+          <label class="field"><span>Čas přehrávání <output id="kodi-seek-time">0:00 / 0:00</output></span>
+            <input id="kodi-seek" type="range" min="0" max="0" value="0" disabled>
+          </label>
+          <p id="kodi-control-status" class="hint" role="status"></p>
+        </div>
+      </details>
       <details id="device-box">
         <summary>NASTAVENÍ ZAŘÍZENÍ</summary>
         <div class="inside">
@@ -85,5 +100,7 @@
 <script src="device.js"></script>
 <script src="device-settings.js"></script>
 <script src="video-filter-settings.js"></script>
+<script src="google-connect-settings.js"></script>
+<script src="kodi-controls.js"></script>
 </body>
 </html>

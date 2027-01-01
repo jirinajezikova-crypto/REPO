@@ -13,6 +13,9 @@ const deviceClear = document.getElementById('device-clear');
 let savedProfiles = {};
 let sending = false;
 const sendButtons = {kodi: document.getElementById('send-kodi'), tv: document.getElementById('send-tv')};
+chrome.storage.session.get({googleSendError:''}).then(({googleSendError}) => {
+    if (googleSendError && !sendStatus.textContent) sendStatus.textContent = googleSendError;
+}).catch(() => {});
 
 function updateSendButtons() {
     for (const [mode, button] of Object.entries(sendButtons)) {

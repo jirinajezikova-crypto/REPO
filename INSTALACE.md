@@ -1660,7 +1660,13 @@ Instalace a přehrávání na skutečné TV s Tizen 2.3, Yatse a Androidem nebyl
 
 <!-- coderabbit-ai-generated-section:v1:3f670eead08dfb845cc7180461e0f9f4898637dd742d041e9c4609e1523850bc -->
 
-1. Stáhněte [Redirector 1.5.6](packages/ZMRD-HAUS-Redirector-1.5.6.zip) a rozbalte složku `ZMRD-HAUS-Redirector`. V `chrome://extensions` zapněte **Režim pro vývojáře** a zvolte **Načíst rozbalené**. Při aktualizaci rozbalte obsah do původní složky doplňku a zvolte **Znovu načíst**, aby zůstalo stejné ID a nastavení.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:f38f58fdcf67b4a8bf67ee440a2bacf8f0ceb6984fee6ed8c69c751895b8ee05 -->
+
+1. Stáhněte [Redirector 1.5.7](packages/ZMRD-HAUS-Redirector-1.5.7.zip) a rozbalte složku `ZMRD-HAUS-Redirector`. V `chrome://extensions` zapněte **Režim pro vývojáře** a zvolte **Načíst rozbalené**. Při aktualizaci rozbalte obsah do původní složky doplňku a zvolte **Znovu načíst**, aby zůstalo stejné ID a nastavení.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -1675,7 +1681,15 @@ Instalace a přehrávání na skutečné TV s Tizen 2.3, Yatse a Androidem nebyl
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:30b95d025a81a400d59cf972b18cf4eb819859c9bf6bba6b0c0ab844be1d76b1 -->
+
 Pro jednorázové odeslání použijte **Poslat do Kodi**, **Poslat na TV** nebo pravé tlačítko na odkazu. Automatický cíl tím nezměníte. Potvrzení o přijetí příkazu ještě neznamená, že zařízení stream přehrálo. Samostatný doplněk IPTV.ER pro Kodi slouží k IPTV; pro zpracování odkazů TubeHaus použijte svůj již nainstalovaný doplněk.
+
+Zapněte **CONNECT → Ponechat výsledky Google při odeslání**, povolte přístup k vyhledávání a jednou obnovte otevřené výsledky. Při automatickém odesílání do Kodi nebo na TV zůstane u rozpoznaných odkazů a jednoznačných náhledů stránka i místo ve výsledcích. Rozpoznané náhledy YouTube ve formátu `#sv=` se odesílají bez potvrzovací stránky i bez této volby; u neznámého vzhledu karty může zůstat otevřený náhled Google. Pod **Ovládání Kodi** najdete hlasitost, ztlumení a časovou osu, pokud přehrávaná položka podporuje posun. Stav se načítá jen při otevřeném ovládání.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Chrome Music Connect
 

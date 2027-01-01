@@ -1,0 +1,102 @@
+'use strict';
+
+(() => {
+    const $ = id => document.getElementById(id);
+    const controls = $('kodi-controls');
+    const volume = $('kodi-volume'), mute = $('kodi-mute'), slider = $('kodi-seek');
+    const status = $('kodi-control-status');
+    let poll = 0, revision = 0, busy = false, current = null, editing = null, seekToken = '';
+    const send = options => redirectorPopup.send({type:'kodiControl',...options});
+    function clock(value) {
+        const s = Math.max(0,Math.floor(Number(value)||0));
+        const h = Math.floor(s/3600), m = Math.floor(s/60)%60;
+        const pad = x => String(x).padStart(2,'0');
+        return (h ? h+':'+pad(m) : m)+':'+pad(s%60);
+    }
+    function timeline(time,duration) {
+        $('kodi-seek-time').textContent = clock(time)+' / '+clock(duration);
+    }
+    function paint() {
+        const playback = current?.player;
+        volume.disabled = mute.disabled = !current || busy;
+        slider.disabled = !playback?.token || busy;
+        if (!current) return;
+        if (editing !== 'volume') volume.value = current.volume;
+        $('kodi-volume-value').textContent = volume.value+' %';
+        mute.textContent = current.muted ? 'Zapnout zvuk' : 'Ztlumit';
+        mute.setAttribute('aria-pressed',String(current.muted));
+        if (editing !== 'seek') {
+            slider.max = Math.max(0,Math.ceil(playback?.duration||0)-1);
+            slider.value = Math.min(Number(slider.max),Math.floor(playback?.time||0));
+            timeline(playback?.time,playback?.duration);
+        }
+        status.textContent = playback ? '' : 'Kodi nic nepřehrává.';
+    }
+    function schedule() {
+        clearTimeout(poll);
+        if (controls.open) poll = setTimeout(refresh,2000);
+    }
+    async function refresh() {
+        if (!controls.open || busy) return;
+        const id = ++revision;
+        try {
+            const result = await send({action:'state'});
+            if (id !== revision || !controls.open) return;
+            current = result;
+            paint();
+        } catch (error) {
+            if (id !== revision || !controls.open) return;
+            current = null;
+            paint();
+            status.textContent = error.message;
+        } finally { if (id === revision) schedule(); }
+    }
+    async function change(action,value) {
+        if (busy || !current || (action === 'seek' && !current.player?.token)) return;
+        revision++;
+        clearTimeout(poll);
+        busy = true;
+        const token = current.player?.token;
+        paint();
+        try { await send({action,value,token}); }
+        catch (error) {
+            busy = false;
+            editing = null;
+            paint();
+            status.textContent = error.message;
+            schedule();
+            return;
+        }
+        busy = false;
+        editing = null;
+        await refresh();
+    }
+    controls.addEventListener('toggle',() => {
+        clearTimeout(poll);
+        if (controls.open) refresh();
+        else revision++;
+    });
+    volume.addEventListener('input',() => {
+        editing = 'volume';
+        $('kodi-volume-value').textContent = volume.value+' %';
+    });
+    volume.addEventListener('change',() => change('volume',Number(volume.value)));
+    volume.addEventListener('blur',() => { if (editing === 'volume') editing = null; });
+    mute.addEventListener('click',() => change('mute',!current?.muted));
+    slider.addEventListener('input',() => {
+        if (editing !== 'seek') seekToken = current?.player?.token || '';
+        editing = 'seek';
+        timeline(Number(slider.value),current?.player?.duration);
+    });
+    slider.addEventListener('change',() => {
+        const valid = seekToken && seekToken === current?.player?.token;
+        seekToken = '';
+        if (valid) return change('seek',Number(slider.value));
+        editing = null;
+        paint();
+    });
+    slider.addEventListener('blur',() => {
+        if (editing === 'seek') editing = null;
+        seekToken = '';
+    });
+})();

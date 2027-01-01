@@ -30,3 +30,5 @@ input[type=checkbox]{accent-color:var(--gold)}
 .hint:empty{display:none}
 footer{padding:2px 0}
 #open-browser{color:var(--gold)}
+#kodi-controls input[type=range]{accent-color:var(--gold);padding:0;cursor:pointer}
+#kodi-controls output{float:right;color:var(--muted);font-variant-numeric:tabular-nums}

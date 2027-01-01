@@ -1,4 +1,4 @@
-ZMRD|HAUS :: REDIRECTOR 1.5.6
+ZMRD|HAUS :: REDIRECTOR 1.5.7
 SOUTH-FORK NETWORK | https://yt.south-fork.uk
 
 INSTALACE:
@@ -112,3 +112,12 @@ webovou stránku TubeHaus jako soubor. Odkaz na skladbu z YouTube Music
 vybere zvuk, odkaz na klip vybere video a samostatný odkaz na playlist
 spustí seznam. Pokud odkaz ukazuje na konkrétní video v seznamu,
 odešle se vybrané video. Ověřit spojení kontroluje i povolení TUBE.ER.
+
+1.5.7: Rozpoznaný náhled YouTube v Google Videích (odkaz s #sv=)
+se otevře v TubeHaus nebo odešle na vybraný přehrávač bez potvrzovací
+stránky. Pro běžné odkazy a jednoznačné náhledy ve výsledcích zapni
+CONNECT → Ponechat výsledky Google při odeslání, povol přístup a jednou
+obnov stránku výsledků. Zůstane stejná stránka i pozice ve výsledcích.
+Při neznámém vzhledu karty může místní náhled Google zůstat otevřený.
+V části Ovládání Kodi je hlasitost, ztlumení a časová osa.
+Rozšíření čte stav Kodi pouze po rozbalení této části nabídky.

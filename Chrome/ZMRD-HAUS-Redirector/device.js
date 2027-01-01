@@ -1,6 +1,7 @@
 'use strict';
 
 const kodiAddon = 'plugin.video.tube_er';
+const googleSearchHosts = ['www.google.com', 'www.google.cz', 'www.google.sk'];
 
 function deviceEndpoint(value) {
     const u = new URL(String(value).trim());
@@ -13,10 +14,50 @@ function deviceEndpoint(value) {
 
 function searchResultLink(raw) {
     const url = new URL(raw);
-    if (url.protocol === 'https:' && /^www\.google\.(com|cz|sk)$/.test(url.hostname) && url.pathname === '/url') {
+    if (url.protocol === 'https:' && googleSearchHosts.includes(url.hostname) && url.pathname === '/url') {
         return url.searchParams.get('url') || url.searchParams.get('q') || '';
     }
     return raw;
+}
+
+function isGoogleResults(url) {
+    return url.protocol === 'https:' && !url.port && !url.username && !url.password &&
+        googleSearchHosts.includes(url.hostname) && url.pathname === '/search';
+}
+
+function isGoogleVideos(url) {
+    return isGoogleResults(url) && (['vids', '7'].includes(url.searchParams.get('udm')) ||
+        url.searchParams.get('tbm') === 'vid');
+}
+
+function googlePreviewLink(raw) {
+    if (typeof raw !== 'string' || !raw.includes('#sv=')) return null;
+    try {
+        const url = new URL(raw);
+        if (!isGoogleVideos(url) ||
+            !url.hash.startsWith('#sv=') || url.searchParams.has('yt')) return null;
+        const token = new URLSearchParams(url.hash.slice(1)).get('sv') || '';
+        if (!/^[A-Za-z0-9_-]{16,512}={0,2}$/.test(token)) return null;
+        const bytes = atob(token.replace(/-/g, '+').replace(/_/g, '/'));
+        // Recognize the observed Google video preview record only. Its nested
+        // record starts with the result key, followed by the YouTube video ID.
+        const length = bytes.charCodeAt(3);
+        if (!bytes.startsWith('\x08\x05\x12') || !(length < 128) || bytes.length < 4 + length) return null;
+        const match = /^\x0a\x08[0-9a-f]{8}\x12\x0b([A-Za-z0-9_-]{11})(?=\x18|$)/i.exec(bytes.slice(4, 4 + length));
+        return match ? YT + '/watch?v=' + match[1] : null;
+    } catch {
+        return null;
+    }
+}
+
+function kodiTime(seconds) {
+    return {hours:Math.floor(seconds/3600),minutes:Math.floor(seconds/60)%60,
+        seconds:seconds%60,milliseconds:0};
+}
+
+function kodiSeconds(time) {
+    return (time?.hours || 0) * 3600 + (time?.minutes || 0) * 60 +
+        (time?.seconds || 0) + (time?.milliseconds || 0) / 1000;
 }
 
 function deviceMedia(raw, mode, options = {}) {
@@ -44,9 +85,7 @@ function deviceMedia(raw, mode, options = {}) {
         if (mode === 'kodi') {
             const action = music ? 'connect_audio' : 'play';
             const file = kodiMediaPath({action,videoId:id});
-            const resume = {hours:Math.floor(seconds/3600),minutes:Math.floor(seconds/60)%60,
-                seconds:seconds%60,milliseconds:0};
-            return {item:{file}, ...(seconds ? {options:{resume}} : {})};
+            return {item:{file}, ...(seconds ? {options:{resume:kodiTime(seconds)}} : {})};
         }
         const file = 'tizen://share/tube/' + (music ? 'music' : 'video') + '/' + id + (seconds ? '?start=' + seconds : '');
         return {item:{file}};
@@ -105,6 +144,17 @@ async function checkKodiAddon(settings, credentials) {
     });
     if (details?.addon?.addonid !== kodiAddon) throw Error('V Kodi není nainstalovaný doplněk TUBE.ER.');
     if (details.addon.enabled !== true) throw Error('Povol v Kodi doplněk TUBE.ER.');
+}
+
+async function kodiPlayer(settings, credentials) {
+    const players = await deviceRpc(settings, 'Player.GetActivePlayers', {}, credentials);
+    return players.find(player => [0,1].includes(player.playerid) &&
+        ['audio','video'].includes(player.type))?.playerid ?? null;
+}
+
+async function kodiPlayingFile(settings, credentials, playerid) {
+    const {item} = await deviceRpc(settings, 'Player.GetItem', {playerid,properties:['file']}, credentials);
+    return typeof item?.file === 'string' ? item.file : '';
 }
 
 

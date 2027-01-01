@@ -1,9 +1,11 @@
 'use strict';importScripts('common.js','device.js');
 const D=chrome.declarativeNetRequest;
 const deviceSettings={mode:'browser',endpoint:''};
-const stateDefaults={until:0,online:false,checked:0,fallback:true,destination:BASE,device:deviceSettings,deviceProfiles:{}};
+const stateDefaults={until:0,online:false,checked:0,fallback:true,keepGoogleResults:false,destination:BASE,
+ device:deviceSettings,deviceProfiles:{}};
 const devicePage=()=>chrome.runtime.getURL('device-send.html');
 const pendingDevice=new Map();
+const googlePreviews=new Map();
 
 function isEnabled(s){
  return !(s.until===-1||s.until>Date.now())&&(s.device.mode!=='browser'||!s.fallback||s.online);
@@ -116,7 +118,7 @@ const sendMenuModes={'send-link-kodi':'kodi','send-link-tv':'tv'};
 const linkPatterns=[
  '*://*.youtube.com/*','*://youtu.be/*','*://www.youtube-nocookie.com/*',
  ...destinations.map(base=>{const url=new URL(base);return url.protocol+'//'+url.hostname+'/*';}),
- ...['com','cz','sk'].map(domain=>'https://www.google.'+domain+'/url*')
+ ...googleSearchHosts.map(host=>'https://'+host+'/url*')
 ];
 chrome.runtime.onInstalled.addListener(()=>{
  chrome.contextMenus.removeAll(()=>{
@@ -148,7 +150,7 @@ chrome.contextMenus.onClicked.addListener(info=>{
   chrome.tabs.create({url:devicePage()+'?'+query}).catch(console.error);
  });
 });
-chrome.runtime.onMessage.addListener((m,s,reply)=>{(async()=>{if(m.type==='state')return readState();if(m.type==='deviceSettings')return saveDevice(m,s);if(m.type==='routeTarget')return setRouteTarget(m,s);if(m.type==='deviceProbe')return probeDevice(m,s);if(m.type==='deviceDispatch')return dispatchDevice(m,s);if(m.type==='deviceSendNow')return sendDeviceNow(m,s);if(m.type==='probe')return refresh(true);if(m.type==='mode')return setMode(m.until);if(m.type==='fallback')return serial(async()=>{await chrome.storage.local.set({fallback:!!m.value});return sync(true);});if(m.type==='tab'){const tabId=m.tabId??s.tab?.id;if(!Number.isInteger(tabId)||tabId<0)throw Error('Chybí panel');const id=100000+tabId;const old=await D.getSessionRules();const active=old.some(r=>r.id===id);if(!m.read)await D.updateSessionRules({removeRuleIds:[id],addRules:active?[]:[{id,priority:20,action:{type:'allow'},condition:{tabIds:[tabId],resourceTypes:['main_frame'],requestDomains:hosts}}]});return {bypass:m.read?active:!active};}if(m.type==='spa'){const tabId=s.tab?.id;if(!Number.isInteger(tabId))return;const state=await readState();const bypass=(await D.getSessionRules()).some(r=>r.id===100000+tabId);const current=await chrome.tabs.get(tabId);if(state.enabled&&state.device.mode==='browser'&&!bypass&&current.url===m.url&&!new URL(m.url).searchParams.has('yt')){const u=convert(m.url,false,0,state.destination);if(u&&u!==m.url)await chrome.tabs.update(tabId,{url:u});}return {};}})().then(reply,e=>reply({error:String(e)}));return true;});
+chrome.runtime.onMessage.addListener((m,s,reply)=>{(async()=>{if(m.type==='state')return readState();if(m.type==='kodiControl')return controlKodi(m,s);if(m.type==='googleLink')return sendGoogleLink(m,s);if(m.type==='deviceSettings')return saveDevice(m,s);if(m.type==='routeTarget')return setRouteTarget(m,s);if(m.type==='deviceProbe')return probeDevice(m,s);if(m.type==='deviceDispatch')return dispatchDevice(m,s);if(m.type==='deviceSendNow')return sendDeviceNow(m,s);if(m.type==='probe')return refresh(true);if(m.type==='mode')return setMode(m.until);if(m.type==='fallback')return serial(async()=>{await chrome.storage.local.set({fallback:!!m.value});return sync(true);});if(m.type==='tab'){const tabId=m.tabId??s.tab?.id;if(!Number.isInteger(tabId)||tabId<0)throw Error('Chybí panel');const id=100000+tabId;const old=await D.getSessionRules();const active=old.some(r=>r.id===id);if(!m.read)await D.updateSessionRules({removeRuleIds:[id],addRules:active?[]:[{id,priority:20,action:{type:'allow'},condition:{tabIds:[tabId],resourceTypes:['main_frame'],requestDomains:hosts}}]});return {bypass:m.read?active:!active};}if(m.type==='spa'){const tabId=s.tab?.id;if(!Number.isInteger(tabId))return;const state=await readState();const bypass=(await D.getSessionRules()).some(r=>r.id===100000+tabId);const current=await chrome.tabs.get(tabId);if(state.enabled&&state.device.mode==='browser'&&!bypass&&current.url===m.url&&!new URL(m.url).searchParams.has('yt')){const u=convert(m.url,false,0,state.destination);if(u&&u!==m.url)await chrome.tabs.update(tabId,{url:u});}return {};}})().then(reply,e=>reply({error:String(e)}));return true;});
 chrome.tabs.onRemoved.addListener(id=>D.updateSessionRules({removeRuleIds:[100000+id]}).catch(console.error));
 function saveDevice(message,sender){
  if(sender.url!==chrome.runtime.getURL('popup.html'))throw Error('Nastavení je dostupné jen z nabídky doplňku.');
@@ -277,7 +279,7 @@ async function sendDeviceNow(message,sender){
  if(!['kodi','tv'].includes(mode)||!Number.isInteger(tabId)||tabId<0)throw Error('Vyber zařízení a otevři video.');
  const endpoint=(await readState()).deviceProfiles[mode];
  if(!endpoint)throw Error('Nejdřív ulož adresu zařízení.');
- const playback=deviceMedia(url,mode,{manual:true,time});
+ const playback=deviceMedia(googlePreviewLink(url)||url,mode,{manual:true,time});
  if(!playback)throw Error('Na této stránce není podporovaná skladba, klip nebo playlist.');
  const result=await queueDeviceSend({mode,endpoint},playback,async state=>{
   const tab=await chrome.tabs.get(tabId);
@@ -286,9 +288,90 @@ async function sendDeviceNow(message,sender){
  return {message:result};
 }
 
+let kodiSelection;
+async function controlKodi(message,sender){
+ if(sender.url!==chrome.runtime.getURL('popup.html'))throw Error('Ovládání je dostupné jen z nabídky doplňku.');
+ const state=await readState();
+ const endpoint=state.deviceProfiles.kodi;
+ if(!endpoint)throw Error('Nejdřív ulož adresu Kodi.');
+ const device={mode:'kodi',endpoint};
+ const credentials=await credentialsFor(device,state.device);
+ const call=(method,params)=>deviceRpc(device,method,params,credentials);
+ const {action,value,token}=message;
+ if(action==='volume'&&Number.isInteger(value)&&value>=0&&value<=100)
+  return {volume:await call('Application.SetVolume',{volume:value})};
+ if(action==='mute'&&typeof value==='boolean')
+  return {muted:await call('Application.SetMute',{mute:value})};
+ if(action==='seek'){
+  const selection=kodiSelection;
+  if(!selection||selection.endpoint!==endpoint||selection.token!==token||
+     !Number.isInteger(value)||value<0||value>=selection.duration)throw Error('Obnov časovou osu Kodi.');
+  const playerid=await kodiPlayer(device,credentials);
+  if(playerid!==selection.playerid||await kodiPlayingFile(device,credentials,playerid)!==selection.file)
+   throw Error('Kodi už přehrává jinou položku.');
+  const result=await call('Player.Seek',{playerid,value:{time:kodiTime(value)}});
+  return {time:kodiSeconds(result.time)};
+ }
+ if(action!=='state')throw Error('Neplatný příkaz Kodi.');
+ const [audio,playerid]=await Promise.all([
+  call('Application.GetProperties',{properties:['volume','muted']}),kodiPlayer(device,credentials)
+ ]);
+ let player=null;
+ if(playerid!==null){
+  const [timing,file]=await Promise.all([
+   call('Player.GetProperties',{playerid,properties:['time','totaltime','canseek']}),
+   kodiPlayingFile(device,credentials,playerid)
+  ]);
+  const duration=kodiSeconds(timing.totaltime);
+  const seekable=timing.canseek===true&&duration>0&&!!file;
+  const previous=kodiSelection;
+  kodiSelection=seekable?{endpoint,playerid,file,duration,
+   token:previous?.endpoint===endpoint&&previous.playerid===playerid&&previous.file===file?
+    previous.token:crypto.randomUUID()}:null;
+  player={time:kodiSeconds(timing.time),duration,token:kodiSelection?.token||''};
+ }else kodiSelection=null;
+ return {volume:audio.volume,muted:audio.muted,player};
+}
+
+async function googleFrameUrl(d){
+ const frame=await chrome.webNavigation.getFrame({tabId:d.tabId,frameId:0,
+  ...(d.documentId?{documentId:d.documentId}:{})});
+ return frame?.documentLifecycle==='active'?frame.url:'';
+}
+
+async function sendFromGoogle(d,state,playback,preview){
+ try{
+  await queueDeviceSend(state.device,playback,async latest=>{
+   if(!latest.enabled||(!preview&&!latest.keepGoogleResults)||latest.device.mode!==state.device.mode||
+      latest.device.endpoint!==state.device.endpoint||
+      (await D.getSessionRules()).some(r=>r.id===100000+d.tabId))return false;
+   return await googleFrameUrl(d)===d.url;
+  });
+  await chrome.storage.session.remove('googleSendError').catch(()=>{});
+  return {handled:true};
+ }catch(error){
+  const message='Odeslání se nepodařilo: '+error.message;
+  await chrome.storage.session.set({googleSendError:message}).catch(()=>{});
+  return {handled:true,notice:message};
+ }
+}
+
+async function sendGoogleLink(message,sender){
+ if(sender.frameId!==0||!Number.isInteger(sender.tab?.id)||!isGoogleResults(new URL(sender.url)))return {handled:false};
+ const state=await readState();
+ if(!state.keepGoogleResults||!state.enabled||state.device.mode==='browser'||
+    (await D.getSessionRules()).some(r=>r.id===100000+sender.tab.id))return {handled:false};
+ const playback=deviceMedia(googlePreviewLink(message.url)||searchResultLink(message.url),state.device.mode);
+ if(!playback)return {handled:false};
+ return sendFromGoogle({tabId:sender.tab.id,documentId:sender.documentId,url:sender.url},state,playback,false);
+}
+
 function handleNavigation(d, early){
  if(d.frameId!==0)return;
- const mediaUrl=searchResultLink(d.url);
+ const preview=googlePreviewLink(d.url);
+ if(preview&&(early||d.transitionQualifiers?.includes('forward_back')||
+             d.documentLifecycle&&d.documentLifecycle!=='active'))return;
+ const mediaUrl=preview||searchResultLink(d.url);
  if(!mediaUrl)return;
  let url;
  try{url=new URL(mediaUrl)}catch{return;}
@@ -297,14 +380,26 @@ function handleNavigation(d, early){
    (!hosts.includes(url.hostname)&&!destinations.includes(url.origin))||url.searchParams.has('yt'))return;
  (async()=>{
   const state=await readState();
-  if(!state.enabled||((early||wrapped)&&state.device.mode==='browser')||
+  if(!state.enabled||((early||(wrapped&&!preview))&&state.device.mode==='browser')||
     (await D.getSessionRules()).some(r=>r.id===100000+d.tabId))return;
   const tab=await chrome.tabs.get(d.tabId);
+  let currentUrl=tab.url;
+  if(preview&&!currentUrl&&!tab.pendingUrl){
+   // The Tabs API hides Google URLs without a host grant. Check the main
+   // document reported by webNavigation without adding another permission.
+   currentUrl=await googleFrameUrl(d);
+  }
   // Early navigation can be replaced only if Chrome still reports this exact pending URL.
-  if(early?tab.pendingUrl!==d.url:tab.url!==d.url||tab.pendingUrl&&tab.pendingUrl!==d.url)return;
+  if(early?tab.pendingUrl!==d.url:currentUrl!==d.url||tab.pendingUrl&&tab.pendingUrl!==d.url)return;
   if(state.device.mode!=='browser'){
    const playback=deviceMedia(mediaUrl,state.device.mode);
    if(playback){
+    if(preview){
+     const previous=googlePreviews.get(d.tabId);
+     if(previous?.url===d.url&&Date.now()-previous.at<1500)return;
+     googlePreviews.set(d.tabId,{url:d.url,at:Date.now()});
+     return sendFromGoogle(d,state,playback,true);
+    }
     if(pendingDevice.get(d.tabId)?.url===d.url)return;
     const ticket=crypto.randomUUID();
     const browserLink=new URL(hosts.includes(url.hostname)?mediaUrl:convert(mediaUrl,true));
@@ -323,14 +418,17 @@ function handleNavigation(d, early){
    return;
   }
   if(!hosts.includes(url.hostname))return;
-  const target=convert(d.url,false,0,state.destination);
+  const target=convert(mediaUrl,false,0,state.destination);
   if(target)await chrome.tabs.update(d.tabId,{url:target});
  })().catch(console.error);
 }
-chrome.tabs.onRemoved.addListener(id=>pendingDevice.delete(id));
+chrome.tabs.onRemoved.addListener(id=>{pendingDevice.delete(id);googlePreviews.delete(id);});
 chrome.webNavigation.onHistoryStateUpdated.addListener(handleNavigation);
 chrome.webNavigation.onCommitted.addListener(handleNavigation);
 chrome.webNavigation.onBeforeNavigate.addListener(d=>handleNavigation(d,true));
+chrome.webNavigation.onReferenceFragmentUpdated.addListener(d=>{
+ if(d.url.includes('#sv='))handleNavigation(d,false);
+},{url:googleSearchHosts.map(host=>({hostEquals:host,pathEquals:'/search',schemes:['https']}))});
 
 // Retry once against the newly selected healthy destination.
 const recentRetries=new Map();

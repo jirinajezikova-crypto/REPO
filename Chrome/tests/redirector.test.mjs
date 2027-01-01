@@ -9,7 +9,7 @@ const source = name => readFileSync(bundle ? resolve(bundle, name)
     : new URL('../ZMRD-HAUS-Redirector/' + name, import.meta.url), 'utf8');
 const KODI_PLUGIN = 'plugin://plugin.video.tube_er/?';
 
-function workerFixture({regexSupported = () => true} = {}) {
+function workerFixture({regexSupported = () => true, withholdGoogleTabUrl = false} = {}) {
     const domain = 'https://yt.south-fork.uk';
     const fallback = 'https://tube.haus';
     const page = '/watch?v=abcdefghijk&t=30s';
@@ -31,7 +31,7 @@ function workerFixture({regexSupported = () => true} = {}) {
     const alarms = new Map();
     class Clock extends Date { static now() { return now; } }
     const context = vm.createContext({
-        URL, URLSearchParams, AbortSignal, TextEncoder, btoa, crypto, console, Date: Clock,
+        URL, URLSearchParams, AbortSignal, TextEncoder, btoa, atob, crypto, console, Date: Clock,
         fetch: async (url, options) => {
             if (url.endsWith('/health') && healthResult !== undefined) {
                 return {ok: healthResult !== null, json: async () => healthResult};
@@ -51,7 +51,8 @@ function workerFixture({regexSupported = () => true} = {}) {
                 set: async data => Object.assign(state, data)
             }, session:{
                 get: async defaults => ({...defaults, ...credentials}),
-                set: async data => Object.assign(credentials,data)
+                set: async data => Object.assign(credentials,data),
+                remove: async key => { delete credentials[key]; }
             }},
             permissions:{contains:async () => allowed},
             declarativeNetRequest: {
@@ -76,14 +77,17 @@ function workerFixture({regexSupported = () => true} = {}) {
             runtime: {getURL: file => extension+file, ...Object.fromEntries(['onInstalled', 'onStartup', 'onMessage'].map(k => [k, {addListener(fn) { captured[k] = fn; }}]))},
             tabs: {
                 onRemoved: {addListener() {}},
-                get: async () => ({url: tabUrl, pendingUrl, active: true}),
+                get: async () => ({url: withholdGoogleTabUrl && new URL(tabUrl).hostname === 'www.google.com'
+                    ? undefined : tabUrl, pendingUrl, active: true}),
                 create: async data => { captured.newTab = data.url; },
                 update: async (tabId, data) => { tabUrl = data.url; pendingUrl = undefined; Object.assign(captured, {tabId, ...data}); }
             },
             webNavigation: {
                 onCommitted: {addListener(fn) { captured.committed = fn; }},
                 onBeforeNavigate: {addListener(fn) { captured.before = fn; }},
-                onHistoryStateUpdated: {addListener() {}},
+                onHistoryStateUpdated: {addListener(fn) { captured.history = fn; }},
+                onReferenceFragmentUpdated: {addListener(fn) { captured.fragment = fn; }},
+                getFrame: async () => ({url:tabUrl,documentLifecycle:'active'}),
                 onErrorOccurred: {addListener(fn) { captured.errorListener = fn; }}
             }
         }
@@ -100,6 +104,7 @@ function workerFixture({regexSupported = () => true} = {}) {
         setRpcResult: value => { rpcResult = value; },
         holdRpc: value => { rpcGate = value; },
         setHealth: value => { healthResult = value; },
+        tabUrl: () => tabUrl,
         beforeNavigate: (url, reportedPending) => {
             pendingUrl = reportedPending;
             captured.before({url,tabId:5,frameId:0});
@@ -108,6 +113,12 @@ function workerFixture({regexSupported = () => true} = {}) {
             pendingUrl = undefined;
             tabUrl = url;
             captured.committed({url, tabId:5, frameId});
+        },
+        changePreview(url, event = 'fragment', qualifiers = []) {
+            tabUrl = url;
+            pendingUrl = undefined;
+            captured[event]?.({url,tabId:5,frameId:0,documentId:'document-google',
+                documentLifecycle:'active',transitionQualifiers:qualifiers});
         },
         message: (data,sender = {}) => new Promise(resolve => captured.onMessage(data, sender, resolve))
     };
@@ -523,15 +534,17 @@ test('CONNECT popup saves devices separately, then enables automatic Kodi sends 
         if (!elements.has(id)) elements.set(id,{
             value:'',textContent:'',options:['browser','kodi','tv'].map(value=>({value})),
             parentElement:{classList:{toggle(){},add(){}}},
-            addEventListener(name,fn){this[name]=fn;}
+            addEventListener(name,fn){this[name]=fn;},
+            setAttribute(){}
         });
         return elements.get(id);
     }
     const context=vm.createContext({
-        URL, document:{getElementById:element},
+        URL, document:{getElementById:element}, clearTimeout(){}, setTimeout(){},
         chrome:{
             tabs:{query:async()=>[{id:5}]},
             scripting:{getRegisteredContentScripts:async()=>[]},
+            storage:{local:{get:async defaults=>defaults},session:{get:async defaults=>defaults}},
             permissions:{request:async()=>true},
             runtime:{getManifest:()=>JSON.parse(source('manifest.json')),sendMessage:message=>tv.message(message,popup)}
         }
@@ -544,6 +557,8 @@ test('CONNECT popup saves devices separately, then enables automatic Kodi sends 
     assert.equal(element('device-save').disabled,false);
     assert.equal(element('device-test').disabled,false);
     assert.equal(element('hide-tiktok').disabled,false);
+    assert.equal(element('keep-google-results').disabled,false);
+    assert.equal(tv.deliveries.length,0,'loading the popup does not query Kodi playback');
     assert.equal(element('auto-route').checked,false);
     const target=element('route-target');
     assert.equal(target.options[1].disabled,true);
@@ -650,6 +665,195 @@ test('automatic device mode can process Google video redirect links, while leavi
     assert.equal(tv.deliveries.length,1);
     assert.equal(tv.deliveries[0].payload.params.item.file,'tizen://share/tube/music/abcdefghijk?start=42');
     assert.equal(reply.fallbackLink,media+'&yt=1');
+});
+
+const previewToken = 'CAUSGQoIN2U4Y2JlMjUSC1l6VXM4b2hTQjN3GAAg3emOxg9SAggB';
+const previewUrl = 'https://www.google.com/search?udm=vids&q=fixture#sv=' + previewToken;
+
+test('Google video thumbnails redirect to the current TubeHaus server even without Google host access', async () => {
+    const tv = workerFixture({withholdGoogleTabUrl:true});
+    tv.state.destination = tv.fallback;
+    tv.changePreview(previewUrl, 'fragment');
+    await flushWorker();
+    assert.equal(tv.captured.url, 'https://tube.haus/watch?v=YzUs8ohSB3w');
+    assert.equal(tv.deliveries.length, 0);
+});
+
+test('Google thumbnail history changes send exactly the selected video to Kodi or Samsung', async () => {
+    for (const [mode, endpoint, file, event] of [
+        ['kodi', 'http://kodi.invalid:8080', KODI_PLUGIN + 'action=play&videoId=YzUs8ohSB3w', 'history'],
+        ['tv', 'http://epg.invalid:58082', 'tizen://share/tube/video/YzUs8ohSB3w', 'fragment'],
+    ]) {
+        const tv = workerFixture({withholdGoogleTabUrl:true});
+        await tv.message({type:'deviceSettings',mode,endpoint},{url:tv.extension+'popup.html'});
+        tv.changePreview(previewUrl, event);
+        await flushWorker();
+        tv.changePreview(previewUrl,event === 'history' ? 'fragment' : 'history');
+        await flushWorker();
+        assert.equal(tv.deliveries.length,1);
+        assert.equal(tv.deliveries[0].payload.params.item.file,file);
+        assert.equal(tv.tabUrl(),previewUrl,'stay on Google while sending to the device');
+        assert.equal(tv.captured.url,undefined,'never open the success page');
+    }
+});
+
+test('Google results send linked videos and unambiguous thumbnails without changing the tab', async () => {
+    const tv = workerFixture();
+    const page = previewUrl.split('#')[0], url = 'https://youtu.be/abcdefghijk?t=19';
+    const popup = {url:tv.extension+'popup.html'};
+    await tv.message({type:'deviceSettings',mode:'kodi',endpoint:'http://kodi.invalid:8080'},popup);
+    tv.state.keepGoogleResults = true;
+    tv.navigate(page);
+    await flushWorker();
+    const google = {url:page,tab:{id:5},frameId:0,documentId:'document-google'};
+    const sent = [];
+    let click, changed, navigated;
+    const anchor = {href:url};
+    const card = {closest:selector=>selector === '#search' ? {} : null, querySelectorAll:()=>[anchor]};
+    const title = {closest:selector=>selector === 'a[href]' ? anchor : null};
+    const thumb = {closest:selector=>selector.startsWith('img') ? thumb : selector.startsWith('.Mjj') ? card : null};
+    const context = vm.createContext({
+        URL, URLSearchParams, atob,
+        location:{href:page,assign(value){navigated=value;}},
+        window:{addEventListener(name,fn,capture){ if(name==='click'&&capture)click=fn; }},
+        chrome:{
+            storage:{local:{get:async defaults=>({...defaults,...tv.state})},onChanged:{addListener(fn){changed=fn;}}},
+            runtime:{sendMessage(message){sent.push(message);return tv.message(message,google);}}
+        }
+    });
+    for (const script of ['common.js','device.js','google-connect.js']) vm.runInContext(source(script),context);
+    await flushWorker();
+    function event(target,extra={}){
+        const e={target,isTrusted:true,button:0,preventDefault(){this.prevented=true;},
+            stopImmediatePropagation(){this.stopped=true;},...extra};
+        click(e);
+        return e;
+    }
+    assert.equal(event(title).prevented,true);
+    assert.equal(event(thumb).stopped,true);
+    await flushWorker();
+    // Sends to one endpoint may coalesce, but the later click must still send the exact item.
+    assert.equal(sent.length,2);
+    assert.ok(tv.deliveries.length>=1);
+    assert.ok(tv.deliveries.every(r=>r.payload.params.item.file===KODI_PLUGIN+'action=play&videoId=abcdefghijk'));
+    assert.equal(tv.deliveries.at(-1).payload.params.options.resume.seconds,19);
+    assert.equal(tv.tabUrl(),page);
+    assert.equal(navigated,undefined);
+    assert.equal(event(title,{ctrlKey:true}).prevented,undefined);
+    card.querySelectorAll=()=>[anchor,{href:'https://youtu.be/abcdefghi02'}];
+    assert.equal(event(thumb).prevented,undefined,'do not guess between two different results');
+    changed({keepGoogleResults:{newValue:false}},'local');
+    assert.equal(event(title).prevented,undefined);
+    assert.equal(sent.length,2);
+});
+
+test('Kodi controls read volume and timeline, then seek only if the same item is still playing', async () => {
+    const tv = workerFixture();
+    const popup = {url:tv.extension+'popup.html'};
+    await tv.message({type:'deviceSettings',mode:'kodi',endpoint:'http://kodi.invalid:8080'},popup);
+    let file='https://stream.invalid/fixture.mp4', playerid=1, canseek=true;
+    tv.setRpcResult(({method,params})=>({id:1,result:{
+        'Application.GetProperties':{volume:41,muted:false},
+        'Application.SetVolume':params.volume,
+        'Application.SetMute':params.mute,
+        'Player.GetActivePlayers':playerid===null?[]:[{playerid,type:playerid===0?'audio':'video'}],
+        'Player.GetProperties':{time:{seconds:23},totaltime:{minutes:2},canseek},
+        'Player.GetItem':{item:{file}},
+        'Player.Seek':{time:params.value?.time},
+    }[method]}));
+    const call = (action,extra={}) => tv.message({type:'kodiControl',action,...extra},popup);
+    const {volume,muted,player}=await call('state');
+    assert.deepEqual([volume,muted,player.time,player.duration],[41,false,23,120]);
+    assert.match(player.token,/^[a-f0-9-]{36}$/);
+    assert.equal(Object.hasOwn(player,'file'),false,'do not return the backing media URL to the UI');
+    assert.equal((await call('volume',{value:67})).volume,67);
+    assert.equal((await call('mute',{value:true})).muted,true);
+    assert.equal((await call('seek',{value:91,token:player.token})).time,91);
+    assert.deepEqual(tv.deliveries.at(-1).payload.params,
+        {playerid:1,value:{time:{hours:0,minutes:1,seconds:31,milliseconds:0}}});
+    file='https://stream.invalid/replacement.mp4';
+    assert.match((await call('seek',{value:10,token:player.token})).error,/jinou položku/);
+    assert.equal(tv.deliveries.filter(r=>r.payload.method==='Player.Seek').length,1);
+    assert.match((await call('volume',{value:101})).error,/Neplatný/);
+    assert.match((await tv.message({type:'kodiControl',action:'mute',value:true},{url:previewUrl})).error,/jen z nabídky/);
+    canseek=false;
+    assert.equal((await call('state')).player.token,'');
+    playerid=null;
+    assert.equal((await call('state')).player,null);
+});
+
+test('Kodi popup only polls when controls are open and abandons a drag across an item change', async () => {
+    const controls = new Map(), timers = new Map(), calls = [];
+    let id = 0, playback = {token:'first',time:25,duration:120};
+    const get = key => {
+        if (!controls.has(key)) controls.set(key,{
+            value:'0',open:false,textContent:'',setAttribute(){},
+            addEventListener(name,fn){this[name]=fn;}
+        });
+        return controls.get(key);
+    };
+    const popup = vm.createContext({
+        document:{getElementById:get},
+        redirectorPopup:{async send(message){
+            calls.push(message);
+            return message.action==='state'?{volume:30,muted:false,player:playback}:{ok:true};
+        }},
+        setTimeout(fn){timers.set(++id,fn);return id;},
+        clearTimeout(id){timers.delete(id);}
+    });
+    vm.runInContext(source('kodi-controls.js'),popup);
+    const section=get('kodi-controls'), slider=get('kodi-seek');
+    assert.equal(calls.length,0);
+    section.open=true;
+    section.toggle();
+    await flushWorker();
+    assert.equal(get('kodi-seek-time').textContent,'0:25 / 2:00');
+    assert.equal(get('kodi-volume-value').textContent,'30 %');
+    slider.value='78';
+    slider.input();
+    assert.equal(get('kodi-seek-time').textContent,'1:18 / 2:00');
+    await slider.change();
+    assert.equal(calls.find(call=>call.action==='seek')?.value,78);
+
+    slider.value='81';
+    slider.input();
+    playback={token:'second',time:4,duration:60};
+    [...timers.values()][0]();
+    await flushWorker();
+    await slider.change();
+    assert.equal(calls.filter(call=>call.action==='seek').length,1);
+    assert.equal(get('kodi-seek-time').textContent,'0:04 / 1:00');
+    section.open=false;
+    section.toggle();
+    assert.equal(timers.size,0,'closing the controls stops playback polling');
+});
+
+test('unrecognized Google previews, ordinary searches, stale events and Back do not redirect', async () => {
+    const tv = workerFixture({withholdGoogleTabUrl:true});
+    const altered = Buffer.from(previewToken,'base64url');
+    altered[1] = 2;
+    for (const url of [
+        previewUrl.split('#')[0],
+        previewUrl.replace('udm=vids','udm=2'),
+        previewUrl.replace('google.com','google.com.invalid'),
+        previewUrl.replace('/search','/other'),
+        previewUrl.replace(previewToken,previewToken.slice(0,21)),
+        previewUrl.replace(previewToken,altered.toString('base64url')),
+    ]) {
+        tv.changePreview(url);
+        await flushWorker();
+        assert.equal(tv.captured.url,undefined);
+    }
+    tv.captured.fragment?.({url:previewUrl,frameId:0,tabId:5,documentId:'old-document'});
+    await flushWorker();
+    assert.equal(tv.captured.url,undefined,'ignore a stale frame URL');
+    tv.changePreview(previewUrl,'fragment',['forward_back']);
+    await flushWorker();
+    assert.equal(tv.captured.url,undefined,'do not trap the browser Back button');
+    tv.state.until = -1;
+    tv.changePreview(previewUrl);
+    await flushWorker();
+    assert.equal(tv.captured.url,undefined,'respect the global pause');
 });
 
 
