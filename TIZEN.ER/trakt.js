@@ -994,7 +994,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
     // ---- TV Remote & Yatse Bridge ----
 
     var remRunning = false, remPollXhr = null, remPollDeadline = 0, remNextTimer = 0, remStateTimer = 0, remSeq = -1, remOpts = null;
-    var remStateXhr = null, remStatePending = false, remStateDeadline = 0, remOnline = null;
+    var remStateXhr = null, remStatePending = false, remStateDeadline = 0, remOnline = null, remLifecycle = null, remPageHidden = false;
     var remStateRetry = 0, remStateFailures = 0;
     var remStateSession = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
     var remStateSeq = 0;
@@ -1071,6 +1071,15 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
         clearInterval(remStateTimer);
         if (remOnline && typeof window !== 'undefined' && typeof window.removeEventListener === 'function')
             window.removeEventListener('online', remOnline);
+        if (remLifecycle) {
+            if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+                window.removeEventListener('pagehide', remLifecycle.hide);
+                window.removeEventListener('pageshow', remLifecycle.show);
+            }
+            if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function')
+                document.removeEventListener('visibilitychange', remLifecycle.visibility);
+        }
+        remLifecycle = null;
         remOnline = null;
         resetRemoteTransport();
     }
@@ -1167,13 +1176,15 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
         if (!base) return;
         remOpts = opts;
         remRunning = true;
+        remPageHidden = false;
         var pollWasDown = false;
         if (opts.syncTrakt !== false) syncSessionToServer();
         pushState();
         remStateTimer = setInterval(pushState, 3000);
 
         function poll() {
-            if (!remRunning) return;
+            remNextTimer = 0;
+            if (!remRunning || remoteHidden()) return;
             var x;
             try {
                 x = remPollXhr = new XMLHttpRequest();
@@ -1290,10 +1301,33 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
             pushState();
             poll();
         }
+        function remoteHidden() {
+            return remPageHidden || (typeof document !== 'undefined' && !!document.hidden);
+        }
+        function pausePolling() {
+            clearTimeout(remNextTimer);
+            remNextTimer = 0;
+            if (remPollXhr) releaseRemotePoll(remPollXhr, true);
+        }
+        function resumePolling() {
+            if (remRunning && !remoteHidden() && !remPollXhr && !remNextTimer) poll();
+        }
+        var lifecycle = remLifecycle = {
+            hide: function () { if (remRunning && remLifecycle === lifecycle) { remPageHidden = true; pausePolling(); } },
+            show: function () { if (remRunning && remLifecycle === lifecycle) { remPageHidden = false; resumePolling(); } },
+            visibility: function () {
+                if (!remRunning || remLifecycle !== lifecycle) return;
+                if (remoteHidden()) pausePolling(); else resumePolling();
+            }
+        };
         if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
             remOnline = reconnect;
             window.addEventListener('online', remOnline);
+            window.addEventListener('pagehide', remLifecycle.hide);
+            window.addEventListener('pageshow', remLifecycle.show);
         }
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function')
+            document.addEventListener('visibilitychange', remLifecycle.visibility);
         poll();
     }
 

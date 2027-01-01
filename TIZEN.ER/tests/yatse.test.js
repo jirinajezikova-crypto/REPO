@@ -1022,10 +1022,13 @@ test('Yatse retries failed state reports with a delay and reports the latest sta
 
 function recoveryFixture() {
     const requests = [], timers = new Map(), listeners = new Set(), delivered = [];
+    const windowEvents = {online: listeners}, documentEvents = {};
+    const document = {hidden:false, addEventListener(name, fn) { documentEvents[name] = fn; },
+        removeEventListener(name) { delete documentEvents[name]; }};
     let timerId = 0, title = 'First';
     const window = {
-        addEventListener(name, fn) { if (name === 'online') listeners.add(fn); },
-        removeEventListener(name, fn) { if (name === 'online') listeners.delete(fn); },
+        addEventListener(name, fn) { (windowEvents[name] ||= new Set()).add(fn); },
+        removeEventListener(name, fn) { windowEvents[name]?.delete(fn); },
     };
     function Xhr() {
         this.open = (_method, url) => { this.url = new URL(url); };
@@ -1033,7 +1036,7 @@ function recoveryFixture() {
         this.abort = () => { this.aborted = true; };
         this.send = body => { this.body = body && JSON.parse(body); requests.push(this); };
     }
-    const ctx = vm.createContext({window, localStorage: storage(), sessionStorage: storage(), XMLHttpRequest: Xhr,
+    const ctx = vm.createContext({window, document, localStorage: storage(), sessionStorage: storage(), XMLHttpRequest: Xhr,
         setTimeout(fn, ms) { timers.set(++timerId, {fn, ms}); return timerId; },
         clearTimeout(id) { timers.delete(id); }, setInterval: () => 1, clearInterval() {}});
     loadScript('trakt.js', ctx);
@@ -1045,6 +1048,11 @@ function recoveryFixture() {
         polls: () => requests.filter(x => x.url.pathname === '/tv/poll'),
         setTitle(value) { title = value; },
         online() { for (const fn of [...listeners]) fn(); },
+        pageHide() { for (const fn of windowEvents.pagehide || []) fn(); },
+        pageHideHandler() { return [...windowEvents.pagehide][0]; },
+        pageShow() { for (const fn of windowEvents.pageshow || []) fn(); },
+        hide() { document.hidden = true; documentEvents.visibilitychange?.(); },
+        show() { document.hidden = false; documentEvents.visibilitychange?.(); },
         reply(request, body, done = request.onload) {
             request.status = 200;
             request.responseText = JSON.stringify(body);
@@ -1057,6 +1065,39 @@ function recoveryFixture() {
         },
     };
 }
+
+test('Yatse suspends hidden-page polling and resumes at the last delivered command', () => {
+    const fx = recoveryFixture();
+    fx.reply(fx.polls()[0], {seq:7, epoch:'a', cmds:[{seq:7, action:'key', code:19}]});
+    fx.fire(80);
+    const old = fx.polls().at(-1), late = old.onload;
+    fx.pageHide();
+    assert.equal(old.aborted, true);
+    fx.online();
+    assert.equal(fx.polls().length, 2);
+    fx.reply(old, {seq:8, epoch:'a', cmds:[{seq:8, action:'key', code:413}]}, late);
+    assert.deepEqual(fx.delivered, [7]);
+    fx.hide();
+    fx.pageShow();
+    assert.equal(fx.polls().length, 2);
+    fx.show();
+    const resumed = fx.polls().at(-1);
+    assert.equal(fx.polls().length, 3);
+    assert.equal(resumed.url.searchParams.get('since'), '7');
+    fx.reply(resumed, {seq:8, epoch:'a', cmds:[{seq:8, action:'key', code:415}]});
+    assert.deepEqual(fx.delivered, [7, 8]);
+    fx.trakt.stopRemote();
+});
+
+test('a stale pagehide listener cannot stop a newer Yatse session', () => {
+    const fx = recoveryFixture(), oldHide = fx.pageHideHandler();
+    fx.trakt.stopRemote();
+    fx.trakt.startRemote({syncTrakt:false, getState:() => ({page:'iptv'}), onCmd() {}});
+    const active = fx.polls().at(-1);
+    oldHide();
+    assert.notEqual(active.aborted, true);
+    fx.trakt.stopRemote();
+});
 
 test('Yatse ignores repeated commands, preserves new ones, and accepts a restarted epoch', () => {
     const fx = recoveryFixture();
