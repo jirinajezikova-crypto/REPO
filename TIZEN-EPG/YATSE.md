@@ -90,7 +90,14 @@ Při souběžném načítání stejného seznamu Trakt může server při vyšš
 
 <!-- coderabbit-ai-generated-section:v1:0f7400aca2dbbaeda7383046883ec39380f1f879e4bed74c1e16c26182039b1a -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:76d23c2ae54d70acd1fb1467893f404192d2a3ea4a6cebc21c9e08de00870737 -->
+
 - Plakát a pozadí se zobrazí podle dostupných obrázků. Při dočasném výpadku Traktu server ponechá uložené obrázky a při dalším načtení zkusí chybějící obrázky znovu. Stopy lze přepínat, pokud je Samsung AVPlay pro daný soubor a stav přehrávače zpřístupní. Vlastní zobrazení titulků podporuje textové stopy. Pokud při zapnutí titulků není zvolená žádná stopa, PLAY.ER použije první dostupnou. Vypnutí a opětovné zapnutí zachová předchozí výběr.
+- Od verze 1.0.307 nabídka na TV i v Yatse ponechá dostupné zvukové a titulkové stopy i tehdy, když AVPlay dočasně nehlásí právě vybranou stopu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

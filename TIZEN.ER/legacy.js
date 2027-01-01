@@ -830,9 +830,17 @@
     function playbackTracks() {
         var state = {audiostreams: [], subtitles: [], currentaudiostream: {}, currentsubtitle: {}, subtitleenabled: false};
         if (!playing || !ready || !nativePlayer) return state;
+        var current = [], all;
+        try { all = av.getTotalTrackInfo(); } catch (e) { return state; }
+        if (!Array.isArray(all)) return state;
+        // Selection can be temporarily unavailable even while the inventory is ready.
         try {
-            var current = av.getCurrentStreamInfo(), all = av.getTotalTrackInfo();
+            var reported = av.getCurrentStreamInfo();
+            if (Array.isArray(reported)) current = reported;
+        } catch (e) {}
+        try {
             all.forEach(function (track) {
+                if (!track || typeof track.index !== 'number' || track.index < 0 || track.index % 1 !== 0) return;
                 var isAudio = track.type === 'AUDIO';
                 if (!isAudio && track.type !== 'TEXT') return;
                 var extraInfo;
@@ -846,7 +854,7 @@
                     info.samplerate = Number(extraInfo.sample_rate) || 0;
                     state.audiostreams.push(info);
                 } else state.subtitles.push(info);
-                var active = current.some(function (item) { return item.index === track.index && item.type === track.type; });
+                var active = current.some(function (item) { return item && item.index === track.index && item.type === track.type; });
                 if (isAudio && active) state.currentaudiostream = info;
                 if (!isAudio && (selectedSubtitle < 0 ? active : track.index === selectedSubtitle)) state.currentsubtitle = info;
             });

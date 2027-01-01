@@ -11,6 +11,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
     const timers = new Map();
     let timerId = 0, remote, prepared, failed, nativeListener, nativeTime = 0, nativeDuration = 120000, durationSequence = [], currentAudio = tracks[0];
     let nativeState = 'PLAYING', stateFails = false, timeFails = false, durationFails = false;
+    let readCurrentStreams = () => currentAudio ? [currentAudio] : [];
     let insideNativeCallback = false;
     const reentrantTransport = [];
     function recordNative(action) {
@@ -74,13 +75,13 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
             getDuration() { if (durationFails) throw Error('duration unavailable'); return durationSequence.length ? durationSequence.shift() : nativeDuration; },
             getState() { if (stateFails) throw Error('state unavailable'); return nativeState; },
             prepareAsync(done, fail) { prepared = done; failed = fail; },
-            getCurrentStreamInfo() { return currentAudio ? [currentAudio] : []; },
+            getCurrentStreamInfo() { return readCurrentStreams(); },
             getTotalTrackInfo() { return tracks; },
             setSilentSubtitle(silent) { subtitleSilence.push(silent); },
             setSelectTrack(type, index) {
                 audioSelections.push([type, index]);
                 if (trackFails) throw Error('Track selection not supported');
-                if (type === 'AUDIO' && !lagAudio) currentAudio = tracks.find(track => track.type === type && track.index === index);
+                if (type === 'AUDIO' && !lagAudio) currentAudio = tracks.find(track => track && track.type === type && track.index === index);
             },
         }}},
         XMLHttpRequest: Xhr, signedIn: false,
@@ -118,6 +119,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         failState(value) { stateFails = value; },
         failTime(value) { timeFails = value; },
         failDuration(value) { durationFails = value; },
+        setCurrentStreams(reader) { readCurrentStreams = reader || (() => currentAudio ? [currentAudio] : []); },
         setDurationSequence(values) { durationSequence = values.slice(); },
         finishSeek() { seekCallbacks.shift()(); },
         fireTimers, key(code) { events.keydown({keyCode: code, preventDefault() {}}); },
@@ -1264,6 +1266,31 @@ test('Yatse can enable the first subtitle when AVPlay has not selected one, and 
     tv.remote.onCmd({...enable, playSession: next});
     assert.equal(tv.remote.getState().tracks.subtitleenabled, true);
     assert.deepEqual(tv.audioSelections.at(-1), ['TEXT', 5]);
+});
+
+test('TV and Yatse keep all selectable tracks when AVPlay has no current stream information', () => {
+    const tv = openCatalog({remoteEnabled: true, tracks: [
+        {type: 'AUDIO', index: 1}, null, {type: 'AUDIO', index: 3},
+        {type: 'TEXT', index: 5}, {type: 'TEXT', index: 8}, {type: 'TEXT', index: -1},
+    ]});
+    tv.remote.onCmd({action: 'play_url', url: 'https://video.prehrajto.cz/direct.mp4'});
+    tv.prepared();
+    const {trackSession} = tv.remote.getState();
+    for (const reader of [() => { throw Error('current stream not found'); }, () => null]) {
+        tv.setCurrentStreams(reader);
+        const tracks = tv.remote.getState().tracks;
+        assert.deepEqual(Array.from(tracks.audiostreams, row => row.index), [1, 3]);
+        assert.deepEqual(Array.from(tracks.subtitles, row => row.index), [5, 8]);
+        assert.equal(tracks.currentaudiostream.index, undefined);
+    }
+    tv.key(405);
+    assert.equal(tv.nodes.get('#trackRows').children.length, 5, 'the Samsung remote can open the complete menu');
+    tv.remote.onCmd({action: 'track', kind: 'audio', index: 3, trackSession});
+    tv.remote.onCmd({action: 'track', kind: 'subtitle', enabled: true, trackSession});
+    assert.deepEqual(tv.audioSelections, [['AUDIO', 3], ['TEXT', 5]]);
+    assert.equal(tv.remote.getState().tracks.currentsubtitle.index, 5);
+    tv.setCurrentStreams();
+    assert.equal(tv.remote.getState().tracks.currentaudiostream.index, 3);
 });
 
 test('rapid Yatse track commands advance from the last selection even if AVPlay reports the old track', () => {
