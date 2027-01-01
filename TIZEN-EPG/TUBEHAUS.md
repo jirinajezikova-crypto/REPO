@@ -478,7 +478,13 @@ Když TV nemůže kontaktovat EPG nebo na EPG TubeHaus není nastavený, může 
 
 <!-- coderabbit-ai-generated-section:v1:909c8bd05afc8027f3d9f80c7f37100c94c16703ba89f5ee1d64bffe840deac6 -->
 
-Při procházení katalogu TV načítá po 28 položkách. Pokud katalog neodpoví, lze zkusit načtení znovu tlačítkem OK nebo se vrátit tlačítkem ZPĚT. Přehrávač načítá nejvýše 500 položek fronty najednou. U vlastní fronty Yatse odpovídá zobrazená pozice celé frontě a přímý skok na pozici načte potřebný blok ze stejné fronty. Po aktualizaci aplikace i serveru sdílí rychlé přeskoky uvnitř stejného bloku jedno načtení a přehraje se až poslední zvolená položka.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a383664bf9626090e781f8ac50eb964e6af67b56189f797835735bf2be26c037 -->
+
+Při procházení katalogu TV načítá po 28 položkách. Při rychlém návratu na předchozí stránku téhož seznamu ji obnoví z paměti bez čekání na server, pokud od načtení neuplynulo 30 sekund. Když načítání další stránky selže, vrátí poslední zobrazenou stránku i její výběr, pokud ji ještě má uloženou. Pokud katalog neodpoví, lze zkusit načtení znovu tlačítkem OK nebo se vrátit tlačítkem ZPĚT. Přehrávač načítá nejvýše 500 položek fronty najednou. U vlastní fronty Yatse odpovídá zobrazená pozice celé frontě a přímý skok na pozici načte potřebný blok ze stejné fronty. Po aktualizaci aplikace i serveru sdílí rychlé přeskoky uvnitř stejného bloku jedno načtení a přehraje se až poslední zvolená položka.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

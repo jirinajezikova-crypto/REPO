@@ -27,6 +27,7 @@
     var folders = [], rows = [], pointer = 0, directory = root + kind, generation = 0, rpcId = 0;
     var modeViews = {}, requestedPointer = 0, requestedFile = '';
     var listRequest = null, listTimer = 0, listStart = 0, rowsAt = null, rowStart = 0, rowTotal = 0;
+    var neighborPage = null;
     var slots = [], paintedRows = null, paintedStart = -1, paintedPointer = -1;
     var openTicket = '', openFile = '', openCounter = 0, localOpenRequest = null, localOpenTimer = 0;
     var PAGE_ROWS = 7, CATALOG_PAGE_ROWS = 28, CATALOG_RESPONSE_LIMIT = 160000;
@@ -221,8 +222,14 @@
 
     function browse(path, selected, saved, paging, reopenDetail) {
         deferCatalog = false;
-        var lastView = saved && saved.path === path && saved.at !== null ? saved :
-            directory === path && rowsAt !== null ? viewState() : null;
+        var samePageSource = directory === path, now = Date.now();
+        var visible = samePageSource && rowsAt !== null && rows.length ? viewState() : null;
+        var old = samePageSource && paging ? neighborPage : null;
+        var oldAge = old ? now - old.at : -1;
+        var remembered = oldAge >= 0 && oldAge < RETURN_CACHE_MS && selected >= old.start &&
+            selected < old.start + old.rows.length ? old : null;
+        var lastView = saved && saved.path === path && saved.at !== null ? saved : visible || old;
+        neighborPage = samePageSource && paging ? visible || (remembered ? null : old) : null;
         var token = ++generation, usingBridge = isBridgeCatalog(path), base = tubeMedia.bridgeBase(cfg.address, cfg.code);
         function browseOnBridge() {
             var alternative = !usingBridge && base && bridgeCatalogPath(path);
@@ -236,11 +243,10 @@
         directory = path;
         requestedPointer = selected;
         requestedFile = saved && saved.file || '';
-        var age = saved && saved.at !== null ? Date.now() - saved.at : -1;
-        if (age >= 0 && age < RETURN_CACHE_MS) {
-            showRows(saved.rows, selected, saved.at, saved.start, saved.total);
-            return;
-        }
+        var age = saved && saved.at !== null ? now - saved.at : -1;
+        if (remembered) return displayPage(remembered.rows, selected, remembered.at, remembered.start, remembered.total);
+        if (age >= 0 && age < RETURN_CACHE_MS) return displayPage(saved.rows, selected, saved.at, saved.start, saved.total);
+
         if (!usingBridge && !lan) {
             if (browseOnBridge()) return;
             showRows([], 0, null, 0, 0, 'Server TIZEN-EPG není nastaven. [ ZPĚT / 0 ] NÁVRAT');
@@ -261,7 +267,8 @@
         function catalogFailure() {
             var staleAge = lastView && lastView.at !== null ? Date.now() - lastView.at : -1;
             if (lastView && lastView.rows && lastView.rows.length && staleAge >= 0 && staleAge < STALE_VIEW_MS) {
-                return showRows(lastView.rows, lastView.pointer, lastView.at, lastView.start, lastView.total,
+                neighborPage = null;
+                return displayPage(lastView.rows, lastView.pointer, lastView.at, lastView.start, lastView.total,
                     'Katalog neodpovídá · poslední načtený seznam');
             }
             if (!browseOnBridge()) showRows([], requestedPointer, null);
@@ -272,19 +279,31 @@
             cancelBrowse();
             catalogFailure();
         }, 15500);
+        function displayPage(files, wanted, loadedAt, start, total, message) {
+            showRows(files, wanted, loadedAt, start, total, message);
+            if (reopenDetail && rowAt(pointer)) {
+                detailOpen = true;
+                paintDetail();
+                show('itemDetail', true);
+            }
+        }
+        function catalogRefused(message) {
+            neighborPage = null;
+            showRows([], requestedPointer, null, 0, 0, message);
+        }
         function showPage(res, status) {
             if (token !== generation) return;
             clearTimeout(listTimer);
             listTimer = 0;
             listRequest = null;
             if (usingBridge && status === 404)
-                return showRows([], 0, null, 0, 0, 'Most nepodporuje přímé procházení. Aktualizuj ZMRD-TV.');
+                return catalogRefused('Most nepodporuje přímé procházení. Aktualizuj ZMRD-TV.');
             if (res && res.tizenCatalog === 'disabled') {
                 if (browseOnBridge()) return;
-                return showRows([], 0, null, 0, 0, 'TubeHaus není nastavený na serveru EPG. [ OK ] ZKUSIT ZNOVU');
+                return catalogRefused('TubeHaus není nastavený na serveru EPG. [ OK ] ZKUSIT ZNOVU');
             }
             var files = res && Array.isArray(res.files) ? res.files : null;
-            if (!files) return lostCatalogConnection(status) ? catalogFailure() : showRows([], requestedPointer, null);
+            if (!files) return lostCatalogConnection(status) ? catalogFailure() : catalogRefused();
             var limits = res.limits, start = 0, total = files.length;
             var wanted = requestedPointer;
             if (limits && typeof limits.start === 'number' && typeof limits.total === 'number' &&
@@ -292,17 +311,13 @@
                 start = limits.start;
                 total = limits.total;
             }
+            if (neighborPage && neighborPage.total !== total) neighborPage = null;
             if (!files.length && total > 0 && wanted >= total) return browse(path, total - 1, null, true, reopenDetail);
             if (requestedFile) files.some(function (row, i) {
                 if (row && row.file === requestedFile) { wanted = start + i; return true; }
                 return false;
             });
-            showRows(files, wanted, Date.now(), start, total);
-            if (reopenDetail && rowAt(pointer)) {
-                detailOpen = true;
-                paintDetail();
-                show('itemDetail', true);
-            }
+            displayPage(files, wanted, Date.now(), start, total);
         }
         if (usingBridge) {
             var endpoint = base + '/tv/catalog?view=' + encodeURIComponent(path) + '&start=' + listStart;
@@ -636,6 +651,7 @@
         catch (e) { return put('setupStatus', 'Nastavení nelze uložit.'); }
         var resetBridgeCatalog = false, bridgeChanged = cfg.address !== next.address || cfg.code !== next.code;
         if (bridgeChanged) {
+            neighborPage = null;
             resetBridgeCatalog = isBridgeCatalog(directory);
             Object.keys(modeViews).forEach(function (mode) {
                 var view = modeViews[mode];

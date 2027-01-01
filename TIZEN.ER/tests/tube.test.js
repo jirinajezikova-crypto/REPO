@@ -1168,6 +1168,69 @@ test('TubeHaus loads a large catalogue in bounded pages and keeps the absolute s
     assert.equal(tv.nodes.get('detailPosition').textContent, '31 / 68');
 });
 
+test('TubeHaus returns across a page boundary without fetching the previous page again', () => {
+    for (const bridge of [false, true]) {
+        const tv = bridge ? screen({lan: ''}) : screen();
+        const pages = () => tv.requests.filter(r => r.body?.method === 'Files.GetDirectory' ||
+            r.x.url.includes('/tv/catalog?'));
+        const page = (start, end, total = 65) => {
+            const content = {limits: {start, end, total},
+                files: Array.from({length: end - start}, (_, i) => ({label: 'Položka ' + (start+i+1)}))};
+            return bridge ? content : {result: content};
+        };
+        tv.respond(page(0, 28));
+        for (let n = 0; n < 4; n++) tv.press(427);
+        const pending = pages().at(-1);
+        const late = pending.x.onload;
+        tv.press(38);
+        assert.equal(pending.x.aborted, true);
+        assert.equal(pages().length, 2);
+        assert.equal(tv.nodes.get('listPosition').textContent, '28 / 65');
+
+        pending.x.status = 200;
+        pending.x.responseText = JSON.stringify(page(28, 56));
+        late();
+        assert.equal(tv.nodes.get('listPosition').textContent, '28 / 65');
+
+        tv.press(457);
+        tv.press(40);
+        tv.respond(page(28, 56), pages().at(-1));
+        assert.equal(tv.nodes.get('detailPosition').textContent, '29 / 65');
+        tv.press(38);
+        assert.equal(tv.nodes.get('detailPosition').textContent, '28 / 65');
+        assert.equal(pages().length, 3);
+
+        tv.advance(30000);
+        tv.press(40);
+        assert.equal(pages().length, 4, 'a page that is no longer fresh must be refreshed');
+        tv.respond(page(28, 56));
+        tv.press(38);
+        assert.equal(pages().length, 5, 'the page just left is cached only for its original lifetime');
+    }
+});
+
+test('a failed page request retains the old selection and allows retry without reopening the folder', () => {
+    const tv = screen();
+    const page = (start, end, total = 60) => ({result: {limits: {start, end, total},
+        files: Array.from({length: end - start}, (_, i) => ({label: 'Položka ' + (start+i+1)}))}});
+    tv.respond(page(0, 28));
+    for (let n = 0; n < 4; n++) tv.press(427);
+    tv.press(40);
+    for (let n = 0; n < 4; n++) tv.press(427);
+    const failed = tv.requests.at(-1);
+    assert.deepEqual(failed.body.params.limits, {start: 56, end: 84});
+    failed.x.status = 502;
+    failed.x.onload();
+    assert.equal(tv.nodes.get('listPosition').textContent, '22 / 60');
+    assert.match(tv.nodes.get('status').textContent, /poslední načtený seznam/);
+    tv.press(427);
+    tv.respond(page(28, 56, 59));
+    assert.equal(tv.nodes.get('listPosition').textContent, '29 / 59');
+    tv.press(38);
+    assert.deepEqual(tv.requests.at(-1).body.params.limits, {start: 0, end: 28},
+        'a changed total invalidates the neighboring page');
+});
+
 test('the TubeHaus catalogue has a separate deadline and ignores responses after it expires', () => {
     const tv = screen({launch: {from: 'play'}});
     const pending = tv.requests[0];
