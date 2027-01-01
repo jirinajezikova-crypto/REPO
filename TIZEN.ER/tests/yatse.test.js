@@ -1032,7 +1032,7 @@ test('Yatse ignores repeated commands, preserves new ones, and accepts a restart
     fx.fire(80);
     fx.reply(fx.polls().at(-1), {seq: 7, epoch: 'a', cmds: [{seq: 7, action: 'key', code: 413}]});
     assert.deepEqual(fx.delivered, [7, 8]);
-    fx.fire(80);
+    fx.fire(3000);
     assert.equal(fx.polls().at(-1).url.searchParams.get('since'), '8');
     fx.reply(fx.polls().at(-1), {seq: 2, epoch: 'b', baseline: 1,
         cmds: [{seq: 1, action: 'key', code: 413}, {seq: 2, action: 'key', code: 415}]});
@@ -1040,6 +1040,27 @@ test('Yatse ignores repeated commands, preserves new ones, and accepts a restart
     fx.fire(80);
     assert.equal(fx.polls().at(-1).url.searchParams.get('since'), '2');
     assert.equal(fx.polls().at(-1).url.searchParams.get('epoch'), 'b');
+    fx.trakt.stopRemote();
+});
+
+test('Yatse slows down after malformed replies and keeps its acknowledged cursor', () => {
+    const fx = recoveryFixture();
+    fx.reply(fx.polls()[0], {seq: 7, epoch: 'a', cmds: [{seq: 7, action: 'key', code: 19}]});
+    fx.fire(80);
+    const broken = fx.polls().at(-1);
+    broken.status = 200;
+    broken.responseText = '{broken';
+    broken.onload();
+    assert.equal([...fx.timers.values()].some(timer => timer.ms === 80), false);
+    fx.fire(3000);
+    assert.equal(fx.polls().at(-1).url.searchParams.get('since'), '7');
+    fx.reply(fx.polls().at(-1), {seq: 8, epoch: 'a', cmds: [{seq: 9, action: 'key', code: 413}]});
+    assert.deepEqual(fx.delivered, [7]);
+    fx.fire(3000);
+    assert.equal(fx.polls().at(-1).url.searchParams.get('since'), '7');
+    fx.reply(fx.polls().at(-1), {seq: 8, epoch: 'a', cmds: [{seq: 8, action: 'key', code: 415}]});
+    assert.deepEqual(fx.delivered, [7, 8]);
+    fx.fire(80);
     fx.trakt.stopRemote();
 });
 

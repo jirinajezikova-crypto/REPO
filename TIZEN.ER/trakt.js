@@ -1264,7 +1264,12 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                                 pushState();
                             } else if (audioBaseline !== null) pushState();
                         }
-                    } catch (e) {}
+                    } catch (e) {
+                        // A malformed successful reply must not cause a tight retry loop.
+                        pollWasDown = true;
+                        if (remRunning) remNextTimer = setTimeout(poll, 3000);
+                        return;
+                    }
                     if (remRunning) remNextTimer = setTimeout(poll, 80);
                 } else {
                     pollWasDown = true;

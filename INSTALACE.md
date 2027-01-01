@@ -526,7 +526,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:bce2c45e0fe290e9a531e711a7316b6509c3825bdf3fbb6ba4703aef564fbb7b -->
 
-Tento návod platí pro [TIZEN.ER 1.0.237 a odpovídající servery](packages/TIZEN.ER-1.0.237-server-cfbaff94c227.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu. Pokud již používáte server z balíčku 1.0.235 s označením `4053e86692c5`, pro ochranu proti opakování povelů Yatse stačí aktualizovat WGT. Most ZMRD-TV je shodný s balíčkem 1.0.230.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:d12b4c0a8d41832fb02da7435c8675cd57529cb6404428b466e3f5cac4177d2e -->
+
+Tento návod platí pro [TIZEN.ER 1.0.238 a odpovídající servery](packages/TIZEN.ER-1.0.238-server-34f1d1cf773f.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu. Pokud již používáte server z balíčku 1.0.235 s označením `4053e86692c5`, pro opravu opakování po neplatné odpovědi Yatse stačí aktualizovat WGT. Most ZMRD-TV je shodný s balíčkem 1.0.230.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -1185,7 +1191,13 @@ Při aktualizaci zazálohujte stávající `docker-compose.yml`, `.env` a adres�
 
 <!-- coderabbit-ai-generated-section:v1:b095751ab9e9a853a4ff26e387a461c38c1df21218df3d5ca3f75394fe25d368 -->
 
-2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.237-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:550ad735121b436e25f94af61a0766aa1e1dda4fed5750d4b3d798f949bfd09b -->
+
+2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.238-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
