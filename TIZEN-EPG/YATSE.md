@@ -86,13 +86,14 @@ Při souběžném načítání stejného seznamu Trakt může server při vyšš
 - U rozkoukaného titulu lze navázat na pozici uloženou v Traktu. Aplikace ji použije jen u odpovídajícího výsledku hledání. Pokud se automaticky vybraná verze nespustí v časovém limitu, aplikace může zkusit další přesnou shodu a uloženou pozici zachová i pro následný ruční pokus.
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:bcb77ea975093835597d7ee9002ff37029786dd24e446c7387ad59c77ed11166 -->
+<!-- coderabbit-ai-generated-section:v1:7e93616e1c6d121cbbeb82ae01fae0d0b5dc37531061747fc89e01779c0bf6cb -->
 
 - Od verze 1.0.308 PLAY.ER po rychlých povelech k posunu počká na dokončení předchozího posunu a použije nejnovější požadovanou polohu. Stop čekající posun zruší.
 - Od verze 1.0.309 PLAY.ER po potvrzeném posunu krátce podrží novou polohu, pokud přehrávač Samsung stále hlásí starý čas. Časová osa na TV i v Yatse pak pokračuje podle aktuálního času přehrávače.
 - Od verze 1.0.312 je Stop z Yatse vázaný na ohlášené přehrávání, pokud má identifikátor relace. Opožděný povel z dřívějšího filmu proto nezastaví nový titul ani IPTV. Stop na běžném a webovém ovladači dál působí na aktuální obrazovce.
 - Od verze 1.0.314 platí Stop z Yatse i při ladění IPTV nebo obnově stejného streamu. Opožděný povel pro ohlášenou stanici nezastaví nově naladěnou stanici. Pokud TV ještě zpracovává výběr z Yatse, lze čekající přepnutí dál zrušit.
 - Od verze 1.0.317 zkusí PLAY.ER při nepřerušeném načítání bez pokroku po 20 sekundách záložní přehrávač se stejným videem. Zachová název a relaci v Yatse a naváže na poslední polohu nebo dosud neprovedený posun. Pokud uživatel film pozastaví, pokus o obnovu počká na pokračování.
+- Od verze 1.0.318 se po 20 sekundách bez pokroku pokusí obnovit i už spuštěný záložní přehrávač. Načte stejný stream jednou a naváže na poslední pozici. Pokud se přehrávání znovu zasekne, PLAY.ER ho ukončí, zobrazí hlášku a u přihlášeného Traktu ohlásí skutečně dosaženou pozici.
 
 <!-- /coderabbit-ai-generated:v1 -->
 

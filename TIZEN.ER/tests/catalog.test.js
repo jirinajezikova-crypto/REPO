@@ -311,6 +311,78 @@ test('PLAY.ER preserves a seek to the beginning when AVPlay stalls on the old po
     assert.equal(tv.remote.getState().time, 0);
 });
 
+test('PLAY.ER retries a stalled HTML video from the same position and ignores old player events', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'play_url', title: 'Film', url: 'https://example.test/film.mp4'});
+    tv.setTime(30000);
+    tv.prepared();
+    const {playSession} = tv.remote.getState();
+    tv.nativeErrorAt(30000);
+    const video = tv.nodes.get('video');
+    let reloads = 0;
+    video.load = () => { reloads++; video.currentTime = 0; };
+    video.duration = 120;
+    video.onplaying();
+    video.currentTime = 36;
+    const priorPlaying = video.onplaying, priorError = video.onerror;
+    video.onwaiting?.();
+    const firstDeadline = tv.timerHandle(20000);
+    assert.equal(typeof firstDeadline, 'function');
+    video.onstalled?.();
+    assert.equal(tv.timerHandle(20000), firstDeadline);
+    tv.fireTimers(20000);
+    assert.equal(reloads, 1);
+    assert.equal(video.src, 'https://example.test/film.mp4');
+    assert.deepEqual([tv.remote.getState().playing, tv.remote.getState().playSession, tv.remote.getState().time],
+        [true, playSession, 36]);
+    priorError();
+    priorPlaying();
+    assert.equal(video.currentTime, 0, 'events from the previous HTML source cannot finish the retry');
+    video.onplaying();
+    assert.equal(video.currentTime, 36);
+    assert.equal(tv.remote.getState().title, 'Film');
+});
+
+test('PLAY.ER leaves a progressing or paused HTML stream alone and retries a stalled stream only once', () => {
+    const scrobbles = [];
+    const tv = openCatalog({remoteEnabled: true, traktMock: {
+        isSignedIn: () => true, getAuth: () => ({}), parseTitle: title => ({title}),
+        resolveMedia(info, done) { done({...info, traktType: 'movie', traktIds: {trakt: 42}}); },
+        scrobble(action, _media, progress) { scrobbles.push([action, progress]); },
+    }});
+    tv.remote.onCmd({action: 'play_url', title: 'Film', url: 'https://example.test/film.mp4'});
+    tv.failPrepare();
+    const video = tv.nodes.get('video');
+    const {playSession} = tv.remote.getState();
+    let plays = 0;
+    video.play = () => { plays++; video.paused = false; };
+    video.duration = 120;
+    video.currentTime = 20;
+    video.onplaying();
+    video.onwaiting?.();
+    assert.equal(typeof tv.timerHandle(20000), 'function');
+    video.currentTime = 21;
+    video.ontimeupdate?.();
+    tv.fireTimers(20000);
+    assert.equal(plays, 0);
+    video.onwaiting();
+    tv.remote.onCmd({action: 'key', code: 19, playSession});
+    tv.fireTimers(20000);
+    assert.equal(plays, 0);
+    tv.remote.onCmd({action: 'key', code: 415, playSession});
+    assert.equal(plays, 1);
+    tv.fireTimers(20000);
+    assert.equal(plays, 2, 'the only retry reloads the stream');
+    video.onplaying();
+    assert.equal(tv.remote.getState().time, 21);
+    video.onwaiting();
+    video.currentTime = 0; // An exhausted stream can lose its clock before the watchdog fires.
+    tv.fireTimers(20000);
+    assert.equal(plays, 2);
+    assert.equal(tv.remote.getState().playing, false);
+    assert.deepEqual(scrobbles.at(-1), ['stop', 17.5]);
+});
+
 test('the PLAY.ER timeline remains on the same title while the backup player prepares', () => {
     const tv = openCatalog({remoteEnabled: true});
     tv.remote.onCmd({action: 'play_url', title: 'Film', url: 'https://example.test/film.mp4'});
