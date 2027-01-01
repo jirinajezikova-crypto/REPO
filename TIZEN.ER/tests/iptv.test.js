@@ -11,7 +11,7 @@ const playlist = (...ids) => '#EXTM3U\n' + ids.map(entry => {
 
 function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3u", programs = () => [], saved = {},
                     hasBuffer = true, bufferThrows = false, deferNative = false, monotonicPlayer = false, storageFail = [], nova = playlist('Nova'),
-                    actualGuide = false, failFirstRequest = false, wakeMock = null, realWake = false} = {}) {
+                    actualGuide = false, failFirstRequest = false, wakeMock = null, realWake = false, tvinputdevice} = {}) {
     const nodes = new Map();
     const requests = [], opened = [], prepared = [], intervals = [], played = [], listeners = [], htmlPlayed = [], redirects = [];
     const buffers = [], playerCalls = [], htmlCleanup = [];
@@ -87,7 +87,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
             removeEventListener(event, handler) { if (handlers[event] === handler) delete handlers[event]; },
             createElement: node, createTextNode: text => ({nodeValue: text}),
         },
-        window: {webapis: {avplay}, performance: monotonicPlayer ? {now: () => now - initial} : undefined,
+        window: {tizen: {tvinputdevice}, webapis: {avplay}, performance: monotonicPlayer ? {now: () => now - initial} : undefined,
             addEventListener(event, handler) { handlers[event] = handler; },
             removeEventListener(event, handler) { if (handlers[event] === handler) delete handlers[event]; }},
         location: {hash: (key || saved.remoteTune) ? '#remote=1' : '', replace: url => redirects.push(url)},
@@ -113,7 +113,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
     vm.runInContext(fs.readFileSync(require.resolve('../tv.js'), 'utf8'), ctx);
     return {ctx, opened, prepared, played, htmlPlayed, htmlCleanup, listeners, requests, nodes, stored, remote, buffers, playerCalls, redirects,
         reports: () => reports, guideSaveSchedules: () => guideSaveSchedules, shiftWallClock(ms) { wallOffset += ms; },
-        press: keyCode => handlers.keydown({keyCode, preventDefault() {}}), pageHide() { if (handlers.pagehide) handlers.pagehide(); }, flush(delay) {
+        press: (keyCode, repeat = false) => handlers.keydown({keyCode, repeat, preventDefault() {}}), pageHide() { if (handlers.pagehide) handlers.pagehide(); }, flush(delay) {
         now += delay;
         for (const [id, timer] of [...timers].sort(([, a], [, b]) => a.at - b.at)) {
             if (timer.at <= now && timers.delete(id)) timer.fn();
@@ -1272,6 +1272,34 @@ test('rapid live channel steps open only the last station and report the old sta
     step(428);
     tv.flush(250);
     assert.equal(tv.opened.length, 2, 'returning to the active station does not restart it');
+});
+
+test('Samsung track keys switch live channels without repeating or changing guide selection', () => {
+    const codes = {MediaTrackNext: 10233, MediaTrackPrevious: 10232};
+    const registered = [];
+    const tv = boot('First', {cachedIds: ['First', 'Second', 'Third'], tvinputdevice: {
+        getKey: name => ({code: codes[name]}), registerKey: name => registered.push(name),
+    }});
+    assert.ok(registered.includes('MediaTrackNext'));
+    assert.ok(registered.includes('MediaTrackPrevious'));
+    tv.press(codes.MediaTrackNext);
+    tv.press(codes.MediaTrackNext, true);
+    assert.equal(tv.opened.length, 1);
+    tv.flush(250);
+    assert.equal(tv.remote.getState().channelKey, 'Second');
+    tv.press(codes.MediaTrackPrevious);
+    tv.flush(250);
+    assert.equal(tv.remote.getState().channelKey, 'First');
+    tv.press(406);
+    const opens = tv.opened.length;
+    tv.press(codes.MediaTrackNext);
+    tv.flush(250);
+    assert.equal(tv.opened.length, opens);
+    assert.equal(tv.remote.getState().channelKey, 'First');
+    tv.press(413);
+    tv.press(codes.MediaTrackNext);
+    tv.flush(250);
+    assert.equal(tv.opened.length, opens);
 });
 
 test('Stop and direct station choices cancel queued channel steps', () => {

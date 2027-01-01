@@ -558,7 +558,13 @@ Od verze 1.0.285 TV u sousedních přímých skoků ve stejné frontě, které d
 
 Další, Předchozí, pauza a Stop se dál zpracují v doručeném pořadí.
 
-Od verze 1.0.297 lze ve frontě TubeHaus použít i klávesy **Další / Předchozí**, pokud je TV aplikaci zpřístupní. Na některých ovladačích Samsung se tyto povely vyvolají podržením tlačítek pro přetáčení. Krátký stisk dál posouvá čas a šipky nahoru a dolů dál přepínají položky. Podrobnosti o klávesách uvádí [návod Samsungu](https://developer.samsung.com/smarttv/develop/guides/user-interaction/remote-control.html).
+Od verze 1.0.297 lze ve frontě TubeHaus použít i klávesy **Další / Předchozí**, pokud je TV aplikaci zpřístupní. Na některých ovladačích Samsung se tyto povely vyvolají podržením tlačítek pro přetáčení. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:79c26c0a72441280592a05b3274972ce29abac6129a12e9873ac413609e9fe99 -->
+
+Krátký stisk dál posouvá čas a šipky nahoru a dolů dál přepínají položky. V IPTV.ER od verze 1.0.298 tyto dvě klávesy při sledování živého vysílání přepínají stanice stejně jako CH+ a CH−.
+
+<!-- /coderabbit-ai-generated:v1 --> Podrobnosti o klávesách uvádí [návod Samsungu](https://developer.samsung.com/smarttv/develop/guides/user-interaction/remote-control.html).
 
 <!-- /coderabbit-ai-generated:v1 -->
 

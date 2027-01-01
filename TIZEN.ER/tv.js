@@ -1269,8 +1269,27 @@ function handleKey(k, repeat, e){
             if(k===82)openPlayer('')
 }
 
-document.addEventListener('keydown',function(e){if(swapping)e.preventDefault();else handleKey(e.keyCode,e.repeat,e)});
+var channelTrackKeys=Object.create(null);
+document.addEventListener('keydown',function(e){
+    if(swapping){e.preventDefault();return}
+    var channelKey=channelTrackKeys[e.keyCode];
+    if(channelKey){
+        if(!playing||menu||e.repeat)return;
+        return handleKey(channelKey,false,e)
+    }
+    handleKey(e.keyCode,e.repeat,e)
+});
 ['ChannelUp','ChannelDown','ColorF0Red','ColorF1Green','ColorF2Yellow','ColorF3Blue','Guide','Info','MediaStop','MediaPlay','MediaRewind','MediaFastForward','0','1','2','3','4','5','6','7','8','9'].forEach(function(k){try{window.tizen.tvinputdevice.registerKey(k)}catch(e){}});
+['MediaTrackNext','MediaTrackPrevious'].forEach(function(name,index){
+    try{
+        var input=window.tizen.tvinputdevice,supported=input.getKey(name),code=supported&&supported.code;
+        if(typeof code!=='number'||!(code>0)||code%1!==0||(code>=48&&code<=57)||
+            [13,27,37,38,39,40,66,71,82,89,403,404,405,406,412,413,415,417,427,428,457,458,461,10009,65376,65385].indexOf(code)!==-1||
+            channelTrackKeys[code])return;
+        input.registerKey(name);
+        channelTrackKeys[code]=index?428:427
+    }catch(e){}
+});
 document.addEventListener('visibilitychange',function(){if(document.hidden&&playing)stop()});
 if(window.addEventListener)window.addEventListener('pagehide',function(){if(playing)stop()});
 var legacyNovaSource=source==='builtin:nova';
