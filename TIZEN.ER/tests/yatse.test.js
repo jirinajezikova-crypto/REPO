@@ -1182,6 +1182,26 @@ test('Yatse slows down after malformed replies and keeps its acknowledged cursor
     fx.trakt.stopRemote();
 });
 
+test('Yatse aborts timed-out TV requests before opening their replacements', () => {
+    const fx = recoveryFixture();
+    const state = fx.states()[0], poll = fx.polls()[0];
+    const stateLate = state.onload, pollLate = poll.onload;
+    state.ontimeout();
+    poll.ontimeout();
+    assert.equal(state.aborted, true);
+    assert.equal(poll.aborted, true);
+    fx.setTitle('Latest after timeout');
+    fx.fire(500);
+    fx.fire(2000);
+    assert.equal(fx.states().at(-1).body.title, 'Latest after timeout');
+    assert.equal(fx.polls().length, 2);
+    fx.reply(state, {ok: true}, stateLate);
+    fx.reply(poll, {seq: 7, epoch: 'a', cmds: [{seq: 7, action: 'key', code: 413}]}, pollLate);
+    assert.deepEqual(fx.delivered, []);
+    assert.equal(fx.states().length, 2);
+    fx.trakt.stopRemote();
+});
+
 test('Yatse replaces a silent state POST and retries only the latest TV status', () => {
     const fx = recoveryFixture();
     const stalled = fx.states()[0], late = stalled.onload;

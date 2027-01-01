@@ -1143,7 +1143,8 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                 pushState();
             };
             x.onload = function () { finish(x.status >= 200 && x.status < 300); };
-            x.onerror = x.ontimeout = function () { finish(false, false); };
+            x.onerror = function () { finish(false, false); };
+            x.ontimeout = function () { finish(false, true); };
             // The TV's WebKit can leave a POST open even after its XHR timeout.
             remStateDeadline = setTimeout(function () { finish(false, true); }, 5000);
             x.send(JSON.stringify(st));
@@ -1208,7 +1209,8 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                 pollWasDown = true;
                 remNextTimer = setTimeout(poll, delay);
             }
-            x.onerror = x.ontimeout = function () { pollFailed(2000, false); };
+            x.onerror = function () { pollFailed(2000, false); };
+            x.ontimeout = function () { pollFailed(2000, true); };
             x.onload = function () {
                 if (!remRunning || !releaseRemotePoll(x, false)) return;
                 if (x.status === 200 && x.responseText) {
