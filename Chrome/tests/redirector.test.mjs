@@ -276,6 +276,90 @@ test('video filtering hides standalone TikTok cards even without a heading and r
     assert.equal(hidden.size,0);
 });
 
+test('TikTok filter takes effect on the open Google tab and can be switched off without a reload', async () => {
+    const nodes=new Map(), calls=[], registrations=new Map();
+    const element=id=>{
+        if(!nodes.has(id))nodes.set(id,{checked:false,disabled:true,textContent:'',
+            addEventListener(name,fn){this[name]=fn;}});
+        return nodes.get(id);
+    };
+    const tab={id:5,url:'https://www.google.com/search?q=fixture&udm=vids'};
+    const context=vm.createContext({
+        URL, document:{getElementById:element},
+        chrome:{
+            runtime:{getManifest:()=>JSON.parse(source('manifest.json'))},
+            permissions:{request:async()=>true},
+            tabs:{query:async()=>[tab],sendMessage:async(_id,msg)=>{
+                calls.push(['message',msg]);
+                if(msg.type==='tiktokFilterPing')throw Error('no receiver');
+                return {ok:true};
+            }},
+            scripting:{
+                getRegisteredContentScripts:async({ids})=>ids.filter(id=>registrations.has(id)).map(id=>registrations.get(id)),
+                registerContentScripts:async scripts=>{scripts.forEach(s=>registrations.set(s.id,s));},
+                unregisterContentScripts:async({ids})=>{ids.forEach(id=>registrations.delete(id));},
+                insertCSS:async details=>calls.push(['css',details]),
+                executeScript:async details=>calls.push(['js',details]),
+                removeCSS:async details=>calls.push(['remove-css',details])
+            }
+        }
+    });
+    vm.runInContext(source('video-filter-settings.js'),context);
+    await flushWorker();
+    const box=element('hide-tiktok');
+    box.checked=true;
+    await box.change();
+    assert.equal(registrations.has('hide-tiktok-videos'),true);
+    assert.deepEqual(calls.filter(c=>c[0]==='css').map(c=>c[1].target.tabId),[5]);
+    assert.deepEqual(calls.filter(c=>c[0]==='js').map(c=>c[1].target.tabId),[5]);
+    assert.doesNotMatch(element('video-filter-status').textContent,/F5/);
+    const newNodes=new Map();
+    const newElement=id=>{
+        if(!newNodes.has(id))newNodes.set(id,{checked:false,disabled:true,textContent:'',
+            addEventListener(name,fn){this[name]=fn;}});
+        return newNodes.get(id);
+    };
+    const reopened=vm.createContext({URL,document:{getElementById:newElement},chrome:context.chrome});
+    vm.runInContext(source('video-filter-settings.js'),reopened);
+    await flushWorker();
+    assert.equal(newElement('hide-tiktok').checked,true);
+    assert.equal(calls.filter(c=>c[0]==='js').length,2,'reopening the popup applies an already enabled filter');
+    box.checked=false;
+    await box.change();
+    assert.equal(registrations.has('hide-tiktok-videos'),false);
+    assert.ok(calls.some(c=>c[0]==='message'&&c[1].type==='tiktokFilterStop'));
+    assert.ok(calls.some(c=>c[0]==='remove-css'));
+});
+
+test('TikTok filter is idempotent and Stop unhides the current results', () => {
+    const hidden=new Set(), frames=[], listeners=new Set();
+    let observers=0, disconnected=0;
+    const card={classList:{add(){hidden.add(card);},remove(){hidden.delete(card);}},
+        querySelectorAll:selector=>selector==='a[href]'?[anchor]:[]};
+    const anchor={href:'https://tiktok.com/@test/video/123',closest:()=>card};
+    const search={contains:()=>true,querySelectorAll:selector=>selector==='a[href]'?[anchor]:[]};
+    const window={addEventListener(){},removeEventListener(){}};
+    const runtime={onMessage:{addListener(fn){listeners.add(fn);},removeListener(fn){listeners.delete(fn);}}};
+    const context=vm.createContext({window,chrome:{runtime},URL,URLSearchParams,
+        location:{origin:'https://www.google.com',pathname:'/search',search:'?udm=vids'},
+        document:{body:{},querySelector:()=>search},
+        MutationObserver:class{constructor(){observers++;}observe(){}disconnect(){disconnected++;}},
+        requestAnimationFrame:fn=>frames.push(fn)});
+    vm.runInContext(source('video-filter.js'),context);
+    vm.runInContext(source('video-filter.js'),context);
+    assert.equal(observers,1);
+    frames.shift()();
+    assert.equal(hidden.has(card),true);
+    let result;
+    [...listeners][0]({type:'tiktokFilterStop'},null,value=>{result=value;});
+    assert.equal(result.ok,true);
+    assert.equal(disconnected,1);
+    assert.equal(hidden.size,0);
+    assert.equal(listeners.size,0);
+    vm.runInContext(source('video-filter.js'),context);
+    assert.equal(observers,2);
+});
+
 test('legacy share links and fragment timestamps preserve the intended video and position', () => {
     const context = vm.createContext({URL});
     vm.runInContext(source('common.js'), context);

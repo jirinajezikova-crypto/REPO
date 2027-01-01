@@ -1704,7 +1704,13 @@ Instalace a přehrávání na skutečné TV s Tizen 2.3, Yatse a Androidem nebyl
 
 <!-- coderabbit-ai-generated-section:v1:c2b4f339d1d7f6a97a1ea942d61ba92ef317cfcf7f2fbc941b90137137feb154 -->
 
-1. Stáhněte [Redirector 1.5.11](packages/ZMRD-HAUS-Redirector-1.5.11.zip) a rozbalte složku `ZMRD-HAUS-Redirector`. V `chrome://extensions` zapněte **Režim pro vývojáře** a zvolte **Načíst rozbalené**. Při aktualizaci rozbalte obsah do původní složky doplňku a zvolte **Znovu načíst**, aby zůstalo stejné ID a nastavení.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:07f1f588248e5e1b3033a11f4f883ec823c07e3660e10dd189e28dc1b12d4d77 -->
+
+1. Stáhněte [Redirector 1.5.12](packages/ZMRD-HAUS-Redirector-1.5.12.zip) a rozbalte složku `ZMRD-HAUS-Redirector`. V `chrome://extensions` zapněte **Režim pro vývojáře** a zvolte **Načíst rozbalené**. Při aktualizaci rozbalte obsah do původní složky doplňku a zvolte **Znovu načíst**, aby zůstalo stejné ID a nastavení.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

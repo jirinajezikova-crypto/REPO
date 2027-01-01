@@ -1,6 +1,7 @@
 'use strict';
 
 (() => {
+    if (window.__zmrdTikTokFilter) return;
     const marker = 'zmrd-redirector-hidden-tiktok';
     const cardSelector = '.MjjYud, .g, .Gx5Zad, .Ww4FFb';
     const headings = 'h3, [role="heading"][aria-level="3"]';
@@ -41,7 +42,7 @@
         return targets.length > 0 && targets.every(isTikTok);
     }
 
-    let hidden = new Set();
+    let hidden = new Set(), active = true;
     function scan() {
         const params = new URLSearchParams(location.search);
         const next = new Set();
@@ -70,17 +71,35 @@
 
     let pending = false;
     function schedule() {
-        if (pending) return;
+        if (!active || pending) return;
         pending = true;
         requestAnimationFrame(() => {
             pending = false;
-            scan();
+            if (active) scan();
         });
     }
 
-    new MutationObserver(schedule).observe(document.body, {
+    const observer = new MutationObserver(schedule);
+    observer.observe(document.body, {
         childList: true, subtree: true, attributes: true, attributeFilter: ['href']
     });
     window.addEventListener('popstate', schedule);
+    function stop() {
+        active = false;
+        observer.disconnect();
+        window.removeEventListener('popstate', schedule);
+        for (const card of hidden) card.classList.remove(marker);
+        hidden.clear();
+        delete window.__zmrdTikTokFilter;
+        if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage)
+            chrome.runtime.onMessage.removeListener(onMessage);
+    }
+    function onMessage(message, sender, reply) {
+        if (message?.type === 'tiktokFilterPing') reply({ok:true});
+        else if (message?.type === 'tiktokFilterStop') { stop(); reply({ok:true}); }
+    }
+    window.__zmrdTikTokFilter = {stop};
+    if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage)
+        chrome.runtime.onMessage.addListener(onMessage);
     schedule();
 })();
