@@ -10,7 +10,7 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
     avAvailable = true, deferPrepare = false, lan = 'http://epg.invalid:58082', failRemote = false, missingRemote = false,
     loadPage = false, registerKey} = {}) {
     const nodes = new Map(), requests = [], played = [], seeks = [], seekCallbacks = [], redirects = [], reports = [], listeners = {}, timers = new Map();
-    const nativeScripts = [], prepareCallbacks = [], playCalls = [];
+    const nativeScripts = [], prepareCallbacks = [], playCalls = [], seekFailures = [];
     const html = loadPage ? fs.readFileSync(require.resolve('../tube.html'), 'utf8') : '';
     const pageIds = new Set(Array.from(html.matchAll(/\bid="([^"]+)"/g), match => match[1]));
     let preparing = false;
@@ -68,9 +68,9 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
         }, pause() {
             if (brokenTransport === 'pause') { brokenTransport = ''; throw Error('pause rejected'); }
         }, stop() {}, close() {}, getCurrentTime() { return playerTime; },
-        seekTo(ms, done) {
+        seekTo(ms, done, fail) {
             seeks.push(ms);
-            if (done && deferSeek) seekCallbacks.push(done);
+            if (done && deferSeek) { seekCallbacks.push(done); seekFailures.push(fail); }
             else if (done) done();
         },
     };
@@ -96,7 +96,7 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
         load(ctx, 'tube-media.js');
         load(ctx, 'tube.js');
     }
-    return {nodes, body: d.body, played, seeks, seekCallbacks, redirects, requests, remote, reports, storage, nativeScripts, prepareCallbacks, playCalls,
+    return {nodes, body: d.body, played, seeks, seekCallbacks, seekFailures, redirects, requests, remote, reports, storage, nativeScripts, prepareCallbacks, playCalls,
         avAccesses: () => avAccesses, enableAv() { avAvailable = true; },
         hide() { d.hidden = true; dispatch('visibilitychange'); },
         foreground() { d.hidden = false; dispatch('visibilitychange'); },

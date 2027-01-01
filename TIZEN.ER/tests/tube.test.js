@@ -2499,6 +2499,58 @@ test('recovery starts from the position AVPlay acknowledged even before the next
     }
 });
 
+test('a rejected Android video seek starts a joined stream at the latest pending target', () => {
+    const tv = screen({deferSeek: true});
+    const poll = () => tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[0].id}}]}, poll());
+    tv.respond({formatStreams: [progressive], adaptiveFormats: [audio, separateVideo], lengthSeconds: 100},
+        tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/')));
+    tv.flush(80);
+    tv.respond({seq: 2, cmds: [{cmd: {type: 'seek', to: 50}}, {cmd: {type: 'pause'}}]}, poll());
+    tv.flush(250);
+    tv.flush(80);
+    tv.respond({seq: 3, cmds: [{cmd: {type: 'seek', to: 65}}]}, poll());
+    tv.seekFailures[0]();
+    assert.equal(tv.played.length, 1, 'do not restart AVPlay in its seek callback');
+    tv.flush(0);
+    tv.flush(250);
+    assert.match(tv.played[1], /join\/.*\/stream\.ts\?start=65$/);
+    assert.equal(tv.remote.getState().paused, true);
+    assert.deepEqual(tv.seeks, [50000]);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 1);
+});
+
+test('a rejected seek refreshes expired source URLs and still prefers the joined video', () => {
+    const tv = screen({deferSeek: true});
+    const metadata = () => tv.requests.filter(r => r.x.url.includes('/api/v1/videos/'));
+    const info = {formatStreams: [progressive], adaptiveFormats: [audio, separateVideo], lengthSeconds: 100};
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+    tv.respond(info);
+    tv.advance(91000);
+    tv.remote.onCmd({action: 'seek_sec', sec: 60});
+    tv.flush(250);
+    tv.seekFailures[0]();
+    tv.flush(0);
+    assert.equal(metadata().length, 2);
+    tv.respond(info, metadata()[1]);
+    assert.match(tv.played[1], /join\/.*\/stream\.ts\?start=60$/);
+    assert.deepEqual(tv.seeks, [60000]);
+});
+
+test('Stop cancels the joined fallback queued by a rejected seek', () => {
+    const tv = screen({deferSeek: true});
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
+    tv.respond({formatStreams: [progressive], adaptiveFormats: [audio, separateVideo]});
+    tv.remote.onCmd({action: 'seek_sec', sec: 60});
+    tv.flush(250);
+    tv.seekFailures[0]();
+    tv.press(413);
+    tv.flush(0);
+    assert.equal(tv.remote.getState().playing, false);
+    assert.equal(tv.played.length, 1);
+});
+
 test('invalid native time preserves the last confirmed position in Android and Yatse', () => {
     const tv = readyAndroidVideo();
     tv.setPlayerTime(25000);

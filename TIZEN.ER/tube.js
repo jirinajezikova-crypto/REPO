@@ -718,13 +718,24 @@
         if (streamCache.length > STREAM_CACHE_LIMIT) streamCache.pop();
     }
 
-    function begin(index, start, pause, refreshStream, retryCount) {
+    function joinedStream(format) {
+        while (format && !format.joined) format = format.fallback;
+        return format;
+    }
+
+    function begin(index, start, pause, refreshStream, retryCount, preferJoined) {
         clearPlayer();
         var row = queue[index], base = tubeMedia.bridgeBase(cfg.address, cfg.code);
         if (!row || !idPattern.test(row.id) || !base) return stop('Přehrávání vyžaduje spárovaný most a platnou položku.');
         var token = serial, retry = retryCount || 0, healthySince = null;
         var avChecks = 0;
-        var streamKind = playbackKind, entry = refreshStream ? null : findStream(row.id, streamKind), cached = !!entry;
+        var streamKind = playbackKind, entry = refreshStream ? null : findStream(row.id, streamKind);
+        if (entry && preferJoined) {
+            var joined = joinedStream(entry.format);
+            if (joined) entry.format = joined;
+            else entry = null;
+        }
+        var cached = !!entry;
         position = index;
         duration = mediaDuration(row.duration);
         offset = start;
@@ -756,7 +767,7 @@
             if (token !== serial) return;
             forgetStream(row.id, streamKind);
             var denied = status === 401 || status === 403;
-            if (cached && !ready && !denied) return begin(index, offset, wantPause, true, retry);
+            if (cached && !ready && !denied) return begin(index, offset, wantPause, true, retry, preferJoined);
             if (!denied && ready && confirmedPosition !== null && !retry) {
                 var resume = Math.max(0, Math.floor(seekTarget !== null || activeSeek !== null ?
                     requestedTime() : confirmedPosition));
@@ -770,7 +781,7 @@
                 remote.pushState();
                 reportCast(false, true);
                 timeout = setTimeout(function () {
-                    if (retryToken === serial && playing) begin(index, requestedTime(), wantPause, true, 1);
+                    if (retryToken === serial && playing) begin(index, requestedTime(), wantPause, true, 1, preferJoined);
                 }, 1000);
                 return;
             }
@@ -877,7 +888,7 @@
                         clearTimeout(prepareLimit);
                         // A seek can arrive between opening the stream and preparing AVPlay.
                         applyOpeningSeek();
-                        if (format.joined && offset !== openedAt) return begin(index, offset, wantPause, false, retry);
+                        if (format.joined && offset !== openedAt) return begin(index, offset, wantPause, false, retry, preferJoined);
                         try {
                             av.play();
                             var initialPosition = source.joined ? 0 : offset;
@@ -906,7 +917,8 @@
             if (!format && status === 200 && playbackKind === 'music' &&
                 adjacentPosition(queueStart + position, 1, false) >= 0)
                 return step(1, false, true);
-            if (!format) return fail(status);
+            if (preferJoined) format = joinedStream(format);
+            if (!format) return fail(status, preferJoined ? 'Náhradní stream pro posun není dostupný.' : '');
             var length = mediaDuration(info.lengthSeconds) || duration;
             entry = {id: row.id, kind: streamKind, at: Date.now(), format: format, length: length,
                 title: streamLabel(info.title), artist: streamLabel(info.author)};
@@ -1034,15 +1046,24 @@
         if (ready && source && !source.joined) {
             var token = serial, finished = false;
             activeSeek = target;
-            function done(applied) {
+            function done(applied, rejected) {
                 if (finished || token !== serial) return;
                 finished = true;
                 clearTimeout(seekLimit);
                 activeSeek = null;
+                if (rejected && joinedStream(source)) {
+                    // Let the bridge apply the seek when AVPlay rejects it on the direct MP4.
+                    if (seekTarget === null) seekTarget = target;
+                    clearTimeout(seekTimer);
+                    seekTimer = setTimeout(function () {
+                        if (token === serial) begin(position, Math.floor(seekTarget), wantPause, false, 0, true);
+                    }, 0);
+                    return;
+                }
                 if (applied) {
                     // An error can arrive before the first clock tick after a successful seek.
-                    var position = nativePosition();
-                    if (position !== null) confirmedPosition = position;
+                    var measured = nativePosition();
+                    if (measured !== null) confirmedPosition = measured;
                 }
                 if (seekTarget !== null && !seekTimer) {
                     // A second seek must not call into AVPlay from its native callback.
@@ -1057,11 +1078,11 @@
                 remote.pushState();
                 reportCast(false);
             }
-            function timedOut() { done(false); }
-            seekLimit = setTimeout(timedOut, 7500);
-            try { av.seekTo(target * 1000, function () { done(true); }, timedOut); }
-            catch (e) { timedOut(); }
-        } else begin(position, target, wantPause);
+            function rejected() { done(false, true); }
+            seekLimit = setTimeout(function () { done(false); }, 7500);
+            try { av.seekTo(target * 1000, function () { done(true); }, rejected); }
+            catch (e) { rejected(); }
+        } else begin(position, target, wantPause, false, 0, playbackKind === 'video' && source && source.joined);
     }
 
     function requestedTime() {
