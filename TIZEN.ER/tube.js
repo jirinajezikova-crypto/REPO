@@ -2139,28 +2139,28 @@
                 return playCommand(selection, true);
             }
         }
-        if (castPlaying && events.some(function (event) { return castType(event) === 'stop'; })) return stop('');
-        for (i++; i < events.length; i++) {
-            if (!castPlaying) return;
+        if (!castPlaying) return;
+        if (events.some(function (event) { return castType(event) === 'stop'; })) return stop('');
+        var target = position, start = 0, pause = wantPause, moved = false;
+        for (i = 0; i < events.length; i++) {
             type = castType(events[i]);
             if (isCastStep(type)) {
-                var target = castStep(position, queue.length, type), start = 0, pause = wantPause, j;
-                if (target === position) continue;
-                for (j = i + 1; j < events.length; j++) {
-                    type = castType(events[j]);
-                    if (isCastStep(type)) {
-                        next = castStep(target, queue.length, type);
-                        if (next !== target) start = 0;
-                        target = next;
-                    } else if (type === 'seek') {
-                        start = castStartAfterSeek(start, events[j].cmd);
-                    } else if (type === 'pause' || type === 'resume' || type === 'toggle') {
-                        pause = type === 'pause' || (type === 'toggle' && !pause);
-                    } else break;
+                next = castStep(target, queue.length, type);
+                if (next !== target) {
+                    moved = true;
+                    start = 0;
+                    target = next;
                 }
-                begin(target, castStartSeconds(start), pause);
-                i = j - 1;
-            } else if (type) castControl(events[i].cmd);
+            } else if (type === 'pause' || type === 'resume' || type === 'toggle') {
+                pause = type === 'pause' || (type === 'toggle' && !pause);
+            } else if (type === 'seek' && moved) {
+                start = castStartAfterSeek(start, events[i].cmd);
+            }
+        }
+        // If the batch changes tracks, apply its final intent without waking the old player.
+        if (moved) return begin(target, castStartSeconds(start), pause);
+        for (i = 0; i < events.length; i++) {
+            if (castType(events[i])) castControl(events[i].cmd);
         }
     }
 

@@ -3991,6 +3991,29 @@ test('Android next and seek start an already cached track once at the requested 
     assert.equal(tv.remote.getState().playing, false);
 });
 
+test('Android resume before Next does not briefly resume the old track', () => {
+    const tv = screen();
+    const send = (seq, cmds) => {
+        tv.flush(80);
+        tv.respond({seq, cmds: cmds.map(cmd => ({cmd}))}, tv.requests.findLast(r => r.x.url.includes('/cast/wait?')));
+    };
+    send(1, [{type: 'music', queue: items.map(row => row.id), index: 0, paused: true}]);
+    tv.respond({adaptiveFormats: [audio], lengthSeconds: 100});
+    const calls = tv.playCalls.length;
+
+    send(2, [{type: 'previous'}, {type: 'resume'}, {type: 'seek', to: 70},
+             {type: 'next'}, {type: 'seek', d: 20}]);
+    assert.equal(tv.playCalls.length, calls, 'do not resume the departing track');
+    const next = tv.requests.findLast(r => r.x.url.includes('/videos/abcdefghi02?'));
+    assert.ok(next);
+    tv.respond({adaptiveFormats: [alternateAudio], lengthSeconds: 100}, next);
+    assert.match(tv.played.at(-1), /audio\.ts\?start=20$/);
+    assert.equal(tv.remote.getState().paused, false);
+
+    send(3, [{type: 'next'}, {type: 'pause'}]);
+    assert.equal(tv.remote.getState().paused, true, 'a step past the end still applies pause to the current track');
+});
+
 test('Yatse and the Samsung remote keep pause through track changes and a queue block', () => {
     const tv = screen();
     const cmd = {action: 'tube_play', kind: 'video', queueId: 'q1', queueStart: 0, queueSize: 3,
