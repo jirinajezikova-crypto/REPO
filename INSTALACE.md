@@ -162,7 +162,13 @@ V Yatse jsou hudební playlisty v **Hudba → Alba** a videoklipy v **Soubory �
 
 <!-- coderabbit-ai-generated-section:v1:ae3f60fd75bb992b9d02027b8f16a0689aad19bd5842e05f842e27eb522bed81 -->
 
-V Kodi použijte [plugin.video.iptv_er 10.10.05](packages/plugin.video.iptv_er-10.10.05.zip) přes **Doplňky → Instalovat ze souboru ZIP**. Doplněk nepotřebuje server TIZEN-EPG. Přepínač NOVA TV a obnovu IPTV Simple popisuje [návod Kodi](Kodi/README.md).
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:20519c4ee42e2d92f7e3ce69a07822a84c0232257bbb425ed7025041f33b88c3 -->
+
+V Kodi použijte [plugin.video.iptv_er 10.10.06](packages/plugin.video.iptv_er-10.10.06.zip) přes **Doplňky → Instalovat ze souboru ZIP**. Doplněk nepotřebuje server TIZEN-EPG. Přepínač NOVA TV a obnovu IPTV Simple popisuje [návod Kodi](Kodi/README.md).
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

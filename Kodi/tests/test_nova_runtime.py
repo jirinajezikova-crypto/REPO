@@ -59,6 +59,27 @@ monitor.onSettingsChanged()
 service.sync_nova_setting(monitor)
 assert 'Nova.cz' in Path(folder, 'pvr.m3u8').read_text()
 
+# Manual PVR refresh must clear the last NOVA entries when auto refresh is off.
+settings['pvr_auto_refresh'] = False
+settings['nova_enabled'] = False
+monitor.onSettingsChanged()
+service.sync_nova_setting(monitor)
+assert 'Nova.cz' in Path(folder, 'pvr.m3u8').read_text()
+notifications = []
+original_notify, original_finish, original_configured = rt.notify, plugin.finish, rt.is_pvr_configured
+rt.notify = lambda message: notifications.append(message)
+plugin.finish = lambda *args, **kwargs: None
+rt.is_pvr_configured = lambda: False
+plugin.run(['plugin://plugin.video.iptv_er/', '1', '?action=refresh_pvr'])
+assert Path(folder, 'pvr.m3u8').read_text() == '#EXTM3U\n'
+assert rt.DB.meta('pvr_nova_status') == 'off'
+assert notifications == ['PVR aktualizováno: 0 stanic, 0 pořadů']
+rt.notify, plugin.finish, rt.is_pvr_configured = original_notify, original_finish, original_configured
+settings.update(nova_enabled=True, pvr_auto_refresh=True)
+monitor.onSettingsChanged()
+service.sync_nova_setting(monitor)
+assert 'Nova.cz' in Path(folder, 'pvr.m3u8').read_text()
+
 # The long-running service still tries the main catalogue automatically on a fresh installation.
 settings.update(auto_sync=True, auto_cz_epg=False, auto_epg=False, health_background=False)
 class OneIteration:

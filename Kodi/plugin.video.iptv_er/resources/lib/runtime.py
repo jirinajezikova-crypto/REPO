@@ -160,6 +160,11 @@ def pvr_is_configured():
     return is_pvr_configured()
 
 
+def nova_export_needs_clear():
+    return (os.path.isfile(os.path.join(DATA_DIR, 'pvr.m3u8')) and
+            DB.meta('nova_status', '') == 'off' and DB.meta('pvr_nova_status', '').startswith('on:'))
+
+
 def refresh_pvr_files(silent=False, reload_client=True, allow_empty=False):
     if not allow_empty and not DB.has_playable_channels():
         return 0, 0

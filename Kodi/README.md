@@ -28,7 +28,17 @@ Pokud je zapnutá automatická aktualizace PVR, doplněk po změně nastavení a
 
 Při vypnutí NOVA TV se automaticky aktualizuje existující export IPTV Simple i tehdy, pokud tím zmizí poslední stanice. Po opětovném zapnutí se do exportu vrátí. Při vypnuté automatické aktualizaci použij ruční obnovu PVR.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:f2803e5b176d55efd348f8fc66c811c1cbeb9ed86df16748bdf28597ebe069f7 -->
+
+## Verze 10.10.06
+
+Ruční obnova PVR aktualizuje playlist i tehdy, když po vypnutí NOVA TV nezůstala žádná stanice a automatická obnova je vypnutá.
+
 ## Sestavení a ověření
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

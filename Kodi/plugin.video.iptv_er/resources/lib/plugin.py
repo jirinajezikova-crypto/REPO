@@ -758,10 +758,11 @@ def run(argv=None):
             xbmcgui.Dialog().ok(rt.NAME, msg)
             finish(handle, success=False)
         elif action == 'refresh_pvr':
-            if not rt.DB.has_playable_channels():
+            allow_empty = rt.nova_export_needs_clear()
+            if not rt.DB.has_playable_channels() and not allow_empty:
                 rt.notify('Nejprve aktualizuj katalog.')
             else:
-                rt.refresh_pvr_files(silent=False, reload_client=True)
+                rt.refresh_pvr_files(silent=False, reload_client=True, allow_empty=allow_empty)
             finish(handle, success=False)
         elif action == 'open_tv_channels':
             xbmc.executebuiltin('ActivateWindow(TVChannels)')

@@ -170,8 +170,7 @@ def sync_nova_setting(monitor):
     if (rt.enabled('pvr_auto_refresh', True) and
             (Path(rt.DATA_DIR) / 'pvr.m3u8').is_file() and
             rt.DB.meta('pvr_nova_status', '') != rt.DB.meta('nova_status', '')):
-        disabled = rt.DB.meta('nova_status', '') == 'off' and rt.DB.meta('pvr_nova_status', '').startswith('on:')
-        rt.refresh_pvr_files(silent=True, reload_client=False, allow_empty=disabled)
+        rt.refresh_pvr_files(silent=True, reload_client=False, allow_empty=rt.nova_export_needs_clear())
 
 
 def main():
