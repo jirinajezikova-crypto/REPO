@@ -393,6 +393,46 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(folders("video"), {"Klipy", "Untyped video", "Explicit video"})
         self.assertEqual(self.requests, [("/api/p/yt/lib", True)])
 
+    def test_music_discovery_lists_generated_mixes_lazily_and_plays_them_as_audio(self):
+        topic = "/api/p/yt/topic?key=music&hl=cs&region=CZ"
+        self.payloads[topic] = {"shelves": [
+            {"items": [{"playlistId": "VLRDsample", "title": "Mix z TubeHaus"},
+                       {"playlistId": "RDsample", "title": "Druhý výskyt"},
+                       {"videoId": "abcdefghi01"}, {"playlistId": "../other"}]},
+        ]}
+        endpoint = "/api/p/yt/music/mix?list=RDsample&hl=cs&region=CZ"
+        self.payloads[endpoint] = {"songs": [
+            {"videoId": "abcdefghi01", "title": "Jedna"},
+            {"videoId": "abcdefghi02", "title": "Druhá"},
+        ]}
+        root = "tizen://dir/tube/"
+        for media in ("video", "music"):
+            files = self.rpc("Files.GetDirectory", media=media, directory=root + media)["result"]["files"]
+            self.assertEqual(any(row["file"].endswith("/discover") for row in files), media == "music")
+        self.assertEqual(self.requests, [("/api/p/yt/lib", True)])
+        self.assertEqual(self.rpc("Files.GetDirectory", directory=root + "video/discover")["result"]["files"], [])
+        discover = root + "music/discover"
+        mix, = self.rpc("Files.GetDirectory", directory=discover, tizenCompact=True)["result"]["files"]
+        self.assertEqual((mix["label"], mix["file"]), ("Mix z TubeHaus", root + "music/mix/RDsample"))
+        self.assertEqual(self.requests[-1], (topic, True))
+        rows = self.rpc("Files.GetDirectory", directory=mix["file"])["result"]["files"]
+        self.assertEqual([row["label"] for row in rows], ["Jedna", "Druhá"])
+        self.assertEqual(self.requests[-1], (endpoint, True))
+        self.assertEqual(self.rpc("Player.Open", item={"file": rows[1]["file"]})["result"], "OK")
+        cmd = bridge.tv_cmds[-1]
+        self.assertEqual((cmd["kind"], cmd["position"]), ("music", 1))
+        self.assertEqual([row["id"] for row in cmd["items"]], ["abcdefghi01", "abcdefghi02"])
+        self.assertEqual(self.rpc("Player.Open", item={"path": mix["file"]})["result"], "OK")
+        self.assertEqual(bridge.tv_cmds[-1]["position"], 0)
+        self.assertIsNone(tubehaus.play_queue([rows[1]["file"]], 0, kind="video"))
+        self.assertEqual(tubehaus.play_queue([rows[1]["file"]], 0)["kind"], "music")
+
+    def test_music_mix_can_use_playlist_tracks_when_the_mix_endpoint_has_no_songs(self):
+        self.payloads["/api/p/yt/music/mix?list=RDsample&hl=cs&region=CZ"] = {"songs": []}
+        self.payloads["/api/v1/playlists/RDsample"] = {"videos": [{"videoId": "abcdefghi01", "title": "Objev"}]}
+        reply = self.rpc("Files.GetDirectory", directory="tizen://dir/tube/music/mix/RDsample")
+        self.assertEqual([row["label"] for row in reply["result"]["files"]], ["Objev"])
+
     def test_music_album_filter_matches_tracks_from_the_selected_artist(self):
         self.payloads["/api/p/yt/lib"]["playlists"]["other"] = {"title": "Další", "music": True}
         self.payloads["/api/p/yt/pl?id=other"] = {"items": [

@@ -18,7 +18,7 @@ MEDIA_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 ROOT = "tizen://dir/tube"
 PLAY_ROOT = "tizen://tube"
 MAX_QUEUE = 500
-SOURCES = "playlist|likes|recent|feed|trending|search"
+SOURCES = "playlist|likes|recent|feed|trending|search|mix"
 RETRY_DELAY = 15
 CATALOG_SLOT_TIMEOUT = 5
 CATALOG_FRESH_SECONDS = 60
@@ -32,7 +32,7 @@ NORMALIZED_TRACK_LIMIT = 12000
 SONG_METADATA_LIMIT = 256
 MUSIC_HINT_TTL = 600
 SONG_DETAILS_PREFIX = "/api/v1/videos/"
-SEARCH_PATHS = ("/api/p/yt/music/search", "/api/v1/search")
+SEARCH_PATHS = ("/api/p/yt/music/search", "/api/v1/search", "/api/p/yt/music/mix")
 CATALOG_FIELDS = {
     "/api/p/yt/lib": {"playlists": dict},
     "/api/p/yt/pl": {"items": list},
@@ -86,6 +86,11 @@ def split_path(path):
         return "", ""
     params = urllib.parse.parse_qs(query, max_num_fields=1)
     return (base, text(params["q"][0], 100)) if set(params) == {"q"} else ("", "")
+
+
+def valid_collection(kind, source, pid, query):
+    return ((source in ("playlist", "mix")) == bool(pid) and (source == "search") == bool(query) and
+            (source != "mix" or kind == "music"))
 
 
 def search_rows(data):
@@ -508,6 +513,15 @@ class Catalog:
         if source == "playlist" and pid and PLAYLIST_ID.fullmatch(pid):
             data = self.fetch("/api/p/yt/pl", id=pid, cached_only=cached_only)
             return self._playlist_view(kind, pid, data, preserve_repeats)
+        elif kind == "music" and source == "mix" and pid and PLAYLIST_ID.fullmatch(pid):
+            try:
+                data = self.fetch("/api/p/yt/music/mix", list=pid, hl="cs", region="CZ", cached_only=cached_only)
+            except Unavailable:
+                data = None
+            items = search_rows(data)
+            if not items:
+                data = self.fetch("/api/v1/playlists/" + pid, cached_only=cached_only)
+                items = data.get("videos") if isinstance(data, dict) else None
         elif kind == "music" and source in ("likes", "recent"):
             data = self.fetch("/api/p/yt/mstate", cached_only=cached_only)
             items = data.get(source) if isinstance(data, dict) else []
@@ -522,6 +536,21 @@ class Catalog:
         else:
             return []
         return self._normalize_entries(items)
+
+    def discover_music(self, *, cached_only=False):
+        data = self.fetch("/api/p/yt/topic", key="music", hl="cs", region="CZ", cached_only=cached_only)
+        shelves = data.get("shelves") if isinstance(data, dict) else None
+        mixes = {}
+        for shelf in shelves if isinstance(shelves, list) else []:
+            items = shelf.get("items") if isinstance(shelf, dict) else None
+            for entry in items if isinstance(items, list) else []:
+                if not isinstance(entry, dict):
+                    continue
+                pid = text(entry.get("playlistId"), 130).removeprefix("VL")
+                if PLAYLIST_ID.fullmatch(pid):
+                    mixes.setdefault(pid, text(entry.get("title")) or "Hudební mix")
+        return [{"file": path_for("music", "mix", pid), "filetype": "directory", "label": title, "type": "unknown"}
+                for pid, title in mixes.items()]
 
     def hides_repeats(self, kind, source):
         return self.unique_music_playlists and kind == "music" and source == "playlist"
@@ -643,7 +672,7 @@ class Catalog:
         if not self.enabled or not match:
             return None
         kind, source, pid, mid, occurrence = match.groups()
-        if (source == "playlist") != bool(pid) or (source == "search") != bool(query):
+        if not valid_collection(kind, source, pid, query):
             return None
         rows = self.entries(kind, source, pid, query, cached_only=cached_only, preserve_repeats=True)
         index = next((i for i, row in enumerate(rows) if row["id"] == mid and row["occurrence"] == int(occurrence or 0)), None)
@@ -756,7 +785,7 @@ def play_folder(path, *, cached_only=False):
     if not catalog.enabled or not match:
         return None
     kind, source, pid = match.groups()
-    if not source or (source == "playlist") != bool(pid) or (source == "search") != bool(query):
+    if not source or not valid_collection(kind, source, pid, query):
         return None
     items = catalog.entries(kind, source, pid, query, cached_only=cached_only)
     if not items:
@@ -766,19 +795,22 @@ def play_folder(path, *, cached_only=False):
 
 def directory(path, image, *, compact=False, cached_only=False):
     base, query = split_path(path)
+    if catalog.enabled and base.rstrip("/") == ROOT + "/music/discover" and not query:
+        return catalog.discover_music(cached_only=cached_only)
     match = directory_parts(base)
     if not catalog.enabled or not match:
         return []
     kind, source, pid = match.groups()
     if not source:
-        extras = MUSIC_STATE_COLLECTIONS if kind == "music" else (("feed", "Odběry"), ("trending", "Trendy"))
+        extras = (MUSIC_STATE_COLLECTIONS + (("discover", "Objevit · hudební mixy"),) if kind == "music"
+                  else (("feed", "Odběry"), ("trending", "Trendy")))
         folders = [{"file": path_for(kind, source), "filetype": "directory", "label": title,
                     "type": "unknown"} for source, title in extras]
         for album in catalog.playlists(kind, cached_only=cached_only):
             folder = {"label": album["title"]} if compact else album_object(album, image)
             folders.append(dict(folder, file=path_for(kind, "playlist", album["id"]), filetype="directory"))
         return folders
-    if (source == "playlist") != bool(pid) or (source == "search") != bool(query):
+    if not valid_collection(kind, source, pid, query):
         return []
     rows = []
     for i, row in enumerate(catalog.entries(kind, source, pid, query, cached_only=cached_only), 1):
@@ -839,7 +871,7 @@ def play_queue(files, position, kind="music", *, cached_only=False):
         if not match:
             return None
         source, pid, mid, occurrence = match.groups()
-        if (source == "playlist") != bool(pid) or (source == "search") != bool(query):
+        if not valid_collection(kind, source, pid, query):
             return None
         selections.append(((source, pid, query), mid, int(occurrence or 0)))
 
