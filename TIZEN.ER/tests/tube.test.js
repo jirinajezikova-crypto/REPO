@@ -2791,6 +2791,32 @@ test('local TubeHaus metadata preserves a named playlist title and artist', () =
     }
 });
 
+test('returning to a TubeHaus list fills ID-only rows without changing named duplicates', () => {
+    for (const kind of ['music', 'video']) {
+        const tv = screen({launch: {cmd: {kind}}});
+        const file = 'tizen://tube/' + kind + '/playlist/fav/play/';
+        tv.respond({result: {files: [
+            {label: items[0].id, artist: [], filetype: 'file', file: file + items[0].id},
+            {label: 'Vlastní název', artist: ['Vlastní interpret'], filetype: 'file', file: file + items[0].id + '/1'},
+            {label: 'Jiná položka', artist: [], filetype: 'file', file: file + items[1].id},
+        ]}});
+        const slots = tv.nodes.get('rows').children;
+        tv.remote.onCmd({action: 'tube_play', kind, items: [{id: items[0].id, title: items[0].id, artist: ''}], position: 0});
+        const lookup = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+        tv.respond({title: 'Skutečný název', author: 'Interpret', adaptiveFormats: [audio], formatStreams: [progressive]}, lookup);
+        assert.equal(slots[0].children[1].textContent, items[0].id, 'do not repaint the hidden list during playback');
+        tv.flush(180);
+        assert.equal(tv.nodes.get('browseImage').children.length, 0, 'do not load a hidden thumbnail');
+        tv.press(413);
+        assert.equal(slots[0].children[1].textContent, 'Skutečný název');
+        assert.equal(slots[0].children[2].textContent, 'Interpret');
+        assert.equal(slots[1].children[1].textContent, 'Vlastní název');
+        assert.equal(slots[1].children[2].textContent, 'Vlastní interpret');
+        assert.equal(slots[2].children[1].textContent, 'Jiná položka');
+        assert.equal(tv.requests.filter(r => r.body && r.body.method === 'Files.GetDirectory').length, 1);
+    }
+});
+
 test('OK does not restart a pending search and Back restores the same folder immediately', () => {
     const tv = screen();
     tv.respond({result: {files: [

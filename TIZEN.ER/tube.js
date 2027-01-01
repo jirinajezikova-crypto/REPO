@@ -32,7 +32,7 @@
     var modeViews = {}, requestedPointer = 0, requestedFile = '';
     var listRequest = null, listTimer = 0, listStart = 0, rowsAt = null, rowStart = 0, rowTotal = 0;
     var neighborPage = null;
-    var slots = [], paintedRows = null, paintedStart = -1, paintedPointer = -1, previewTimer = 0;
+    var slots = [], paintedRows = null, paintedStart = -1, paintedPointer = -1, previewTimer = 0, listMetadataDirty = false;
     var openTicket = '', openFile = '', openCounter = 0, localOpenRequest = null, localOpenTimer = 0;
     var openOnBridge = false;
     var PAGE_ROWS = 7, CATALOG_PAGE_ROWS = 28, CATALOG_RESPONSE_LIMIT = 160000;
@@ -807,7 +807,13 @@
         paused = false;
         position = -1;
         show('browser', !settings);
-        if (!settings && !leaving) updateBrowsePreview(rowAt(pointer));
+        if (!settings && !leaving) {
+            if (listMetadataDirty) {
+                listMetadataDirty = false;
+                paintedRows = null;
+                draw();
+            } else updateBrowsePreview(rowAt(pointer));
+        }
         put('status', message || browserStatus);
         remote.pushState();
         // Leave a failed launch visible. OK or a mode change can load the catalog on demand.
@@ -994,6 +1000,20 @@
         reportCast(false, true);
         function applyMetadata(meta) {
             var changed = false;
+            if (kind === streamKind) rows.forEach(function (item) {
+                var media = mediaParts(item), label = item && streamLabel(item.label || item.title);
+                if (!media || media[2] !== streamKind || media[3] !== row.id) return;
+                if ((!label || label === row.id || label === 'TubeHaus') && meta.title && meta.title !== row.id) {
+                    item.label = meta.title;
+                    listMetadataDirty = true;
+                }
+                var hasListArtist = Array.isArray(item.artist) ? item.artist.some(function (value) { return !!streamLabel(value); }) :
+                    !!streamLabel(item.artist);
+                if (!hasListArtist && meta.artist) {
+                    item.artist = [meta.artist];
+                    listMetadataDirty = true;
+                }
+            });
             if (castPlaying) {
                 changed = !!(meta.title && row.title !== meta.title || meta.artist && row.artist !== meta.artist);
                 row.title = meta.title || row.title;
