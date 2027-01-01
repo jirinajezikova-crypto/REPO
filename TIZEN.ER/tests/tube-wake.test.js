@@ -303,6 +303,32 @@ test('pagehide cancels phone polling even if document.hidden has not changed', (
     assert.equal(wake.listeners.pageshow, undefined);
 });
 
+test('Android wake replaces an old request after silent standby without interrupting IPTV or PLAY.ER', () => {
+    const wake = wakeFixture();
+    wake.fire(80);
+    wake.reply({seq: 10, cmds: []});
+    wake.fire(80);
+    const old = wake.pending.at(-1), late = old.onload;
+    wake.advance(4000);
+    wake.fire(4000);
+    assert.equal(wake.pending.length, 2, 'ordinary long polling needs no new request');
+
+    wake.advance(60000);
+    wake.fire(4000);
+    assert.equal(old.aborted, true);
+    wake.fire(80);
+    const current = wake.pending.at(-1);
+    assert.match(current.url, /since=10&music=1/);
+    old.status = 200;
+    old.responseText = JSON.stringify({seq: 11, cmds: [{cmd: {type: 'play', id: 'abcdefghi01'}}]});
+    late();
+    assert.equal(wake.handed.length, 0);
+    wake.reply({seq: 11, cmds: [{cmd: {type: 'music', queue: ['abcdefghi02'], index: 0}}]}, current);
+    assert.equal(wake.handed.length, 1);
+    assert.equal(wake.handed[0].events[0].cmd.type, 'music');
+    assert.equal(wake.timers.size, 0, 'a handoff stops the wake listener and its timers');
+});
+
 test('an immediately empty phone poll is rate limited but a real long poll reconnects promptly', () => {
     const wake = wakeFixture();
     wake.fire(80);

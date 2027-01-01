@@ -99,5 +99,23 @@ var tubeMedia = (function () {
         return address + '/' + code;
     }
 
-    return { selectFormat: selectFormat, bridgeBase: bridgeBase };
+    function watchCastWake(onWake) {
+        // A normal long poll can last 30 seconds; a gap between timer ticks is
+        // what distinguishes standby from an idle, healthy connection.
+        var lastTick = Date.now(), cancelled = false;
+        var timer = setTimeout(tick, 4000);
+        function tick() {
+            if (cancelled) return;
+            var now = Date.now(), gap = now - lastTick;
+            lastTick = now;
+            if (gap >= 10000) onWake();
+            else timer = setTimeout(tick, 4000);
+        }
+        return function () {
+            cancelled = true;
+            clearTimeout(timer);
+        };
+    }
+
+    return { selectFormat: selectFormat, bridgeBase: bridgeBase, watchCastWake: watchCastWake };
 }());

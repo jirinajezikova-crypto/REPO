@@ -57,7 +57,7 @@
     var detailOpen = false, loadingStatus = '';
     var bridgeProbe = null, probeDeadline = 0;
     var castRequest = null, castTimer = 0, castDeadline = 0, castCursor = -1, castPlaying = false, castPageHidden = false;
-    var castPollFailures = 0, castUiStatus = '', castCompact = true, castLegacySince = 0;
+    var castPollFailures = 0, castUiStatus = '', castCompact = true, castLegacySince = 0, castWakeWatch = null;
     var castLabels = {unpaired: 'Telefon: nastav most', connecting: 'Telefon: ověřuji příjem',
         ready: 'Telefon: příjem připraven', retry: 'Telefon: obnovuji příjem',
         denied: 'Telefon: přístup odmítnut', unavailable: 'Telefon: příjem nedostupný'};
@@ -1979,11 +1979,11 @@
             abortRequest(active);
             completeCastPoll(null, 0);
         }, waitMs + 1000);
+        castWakeWatch = tubeMedia.watchCastWake(reconnectCast);
 
         function completeCastPoll(reply, status) {
             if (castRequest !== active) return;
-            clearTimeout(castDeadline);
-            castDeadline = 0;
+            clearCastDeadline();
             castRequest = null;
             if (status === 404 && requestedCompact) {
                 castCompact = false;
@@ -2034,10 +2034,17 @@
         try { active.abort(); } catch (e) {}
     }
 
+    function clearCastDeadline() {
+        clearTimeout(castDeadline);
+        castDeadline = 0;
+        if (castWakeWatch) castWakeWatch();
+        castWakeWatch = null;
+    }
+
     function pauseCastPoll() {
         clearTimeout(castTimer);
-        clearTimeout(castDeadline);
-        castTimer = castDeadline = 0;
+        castTimer = 0;
+        clearCastDeadline();
         if (!castRequest) return;
         abortRequest(castRequest);
         castRequest = null;
@@ -2058,17 +2065,19 @@
         castTimer = setTimeout(pollCast, 80);
     }
 
+    function reconnectCast() {
+        if (leaving || d.hidden || castPageHidden || settings) return;
+        // Replace a long poll on the former connection; keep the last consumed command.
+        pauseCastPoll();
+        castPollFailures = 0;
+        castCompact = true;
+        startCastPoll();
+        // Refresh an active cast without letting a newer POST overtake one already in flight.
+        reportCast(false, true);
+    }
+
     if (typeof w.addEventListener === 'function') {
-        w.addEventListener('online', function () {
-            if (leaving || d.hidden || castPageHidden || settings) return;
-            // Replace a long poll on the former connection; keep the last consumed command.
-            pauseCastPoll();
-            castPollFailures = 0;
-            castCompact = true;
-            startCastPoll();
-            // Refresh an active cast without letting a newer POST overtake one already in flight.
-            reportCast(false, true);
-        });
+        w.addEventListener('online', reconnectCast);
         w.addEventListener('offline', function () {
             if (!leaving && !d.hidden && !castPageHidden && !settings && tubeMedia.bridgeBase(cfg.address, cfg.code))
                 setCastStatus('retry');

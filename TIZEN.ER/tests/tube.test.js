@@ -2999,6 +2999,34 @@ test('TubeHaus suspends phone polling on pagehide and resumes at the acknowledge
     assert.ok(tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/' + items[0].id)));
 });
 
+test('TubeHaus restarts a stale Android poll after silent standby and receives a new clip once', () => {
+    const tv = screen();
+    const polls = () => tv.requests.filter(req => req.x.url.includes('/cast/wait?'));
+    tv.flush(80);
+    tv.respond({seq: 10, cmds: []}, polls().at(-1));
+    tv.flush(80);
+    const old = polls().at(-1), late = old.x.onload;
+    tv.advance(4000);
+    tv.flush(4000);
+    assert.equal(polls().length, 2);
+
+    tv.advance(60000);
+    tv.flush(4000);
+    assert.equal(old.x.aborted, true);
+    tv.flush(80);
+    const current = polls().at(-1);
+    assert.match(current.x.url, /since=10&music=1/);
+    old.x.status = 200;
+    old.x.responseText = JSON.stringify({seq: 11, cmds: [{cmd: {type: 'play', id: items[0].id}}]});
+    late();
+    tv.respond({seq: 11, cmds: [{cmd: {type: 'play', id: items[1].id}}]}, current);
+    const streams = tv.requests.filter(req => req.x.url.includes('/api/v1/videos/'));
+    assert.equal(streams.length, 1);
+    assert.match(streams[0].x.url, new RegExp(items[1].id));
+    tv.respond({formatStreams: [progressive]}, streams[0]);
+    assert.equal(tv.remote.getState().mediaType, 'video');
+});
+
 test('TubeHaus stops active playback on pagehide even without a visibility event', () => {
     const tv = screen();
     tv.remote.onCmd({action:'tube_play', kind:'video', items:[items[0]], position:0});

@@ -17,12 +17,14 @@ var tubeWake = (function () {
         var base = tubeMedia.bridgeBase(cfg.address, cfg.code);
         if (!base) return function () {};
         var cursor = -1, timer = 0, deadline = 0, request = null, stopped = false, failures = 0, pageHidden = false;
-        var compact = true, legacySince = 0;
+        var compact = true, legacySince = 0, watchWake = null;
         function release(x, abort) {
             if (!x || request !== x) return false;
             request = null;
             clearTimeout(deadline);
             deadline = 0;
+            if (watchWake) watchWake();
+            watchWake = null;
             x.onload = x.onerror = x.ontimeout = null;
             if (abort) try { x.abort(); } catch (e) {}
             return true;
@@ -127,6 +129,7 @@ var tubeWake = (function () {
                 // Some TV engines leave the connection open even after signaling a timeout.
                 x.ontimeout = function () { done(0, true); };
                 deadline = setTimeout(function () { done(0, true); }, 36000);
+                watchWake = tubeMedia.watchCastWake(online);
                 x.send();
             } catch (e) {
                 if (!x || release(x, true)) schedule(1000);
