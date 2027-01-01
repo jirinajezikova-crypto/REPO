@@ -4,6 +4,7 @@
     const $ = id => document.getElementById(id);
     const controls = $('kodi-controls');
     const volume = $('kodi-volume'), mute = $('kodi-mute'), slider = $('kodi-seek');
+    const previous = $('kodi-previous'), playPause = $('kodi-play-pause'), next = $('kodi-next');
     const status = $('kodi-control-status');
     let poll = 0, autoPoll = 0, revision = 0, busy = false, current = null, editing = null, seekToken = '';
     let userToggled = false, autoOpened = false;
@@ -21,7 +22,10 @@
         const playback = current?.player;
         volume.disabled = mute.disabled = !current || busy;
         slider.disabled = !playback?.token || busy;
+        previous.disabled = playPause.disabled = next.disabled = !playback || busy;
         if (!current) return;
+        playPause.textContent = playback?.speed === 0 ? '▶ Přehrát' :
+            Number.isFinite(playback?.speed) ? 'Ⅱ Pauza' : '▶ / Ⅱ';
         if (editing !== 'volume') volume.value = current.volume;
         $('kodi-volume-value').textContent = volume.value+' %';
         mute.textContent = current.muted ? 'Zapnout zvuk' : 'Ztlumit';
@@ -56,7 +60,8 @@
         } finally { if (id === revision) schedule(); }
     }
     async function change(action,value) {
-        if (busy || !current || (action === 'seek' && !current.player?.token)) return;
+        if (busy || !current || (action === 'seek' && !current.player?.token) ||
+            (['playPause','previous','next'].includes(action) && !current.player)) return;
         revision++;
         clearTimeout(poll);
         busy = true;
@@ -131,6 +136,9 @@
     volume.addEventListener('change',() => change('volume',Number(volume.value)));
     volume.addEventListener('blur',() => { if (editing === 'volume') editing = null; });
     mute.addEventListener('click',() => change('mute',!current?.muted));
+    previous.addEventListener('click',() => change('previous'));
+    playPause.addEventListener('click',() => change('playPause'));
+    next.addEventListener('click',() => change('next'));
     slider.addEventListener('input',() => {
         if (editing !== 'seek') seekToken = current?.player?.token || '';
         editing = 'seek';

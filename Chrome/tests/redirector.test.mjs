@@ -954,15 +954,26 @@ test('Kodi controls read volume and timeline, then seek only if the same item is
         'Application.SetVolume':params.volume,
         'Application.SetMute':params.mute,
         'Player.GetActivePlayers':playerid===null?[]:[{playerid,type:playerid===0?'audio':'video'}],
-        'Player.GetProperties':{time:{seconds:23},totaltime:{minutes:2},canseek},
+        'Player.GetProperties':{time:{seconds:23},totaltime:{minutes:2},canseek,speed:1},
         'Player.GetItem':{item:{file}},
         'Player.Seek':{time:params.value?.time},
+        'Player.PlayPause':{speed:0},
+        'Player.GoTo':'OK',
     }[method]}));
     const call = (action,extra={}) => tv.message({type:'kodiControl',action,...extra},popup);
     const {volume,muted,player}=await call('state');
     assert.deepEqual([volume,muted,player.time,player.duration],[41,false,23,120]);
     assert.match(player.token,/^[a-f0-9-]{36}$/);
     assert.equal(Object.hasOwn(player,'file'),false,'do not return the backing media URL to the UI');
+    assert.equal(player.speed,1);
+    await call('playPause');
+    assert.deepEqual(tv.deliveries.at(-1).payload.params,{playerid:1,play:'toggle'});
+    assert.equal(tv.deliveries.at(-1).payload.method,'Player.PlayPause');
+    for(const [action,to] of [['previous','previous'],['next','next']]) {
+        await call(action);
+        assert.equal(tv.deliveries.at(-1).payload.method,'Player.GoTo');
+        assert.deepEqual(tv.deliveries.at(-1).payload.params,{playerid:1,to});
+    }
     assert.equal((await call('volume',{value:67})).volume,67);
     assert.equal((await call('mute',{value:true})).muted,true);
     assert.equal((await call('seek',{value:91,token:player.token})).time,91);
@@ -977,6 +988,10 @@ test('Kodi controls read volume and timeline, then seek only if the same item is
     assert.equal((await call('state')).player.token,'');
     playerid=null;
     assert.equal((await call('state')).player,null);
+    const before=tv.deliveries.filter(row=>['Player.PlayPause','Player.GoTo'].includes(row.payload.method)).length;
+    for(const action of ['playPause','previous','next'])
+        assert.match((await call(action)).error,/nic nepřehrává/);
+    assert.equal(tv.deliveries.filter(row=>['Player.PlayPause','Player.GoTo'].includes(row.payload.method)).length,before);
 });
 
 test('Kodi controls remain available when stream details or timing are unavailable', async () => {
@@ -1009,9 +1024,9 @@ test('Kodi controls remain available when stream details or timing are unavailab
     assert.equal(tv.deliveries.filter(row=>row.payload.method==='Player.Seek').length,0);
 });
 
-test('Kodi popup stops polling when controls close and abandons a drag across an item change', async () => {
+test('Kodi popup controls transport, stops polling when closed and abandons a drag across an item change', async () => {
     const controls = new Map(), timers = new Map(), calls = [];
-    let id = 0, playback = {token:'first',time:25,duration:120};
+    let id = 0, playback = {token:'first',time:25,duration:120,speed:1};
     const get = key => {
         if (!controls.has(key)) controls.set(key,{
             value:'0',open:false,textContent:'',setAttribute(){},
@@ -1036,6 +1051,17 @@ test('Kodi popup stops polling when controls close and abandons a drag across an
     await flushWorker();
     assert.equal(get('kodi-seek-time').textContent,'0:25 / 2:00');
     assert.equal(get('kodi-volume-value').textContent,'30 %');
+    assert.match(get('kodi-play-pause').textContent,/Pauza/);
+    for (const [id,action] of [['kodi-previous','previous'],['kodi-play-pause','playPause'],['kodi-next','next']]) {
+        assert.ok(source('popup.html').includes('id="'+id+'"'));
+        assert.equal(get(id).disabled,false);
+        await get(id).click();
+        assert.equal(calls.at(-2).action,action);
+    }
+    playback.speed=0;
+    [...timers.values()][0]();
+    await flushWorker();
+    assert.match(get('kodi-play-pause').textContent,/Přehrát/);
     slider.value='78';
     slider.input();
     assert.equal(get('kodi-seek-time').textContent,'1:18 / 2:00');
@@ -1062,6 +1088,10 @@ test('Kodi popup stops polling when controls close and abandons a drag across an
     assert.equal(get('kodi-control-status').textContent,'Čas přehrávání není dostupný.');
     assert.equal(slider.disabled,true);
     assert.equal(get('kodi-volume').disabled,false);
+    playback=null;
+    [...timers.values()][0]();
+    await flushWorker();
+    for(const id of ['kodi-previous','kodi-play-pause','kodi-next']) assert.equal(get(id).disabled,true);
     section.open=false;
     section.toggle();
     assert.equal(timers.size,0,'closing the controls stops playback polling');

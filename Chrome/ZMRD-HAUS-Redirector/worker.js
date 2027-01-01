@@ -306,6 +306,12 @@ async function controlKodi(message,sender){
   return {volume:await call('Application.SetVolume',{volume:value})};
  if(action==='mute'&&typeof value==='boolean')
   return {muted:await call('Application.SetMute',{mute:value})};
+ if(['playPause','previous','next'].includes(action)){
+  const playerid=await kodiPlayer(device,credentials);
+  if(playerid===null)throw Error('Kodi nic nepřehrává.');
+  if(action==='playPause')return call('Player.PlayPause',{playerid,play:'toggle'});
+  return call('Player.GoTo',{playerid,to:action});
+ }
  if(action==='seek'){
   const selection=kodiSelection;
   if(!selection||selection.endpoint!==endpoint||selection.token!==token||
@@ -323,7 +329,7 @@ async function controlKodi(message,sender){
  let player=null;
  if(playerid!==null){
   const [timing,file]=await Promise.all([
-   call('Player.GetProperties',{playerid,properties:['time','totaltime','canseek']}).catch(()=>null),
+   call('Player.GetProperties',{playerid,properties:['time','totaltime','canseek','speed']}).catch(()=>null),
    kodiPlayingFile(device,credentials,playerid).catch(()=>'')
   ]);
   const timeKnown=!!(timing?.time&&timing?.totaltime);
@@ -333,7 +339,8 @@ async function controlKodi(message,sender){
   kodiSelection=seekable?{endpoint,playerid,file,duration,
    token:previous?.endpoint===endpoint&&previous.playerid===playerid&&previous.file===file?
     previous.token:crypto.randomUUID()}:null;
-  player={time:kodiSeconds(timing?.time),duration,timeKnown,token:kodiSelection?.token||''};
+  player={time:kodiSeconds(timing?.time),duration,timeKnown,
+   speed:Number.isFinite(timing?.speed)?timing.speed:null,token:kodiSelection?.token||''};
  }else kodiSelection=null;
  return {volume:audio.volume,muted:audio.muted,player};
 }
