@@ -14,7 +14,10 @@ function wakeFixture({paired = true, accept = true, config} = {}) {
         removeEventListener(name) { delete listeners[name]; }};
     function Xhr() {
         this.open = (_method, url) => { this.url = url; };
-        this.abort = () => { this.aborted = true; };
+        this.abort = () => {
+            this.aborted = true;
+            this.detachedAtAbort = [this.onload, this.onerror, this.ontimeout].every(fn => fn === null);
+        };
         this.send = () => pending.push(this);
     }
     const localStorage = {getItem: () => config !== undefined ? config : paired ?
@@ -243,6 +246,39 @@ test('reconnection and visibility changes do not replay or revive an old request
     wake.fire(80);
     assert.match(wake.pending.at(-1).url, /since=-1/);
     wake.stop();
+});
+
+test('Android wake retires both kinds of timed-out poll before retrying the last acknowledged position', () => {
+    for (const cause of ['native', 'watchdog']) {
+        const wake = wakeFixture();
+        wake.fire(80);
+        wake.reply({seq: 40, cmds: []});
+        wake.fire(80);
+        const timedOut = wake.pending.at(-1), late = timedOut.onload;
+        if (cause === 'native') timedOut.ontimeout();
+        else wake.fire(36000);
+        assert.equal(timedOut.aborted, true, cause);
+        assert.equal(timedOut.detachedAtAbort, true, cause);
+        assert.equal(wake.pending.length, 2);
+        wake.fire(500);
+        const current = wake.pending.at(-1);
+        assert.match(current.url, /since=40&music=1/);
+        assert.equal(wake.pending.length, 3);
+
+        timedOut.status = 200;
+        timedOut.responseText = JSON.stringify({seq: 41, cmds: [{cmd: {type: 'play', id: 'abcdefghi01'}}]});
+        late();
+        assert.equal(wake.handed.length, 0);
+        const cmd = cause === 'native' ? {type: 'play', id: 'abcdefghi02'} :
+            {type: 'music', queue: ['abcdefghi02'], index: 0};
+        wake.reply({seq: 42, cmds: [{cmd}]}, current);
+        assert.equal(wake.handed.length, 1);
+        assert.equal(wake.handed[0].seq, 42);
+        assert.equal(wake.handed[0].events[0].cmd.type, cmd.type);
+        wake.fire(36000);
+        wake.fire(1500);
+        assert.equal(wake.pending.length, 3, 'the handoff stops the wake listener');
+    }
 });
 
 test('pagehide cancels phone polling even if document.hidden has not changed', () => {

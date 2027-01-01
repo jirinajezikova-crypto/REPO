@@ -18,15 +18,19 @@ var tubeWake = (function () {
         if (!base) return function () {};
         var cursor = -1, timer = 0, deadline = 0, request = null, stopped = false, failures = 0, pageHidden = false;
         var compact = true, legacySince = 0;
+        function release(x, abort) {
+            if (!x || request !== x) return false;
+            request = null;
+            clearTimeout(deadline);
+            deadline = 0;
+            x.onload = x.onerror = x.ontimeout = null;
+            if (abort) try { x.abort(); } catch (e) {}
+            return true;
+        }
         function pause() {
             clearTimeout(timer);
-            clearTimeout(deadline);
-            timer = deadline = 0;
-            if (request) {
-                request.onload = request.onerror = request.ontimeout = null;
-                try { request.abort(); } catch (e) {}
-                request = null;
-            }
+            timer = 0;
+            release(request, true);
         }
         function stop() {
             if (stopped) return;
@@ -71,11 +75,8 @@ var tubeWake = (function () {
             var x, started = Date.now(), since = cursor;
             if (!compact && (started < legacySince || started - legacySince >= 60000)) compact = true;
             var requestedCompact = compact;
-            function done(status) {
-                if (request !== x || stopped) return;
-                clearTimeout(deadline);
-                deadline = 0;
-                request = null;
+            function done(status, abort) {
+                if (stopped || !release(x, abort)) return;
                 if (status === 404 && requestedCompact) {
                     compact = false;
                     legacySince = Date.now();
@@ -122,18 +123,13 @@ var tubeWake = (function () {
                     (requestedCompact ? '&compact=1' : ''), true);
                 x.timeout = 35000;
                 x.onload = function () { done(x.status); };
-                x.onerror = x.ontimeout = function () { done(0); };
-                deadline = setTimeout(function () {
-                    if (request !== x) return;
-                    try { x.abort(); } catch (e) {}
-                    done(0);
-                }, 36000);
+                x.onerror = function () { done(0); };
+                // Some TV engines leave the connection open even after signaling a timeout.
+                x.ontimeout = function () { done(0, true); };
+                deadline = setTimeout(function () { done(0, true); }, 36000);
                 x.send();
             } catch (e) {
-                if (request === x) request = null;
-                clearTimeout(deadline);
-                deadline = 0;
-                schedule(1000);
+                if (!x || release(x, true)) schedule(1000);
             }
         }
         document.addEventListener('visibilitychange', visibility);
