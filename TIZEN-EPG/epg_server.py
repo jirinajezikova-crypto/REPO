@@ -1596,10 +1596,10 @@ def saved_tube_queue(queue_id):
         return tube_queue_sessions.get(queue_id) if isinstance(queue_id, str) else None
 
 
-def resolve_tube_queue_block(queue_id, saved, position):
+def resolve_tube_queue_block(queue_id, saved, position, *, cached_only=False):
     if not saved or type(position) is not int or not 0 <= position < len(saved[0]):
         return None
-    cmd = tubehaus.play_queue(saved[0], position, kind=saved[1])
+    cmd = tubehaus.play_queue(saved[0], position, kind=saved[1], cached_only=cached_only)
     return dict(cmd, queueId=queue_id, queueSize=len(saved[0]), continuation=True) if cmd else None
 
 
@@ -2152,12 +2152,12 @@ def channel_tune_command(channel):
             "source": "nova" if channel.get("tuneSource") == "nova" else "lan"}
 
 
-def resolve_share_uri(uri, *, capture_tube_queue=False):
+def resolve_share_uri(uri, *, capture_tube_queue=False, tube_cached_only=False):
     uri = (uri or "").strip()
     if not uri:
         return None
     if uri.startswith(tubehaus.PLAY_ROOT + "/"):
-        return tubehaus.catalog.play(uri, capture_queue=capture_tube_queue)
+        return tubehaus.catalog.play(uri, capture_queue=capture_tube_queue, cached_only=tube_cached_only)
     if uri.startswith("tizen://nova/"):
         if tv_state_snapshot().get("novaEnabled") is not True:
             return None
@@ -2655,21 +2655,21 @@ def kodi_time_obj(sec):
     return {"hours": sec // 3600, "minutes": (sec % 3600) // 60, "seconds": sec % 60, "milliseconds": 0}
 
 
-def tube_audio_selection(item):
+def tube_audio_selection(item, *, cached_only=False):
     if not tubehaus.catalog.enabled:
         return []
     if "songid" in item:
         cached = tubehaus.catalog.lookup_song(item["songid"])
         if cached:
             return [cached]
-    albums = tubehaus.pick_albums(item, tubehaus.catalog.albums())
+    albums = tubehaus.pick_albums(item, tubehaus.catalog.albums(cached_only=cached_only))
     if "songid" in item:
         for album in albums:
-            for song in tubehaus.music_rows([album], kodi_image_uri):
+            for song in tubehaus.music_rows([album], kodi_image_uri, cached_only=cached_only):
                 if song["songid"] == item["songid"]:
                     return [song]
         return []
-    return tubehaus.music_rows(albums, kodi_image_uri)
+    return tubehaus.music_rows(albums, kodi_image_uri, cached_only=cached_only)
 
 
 def tube_audio_library(method, params, *, cached_only=False):
@@ -2751,6 +2751,40 @@ def uses_tubehaus(req, open_playlist):
     return False
 
 
+def tube_cache_safe(req, open_playlist):
+    method = req.get("method")
+    if method in ("AudioLibrary.GetAlbums", "AudioLibrary.GetRecentlyAddedAlbums",
+                  "AudioLibrary.GetAlbumDetails", "AudioLibrary.GetGenres", "Files.GetDirectory",
+                  "TubeHaus.GetQueueBlock"):
+        return True
+    params = req.get("params") or {}
+    if method in ("Playlist.Add", "Playlist.Insert"):
+        items = params.get("item") or {}
+        items = items if isinstance(items, list) else [items]
+        return all(not isinstance(item, dict) or "songid" in item or "albumid" in item or
+                   not ("movieid" in item or "episodeid" in item) for item in items)
+    if method != "Player.Open":
+        return False
+    item = params.get("item") or {}
+    if not isinstance(item, dict):
+        return False
+    if isinstance(item.get("file"), str):
+        return item["file"].startswith((tubehaus.ROOT + "/", tubehaus.PLAY_ROOT + "/"))
+    if isinstance(item.get("path"), str) and item["path"].startswith(tubehaus.ROOT + "/"):
+        return True
+    if "broadcastid" in item or "channelid" in item:
+        return False
+    if "albumid" in item or "songid" in item:
+        return True
+    if any(key in item for key in ("movieid", "episodeid", "tvshowid")):
+        return False
+    position = item.get("position", 0)
+    if open_playlist is None or type(position) is not int or not 0 <= position < len(open_playlist):
+        return False
+    kind = {0: "music", 1: "video"}.get(item.get("playlistid"))
+    return bool(kind and open_playlist[position].get("file", "").startswith(tubehaus.PLAY_ROOT + "/" + kind + "/"))
+
+
 def tube_rpc_error(req, message):
     return {"jsonrpc": "2.0", "id": req.get("id"), "error": {"code": -32100, "message": message}}
 
@@ -2767,9 +2801,7 @@ def handle_jsonrpc_one(req):
                 song = tubehaus.catalog.lookup_song(song_id)
                 if song:
                     return {"jsonrpc": "2.0", "id": req.get("id"), "result": {"songdetails": song}}
-        if (req.get("method") in ("AudioLibrary.GetAlbums", "AudioLibrary.GetRecentlyAddedAlbums",
-                                  "AudioLibrary.GetAlbumDetails", "AudioLibrary.GetGenres", "Files.GetDirectory")
-                and tube_cached_rpc_slots.acquire(blocking=False)):
+        if tube_cache_safe(req, open_playlist) and tube_cached_rpc_slots.acquire(blocking=False):
             try:
                 return _handle_jsonrpc_one(req, open_playlist, tube_cached_only=True)
             except tubehaus.Unavailable:
@@ -2790,7 +2822,12 @@ def resolve_external_share(uri):
     if not str(uri or "").strip().startswith(tubehaus.PLAY_ROOT + "/"):
         return resolve_share_uri(uri)
     if not tube_rpc_slots.acquire(blocking=False):
-        raise tubehaus.Unavailable("TubeHaus catalog busy")
+        if not tube_cached_rpc_slots.acquire(blocking=False):
+            raise tubehaus.Unavailable("TubeHaus catalog busy")
+        try:
+            return resolve_share_uri(uri, tube_cached_only=True)
+        finally:
+            tube_cached_rpc_slots.release()
     try:
         return resolve_share_uri(uri)
     finally:
@@ -2817,7 +2854,8 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False):
         return ok("pong")
     if method == "TubeHaus.GetQueueBlock":
         queue_id = params.get("queueId")
-        cmd = resolve_tube_queue_block(queue_id, saved_tube_queue(queue_id), params.get("position"))
+        cmd = resolve_tube_queue_block(queue_id, saved_tube_queue(queue_id), params.get("position"),
+                                       cached_only=tube_cached_only)
         return ok(cmd) if cmd else err(-32602, "Invalid or expired queue position")
     if method == "JSONRPC.Version":
         return ok({"version": {"major": 13, "minor": 5, "patch": 0}})
@@ -3180,12 +3218,15 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False):
                 if state.get("tubeQueueJump") is True:
                     push_tv_cmd({"action": "tube_step", "position": to, "queueId": queue_id, **transport_scope})
                 elif type(current) is not int or to // tubehaus.MAX_QUEUE != current // tubehaus.MAX_QUEUE:
-                    if not tube_rpc_slots.acquire(blocking=False):
+                    acquired = tube_rpc_slots.acquire(blocking=False)
+                    if not acquired and not tube_cached_rpc_slots.acquire(blocking=False):
                         return err(-32100, "TubeHaus catalog busy")
                     try:
-                        cmd = resolve_tube_queue_block(queue_id, saved, to)
+                        cmd = resolve_tube_queue_block(queue_id, saved, to, cached_only=not acquired)
+                    except tubehaus.Unavailable:
+                        return err(-32100, "TubeHaus catalog unavailable" if acquired else "TubeHaus catalog busy")
                     finally:
-                        tube_rpc_slots.release()
+                        (tube_rpc_slots if acquired else tube_cached_rpc_slots).release()
                     if cmd is None:
                         return err(-32602, "Queue item unavailable")
                     push_tv_cmd({**cmd, **transport_scope})
@@ -3206,10 +3247,10 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False):
         cmd, queue_files = None, None
         if isinstance(item.get("file"), str):
             file = item["file"]
-            cmd = (tubehaus.play_folder(file) if file.startswith(tubehaus.ROOT + "/") else
-                   resolve_share_uri(file, capture_tube_queue=True))
+            cmd = (tubehaus.play_folder(file, cached_only=tube_cached_only) if file.startswith(tubehaus.ROOT + "/") else
+                   resolve_share_uri(file, capture_tube_queue=True, tube_cached_only=tube_cached_only))
         elif isinstance(item.get("path"), str) and item["path"].startswith(tubehaus.ROOT + "/"):
-            cmd = tubehaus.play_folder(item["path"])
+            cmd = tubehaus.play_folder(item["path"], cached_only=tube_cached_only)
         elif "broadcastid" in item:
             selected = find_lan_broadcast(item["broadcastid"])
             if not selected:
@@ -3225,9 +3266,9 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False):
                     cmd = channel_tune_command(c)
                     break
         elif "albumid" in item or "songid" in item:
-            songs = tube_audio_selection(item)
+            songs = tube_audio_selection(item, cached_only=tube_cached_only)
             if songs:
-                cmd = resolve_share_uri(songs[0]["file"], capture_tube_queue=True)
+                cmd = resolve_share_uri(songs[0]["file"], capture_tube_queue=True, tube_cached_only=tube_cached_only)
         elif "movieid" in item:
             movies, _ = build_kodi_library_items()
             mid = int(item["movieid"])
@@ -3252,10 +3293,10 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False):
             playlist = open_playlist
             if item.get("playlistid") == 0:
                 queue_files = tuple(row["file"] for row in playlist)
-                cmd = tubehaus.play_queue(queue_files, pos)
+                cmd = tubehaus.play_queue(queue_files, pos, cached_only=tube_cached_only)
             elif playlist[pos].get("file", "").startswith(tubehaus.PLAY_ROOT + "/video/"):
                 queue_files = tuple(row["file"] for row in playlist)
-                cmd = tubehaus.play_queue(queue_files, pos, kind="video")
+                cmd = tubehaus.play_queue(queue_files, pos, kind="video", cached_only=tube_cached_only)
             else:
                 cmd = resolve_share_uri(playlist[pos].get("file") or "")
         if not cmd:
@@ -3313,7 +3354,7 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False):
             if "songid" in item or "albumid" in item:
                 if playlist is not kodi_audio_playlist:
                     return err(-32602, "Unknown playlist item")
-                songs = tube_audio_selection(item)
+                songs = tube_audio_selection(item, cached_only=tube_cached_only)
                 if not songs:
                     return err(-32602, "Unknown playlist item")
                 entries.extend({"file": song["file"], "label": song["label"], "type": "song",

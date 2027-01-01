@@ -579,6 +579,102 @@ class TubeHausTest(unittest.TestCase):
                 self.assertEqual(self.rpc("JSONRPC.Ping")["result"], "pong")
             self.assertEqual(self.rpc("AudioLibrary.GetAlbums")["result"], albums)
 
+    def test_cached_direct_music_and_video_selections_play_while_catalog_is_busy(self):
+        album, = self.rpc("AudioLibrary.GetAlbums")["result"]["albums"]
+        songs = self.rpc("AudioLibrary.GetSongs", filter={"albumid": album["albumid"]})["result"]["songs"]
+        clip_file = self.rpc("Files.GetDirectory", directory="tizen://dir/tube/video/playlist/clip-set")["result"]["files"][0]["file"]
+        with self.catalog.lock:
+            self.catalog.cache = {key: (tubehaus.time.monotonic() - 61, data)
+                                  for key, (_, data) in self.catalog.cache.items()}
+        count = len(self.requests)
+        limit = threading.BoundedSemaphore(1)
+        with limit, patch.object(bridge, "tube_rpc_slots", limit), \
+                patch.object(tubehaus, "MAX_QUEUE", 2), patch.object(bridge, "tube_queue_sessions", {}), \
+                patch.object(self.catalog, "_request", side_effect=AssertionError("unexpected network request")):
+            self.assertEqual(self.rpc("Player.Open", item={"file": songs[2]["file"]},
+                                      tizenOpenTicket="1700000000000-1")["result"], "OK")
+            music = bridge.tv_cmds[-1]
+            self.assertEqual((music["kind"], music["queueStart"], music["position"], music["queueSize"]), ("music", 2, 0, 3))
+            self.assertEqual(music["openTicket"], "1700000000000-1")
+            block = self.rpc("TubeHaus.GetQueueBlock", queueId=music["queueId"], position=0)["result"]
+            self.assertEqual([row["title"] for row in block["items"]], ["Jedna", "Druhá"])
+            self.assertNotEqual(music["items"][0]["libraryId"], block["items"][0]["libraryId"])
+            self.assertEqual(self.rpc("Player.Open", item={"songid": songs[1]["songid"]})["result"], "OK")
+            self.assertEqual((bridge.tv_cmds[-1]["kind"], bridge.tv_cmds[-1]["position"]), ("music", 1))
+            self.assertEqual(self.rpc("Player.Open", item={"path": "tizen://dir/tube/music/playlist/my-music"})["result"], "OK")
+            self.assertEqual(bridge.tv_cmds[-1]["position"], 0)
+            self.assertEqual(self.rpc("Player.Open", item={"file": clip_file})["result"], "OK")
+            self.assertEqual((bridge.tv_cmds[-1]["kind"], bridge.tv_cmds[-1]["items"][0]["title"]), ("video", "Klip"))
+            self.assertEqual(bridge.resolve_external_share(clip_file)["kind"], "video")
+            before = len(bridge.tv_cmds)
+            self.assertEqual(self.rpc("Player.Open", item={"file": clip_file}, tizenOpenTicket="invalid")["error"]["code"], -32602)
+            self.assertEqual(len(bridge.tv_cmds), before)
+            with self.catalog.lock:
+                _, rows = self.catalog.cache["/api/p/yt/pl?id=my-music"]
+                self.catalog.cache["/api/p/yt/pl?id=my-music"] = (tubehaus.time.monotonic() - 601, rows)
+            self.assertEqual(self.rpc("Player.Open", item={"songid": songs[1]["songid"]})["error"]["message"], "TubeHaus catalog busy")
+            self.assertEqual(len(bridge.tv_cmds), before)
+        self.assertEqual(len(self.requests), count)
+
+    def test_cached_video_queue_and_legacy_block_jump_are_atomic_when_busy(self):
+        clip = tubehaus.path_for("video", "playlist", "clip-set", "abcdefghiv1")
+        feed = tubehaus.path_for("video", "feed", None, "abcdefghiv2")
+        self.rpc("Files.GetDirectory", directory="tizen://dir/tube/video/playlist/clip-set")
+        self.rpc("Files.GetDirectory", directory="tizen://dir/tube/video/feed")
+        self.rpc("Playlist.Add", playlistid=1, item=[{"file": clip}, {"file": feed}, {"file": clip}])
+        count = len(self.requests)
+        limit = threading.BoundedSemaphore(1)
+        with limit, patch.object(bridge, "tube_rpc_slots", limit), patch.object(tubehaus, "MAX_QUEUE", 2), \
+                patch.object(bridge, "tube_queue_sessions", {}), patch.object(bridge, "tv_state_seen", None), \
+                patch.object(bridge, "tv_state", {"page": "tube", "playing": True}), \
+                patch.object(self.catalog, "_request", side_effect=AssertionError("unexpected network request")):
+            self.assertEqual(self.rpc("Player.Open", item={"playlistid": 1, "position": 1})["result"], "OK")
+            initial = bridge.tv_cmds[-1]
+            self.assertEqual([row["title"] for row in initial["items"]], ["Klip", "Odběr"])
+            bridge.tv_state.update(queueId=initial["queueId"], position=1)
+            self.assertEqual(self.rpc("Player.GoTo", playerid=1, to=2)["result"], "OK")
+            self.assertEqual([row["title"] for row in bridge.tv_cmds[-1]["items"]], ["Klip"])
+            before = len(bridge.tv_cmds)
+            with self.catalog.lock:
+                self.catalog.cache.pop("/api/p/yt/feed")
+            self.assertEqual(self.rpc("Player.Open", item={"playlistid": 1, "position": 0})["error"]["message"], "TubeHaus catalog busy")
+            self.assertEqual(len(bridge.tv_cmds), before)
+            self.assertEqual(self.rpc("Playlist.GetItems", playlistid=1)["result"]["limits"]["total"], 3)
+        self.assertEqual(len(self.requests), count)
+
+    def test_cached_audio_playlist_add_is_atomic_when_catalog_is_busy(self):
+        album, = self.rpc("AudioLibrary.GetAlbums")["result"]["albums"]
+        songs = self.rpc("AudioLibrary.GetSongs", filter={"albumid": album["albumid"]})["result"]["songs"]
+        count = len(self.requests)
+        limit = threading.BoundedSemaphore(1)
+        with limit, patch.object(bridge, "tube_rpc_slots", limit), \
+                patch.object(self.catalog, "_request", side_effect=AssertionError("unexpected network request")):
+            self.assertEqual(self.rpc("Playlist.Add", playlistid=0, item={"albumid": album["albumid"]})["result"], "OK")
+            self.assertEqual(self.rpc("Playlist.Insert", playlistid=0, position=1,
+                                      item={"songid": songs[2]["songid"]})["result"], "OK")
+            self.assertEqual(self.rpc("Player.Open", item={"playlistid": 0, "position": 1})["result"], "OK")
+            self.assertEqual([row["title"] for row in bridge.tv_cmds[-1]["items"]], ["Jedna", "Jedna", "Druhá", "Jedna"])
+            with self.catalog.lock:
+                self.catalog.cache.pop("/api/p/yt/pl?id=my-music")
+            before = self.rpc("Playlist.GetItems", playlistid=0)["result"]
+            self.assertEqual(self.rpc("Playlist.Add", playlistid=0,
+                                      item=[{"songid": songs[0]["songid"]}, {"albumid": album["albumid"]}])["error"]["message"],
+                             "TubeHaus catalog busy")
+            self.assertEqual(self.rpc("Playlist.GetItems", playlistid=0)["result"], before)
+        self.assertEqual(len(self.requests), count)
+
+    def test_busy_cache_fallback_does_not_resolve_non_tube_items(self):
+        limit = threading.BoundedSemaphore(1)
+        with limit, patch.object(bridge, "tube_rpc_slots", limit), \
+                patch.object(bridge, "resolve_share_uri", side_effect=AssertionError("unexpected external resolution")), \
+                patch.object(bridge, "build_kodi_library_items", side_effect=AssertionError("unexpected library lookup")):
+            mixed = {"file": "tizen://play?title=Film", "songid": 1}
+            self.assertEqual(self.rpc("Player.Open", item=mixed)["error"]["message"], "TubeHaus catalog busy")
+            self.assertEqual(self.rpc("Playlist.Add", playlistid=0, item={"movieid": 1})["error"]["message"],
+                             "TubeHaus catalog busy")
+            self.assertEqual(bridge.tv_cmds, [])
+            self.assertEqual(self.rpc("Playlist.GetItems", playlistid=0)["result"]["limits"]["total"], 0)
+
     def test_cached_song_details_remain_available_when_catalog_slots_are_full(self):
         album, = self.rpc("AudioLibrary.GetAlbums")["result"]["albums"]
         song = self.rpc("AudioLibrary.GetSongs", filter={"albumid": album["albumid"]})["result"]["songs"][1]

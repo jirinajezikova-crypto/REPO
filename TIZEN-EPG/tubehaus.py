@@ -242,14 +242,16 @@ class Catalog:
     def album_tracks(self, album):
         return self.entries("music", "playlist", album["id"])
 
-    def collections(self, albums):
+    def collections(self, albums, *, cached_only=False):
         if not albums:
             return []
+        if cached_only:
+            return [(album, self.entries("music", "playlist", album["id"], cached_only=True)) for album in albums]
         # One bounded pool per cold library view; no per-track calls.
         with ThreadPoolExecutor(max_workers=4) as pool:
             return list(zip(albums, pool.map(self.album_tracks, albums)))
 
-    def play(self, path, *, capture_queue=False):
+    def play(self, path, *, capture_queue=False, cached_only=False):
         base, query = split_path(path)
         match = re.fullmatch(rf"tizen://tube/(music|video)/({SOURCES})"
                              r"(?:/([\w-]{1,128}))?/play/([A-Za-z0-9_-]{11})(?:/(\d{1,6}))?", base, flags=re.ASCII)
@@ -258,7 +260,7 @@ class Catalog:
         kind, source, pid, mid, occurrence = match.groups()
         if (source == "playlist") != bool(pid) or (source == "search") != bool(query):
             return None
-        rows = self.entries(kind, source, pid, query)
+        rows = self.entries(kind, source, pid, query, cached_only=cached_only)
         index = next((i for i, row in enumerate(rows) if row["id"] == mid and row["occurrence"] == int(occurrence or 0)), None)
         if index is None:
             return None
@@ -309,8 +311,8 @@ def song_object(album, row, number, image):
             "file": path_for("music", "playlist", album["id"], row["id"], row["occurrence"])}
 
 
-def music_rows(albums, image):
-    songs = [song_object(album, row, i, image) for album, items in catalog.collections(albums)
+def music_rows(albums, image, *, cached_only=False):
+    songs = [song_object(album, row, i, image) for album, items in catalog.collections(albums, cached_only=cached_only)
              for i, row in enumerate(items, 1)]
     catalog.remember_songs(songs)
     return songs
@@ -321,7 +323,7 @@ def directory_parts(path):
                         r"(?:/([\w-]{1,128}))?)?/?", path, flags=re.ASCII)
 
 
-def play_folder(path):
+def play_folder(path, *, cached_only=False):
     base, query = split_path(path)
     match = directory_parts(base)
     if not catalog.enabled or not match:
@@ -329,7 +331,7 @@ def play_folder(path):
     kind, source, pid = match.groups()
     if not source or (source == "playlist") != bool(pid) or (source == "search") != bool(query):
         return None
-    items = catalog.entries(kind, source, pid, query)
+    items = catalog.entries(kind, source, pid, query, cached_only=cached_only)
     if not items:
         return None
     return source_queue(kind, source, pid, query, items, 0, True)
@@ -384,7 +386,7 @@ def ordered(items, params):
                   reverse=sort.get("order") == "descending")
 
 
-def play_queue(files, position, kind="music"):
+def play_queue(files, position, kind="music", *, cached_only=False):
     if not catalog.enabled:
         return None
     if kind not in ("music", "video") or not 0 <= position < len(files):
@@ -402,7 +404,8 @@ def play_queue(files, position, kind="music"):
             return None
         key = (source, pid, query)
         if key not in sources:
-            sources[key] = {(row["id"], row["occurrence"]): row for row in catalog.entries(kind, source, pid, query)}
+            sources[key] = {(row["id"], row["occurrence"]): row for row in
+                            catalog.entries(kind, source, pid, query, cached_only=cached_only)}
         track = sources[key].get((mid, int(occurrence or 0)))
         if not track:
             return None

@@ -8,6 +8,8 @@ var names=lanPl?['Vše CZ (LAN)','Čeština','Slovenština','Česko','Slovensko'
 var novaEnabled=!load('iptv.nova.disabled',false);
 var source=load('source',urls[0]),cached=load('cache',null),favorites=load('iptv.fav',[]),all=[],groups=[],group=0,rows=[],pos=0,playing=false,dialog=$('#dialog'),menu='',request=null,refresh='',playlistRetry=0,nt,ot,jump='',jt;
 var iptvScrobbleEnabled=load('iptvScrobble',true);
+var rebufferOptions=[6,10,'tv',4],iptvRebuffer=load('iptv.rebuffer.seconds',6);
+if(rebufferOptions.indexOf(iptvRebuffer)<0)iptvRebuffer=6;
 var pendingTune='',sourceFallback=false,requestUrl='',playlistMaxAge=21600000;
 var channelStep=-1,channelStepTimer=0,channelsByGroup=Object.create(null);
 var labels={General:'Všeobecné',Movies:'Filmy',Kids:'Dětské',Documentary:'Dokumenty',Music:'Hudba',News:'Zprávy',Sports:'Sport',Travel:'Cestování',Undefined:'Ostatní',Cooking:'Vaření',Entertainment:'Zábava',Religious:'Náboženství',Legislative:'Politika',Outdoor:'Příroda'};
@@ -267,6 +269,10 @@ function sources(){
     node(dialog,'button','Obnovit playlist a program').onclick=function(){closeMenu();fetchList(load('source',source),true);updateGuide(true)};
     var trLabel='Trakt.tv scrobbling v IPTV: '+(iptvScrobbleEnabled?'Zapnuto':'Vypnuto');
     node(dialog,'button',trLabel).onclick=function(){iptvScrobbleEnabled=!iptvScrobbleEnabled;save('iptvScrobble',iptvScrobbleEnabled);if(!iptvScrobbleEnabled)finishIptvScrobble();sources()};
+    node(dialog,'button','Buffer při obnovení: '+(iptvRebuffer==='tv'?'Dle TV':iptvRebuffer+' s')).onclick=function(){
+        iptvRebuffer=rebufferOptions[(rebufferOptions.indexOf(iptvRebuffer)+1)%rebufferOptions.length];
+        save('iptv.rebuffer.seconds',iptvRebuffer);sources()
+    };
     var trUser=(typeof trakt!=='undefined'&&trakt.isSignedIn()&&trakt.getAuth()&&trakt.getAuth().username)?(' (@'+trakt.getAuth().username+')'):' (Nepřihlášeno)';
     node(dialog,'button','Trakt.tv účet'+trUser).onclick=function(){closeMenu();openTraktSetup()};
     node(dialog,'button','Nápověda').onclick=helpTV;
@@ -897,6 +903,7 @@ function play(html,retries){
         nativeMode=true;obj.style.display='block';try{
             av.open(v.url);av.setDisplayRect(0,0,1920,1080);
             if(v.ua)try{av.setStreamingProperty('USER_AGENT',v.ua)}catch(e){}
+            if(iptvRebuffer!=='tv')try{av.setBufferingParam('PLAYER_BUFFER_FOR_RESUME','PLAYER_BUFFER_SIZE_IN_SECOND',iptvRebuffer)}catch(e){}
             av.setListener({onerror:failed,onstreamcompleted:failed,oncurrentplaytime:progress});
             av.prepareAsync(function(){if(token!==seq)return;try{av.play();ready()}catch(e){failed()}},failed)
         }catch(e){failed()}

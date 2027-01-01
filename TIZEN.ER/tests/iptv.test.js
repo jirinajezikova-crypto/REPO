@@ -9,9 +9,11 @@ const playlist = (...ids) => '#EXTM3U\n' + ids.map(entry => {
     return `#EXTINF:-1 tvg-id="${id}"${logo ? ` tvg-logo="${logo}"` : ''}${group ? ` group-title="${group}"` : ''},${id}\nhttps://stream.invalid/${id}.m3u8\n`;
 }).join('');
 
-function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3u", programs = () => [], saved = {}} = {}) {
+function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3u", programs = () => [], saved = {},
+                    hasBuffer = true, bufferThrows = false} = {}) {
     const nodes = new Map();
     const requests = [], opened = [], prepared = [], intervals = [], played = [], listeners = [], htmlPlayed = [];
+    const buffers = [], playerCalls = [];
     let now = Date.now();
     const timers = new Map(), handlers = {};
     let reports = 0;
@@ -43,10 +45,12 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         this.send = () => requests.push(this);
     }
     const avplay = {
-        open: url => opened.push(url), setDisplayRect() {}, setListener(listener) { listeners.push(listener); },
-        prepareAsync(ready, fail) { prepared.push({ready, fail}); },
+        open(url) { opened.push(url); playerCalls.push('open'); }, setDisplayRect() {}, setListener(listener) { listeners.push(listener); },
+        setBufferingParam(...args) { playerCalls.push('buffer'); buffers.push(args); if (bufferThrows) throw Error('unsupported'); },
+        prepareAsync(ready, fail) { playerCalls.push('prepare'); prepared.push({ready, fail}); },
         play() { played.push(opened.at(-1)); }, stop() {}, close() {},
     };
+    if (!hasBuffer) delete avplay.setBufferingParam;
     const ctx = vm.createContext({
         Date: class extends Date { static now() { return now; } },
         document: {
@@ -68,7 +72,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         trakt: {syncLocalCsfd() {}, isSignedIn() { return false; }, pushState() { reports++; }, startRemote(options) { remote = options; }},
     });
     vm.runInContext(fs.readFileSync(require.resolve('../tv.js'), 'utf8'), ctx);
-    return {ctx, opened, prepared, played, htmlPlayed, listeners, requests, nodes, stored, remote, reports: () => reports,
+    return {ctx, opened, prepared, played, htmlPlayed, listeners, requests, nodes, stored, remote, buffers, playerCalls, reports: () => reports,
         press: keyCode => handlers.keydown({keyCode, preventDefault() {}}), flush(delay) {
         now += delay;
         for (const [id, timer] of [...timers].sort(([, a], [, b]) => a.at - b.at)) {
@@ -81,6 +85,52 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
         request.onload();
     }};
 }
+
+test('IPTV requests a balanced resume buffer before preparing the live stream', () => {
+    const tv = boot('First', {cachedIds: ['First']});
+    assert.deepEqual(tv.buffers, [['PLAYER_BUFFER_FOR_RESUME', 'PLAYER_BUFFER_SIZE_IN_SECOND', 6]]);
+    assert.deepEqual(tv.playerCalls.slice(0, 3), ['open', 'buffer', 'prepare']);
+    tv.prepared[0].ready();
+    assert.equal(tv.remote.getState().playing, true);
+});
+
+test('IPTV resume buffer setting is saved and takes effect on the next station', () => {
+    const tv = boot('First', {cachedIds: ['First', 'Second']});
+    tv.prepared[0].ready();
+    tv.ctx.sources();
+    const option = () => tv.nodes.get('#dialog').children.find(el => el.textContent.startsWith('Buffer při obnovení:'));
+    assert.match(option().textContent, /6 s/);
+    option().onclick();
+    assert.equal(tv.stored['iptv.rebuffer.seconds'], 10);
+    assert.equal(tv.buffers.length, 1, 'changing the setting does not interrupt the current stream');
+    tv.ctx.closeMenu();
+    tv.remote.onCmd({action: 'tune', key: 'Second'});
+    assert.deepEqual(tv.buffers.at(-1), ['PLAYER_BUFFER_FOR_RESUME', 'PLAYER_BUFFER_SIZE_IN_SECOND', 10]);
+    tv.ctx.sources();
+    option().onclick();
+    assert.equal(tv.stored['iptv.rebuffer.seconds'], 'tv');
+    tv.ctx.closeMenu();
+    tv.remote.onCmd({action: 'tune', key: 'First'});
+    assert.equal(tv.buffers.length, 2, 'TV default leaves the AVPlay buffer untouched');
+    const reload = boot('First', {cachedIds: ['First'], saved: tv.stored});
+    assert.deepEqual(reload.buffers, []);
+    tv.ctx.sources();
+    option().onclick();
+    assert.equal(tv.stored['iptv.rebuffer.seconds'], 4);
+    const faster = boot('First', {cachedIds: ['First'], saved: tv.stored});
+    assert.deepEqual(faster.buffers[0], ['PLAYER_BUFFER_FOR_RESUME', 'PLAYER_BUFFER_SIZE_IN_SECOND', 4]);
+});
+
+test('IPTV still plays when resume buffering is unavailable or rejected', () => {
+    for (const options of [{hasBuffer: false}, {bufferThrows: true}, {saved: {'iptv.rebuffer.seconds': 'bad'}}]) {
+        const tv = boot('First', {cachedIds: ['First'], ...options});
+        assert.equal(tv.prepared.length, 1);
+        tv.prepared[0].ready();
+        assert.equal(tv.remote.getState().playing, true);
+        assert.deepEqual(tv.htmlPlayed, []);
+        if (options.saved) assert.equal(tv.buffers[0][2], 6);
+    }
+});
 
 test('IPTV scrobbling stays disabled after the page is reloaded', () => {
     const tv = boot('First', {cachedIds: ['First'], saved: {iptvScrobble: false}});

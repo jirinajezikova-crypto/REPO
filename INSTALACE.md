@@ -94,7 +94,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:c2b53eee93bf200bdc58b0d862eb35f78d3013a298ff8425e3c108305e9b4bef -->
 
-Tento návod platí pro [TIZEN.ER 1.0.132 a odpovídající servery](packages/TIZEN.ER-1.0.132-server-85736490db66.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:98e8c295eae510010a99aabf65ccaf9a4d68229bca9874fd8832e5101d9b31aa -->
+
+Tento návod platí pro [TIZEN.ER 1.0.133 a odpovídající servery](packages/TIZEN.ER-1.0.133-server-2100760906da.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -241,7 +247,13 @@ Při aktualizaci zazálohujte stávající `docker-compose.yml`, `.env` a adres�
 
 <!-- coderabbit-ai-generated-section:v1:8cd64026e2c0bbfc0cfbb72521bdb2a2edae832fc8825d55938c2ca06bfec621 -->
 
-2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.132-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4bb206c7693e9000c92fe2a00db86842215c32f45845ed87359397aabed0f2ac -->
+
+2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.133-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -324,6 +336,14 @@ V Kodi použijte [plugin.video.iptv_er 10.10.08](packages/plugin.video.iptv_er-1
 
 ## Kontrola
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a5457a3c0fe1fbb2e465119fd72dfa54c9e6f8e0a386a4193c39e8d7dcdcca3e -->
+
 Pokud zařízení server nevidí, ověřte adresu, porty a dostupnost mezi zařízeními. Při chybě TubeHaus ověřte adresu z kontejneru a čitelnost souboru účtu. Po změně seznamu obnovte playlist a program v IPTV.ER a knihovnu v Yatse. Dodaný Compose má logování vypnuté; podle potřeby jej nastavte ve vlastní konfiguraci.
+
+Při opakovaném načítání IPTV lze v nastavení IPTV.ER změnit **Buffer při obnovení**. Výchozích 6 s určuje množství načteného média před obnovením, nikoli přesnou délku čekání. Volby 4 s, 10 s a Dle TV se projeví při dalším spuštění kanálu; nepodporované televizory použijí své výchozí nastavení. Nižší hodnota může urychlit obnovení, ale při pomalé síti způsobit častější načítání.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Instalace a přehrávání na skutečné TV s Tizen 2.3, Yatse a Androidem nebyly v tomto prostředí ověřeny.
