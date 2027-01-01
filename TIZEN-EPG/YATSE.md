@@ -127,7 +127,13 @@
 
 ## Stav přehrávání v Yatse
 
-Po obnovení sítě se TV hned pokusí obnovit příjem příkazů Yatse a odešle svůj aktuální stav. Pokračuje od posledního zpracovaného příkazu. Pokud se odeslání stavu zasekne, TV po několika sekundách zkusí odeslat nejnovější stav znovu.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:26a64ab26b89d8b08b064b9fb9665dfe2f190b39ff1ef01b292d0bb56027d0d0 -->
+
+Po obnovení sítě se TV hned pokusí obnovit příjem příkazů Yatse a odešle svůj aktuální stav. Pokračuje od posledního zpracovaného příkazu. Pokud se odeslání stavu zasekne, TV po několika sekundách zkusí odeslat nejnovější stav znovu. Opakovaný povel ze stejné relace už TV neprovede podruhé; po restartu serveru přijme povely z nové relace.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

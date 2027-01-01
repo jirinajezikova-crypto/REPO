@@ -1022,6 +1022,27 @@ function recoveryFixture() {
     };
 }
 
+test('Yatse ignores repeated commands, preserves new ones, and accepts a restarted epoch', () => {
+    const fx = recoveryFixture();
+    fx.reply(fx.polls()[0], {seq: 7, epoch: 'a', cmds: [{seq: 7, action: 'key', code: 19}]});
+    fx.fire(80);
+    fx.reply(fx.polls().at(-1), {seq: 8, epoch: 'a', cmds: [
+        {seq: 7, action: 'key', code: 413}, {seq: 8, action: 'key', code: 415}]});
+    assert.deepEqual(fx.delivered, [7, 8]);
+    fx.fire(80);
+    fx.reply(fx.polls().at(-1), {seq: 7, epoch: 'a', cmds: [{seq: 7, action: 'key', code: 413}]});
+    assert.deepEqual(fx.delivered, [7, 8]);
+    fx.fire(80);
+    assert.equal(fx.polls().at(-1).url.searchParams.get('since'), '8');
+    fx.reply(fx.polls().at(-1), {seq: 2, epoch: 'b', baseline: 1,
+        cmds: [{seq: 1, action: 'key', code: 413}, {seq: 2, action: 'key', code: 415}]});
+    assert.deepEqual(fx.delivered, [7, 8, 2]);
+    fx.fire(80);
+    assert.equal(fx.polls().at(-1).url.searchParams.get('since'), '2');
+    assert.equal(fx.polls().at(-1).url.searchParams.get('epoch'), 'b');
+    fx.trakt.stopRemote();
+});
+
 test('Yatse replaces a silent state POST and retries only the latest TV status', () => {
     const fx = recoveryFixture();
     const stalled = fx.states()[0], late = stalled.onload;

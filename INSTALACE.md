@@ -522,7 +522,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:9541d3be7f18090859814ad7deba19849dcf38f39c43b04b50a9c8bbd3c250c5 -->
 
-Tento návod platí pro [TIZEN.ER 1.0.236 a odpovídající servery](packages/TIZEN.ER-1.0.236-server-3ae7e8b3be3b.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu. Pokud již používáte server z balíčku 1.0.235 s označením `4053e86692c5`, pro rychlejší obnovení ovládání Yatse stačí aktualizovat WGT. Most ZMRD-TV je shodný s balíčkem 1.0.230.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:bce2c45e0fe290e9a531e711a7316b6509c3825bdf3fbb6ba4703aef564fbb7b -->
+
+Tento návod platí pro [TIZEN.ER 1.0.237 a odpovídající servery](packages/TIZEN.ER-1.0.237-server-cfbaff94c227.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu. Pokud již používáte server z balíčku 1.0.235 s označením `4053e86692c5`, pro ochranu proti opakování povelů Yatse stačí aktualizovat WGT. Most ZMRD-TV je shodný s balíčkem 1.0.230.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -1175,7 +1181,13 @@ Při aktualizaci zazálohujte stávající `docker-compose.yml`, `.env` a adres�
 
 <!-- coderabbit-ai-generated-section:v1:c67cb54df05363e801966b4338c66f99b682aa3a49a4d2cf2d9f86336f3b7778 -->
 
-2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.236-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b095751ab9e9a853a4ff26e387a461c38c1df21218df3d5ca3f75394fe25d368 -->
+
+2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.237-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

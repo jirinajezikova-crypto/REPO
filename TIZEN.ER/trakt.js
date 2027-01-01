@@ -1197,6 +1197,28 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                     try {
                         var res = JSON.parse(x.responseText);
                         var reconnecting = res && res.epoch && (remSeq < 0 || res.epoch !== remEpoch);
+                        // The server normally sends only newer commands. Validate and filter the
+                        // batch before coalescing it so repeated replies cannot replay Stop.
+                        if (!res || typeof res.seq !== 'number' || res.seq < 0 || res.seq > 9007199254740991 ||
+                            Math.floor(res.seq) !== res.seq || !Array.isArray(res.cmds) ||
+                            (!reconnecting && res.seq < remSeq)) throw new Error('Invalid poll response');
+                        var last = reconnecting ? -1 : remSeq, fresh = [];
+                        if (reconnecting && typeof res.baseline === 'number') {
+                            if (res.baseline < 0 || res.baseline > res.seq || Math.floor(res.baseline) !== res.baseline)
+                                throw new Error('Invalid poll baseline');
+                            last = res.baseline;
+                        }
+                        for (var n = 0; n < res.cmds.length; n++) {
+                            var candidate = res.cmds[n];
+                            if (!candidate || typeof candidate.seq !== 'number' || candidate.seq < 0 ||
+                                candidate.seq > res.seq || Math.floor(candidate.seq) !== candidate.seq)
+                                throw new Error('Invalid command sequence');
+                            if (candidate.seq > last) {
+                                fresh.push(candidate);
+                                last = candidate.seq;
+                            }
+                        }
+                        res.cmds = fresh;
                         if (res && res.epoch && res.epoch !== remEpoch) {
                             remEpoch = res.epoch;
                             remAudioSeq = 0;
