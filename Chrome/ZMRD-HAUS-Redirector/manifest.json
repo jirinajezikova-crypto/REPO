@@ -1,0 +1,60 @@
+{
+  "manifest_version": 3,
+  "name": "ZMRD|HAUS :: REDIRECTOR",
+  "version": "1.1.0",
+  "description": "SOUTH-FORK NETWORK \u2013 YouTube redirector",
+  "minimum_chrome_version": "120",
+  "permissions": [
+    "declarativeNetRequestWithHostAccess",
+    "storage",
+    "alarms",
+    "contextMenus",
+    "webNavigation",
+    "activeTab",
+    "clipboardWrite"
+  ],
+  "host_permissions": [
+    "*://*.youtube.com/*",
+    "*://youtu.be/*",
+    "https://yt.south-fork.uk/*",
+    "https://tube.haus/*",
+    "http://192.168.200.100/*",
+    "*://www.youtube-nocookie.com/*"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "ZMRD|HAUS",
+    "default_icon": {
+      "16": "icon16.png",
+      "32": "icon32.png",
+      "48": "icon48.png",
+      "128": "icon128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.youtube.com/*",
+        "*://youtu.be/*",
+        "https://yt.south-fork.uk/*",
+        "https://tube.haus/*",
+        "http://192.168.200.100/*",
+        "*://www.youtube-nocookie.com/*"
+      ],
+      "js": [
+        "common.js",
+        "content.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  }
+}
