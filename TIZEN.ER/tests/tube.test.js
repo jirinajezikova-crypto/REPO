@@ -332,6 +332,55 @@ test('an expired TubeHaus list restores the same item after reordering, even if 
     assert.equal(active.children[1].textContent, 'Druhá');
 });
 
+test('a cancelled TubeHaus refresh keeps the last loaded page in its own mode until it expires', () => {
+    for (const [age, status] of [[31000, 502], [301000, 502], [31000, 403]]) {
+        const tv = screen();
+        const music = {result: {files: [
+            {label: 'První skladba', file: 'tizen://tube/music/likes/play/abcdefghi01'},
+            {label: 'Vybraná skladba', file: 'tizen://tube/music/likes/play/abcdefghi02'},
+        ]}};
+        const video = {result: {files: [{label: 'Aktuální klip', file: 'tizen://tube/video/feed/play/abcdefghi03'}]}};
+        const activeTitle = () => tv.nodes.get('rows').children.find(row => row.className === 'row active').children[1].textContent;
+        tv.respond(music);
+        tv.press(40);
+        tv.press(403);
+        tv.respond(video);
+        tv.advance(age);
+
+        tv.press(403);
+        const firstRefresh = tv.requests.at(-1), late = firstRefresh.x.onload;
+        assert.equal(firstRefresh.body.params.directory, 'tizen://dir/tube/music');
+        tv.press(403);
+        assert.equal(firstRefresh.x.aborted, true);
+        tv.respond(video);
+        firstRefresh.x.status = 200;
+        firstRefresh.x.responseText = JSON.stringify(music);
+        late();
+        assert.equal(activeTitle(), 'Aktuální klip');
+
+        tv.press(403);
+        const retry = tv.requests.at(-1);
+        assert.equal(retry.body.params.directory, 'tizen://dir/tube/music');
+        assert.equal(retry.body.params.tizenFocus, 'tizen://tube/music/likes/play/abcdefghi02');
+        retry.x.status = status;
+        retry.x.onload();
+        if (status === 403) {
+            assert.doesNotMatch(tv.nodes.get('status').textContent, /poslední načtený seznam/);
+            assert.equal(tv.nodes.get('listPosition').textContent, '');
+            assert.equal(tv.requests.at(-1), retry, 'an explicit refusal does not use cached or bridge data');
+        } else if (age < 300000) {
+            assert.match(tv.nodes.get('status').textContent, /poslední načtený seznam/);
+            assert.equal(tv.nodes.get('listPosition').textContent, '2 / 2');
+            assert.equal(activeTitle(), 'Vybraná skladba');
+            assert.equal(tv.requests.at(-1), retry);
+        } else {
+            const alternate = new URL(tv.requests.at(-1).x.url);
+            assert.equal(alternate.searchParams.get('view'), 'tizen://dir/tube-bridge/music');
+            assert.equal(tv.nodes.get('listPosition').textContent, '');
+        }
+    }
+});
+
 test('TubeHaus zero remains available for typing in search and setup', () => {
     for (const code of [406,404]) {
         const tv = screen();

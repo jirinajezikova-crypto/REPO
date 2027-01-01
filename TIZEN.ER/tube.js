@@ -31,7 +31,7 @@
     var folders = [], rows = [], pointer = 0, directory = root + kind, generation = 0, rpcId = 0;
     var modeViews = {}, requestedPointer = 0, requestedFile = '';
     var listRequest = null, listTimer = 0, listStart = 0, rowsAt = null, rowStart = 0, rowTotal = 0;
-    var neighborPage = null;
+    var neighborPage = null, listFallback = null;
     var slots = [], paintedRows = null, paintedStart = -1, paintedPointer = -1, previewTimer = 0, listMetadataDirty = false;
     var titleTimer = 0, titleDeadline = 0, titleRequest = null, titleDisabled = false;
     var titleCache = Object.create(null), titleOrder = [], titleRetries = Object.create(null), titleRetryOrder = [];
@@ -340,7 +340,9 @@
         var oldAge = old ? now - old.at : -1;
         var remembered = oldAge >= 0 && oldAge < RETURN_CACHE_MS && selected >= old.start &&
             selected < old.start + old.rows.length ? old : null;
-        var lastView = saved && saved.path === path && saved.at !== null ? saved : visible || old;
+        var savedHere = saved && saved.path === path ? saved : null;
+        var lastView = savedHere && savedHere.at !== null ? savedHere :
+            visible || old || (savedHere && savedHere.fallback) || (samePageSource ? listFallback : null);
         neighborPage = samePageSource && paging ? visible || (remembered ? null : old) : null;
         var token = ++generation, usingBridge = isBridgeCatalog(path), base = tubeMedia.bridgeBase(cfg.address, cfg.code);
         function browseOnBridge() {
@@ -354,10 +356,11 @@
         cancelBrowse();
         directory = path;
         requestedPointer = selected;
-        requestedFile = saved && saved.file || '';
-        var age = saved && saved.at !== null ? now - saved.at : -1;
+        requestedFile = savedHere && savedHere.file || '';
+        listFallback = lastView;
+        var age = savedHere && savedHere.at !== null ? now - savedHere.at : -1;
         if (remembered) return displayPage(remembered.rows, selected, remembered.at, remembered.start, remembered.total);
-        if (age >= 0 && age < RETURN_CACHE_MS) return displayPage(saved.rows, selected, saved.at, saved.start, saved.total);
+        if (age >= 0 && age < RETURN_CACHE_MS) return displayPage(savedHere.rows, selected, savedHere.at, savedHere.start, savedHere.total);
 
         if (!usingBridge && !lan) {
             if (browseOnBridge()) return;
@@ -451,6 +454,7 @@
     }
 
     function showRows(result, selected, loadedAt, start, total, message) {
+        listFallback = null;
         rows = result;
         rowsAt = loadedAt;
         rowStart = start || 0;
@@ -467,6 +471,7 @@
 
     function viewState() {
         return {path: directory, rows: rows, at: rowsAt, start: rowStart, total: rowTotal,
+            fallback: listFallback,
             pointer: rowsAt === null ? requestedPointer : pointer,
             file: rowsAt === null ? requestedFile : rowAt(pointer) && rowAt(pointer).file || ''};
     }
@@ -482,12 +487,15 @@
         if (detail) paintDetail();
     }
 
+    function discardViewRows(view) {
+        view.rows = null;
+        view.at = null;
+        view.fallback = null;
+    }
+
     function rememberFolder(title) {
         // Keep only the most recent parent in memory, rather than all opened lists.
-        if (folders.length) {
-            folders[folders.length - 1].rows = null;
-            folders[folders.length - 1].at = null;
-        }
+        if (folders.length) discardViewRows(folders[folders.length - 1]);
         var parent = viewState();
         parent.title = title;
         folders.push(parent);
@@ -501,7 +509,7 @@
         }
         var view = viewState();
         // Store the inactive mode's current list, not copies of its parent lists.
-        folders.forEach(function (parent) { parent.rows = null; parent.at = null; });
+        folders.forEach(discardViewRows);
         view.folders = folders;
         modeViews[kind] = view;
         kind = next;

@@ -566,9 +566,11 @@ Když TV nemůže kontaktovat EPG nebo na EPG TubeHaus není nastavený, může 
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:a383664bf9626090e781f8ac50eb964e6af67b56189f797835735bf2be26c037 -->
+<!-- coderabbit-ai-generated-section:v1:b555452637249c229451b5f6ddee10b0522056df70b008142ec51e7d9844862b -->
 
 Při procházení katalogu TV načítá po 28 položkách. Při rychlém návratu na předchozí stránku téhož seznamu ji obnoví z paměti bez čekání na server, pokud od načtení neuplynulo 30 sekund. Když načítání další stránky selže, vrátí poslední zobrazenou stránku i její výběr, pokud ji ještě má uloženou. Pokud katalog neodpoví, lze zkusit načtení znovu tlačítkem OK nebo se vrátit tlačítkem ZPĚT. Přehrávač načítá nejvýše 500 položek fronty najednou. U vlastní fronty Yatse odpovídá zobrazená pozice celé frontě a přímý skok na pozici načte potřebný blok ze stejné fronty. Po aktualizaci aplikace i serveru sdílí rychlé přeskoky uvnitř stejného bloku jedno načtení a přehraje se až poslední zvolená položka.
+
+Od verze 1.0.315 přepnutí mezi hudbou a klipy při obnově seznamu zachová poslední načtenou stránku pro každý režim. Pokud obnova selže kvůli nedostupnému katalogu, TV může do pěti minut od původního načtení zobrazit uloženou stránku i její výběr.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
