@@ -41,6 +41,16 @@ test('public widgets, invalid pairing and unavailable storage leave settings int
     assert.doesNotThrow(() => run(new Map(), {id:'x', address:'', code:'key'}, {broken:true}));
 });
 
+test('a private widget restores pairing when saved settings are missing or corrupt', () => {
+    const pair = {id:'build-1', address:'', code:'fictional-key'};
+    for (const saved of [null, '{broken', 'null', JSON.stringify({address:'http://bridge.invalid/path', code:'key'})]) {
+        const storage = new Map([['tubeBridgeBundle', pair.id]]);
+        if (saved !== null) storage.set('tubeBridge', saved);
+        run(storage, pair);
+        assert.deepEqual(JSON.parse(storage.get('tubeBridge')), {address:'http://epg.invalid:58081', code:'fictional-key'});
+    }
+});
+
 test('every section loads pairing after bridge helpers and before the section controller', () => {
     for (const [page, controller] of [['index.html','tube-wake.js'], ['play.html','tube-wake.js'], ['tube.html','tube.js']]) {
         const source = fs.readFileSync(require.resolve('../' + page), 'utf8');
