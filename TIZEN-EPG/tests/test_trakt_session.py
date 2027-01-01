@@ -251,16 +251,22 @@ class TraktSessionTest(unittest.TestCase):
 
 
     def test_incomplete_watchlist_refresh_keeps_snapshot_until_complete_response(self):
-        saved = {"at": time.time() - 300, "items": [{"n": "Saved movie"}, {"n": "Saved show"}]}
+        now = time.time()
+        saved = {"at": now - 300, "items": [{"n": "Saved movie"}, {"n": "Saved show"}]}
         movie = {"movie": {"title": "New movie", "ids": {"trakt": 42}}}
-        with (patch.object(bridge, 'trakt_list_mem', {7: saved}),
+        with (patch.object(bridge.time, 'time', return_value=now) as clock,
+              patch.object(bridge, 'trakt_list_mem', {7: saved}),
               patch.object(bridge, 'trakt_api_json', side_effect=[
                   (200, [movie]), (503, None), (200, []), (200, [])
-              ]),
+              ]) as upstream,
               patch.object(bridge, 'enrich_cs_titles', side_effect=lambda items, **kw: items),
               patch.object(bridge, 'enrich_trakt_images_bg')):
             self.assertEqual(bridge.build_trakt_list(7, force=True), (200, saved["items"]))
             self.assertIs(bridge.trakt_list_mem[7], saved)
+            clock.return_value = now + 29
+            self.assertEqual(bridge.build_trakt_list(7), (200, saved["items"]))
+            self.assertEqual(upstream.call_count, 2)
+            clock.return_value = now + 31
             self.assertEqual(bridge.build_trakt_list(7), (200, []))
             self.assertEqual(bridge.trakt_list_mem[7]["items"], [])
 

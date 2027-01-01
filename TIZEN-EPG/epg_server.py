@@ -1257,7 +1257,8 @@ def build_trakt_list(tab, force=False):
         epoch = trakt_session_epoch
         cache_revision = trakt_list_revision
         cached = trakt_list_mem.get(tab)
-        if not force and cached and (now - cached["at"]) < ttl:
+        if not force and cached and (now - cached["at"] < ttl or
+                                     (now - cached["at"] < 3600 and now < cached.get("retry_at", 0))):
             return 200, cached["items"]
 
         key = (tab, epoch, cache_revision)
@@ -1301,7 +1302,8 @@ def refresh_trakt_list(tab, now, epoch, cache_revision):
                 return 401, {"error": "Přihlášení Trakt.tv se změnilo"}
             current = trakt_list_mem.get(tab)
             if incomplete:
-                if cache_revision == trakt_list_revision and current and now - current["at"] < 3600:
+                if cache_revision == trakt_list_revision and current and time.time() - current["at"] < 3600:
+                    current["retry_at"] = time.time() + 30
                     return 200, current["items"]
                 if not items:
                     return 503, {"error": "Seznam Trakt.tv není dostupný"}
