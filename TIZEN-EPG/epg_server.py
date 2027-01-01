@@ -2887,6 +2887,19 @@ def csfd_list(index):
     return [(raw, bool(index % 2)) for raw in charts[index]] if 0 <= index < len(charts) else []
 
 
+def tracked_episode_numbers(raw):
+    if not raw.get("seasonKnown", True):
+        return None
+    def number(value):
+        if type(value) is int:
+            return value
+        if isinstance(value, str) and re.fullmatch(r"[0-9]{1,6}", value):
+            return int(value)
+        return None
+    season, episode = number(raw.get("season")), number(raw.get("episode"))
+    return (season, episode) if season is not None and season >= 0 and episode is not None and episode > 0 else None
+
+
 def build_kodi_library_items():
     movies, shows = {}, {}
 
@@ -2894,8 +2907,9 @@ def build_kodi_library_items():
         item = kodi_media(raw, is_series)
         if is_series:
             entry = shows.setdefault(item["tvshowid"], item)
-            if raw.get("episode") and raw.get("seasonKnown", True):
-                entry.setdefault("_continue", {})[(raw["season"], raw["episode"])] = raw
+            tracked = tracked_episode_numbers(raw)
+            if tracked:
+                entry.setdefault("_continue", {})[tracked] = raw
         else:
             entry = movies.setdefault(item["movieid"], item)
             if raw.get("progress"):
@@ -3064,7 +3078,7 @@ def kodi_episode(show, number, row, ids=None):
     title = row.get("title") or f"S{number:02d}E{ep:02d}"
     raw = dict(show["_raw"], traktIds=ids or show["_raw"].get("traktIds"))
     watch = show.get("_continue", {}).get((number, ep), {})
-    if raw.get("season") == number and raw.get("episode") == ep:
+    if tracked_episode_numbers(raw) == (number, ep):
         watch = watch or raw
     return {
         "episodeid": eid, "label": title, "title": title,
@@ -3081,8 +3095,9 @@ def kodi_episode(show, number, row, ids=None):
 def kodi_tracked_episodes(show):
     tracked = show.get("_continue", {})
     raw = show["_raw"]
-    if not tracked and raw.get("episode") and raw.get("season") is not None and raw.get("seasonKnown", True):
-        return {(raw["season"], raw["episode"]): raw}
+    numbers = tracked_episode_numbers(raw)
+    if not tracked and numbers:
+        return {numbers: raw}
     return tracked
 
 
@@ -4283,9 +4298,11 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
                 for raw in items:
                     is_series = bool(raw.get("series"))
                     entry = kodi_media(raw, is_series)
-                    if is_series and raw.get("episode") and raw.get("seasonKnown", True):
-                        episode = kodi_episode(entry, raw["season"], {"number": raw["episode"], "title": raw.get("epTitle")})
-                        episode["label"] = f"{entry['title']} · S{raw['season']:02d}E{raw['episode']:02d} · {episode['title']}"
+                    numbers = tracked_episode_numbers(raw) if is_series else None
+                    if numbers:
+                        season, number = numbers
+                        episode = kodi_episode(entry, season, {"number": number, "title": raw.get("epTitle")})
+                        episode["label"] = f"{entry['title']} · S{season:02d}E{number:02d} · {episode['title']}"
                         files.append(kodi_file_entry(episode, "episode"))
                     elif is_series:
                         files.append(kodi_file_entry(entry, "tvshow", "directory", f"tizen://dir/show/{entry['tvshowid']}"))

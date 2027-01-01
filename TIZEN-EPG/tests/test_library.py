@@ -135,6 +135,26 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(files[1]["type"], "episode")
         self.assertIn("S00E02", files[1]["label"])
 
+    def test_incomplete_and_text_episode_numbers_keep_the_library_and_files_usable(self):
+        rows = [dict(self.show, episode=2), dict(self.show, season=None, episode=1),
+                dict(self.show, season='2', episode='01', epTitle='Díl', progress=42),
+                dict(self.show, season='0', episode='1', epTitle='Speciál'),
+                dict(self.show, season=-1, episode=1), dict(self.show, season=1, episode=True)]
+        bridge.trakt_list_mem[8] = {"at": bridge.time.time(), "items": rows}
+        shows = self.rpc('VideoLibrary.GetTVShows')['tvshows']
+        self.assertEqual(len(shows), 1)
+        episodes = self.rpc('VideoLibrary.GetEpisodes', tvshowid=10)['episodes']
+        self.assertIn((2, 1), [(ep['season'], ep['episode']) for ep in episodes])
+        with patch.object(bridge, 'build_trakt_list', return_value=(200, rows)):
+            files = self.rpc('Files.GetDirectory', directory='tizen://dir/trakt8')['files']
+        self.assertEqual([row['filetype'] for row in files],
+                         ['directory', 'directory', 'file', 'file', 'directory', 'directory'])
+        self.assertIn('S02E01', files[2]['label'])
+        self.assertIn('S00E01', files[3]['label'])
+        self.assertIn('season=2', files[2]['file'])
+        self.assertIn('episode=1', files[2]['file'])
+        self.assertIn('progress=42', files[2]['file'])
+
     def test_trakt_progress_is_carried_with_the_correct_episode_only(self):
         bridge.trakt_list_mem[5] = {"at": bridge.time.time(), "items": [
             dict(self.show, season=2, episode=2, epTitle="Sequel", progress=42),
