@@ -10,7 +10,7 @@ const playlist = (...ids) => '#EXTM3U\n' + ids.map(entry => {
 }).join('');
 
 function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3u", programs = () => [], saved = {},
-                    hasBuffer = true, bufferThrows = false, nova = playlist('Nova')} = {}) {
+                    hasBuffer = true, bufferThrows = false, storageFail = [], nova = playlist('Nova')} = {}) {
     const nodes = new Map();
     const requests = [], opened = [], prepared = [], intervals = [], played = [], listeners = [], htmlPlayed = [];
     const buffers = [], playerCalls = [];
@@ -26,7 +26,7 @@ function boot(key, {cachedIds, age = 1000, cacheUrl = "http://epg.invalid/ces.m3
     let remote;
     const localStorage = {
         getItem: k => Object.hasOwn(stored, k) ? JSON.stringify(stored[k]) : null,
-        setItem: (k, value) => { stored[k] = JSON.parse(value); },
+        setItem: (k, value) => { if (storageFail.includes(k)) throw Error('storage unavailable'); stored[k] = JSON.parse(value); },
         removeItem: k => { delete stored[k]; },
     };
     const guide = vm.createContext({localStorage, seed: {}, mapping: {}});
@@ -95,6 +95,70 @@ test('stopping IPTV schedules guide persistence without doing so on channel chan
     tv.prepared[1].ready();
     tv.press(413);
     assert.equal(tv.guideSaveSchedules(), 1);
+});
+
+test('a refreshed playlist stays in memory during IPTV and is persisted after Stop', () => {
+    const tv = boot('First', {cachedIds: ['First'], age: 21600001});
+    const oldCache = tv.stored.cache.s, oldChecked = tv.stored.playlistChecked;
+    tv.prepared[0].ready();
+    tv.respond('First', 'Second');
+    assert.equal(tv.stored.cache.s, oldCache);
+    assert.equal(tv.stored.playlistChecked, oldChecked);
+    assert.equal(tv.ctx.playlistIsFresh('http://epg.invalid/ces.m3u'), true);
+    tv.remote.onCmd({action: 'tune', source: 'lan', key: 'Second'});
+    assert.equal(tv.opened.at(-1), 'https://stream.invalid/Second.m3u8');
+    tv.press(413);
+    tv.flush(2000);
+    assert.equal(tv.stored.cache.s, playlist('First', 'Second'));
+    assert.ok(tv.stored.playlistChecked > oldChecked);
+});
+
+test('playlist persistence waits again if playback resumes before the idle timer', () => {
+    const tv = boot('First', {cachedIds: ['First'], age: 21600001});
+    const oldCache = tv.stored.cache.s;
+    tv.prepared[0].ready();
+    tv.respond('First', 'Second');
+    tv.press(413);
+    tv.flush(1000);
+    tv.remote.onCmd({action: 'tune', source: 'lan', key: 'First'});
+    tv.flush(1000);
+    assert.equal(tv.stored.cache.s, oldCache);
+    tv.press(413);
+    tv.flush(2000);
+    assert.equal(tv.stored.cache.s, playlist('First', 'Second'));
+});
+
+test('failed playlist cache storage does not mark an older cached list fresh', () => {
+    const tv = boot(null, {cachedIds: ['Old'], age: 21600001, storageFail: ['cache']});
+    const oldCache = tv.stored.cache.s, oldChecked = tv.stored.playlistChecked;
+    tv.respond('New');
+    assert.equal(tv.stored.cache.s, oldCache);
+    assert.equal(tv.stored.playlistChecked, oldChecked);
+    assert.equal(tv.ctx.current().key, 'New');
+    assert.equal(tv.ctx.playlistIsFresh('http://epg.invalid/ces.m3u'), true);
+});
+
+test('only the newest playlist refresh is saved after playback', () => {
+    const tv = boot('First', {cachedIds: ['First'], age: 21600001});
+    tv.prepared[0].ready();
+    tv.respond('First', 'Second');
+    tv.ctx.fetchList('http://epg.invalid/ces.m3u', false);
+    tv.respond('First', 'Third');
+    assert.equal(tv.stored.cache.s, playlist('First'));
+    tv.press(413);
+    tv.flush(2000);
+    assert.equal(tv.stored.cache.s, playlist('First', 'Third'));
+});
+
+test('a fresh idle playlist replaces an older pending save', () => {
+    const tv = boot('First', {cachedIds: ['First'], age: 21600001});
+    tv.prepared[0].ready();
+    tv.respond('First', 'Second');
+    tv.press(413);
+    tv.ctx.fetchList('http://epg.invalid/ces.m3u', false);
+    tv.respond('First', 'Third');
+    tv.flush(2000);
+    assert.equal(tv.stored.cache.s, playlist('First', 'Third'));
 });
 
 test('enabled NOVA channels are included in all stations and their normal categories', () => {

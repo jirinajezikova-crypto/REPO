@@ -12,6 +12,7 @@ var iptvScrobbleEnabled=load('iptvScrobble',true);
 var rebufferOptions=[6,10,'tv',4],iptvRebuffer=load('iptv.rebuffer.seconds',6);
 if(rebufferOptions.indexOf(iptvRebuffer)<0)iptvRebuffer=6;
 var pendingTune='',sourceFallback=false,requestUrl='',playlistMaxAge=21600000;
+var playlistRamChecked=Number(load('playlistChecked',0)),pendingPlaylistSave=null,playlistSaveTimer=0;
 var channelStep=-1,channelStepTimer=0,channelsByGroup=Object.create(null);
 var labels={General:'Všeobecné',Movies:'Filmy',Kids:'Dětské',Documentary:'Dokumenty',Music:'Hudba',News:'Zprávy',Sports:'Sport',Travel:'Cestování',Undefined:'Ostatní',Cooking:'Vaření',Entertainment:'Zábava',Religious:'Náboženství',Legislative:'Politika',Outdoor:'Příroda'};
 function parse(s){
@@ -216,8 +217,26 @@ function tuneRemote(key,requestedSource){
 }
 function playlistIsFresh(url){
     if(!cached||cached.url!==url||typeof cached.s!=='string')return false;
-    var checked=Number(load('playlistChecked',0)),age=Date.now()-checked;
+    var checked=playlistRamChecked,age=Date.now()-checked;
     return checked>0&&age>=0&&age<playlistMaxAge
+}
+function persistPlaylist(snapshot){
+    if(save('cache',snapshot.data))save('playlistChecked',snapshot.at)
+}
+function rememberPlaylist(url,text){
+    cached={url:url,s:text};playlistRamChecked=Date.now();
+    var snapshot={data:cached,at:playlistRamChecked};
+    clearTimeout(playlistSaveTimer);playlistSaveTimer=0;
+    if(playing||swapping){pendingPlaylistSave=snapshot;return}
+    pendingPlaylistSave=null;persistPlaylist(snapshot)
+}
+function schedulePlaylistSave(){
+    if(!pendingPlaylistSave||playlistSaveTimer)return;
+    playlistSaveTimer=setTimeout(function(){
+        playlistSaveTimer=0;
+        if(!pendingPlaylistSave||playing||swapping)return;
+        var snapshot=pendingPlaylistSave;pendingPlaylistSave=null;persistPlaylist(snapshot)
+    },2000)
 }
 function cancelListRequest(){
     if(!request)return;
@@ -240,7 +259,7 @@ function fetchList(url,manual){
     x.onerror=x.ontimeout=fail;x.onload=function(){
         if(x!==request)return;x.onload=x.onerror=x.ontimeout=null;if(x.status!==200||x.responseText.length>6000000||/#EXT-X-(TARGETDURATION|STREAM-INF)/.test(x.responseText))return fail();
         var a=parse(x.responseText);if(!a.length)return fail();
-        request=null;playlistRetry=Date.now()+playlistMaxAge;refresh='Aktuální seznam';save('source',url);cached={url:url,s:x.responseText};save('cache',cached);save('playlistChecked',Date.now());
+        request=null;playlistRetry=Date.now()+playlistMaxAge;refresh='Aktuální seznam';save('source',url);rememberPlaylist(url,x.responseText);
         var tune=pendingTune;pendingTune='';
         if(tune&&!swapping){
             if(hasChannel(a,tune)){
@@ -856,7 +875,7 @@ function cleanup(keepScrobble){
     vid.style.display=obj.style.display=$('#osd').style.display='none'
 }
 function reportIptvState(){if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState()}
-function stop(error){cancelNumberTune();cleanup();playing=false;if(typeof scheduleGuideSave==='function')scheduleGuideSave();$('main').style.display='block';flush();draw();reportIptvState();if(error)notice(error)}
+function stop(error){cancelNumberTune();cleanup();playing=false;if(typeof scheduleGuideSave==='function')scheduleGuideSave();schedulePlaylistSave();$('main').style.display='block';flush();draw();reportIptvState();if(error)notice(error)}
 function play(html,retries){
     if(!current())return;
     var continuing=typeof retries==='number';
