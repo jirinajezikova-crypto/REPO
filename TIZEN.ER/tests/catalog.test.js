@@ -5,7 +5,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 const {screen} = require('./tube-harness');
 
-function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false, traktMock = {}, series = [], captureWindowTimers = false, delaySeek = false, wakeMock = null, realWake = false} = {}) {
+function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false, traktMock = {}, series = [], captureWindowTimers = false, delaySeek = false, wakeMock = null, realWake = false, signedIn = false} = {}) {
     const nodes = new Map(), events = {}, requests = [], opened = [], audioSelections = [], subtitleSilence = [], transport = [], nativeSeeks = [], seekCallbacks = [], redirects = [];
     const stored = new Map();
     const timers = new Map();
@@ -91,7 +91,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
                 if (type === 'AUDIO' && !lagAudio) currentAudio = tracks.find(track => track && track.type === type && track.index === index);
             },
         }}},
-        XMLHttpRequest: Xhr, signedIn: false,
+        XMLHttpRequest: Xhr, signedIn,
         localStorage: {getItem: name => name === 'yatsePlayback' ? remoteMode : stored.get(name) || null, setItem: (key,value) => stored.set(key,value)},
         location: {hash: '', replace: url => redirects.push(url)},
         ptLogin: {start() {}, stop() {}, key: () => false, visible: () => false},
@@ -514,6 +514,59 @@ test('PLAY.ER cancels automatic search on pagehide or visibility loss and ignore
         assert.equal(tv.requests.length, 1);
         assert.deepEqual(tv.opened, []);
     }
+});
+
+test('PLAY.ER cancels manual playback loading on hide and allows a new selection', () => {
+    for (const hide of ['pageHide', 'hide']) for (const origin of ['local', 'yatse']) {
+        const tv = openCatalog({remoteEnabled: true, remoteMode: 'search'});
+        if (origin === 'local') {
+            tv.nodes.get('input').value = 'Movie';
+            tv.nodes.get('section').children[1].click();
+        } else tv.remote.onCmd({action: 'search', title: 'Movie', allowAutoplay: false});
+        searchResult(tv.requests[0], [{title: 'Movie', href: '/movie'}]);
+        tv.nodes.get('#list').children[0].onclick();
+        const detail = tv.requests[1];
+        tv[hide]();
+        assert.equal(detail.aborted, true);
+        videoDetail(detail, 'videos.push({src:"https://video.prehrajto.cz/old.mp4",label:"720p"});');
+        assert.deepEqual(tv.opened, []);
+        tv.document.hidden = false;
+        tv.nodes.get('#list').children[0].onclick();
+        videoDetail(tv.requests[2], 'videos.push({src:"https://video.prehrajto.cz/new.mp4",label:"720p"});');
+        assert.deepEqual(tv.opened, ['https://video.prehrajto.cz/new.mp4']);
+    }
+});
+
+test('PLAY.ER retains ordinary search when hidden after an unplayable result', () => {
+    const tv = openCatalog({remoteEnabled: true, remoteMode: 'search'});
+    tv.remote.onCmd({action: 'search', title: 'Movie', allowAutoplay: false});
+    searchResult(tv.requests[0], [{title: 'Movie', href: '/movie'}]);
+    tv.nodes.get('#list').children[0].onclick();
+    videoDetail(tv.requests[1], '<p>No compatible sources.</p>');
+    tv.remote.onCmd({action: 'search', title: 'Another', allowAutoplay: false});
+    const search = tv.requests[2];
+    tv.hide();
+    assert.equal(search.aborted, undefined);
+    searchResult(search, [{title: 'Another', href: '/another'}]);
+    assert.equal(tv.nodes.get('#list').children.length, 1);
+    assert.deepEqual(tv.opened, []);
+});
+
+test('PLAY.ER cancels the unauthenticated retry of a manual playback request when hidden', () => {
+    const tv = openCatalog({remoteEnabled: true, remoteMode: 'search', signedIn: true});
+    tv.remote.onCmd({action: 'search', title: 'Movie', allowAutoplay: false});
+    searchResult(tv.requests[0], [{title: 'Movie', href: '/movie'}]);
+    tv.nodes.get('#list').children[0].onclick();
+    const first = tv.requests[1];
+    assert.equal(first.withCredentials, true);
+    first.status = 403;
+    first.onload();
+    const retry = tv.requests[2];
+    assert.equal(retry.withCredentials, undefined);
+    tv.pageHide();
+    assert.equal(retry.aborted, true);
+    videoDetail(retry, 'videos.push({src:"https://video.prehrajto.cz/old.mp4",label:"720p"});');
+    assert.deepEqual(tv.opened, []);
 });
 
 test('PLAY.ER starts, ends and falls back after leaving the native Samsung callback', () => {

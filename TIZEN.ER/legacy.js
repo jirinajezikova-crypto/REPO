@@ -19,7 +19,7 @@
     function without(key, v) { return read(key).filter(function (a) { return a.href !== v.href; }); }
     function favorite(v) { return read('fav').some(function (a) { return a.href === v.href; }); }
     var netTimer=0,netId=0,launchTimer=0,remoteSearch=null,nowPlaying=null,nowPlayingSource=null,activePlaySession='',startupPaused=false,loadCounter=0;
-    var searchReturn = null;
+    var searchReturn = null, pendingPlayDetail = false;
     function clearAutoLoading(remote,keepToken){
         if(!remote)return false;
         var wasPending=remote.autoPending;
@@ -34,13 +34,14 @@
         return remoteSearch&&remoteSearch.autoPending?!!remoteSearch.paused:fallback;
     }
     function cancel(){
-        netId++;clearTimeout(netTimer);var x=pending;pending=null;
+        netId++;clearTimeout(netTimer);var x=pending;pending=null;pendingPlayDetail=false;
         if(x)try{x.abort();}catch(e){}
     }
     function isLocalPath(path){return typeof path==='string'&&/^\/(?!\/)/.test(path)&&!/\\/.test(path)}
-    function get(path,done,onMissing,onError){
+    function get(path,done,onMissing,onError,forPlayback){
         cancel();
         if(!isLocalPath(path)){msg.textContent='Neplatný odkaz.';endAutoLoading(remoteSearch,false);return;}
+        pendingPlayDetail=!!forPlayback;
         var id=netId;
         function error(text){
             if(netId!==id)return;
@@ -66,11 +67,11 @@
                     if(id!==netId||x!==pending)return;
                     if(!x.status||((x.status===401||x.status===403)&&auth))return fail();
                     if(onMissing&&(x.status===404||x.status===410)){
-                        pending=null;clearTimeout(netTimer);
+                        pending=null;pendingPlayDetail=false;clearTimeout(netTimer);
                         return onMissing();
                     }
                     if(x.status!==200)return error(x.status===429?'Limit Přehraj.to. Zkus to za minutu.':'Přehraj.to · HTTP '+x.status);
-                    pending=null;clearTimeout(netTimer);
+                    pending=null;pendingPlayDetail=false;clearTimeout(netTimer);
                     try{done(x.responseText);}catch(e){error('Odpověď Přehraj.to nelze přečíst.');}
                 };
                 x.send();
@@ -610,7 +611,7 @@
                 if (!matches) pendingResumePct = 0;
             }
             play(urls[best], automatic, onUnavailable, autoPaused(initialPaused), initialSeeks);
-        }, onUnavailable ? function () { onUnavailable(autoPaused(initialPaused), initialSeeks); } : null);
+        }, onUnavailable ? function () { onUnavailable(autoPaused(initialPaused), initialSeeks); } : null, null, true);
     }
     function hint(s) { hud.textContent = s; hud.style.display = 'block'; clearTimeout(timer); timer = w.setTimeout(function () { hud.style.display = 'none'; }, 2700); }
     var panel=el('#transport'), buttons=el('#actions').children,rail=el('#rail'),visible=false,ready=false,focusIndex=-1,clockTimer,hideTimer,seekTimer,seekLimit,goal=-1,busySeek=false,seekId=0;
@@ -1570,10 +1571,11 @@
     catch (e) { } });
     function suspendPlayback() {
         if (playing) stop();
-        else if (remoteSearch && remoteSearch.autoPending) {
+        else if ((remoteSearch && remoteSearch.autoPending) || pendingPlayDetail) {
+            var automatic = remoteSearch && remoteSearch.autoPending;
             cancel();
             endAutoLoading(remoteSearch, false);
-            msg.textContent = 'Automatické přehrávání bylo přerušeno.';
+            msg.textContent = automatic ? 'Automatické přehrávání bylo přerušeno.' : 'Načítání přehrávání bylo přerušeno.';
         }
     }
     d.addEventListener('visibilitychange', function () { if (d.hidden) suspendPlayback(); });
