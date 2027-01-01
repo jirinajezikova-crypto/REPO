@@ -9,7 +9,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
     const stored = new Map();
     const timers = new Map();
     let timerId = 0, remote, prepared, failed, nativeListener, nativeTime = 0, nativeDuration = 120000, durationSequence = [], currentAudio = tracks[0];
-    let nativeState = 'PLAYING', timeFails = false, durationFails = false;
+    let nativeState = 'PLAYING', stateFails = false, timeFails = false, durationFails = false;
     function Xhr() {
         this.open = (_method, url) => { this.url = url; };
         this.send = () => requests.push(this);
@@ -53,7 +53,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
             seekTo(ms, done) { nativeSeeks.push(ms); if (delaySeek) seekCallbacks.push(done); else done(); },
             getCurrentTime() { if (timeFails) throw Error('clock unavailable'); return nativeTime; },
             getDuration() { if (durationFails) throw Error('duration unavailable'); return durationSequence.length ? durationSequence.shift() : nativeDuration; },
-            getState() { return nativeState; },
+            getState() { if (stateFails) throw Error('state unavailable'); return nativeState; },
             prepareAsync(done, fail) { prepared = done; failed = fail; },
             getCurrentStreamInfo() { return currentAudio ? [currentAudio] : []; },
             getTotalTrackInfo() { return tracks; },
@@ -88,6 +88,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         setDuration(ms) { nativeDuration = ms; },
         setTime(ms) { nativeTime = ms; },
         setNativeState(state) { nativeState = state; },
+        failState(value) { stateFails = value; },
         failTime(value) { timeFails = value; },
         failDuration(value) { durationFails = value; },
         setDurationSequence(values) { durationSequence = values.slice(); },
@@ -146,6 +147,55 @@ test('PLAY.ER keeps Yatse timeline stable when AVPlay temporarily loses duration
     tv.remote.onCmd({action:'play_url', title:'Jiný film', url:'https://example.test/other.mp4'});
     tv.setDuration(0);
     assert.equal(tv.remote.getState().duration, 0, 'a new stream must not inherit the previous length');
+});
+
+test('PLAY.ER reports the last confirmed pause through missing Samsung state samples', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'play_url', title: 'Film', url: 'https://example.test/first.mp4'});
+    tv.setTime(30000);
+    tv.prepared();
+    tv.setNativeState('PAUSED');
+    const paused = tv.remote.getState();
+    assert.equal(paused.paused, true);
+
+    tv.failState(true);
+    const duringFailure = tv.remote.getState();
+    assert.deepEqual([duringFailure.playing, duringFailure.paused, duringFailure.duration, duringFailure.time,
+        duringFailure.playSession], [true, true, 120, 30, paused.playSession]);
+    tv.failState(false);
+    tv.setNativeState('IDLE');
+    assert.equal(tv.remote.getState().paused, true, 'a transient engine state is not a Resume');
+    tv.setNativeState('PLAYING');
+    assert.equal(tv.remote.getState().paused, false, 'a confirmed resume clears the pause');
+    tv.setNativeState('PAUSED');
+    assert.equal(tv.remote.getState().paused, true);
+
+    tv.remote.onCmd({action: 'play_url', title: 'New', url: 'https://example.test/second.mp4'});
+    tv.failState(true);
+    tv.prepared();
+    const next = tv.remote.getState();
+    assert.notEqual(next.playSession, paused.playSession);
+    assert.equal(next.paused, false, 'a new video does not inherit the previous pause');
+});
+
+test('PLAY.ER starts the backup player paused if the Samsung player loses state during an error', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.remote.onCmd({action: 'play_url', title: 'Film', url: 'https://example.test/film.mp4'});
+    tv.prepared();
+    tv.setNativeState('PAUSED');
+    const paused = tv.remote.getState();
+    assert.equal(paused.paused, true);
+    tv.failState(true);
+    tv.nativeErrorAt(35000);
+    const queued = tv.remote.getState();
+    assert.equal(queued.playSession, paused.playSession);
+    assert.equal(queued.paused, true);
+    const video = tv.nodes.get('video');
+    video.duration = 120;
+    video.onplaying();
+    assert.equal(video.paused, true);
+    assert.equal(video.currentTime, 35);
+    assert.equal(tv.remote.getState().paused, true);
 });
 
 test('PLAY.ER cancels automatic search on pagehide or visibility loss and ignores its late result', () => {

@@ -615,17 +615,27 @@
         return (t>=3600?Math.floor(t/3600)+':':'')+digits(Math.floor(t/60)%60)+':'+digits(t%60)
     }
     var lastTime=0,lastLen=0,scrobbleMedia=null,scrobbleBeat=0,scrobbleRetry=0,pendingResumePct=0,resumeTimer=0,scheduledResumePct=0;
+    var lastPaused=false;
     var deferredSeeks=[], deferredSeekTimer=0;
+    function playbackPaused(){
+        try{
+            if(nativePlayer){
+                var state=av.getState();
+                // A failed read or an intermediate state does not confirm Resume.
+                if(state==='PAUSED'||state==='PLAYING')lastPaused=state==='PAUSED';
+            }else if(typeof vid.paused==='boolean')lastPaused=vid.paused;
+        }catch(e){}
+        return lastPaused
+    }
     function values(){
-        var t=lastTime,len=0,paused=false;
+        var t=lastTime,len=0;
         try{t=nativePlayer?av.getCurrentTime()/1000:vid.currentTime}catch(e){}
         try{len=nativePlayer?av.getDuration()/1000:vid.duration}catch(e){}
-        try{paused=nativePlayer?av.getState()==='PAUSED':vid.paused}catch(e){}
         t=isFinite(t)?Math.max(0,t):lastTime;len=isFinite(len)?Math.max(0,len):0;
         // With no duration, a zero clock can be a transient AVPlay sample.
         if(t>0||len>0)lastTime=t;
         if(len>0)lastLen=len;
-        return {t:t,len:len,paused:paused}
+        return {t:t,len:len,paused:playbackPaused()}
     }
     function currentPct(){
         var a=values();
@@ -1101,6 +1111,7 @@
             scrobbleMedia=null;
         }
         lastTime=0;lastLen=0;
+        lastPaused=false;
         clearTimeout(launchTimer);resetPanel();
         ++serial;
         playing = false;
@@ -1145,6 +1156,7 @@
         nowPlayingSource = playbackCatalogSource(rows[pos]);
         nowPlaying = playbackItem(rows[pos], nowPlayingSource);
         lastTime=0;lastLen=0;
+        lastPaused=false;
         var id = ++serial, startedOnce = false;
         activePlaySession = 'play-' + bootAt + '-' + id;
         if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
@@ -1189,7 +1201,7 @@
                         if (lastPauseRequest && Date.now() - lastPauseRequest.at < 1500) {
                             resumePaused = lastPauseRequest.paused;
                         } else {
-                            try { resumePaused = av.getState() === 'PAUSED'; } catch (e) {}
+                            resumePaused = playbackPaused();
                         }
                         try {
                             var ms = av.getCurrentTime();
