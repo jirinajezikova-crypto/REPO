@@ -18,7 +18,7 @@
     } }
     function without(key, v) { return read(key).filter(function (a) { return a.href !== v.href; }); }
     function favorite(v) { return read('fav').some(function (a) { return a.href === v.href; }); }
-    var netTimer=0,netId=0,launchTimer=0,remoteSearch=null,nowPlaying=null;
+    var netTimer=0,netId=0,launchTimer=0,remoteSearch=null,nowPlaying=null,nowPlayingSource=null;
     function cancel(){
         netId++;clearTimeout(netTimer);var x=pending;pending=null;
         if(x)try{x.abort();}catch(e){}
@@ -796,19 +796,39 @@
         if (typeof trakt !== 'undefined' && trakt.pushState) trakt.pushState();
     }
 
-    function playbackItem(row) {
+    function playbackCatalogSource(row) {
         var source = fromCat && selected;
+        if (!source) return null;
+        var ep = series(source) && yatse.episodeInfo(row.title);
+        if (series(source) && (!ep || !ep.episode)) return null;
+        var target = {
+            title: source.csTitle || source.n, altTitle: source.origTitle || source.alt,
+            year: source.y, isSeries: series(source),
+            season: ep ? ep.season : 0, episode: ep ? ep.episode : 0
+        };
+        if (yatse.canAutoplay(target, row)) return source;
+        if (source.alt && source.alt !== target.altTitle) {
+            target.altTitle = source.alt;
+            if (yatse.canAutoplay(target, row)) return source;
+        }
+        return null;
+    }
+
+    function playbackItem(row, source) {
         var poster = source && (source.poster || source.i || findLocalPoster(source));
         if (poster && poster.charAt(0) === '/' && poster.charAt(1) !== '/') poster = 'https://image.pmgstatic.com' + poster;
         var parsed = typeof trakt !== 'undefined' && trakt.parseTitle(row.title);
-        var isSeries = source ? series(source) : !!(parsed && parsed.isSeries);
-        var sn = remoteSearch ? remoteSearch.season : ((parsed && parsed.season) || 0);
-        var en = remoteSearch ? remoteSearch.episode : ((parsed && parsed.episode) || 0);
-        if (remoteSearch && isSeries && !en && parsed && parsed.episode) { sn = parsed.season; en = parsed.episode; }
+        var ep = yatse.episodeInfo(row.title);
+        var isSeries = source ? series(source) : !!(ep || (parsed && parsed.isSeries));
+        var sn = ep ? ep.season : 0, en = ep ? ep.episode : 0;
+        var remoteMatch = source && remoteSearch && (!isSeries ||
+            (remoteSearch.season === sn && remoteSearch.episode === en && en > 0));
+        var unknown = (yatse.hasEpisodeMarker(row.title) && (!ep || !ep.episode)) ||
+            (!source && fromCat && selected && series(selected) && !ep);
         return {
-            id: (remoteSearch && remoteSearch.episode === en && remoteSearch.id) || 0,
-            type: isSeries && en ? 'episode' : (isSeries ? 'unknown' : 'movie'),
-            title: (remoteSearch && remoteSearch.epTitle) || (source && !isSeries && source.n) || row.title,
+            id: (remoteMatch && remoteSearch.id) || 0,
+            type: unknown ? 'unknown' : (isSeries && en ? 'episode' : (isSeries ? 'unknown' : 'movie')),
+            title: (remoteMatch && remoteSearch.epTitle) || (source && !isSeries && source.n) || row.title,
             showtitle: isSeries && ((source && source.n) || (parsed && parsed.title)) || '',
             season: sn, episode: en, year: source ? source.y : (parsed && parsed.year),
             poster: poster || '', fanart: (source && source.fanart) || poster || '', thumb: row.thumb || ''
@@ -819,26 +839,32 @@
         scrobbleMedia=null;
         clearInterval(scrobbleBeat);
         if(typeof trakt==='undefined'||!trakt.isSignedIn())return;
-        var info=null;
-        if(fromCat&&selected){
+        var info=null, row=rows[pos], verify=!!(fromCat&&selected&&!nowPlayingSource);
+        var rowEpisode=row&&yatse.episodeInfo(row.title);
+        if(row&&yatse.hasEpisodeMarker(row.title)&&(!rowEpisode||!rowEpisode.episode))return;
+        if(nowPlayingSource){
+            var source=nowPlayingSource;
             info={
-                title:selected.origTitle||selected.n,
-                altTitle:selected.alt||selected.origTitle||'',
-                year:selected.y||'',
-                isSeries:series(selected),
-            season:series(selected)?nowPlaying.season:0,
-            episode:series(selected)?nowPlaying.episode:0,
-            traktIds:selected.traktIds||null
+                title:source.origTitle||source.n,
+                altTitle:source.alt||source.origTitle||'',
+                year:source.y||'',
+                isSeries:series(source),
+                season:series(source)?nowPlaying.season:0,
+                episode:series(source)?nowPlaying.episode:0,
+                traktIds:source.traktIds||null
             };
         }else{
-            var raw=(rows[pos]&&rows[pos].title)||tvTitle||query||'';
+            var raw=(row&&row.title)||tvTitle||query||'';
             var pt=trakt.parseTitle(raw);
             if(pt.title)info=pt;
         }
         if(!info || (info.isSeries && !info.episode))return;
+        if(verify && (!row || (selected && series(selected) && !yatse.episodeInfo(row.title))))return;
         trakt.resolveMedia(info,function(resolved){
             if(id!==serial||!playing||!resolved)return;
             if(resolved.traktType==='show'&&!trakt.hasEpisode(resolved))return;
+            if(verify && !yatse.canAutoplay({title:resolved.title, year:resolved.year,
+                isSeries:resolved.traktType==='show', season:Number(info.season), episode:Number(info.episode)}, row))return;
             scrobbleMedia=resolved;
             // AVPlay can still report PLAYING just after accepting Pause.
             var paused=lastPauseRequest&&Date.now()-lastPauseRequest.at<1500
@@ -887,6 +913,7 @@
         ++serial;
         playing = false;
         nowPlaying = null;
+        nowPlayingSource = null;
         pendingResumePct = 0;
         subtitleEnabled = false;
         selectedSubtitle = -1;
@@ -917,7 +944,8 @@
     function play(url, automatic, onStartupFailure) {
         if (pending) cancel();
         playing = true;
-        nowPlaying = playbackItem(rows[pos]);
+        nowPlayingSource = playbackCatalogSource(rows[pos]);
+        nowPlaying = playbackItem(rows[pos], nowPlayingSource);
         lastTime=0;lastLen=0;
         var id = ++serial, startedOnce = false;
         function armLaunchTimeout() {
@@ -1845,7 +1873,7 @@
                             trackSession: trackSession(),
                             playSession: playSession(),
                             seekPending: goal >= 0 || busySeek,
-                                  show: (selected && selected.n) || '',
+                                  show: nowPlaying ? nowPlaying.showtitle || '' : ((selected && selected.n) || ''),
                                   time: Math.round(a.t),
                                   duration: Math.round(a.len),
                                   channel: '',

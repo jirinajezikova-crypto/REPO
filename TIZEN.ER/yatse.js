@@ -13,13 +13,24 @@ var yatse = (function () {
         return text.replace(/[^a-z0-9]+/g, ' ').trim();
     }
 
-    function episodeMatch(title, season, episode) {
-        var match = /(?:^|[^a-z0-9])(?:s(\d{1,2})[. _-]*e(\d{1,3})|(\d{1,2})x(\d{1,3}))(?=$|[^a-z0-9]|e\d)/i.exec(title);
-        if (!match || Number(match[1] || match[3]) !== season || Number(match[2] || match[4]) !== episode)
-            return false;
+    var episodePattern = /(?:^|[^a-z0-9])(?:s(\d{1,2})[. _-]*e(\d{1,3})|(\d{1,2})x(\d{1,3}))(?=$|[^a-z0-9]|e\d)/i;
+    function hasEpisodeMarker(title) {
+        return episodePattern.test(String(title || ''));
+    }
+
+    function episodeInfo(title) {
+        title = String(title || '');
+        var match = episodePattern.exec(title);
+        if (!match) return null;
         var tail = title.slice(match.index + match[0].length);
-        return !/^(?:[. _-]*e\d|[. _]*[-+]\s*(?:s\d+e|e)?\d{1,3}(?=$|[^a-z0-9]))/i.test(tail) &&
-            !/(?:^|[^a-z0-9])(?:s\d{1,2}[. _-]*e\d{1,3}|\d{1,2}x\d{1,3})(?=$|[^a-z0-9])/i.test(tail);
+        if (/^(?:[. _-]*e\d|[. _]*[-+]\s*(?:s\d+e|e)?\d{1,3}(?=$|[^a-z0-9]))/i.test(tail) ||
+            /(?:^|[^a-z0-9])(?:s\d{1,2}[. _-]*e\d{1,3}|\d{1,2}x\d{1,3})(?=$|[^a-z0-9])/i.test(tail)) return null;
+        return {season: Number(match[1] || match[3]), episode: Number(match[2] || match[4])};
+    }
+
+    function episodeMatch(title, season, episode) {
+        var found = episodeInfo(title);
+        return !!found && found.season === season && found.episode === episode;
     }
 
 
@@ -52,8 +63,9 @@ var yatse = (function () {
         if (media.isSeries) {
             return !!media.episode && episodeMatch(row.title, media.season, media.episode) &&
                 titles.some(function (name) {
-                    return name && title.indexOf(name + ' ') === 0 &&
-                        /^(?:(?:19|20)\d{2} )?(?:s\d{1,2} ?e\d{1,3}|\d{1,2}x\d{1,3})(?: |$)/.test(title.slice(name.length + 1));
+                    if (!name || title.indexOf(name + ' ') !== 0) return false;
+                    var part = /^(?:((?:19|20)\d{2}) )?(?:s\d{1,2} ?e\d{1,3}|\d{1,2}x\d{1,3})(?: |$)/.exec(title.slice(name.length + 1));
+                    return !!part && (!media.year || !part[1] || String(media.year) === part[1]);
                 });
         }
         return titles.some(function (name) {
@@ -79,5 +91,5 @@ var yatse = (function () {
         catch (e) {}
     }
 
-    return { episodeMatch: episodeMatch, canAutoplay: canAutoplay, rankSearchRows: rankSearchRows, mode: mode, toggleMode: toggleMode };
+    return { hasEpisodeMarker: hasEpisodeMarker, episodeInfo: episodeInfo, episodeMatch: episodeMatch, canAutoplay: canAutoplay, rankSearchRows: rankSearchRows, mode: mode, toggleMode: toggleMode };
 }());

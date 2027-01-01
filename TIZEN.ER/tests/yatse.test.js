@@ -749,3 +749,14 @@ test('direct Trakt playback lists distinguish missing seasons from specials', ()
     assert.equal(result.items[1].seasonKnown, true);
     assert.equal(result.items[1].season, 0);
 });
+
+test('episode identity rejects combined episodes and series remakes with another year', () => {
+    const ctx = vm.createContext({});
+    loadScript('yatse.js', ctx);
+    const show = {title: 'Series', isSeries: true, season: 2, episode: 1, year: '2020'};
+    assert.equal(ctx.yatse.canAutoplay(show, {title: 'Series 2020 S02E01 1080p'}), true);
+    assert.equal(ctx.yatse.canAutoplay(show, {title: 'Series 2021 S02E01 1080p'}), false);
+    assert.equal(ctx.yatse.episodeInfo('Series S02E01-E02 1080p'), null);
+    assert.equal(ctx.yatse.episodeInfo('Series S02E01E02 1080p'), null);
+    assert.equal(ctx.yatse.episodeInfo('Series S00E01').season, 0);
+});

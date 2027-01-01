@@ -645,3 +645,148 @@ test('Yatse resume still seeks only a matching selected result', () => {
     assert.deepEqual(play('Film 2020 1080p'), [48000]);
     assert.deepEqual(play('Film 2 2020 1080p'), []);
 });
+
+function titleParser() {
+    const context = vm.createContext({localStorage: {getItem: () => null, setItem() {}}});
+    vm.runInContext(fs.readFileSync(require.resolve('../trakt.js'), 'utf8'), context);
+    return context.trakt.parseTitle;
+}
+
+function manualYatseSelection(command, title, resolvedTitle) {
+    const infos = [], scrobbles = [], parseTitle = titleParser();
+    const tv = openCatalog({remoteEnabled: true, remoteMode: 'search', traktMock: {
+        isSignedIn: () => true, getAuth: () => ({}), parseTitle,
+        resolveMedia(info, done) {
+            infos.push(info);
+            done({traktType: info.isSeries ? 'show' : 'movie',
+                traktIds: info.traktIds || {trakt: 99}, title: resolvedTitle || info.title,
+                year: info.year, season: info.season, episode: info.episode});
+        },
+        scrobble(action, media) { scrobbles.push({action, id: media.traktIds.trakt, title: media.title,
+            season: media.season, episode: media.episode}); },
+    }});
+    tv.remote.onCmd({...command, action: 'search'});
+    searchResult(tv.requests[0], [{title, href: '/chosen', thumb: ''}]);
+    tv.nodes.get('#list').children[0].onclick();
+    videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/chosen.mp4",label:"720p"});');
+    tv.prepared();
+    return {infos, scrobbles, state: tv.remote.getState()};
+}
+
+test('manual Yatse movie selection scrobbles the chosen title, not the searched movie', () => {
+    const command = {title: 'Original', year: '2020', id: 41, traktIds: {trakt: 41},
+        poster: 'https://example.test/original.jpg'};
+    const match = manualYatseSelection(command, 'Original 2020 1080p');
+    assert.equal(match.scrobbles[0].id, 41);
+    assert.equal(match.state.item.id, 41);
+    assert.equal(match.state.item.poster, command.poster);
+    const other = manualYatseSelection(command, 'Other 2021 1080p');
+    assert.equal(other.infos[0].title, 'Other');
+    assert.equal(other.infos[0].traktIds, undefined);
+    assert.equal(other.scrobbles[0].id, 99);
+    assert.equal(other.state.item.id, 0);
+    assert.equal(other.state.item.title, 'Other 2021 1080p');
+    assert.equal(other.state.item.poster, '');
+    assert.equal(other.state.item.year, '2021');
+});
+
+test('manual Yatse episode selection keeps the chosen show instead of the requested show', () => {
+    const command = {title: 'Series', isSeries: true, season: 2, episode: 1,
+        id: 41, epTitle: 'Original episode', traktIds: {trakt: 41}, poster: 'https://example.test/original.jpg'};
+    const other = manualYatseSelection(command, 'Other S02E01 1080p');
+    assert.equal(other.infos[0].title, 'Other');
+    assert.equal(other.infos[0].traktIds, undefined);
+    assert.equal(other.scrobbles[0].id, 99);
+    assert.equal(other.state.item.id, 0);
+    assert.equal(other.state.item.showtitle, 'Other');
+    assert.equal(other.state.item.title, 'Other S02E01 1080p');
+    assert.equal(other.state.item.poster, '');
+    assert.equal(other.state.show, 'Other');
+    assert.equal(other.state.item.season, 2);
+    assert.equal(other.state.item.episode, 1);
+});
+
+test('unrelated Trakt resolution cannot scrobble a manually selected video', () => {
+    const other = manualYatseSelection({title: 'Original', year: '2020', traktIds: {trakt: 41}},
+        'Other 2021 1080p', 'Unrelated');
+    assert.equal(other.scrobbles.length, 0);
+});
+
+test('a different episode of the same catalog show uses the show ID and the selected episode number', () => {
+    let loaded;
+    const infos = [], scrobbles = [], parseTitle = titleParser();
+    const tv = openCatalog({remoteEnabled: true, traktMock: {
+        isSignedIn: () => true, getAuth: () => ({}), parseTitle,
+        loadInProgress(_force, done) { loaded = done; },
+        resolveMedia(info, done) { infos.push(info); done({...info, traktType: 'show'}); },
+        scrobble(action, info) { scrobbles.push({action, id: info.traktIds.trakt, season: info.season, episode: info.episode}); },
+    }});
+    for (let i = 0; i < 5; i++) tv.key(39);
+    loaded(null, [{u: '/trakt/show/41', n: 'Series', y: '2020', series: true,
+        traktIds: {trakt: 41}, season: 2, episode: 1, epTitle: 'First', poster: 'https://example.test/show.jpg'}]);
+    tv.key(13);
+    searchResult(tv.requests[0], [{title: 'Series S02E02 1080p', href: '/second'}]);
+    tv.nodes.get('#list').children[0].onclick();
+    videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/second.mp4",label:"720p"});');
+    tv.prepared();
+    assert.equal(infos[0].traktIds.trakt, 41);
+    assert.deepEqual(scrobbles, [{action: 'start', id: 41, season: 2, episode: 2}]);
+    assert.equal(tv.remote.getState().item.showtitle, 'Series');
+    assert.equal(tv.remote.getState().item.episode, 2);
+    assert.equal(tv.remote.getState().item.poster, 'https://example.test/show.jpg');
+});
+
+test('a multi-episode result does not guess one Trakt episode', () => {
+    let loaded;
+    const infos = [], parseTitle = titleParser();
+    const tv = openCatalog({remoteEnabled: true, traktMock: {
+        isSignedIn: () => true, getAuth: () => ({}), parseTitle,
+        loadInProgress(_force, done) { loaded = done; },
+        resolveMedia(info) { infos.push(info); },
+    }});
+    for (let i = 0; i < 5; i++) tv.key(39);
+    loaded(null, [{u: '/trakt/show/41', n: 'Series', y: '2020', series: true,
+        traktIds: {trakt: 41}, season: 2, episode: 1}]);
+    tv.key(13);
+    searchResult(tv.requests[0], [{title: 'Series S02E01-E02 1080p', href: '/double'}]);
+    tv.nodes.get('#list').children[0].onclick();
+    videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/double.mp4",label:"720p"});');
+    tv.prepared();
+    assert.equal(infos.length, 0);
+    assert.equal(tv.remote.getState().item.type, 'unknown');
+    assert.equal(tv.remote.getState().item.id, 0);
+});
+
+test('direct multi-episode and invalid episode names never guess a Trakt item', () => {
+    for (const title of ['Series S02E01-E02', 'Series S02E01E02', 'Series S00E00']) {
+        const infos = [], parseTitle = titleParser();
+        const tv = openCatalog({remoteEnabled: true, traktMock: {
+            isSignedIn: () => true, getAuth: () => ({}), parseTitle,
+            resolveMedia(info) { infos.push(info); },
+        }});
+        tv.remote.onCmd({action: 'play_url', title, url: 'https://video.prehrajto.cz/example.mp4'});
+        tv.prepared();
+        assert.equal(infos.length, 0, title);
+        assert.equal(tv.remote.getState().item.type, 'unknown', title);
+    }
+});
+
+test('a same-named series remake does not inherit the original Trakt ID', () => {
+    const command = {title: 'Series', year: '2020', isSeries: true, season: 2, episode: 1,
+        id: 41, traktIds: {trakt: 41}, poster: 'https://example.test/original.jpg'};
+    const remake = manualYatseSelection(command, 'Series 2021 S02E01 1080p');
+    assert.equal(remake.infos[0].traktIds, undefined);
+    assert.equal(remake.scrobbles[0].id, 99);
+    assert.equal(remake.state.item.year, '2021');
+    assert.equal(remake.state.item.poster, '');
+});
+
+test('a matching alternate series title retains its catalog artwork and Trakt ID', () => {
+    const command = {title: 'Seriál', altTitle: 'Series', year: '2020', isSeries: true,
+        season: 2, episode: 1, id: 41, traktIds: {trakt: 41}, poster: 'https://example.test/show.jpg'};
+    const match = manualYatseSelection(command, 'Series S02E01 1080p');
+    assert.equal(match.scrobbles[0].id, 41);
+    assert.equal(match.state.item.id, 41);
+    assert.equal(match.state.item.poster, command.poster);
+    assert.equal(match.state.item.showtitle, 'Seriál');
+});
