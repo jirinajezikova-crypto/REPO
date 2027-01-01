@@ -82,7 +82,7 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
         this.abort = () => { this.aborted = true; };
         this.send = body => { requests.push({x: this, body: body ? JSON.parse(body) : null}); };
     }
-    let playerListener;
+    let playerListener, brokenTransport;
     function completePreparation(done) {
         const before = timerId;
         preparing = true;
@@ -101,7 +101,12 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
             else if (rejectFirstFormat && played.length === 1) fail();
             else if (deferPrepare) prepareCallbacks.push(() => completePreparation(done));
             else completePreparation(done);
-        }, play() { playCalls.push({url: played.at(-1), preparing}); }, pause() {}, stop() {}, close() {}, getCurrentTime() { return playerTime; },
+        }, play() {
+            if (brokenTransport === 'play') { brokenTransport = ''; throw Error('play rejected'); }
+            playCalls.push({url: played.at(-1), preparing});
+        }, pause() {
+            if (brokenTransport === 'pause') { brokenTransport = ''; throw Error('pause rejected'); }
+        }, stop() {}, close() {}, getCurrentTime() { return playerTime; },
         seekTo(ms, done) {
             seeks.push(ms);
             if (done && deferSeek) seekCallbacks.push(done);
@@ -132,6 +137,7 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
         setPlayerTime(ms) { playerTime = ms; },
         failNextRequest() { failRequest = true; },
         failNextPreparation() { failPreparation = true; },
+        rejectNextTransport(method) { brokenTransport = method; },
         complete() { playerListener.onstreamcompleted(); this.flush(0); },
         progress(ms) { playerListener.oncurrentplaytime(ms); },
         failPlayback() { playerListener.onerror('PLAYER_ERROR'); this.flush(0); },
@@ -173,6 +179,21 @@ test('Stop between AVPlay preparation and queued start prevents playback', () =>
     tv.flush(0);
     assert.deepEqual(tv.playCalls, []);
     assert.equal(tv.remote.getState().playing, false);
+});
+
+test('TV retries the intended toggle after AVPlay rejects pause or resume', () => {
+    const tv = screen();
+    tv.remote.onCmd({action: 'tube_play', kind: 'video', position: 0, items});
+    tv.respond({formatStreams: [progressive]});
+    for (const [method, before] of [['pause', false], ['play', true]]) {
+        tv.rejectNextTransport(method);
+        tv.press(13);
+        assert.equal(tv.remote.getState().paused, before);
+        assert.equal(tv.remote.getState().tubeQueuePaused, before);
+        tv.press(13);
+        assert.equal(tv.remote.getState().paused, !before);
+        assert.equal(tv.remote.getState().tubeQueuePaused, !before);
+    }
 });
 
 test('music with progressive AAC stays on its item and opens audio-only from the bridge', () => {

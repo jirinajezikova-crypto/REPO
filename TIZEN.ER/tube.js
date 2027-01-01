@@ -556,7 +556,10 @@
                 else av.play();
                 paused = wantPause;
             }
-        } catch (e) {}
+        } catch (e) {
+            // Toggle again from the applied state if AVPlay rejected the command.
+            wantPause = paused;
+        }
         reveal();
         trakt.pushState();
         reportCast(false);
