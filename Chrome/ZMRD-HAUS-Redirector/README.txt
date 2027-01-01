@@ -87,3 +87,7 @@ Každý další podporovaný odkaz se odešle na vybraný cíl bez potvrzení.
 Adresy se ukládají v části Nastavení zařízení. Uložení adresy nemění
 výběr automatického cíle. Tlačítka „Poslat do Kodi“ a „Poslat na TV“
 zůstávají dostupná i při vypnuté automatice.
+
+1.5.1: Chrome předem ověřuje pravidla pro krátké odkazy a odkazy na
+živé či vložené video. Pravidlo, které prohlížeč neumí zkompilovat, se
+nenainstaluje. Takový odkaz zůstane zpracovatelný po navigaci.

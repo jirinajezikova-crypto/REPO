@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const source = name => readFileSync(new URL('../ZMRD-HAUS-Redirector/' + name, import.meta.url), 'utf8');
 
-function workerFixture() {
+function workerFixture({regexSupported = () => true} = {}) {
     const domain = 'https://yt.south-fork.uk';
     const fallback = 'https://tube.haus';
     const page = '/watch?v=abcdefghijk&t=30s';
@@ -50,6 +50,10 @@ function workerFixture() {
             declarativeNetRequest: {
                 getDynamicRules: async () => publishedRules,
                 getSessionRules: async () => [],
+                isRegexSupported: async options => {
+                    (captured.checkedRegex ||= []).push(options);
+                    return {isSupported:regexSupported(options.regex),reason:'memoryLimitExceeded'};
+                },
                 updateDynamicRules: async ({addRules}) => { publishedRules = addRules; }
             },
             action: {setBadgeText: async () => {}},
@@ -529,4 +533,20 @@ test('CONNECT popup saves devices separately, then enables automatic Kodi sends 
     tv.navigate('https://youtu.be/abcdefghij2');
     await flushWorker();
     assert.equal(tv.deliveries.length,1);
+});
+
+
+test('a regex Chrome rejects for size is skipped and the short link still redirects after navigation', async () => {
+    const tv=workerFixture({regexSupported:regex=>!regex.includes('index')});
+    await tv.message({type:'mode',until:0});
+    assert.equal(tv.captured.checkedRegex.length,6);
+    assert.ok(tv.captured.checkedRegex.every(options => options.requireCapturing && options.isCaseSensitive));
+    const installed=tv.rules().filter(rule=>rule.condition.regexFilter);
+    assert.equal(installed.length,3);
+    assert.ok(installed.every(rule=>!rule.condition.regexFilter.includes('index')));
+    assert.ok(tv.rules().some(rule=>rule.condition.urlFilter?.includes('/watch?')));
+    tv.navigate('https://youtu.be/abcdefghijk?t=30s&list=PLsample&index=2');
+    await flushWorker();
+    assert.equal(tv.captured.url,'https://yt.south-fork.uk/watch?t=30s&list=PLsample&index=2&v=abcdefghijk');
+    assert.equal(new Set(tv.rules().map(rule=>rule.id)).size,tv.rules().length);
 });

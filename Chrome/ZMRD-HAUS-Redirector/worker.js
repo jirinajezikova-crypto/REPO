@@ -15,33 +15,50 @@ const clean=['si','pp','feature','gclid','fbclid','ab_channel','source_ve_path',
 for(const suffix of ['?yt=','&yt=','?yt|','&yt|','?yt&','&yt&']) rules.push({id:rid++,priority:10,action:{type:'allow'},condition:{...cond,requestDomains:hosts,urlFilter:suffix}});
 for(const host of domains) for(const scheme of ['http','https']) for(const path of ['/|','/?','/watch|','/watch?','/playlist|','/playlist?','/results|','/results?','/shorts/','/channel/','/user/','/c/','/@',...['trending','subscriptions','history','library'].flatMap(x=>['/feed/'+x+'|','/feed/'+x+'?'])]) rules.push({id:rid++,priority:1,action:{type:'redirect',redirect:{transform:{scheme:'https',host:'yt.south-fork.uk',queryTransform:{removeParams:clean}}}},condition:{...cond,urlFilter:'|'+scheme+'://'+host+path}});
 rules.push({id:rid++,priority:1,action:{type:'redirect',redirect:{transform:{scheme:'https',host:new URL(BASE).hostname,path:'/feed/music',query:'',fragment:''}}},condition:{...cond,requestDomains:['music.youtube.com']}});
-// Fast path for unambiguous video links. Navigation handling still covers
-// uncommon query parameters and strips any conflicting video ID.
-const videoLink = String.raw`^https?://(youtu\.be/|((www\.|m\.)?youtube\.com|www\.youtube-nocookie\.com)/(live|embed|v)/)([A-Za-z0-9_-]{11})/?`;
-const videoParam = '(t|start|list|index|si)=[A-Za-z0-9_+.%:-]+';
-function directVideoRules(destination){
- return [
-  {pattern: videoLink + '$', suffix: String.raw`/watch?v=\5`},
-  {pattern: videoLink + String.raw`\?(` + videoParam + '(&' + videoParam + ')*)$',
-   suffix: String.raw`/watch?v=\5&\6`}
- ].map(({pattern,suffix}, index)=>({
-  id:rid+index,priority:2,
-  action:{type:'redirect',redirect:{regexSubstitution:destination+suffix}},
-  condition:{...cond,requestDomains:hosts,regexFilter:pattern}
- }));
+// Split short links and YouTube paths so Chrome compiles small expressions.
+const videoPaths=[
+ String.raw`youtu\.be/`,
+ String.raw`(?:www\.|m\.)?youtube\.com/(?:live|embed|v)/`,
+ String.raw`www\.youtube-nocookie\.com/embed/`
+];
+const videoQuery=String.raw`\?((?:(?:t|start|list|index|si)=[^&#]+&)*(?:t|start|list|index|si)=[^&#]+)$`;
+const directVideoPatterns=videoPaths.flatMap(path=>{
+ const base='^https?://'+path+'([A-Za-z0-9_-]{11})/?';
+ return [{pattern:base+'$',suffix:String.raw`/watch?v=\1`},
+         {pattern:base+videoQuery,suffix:String.raw`/watch?v=\1&\2`}];
+});
+let supportedDirectVideoPatterns;
+function checkDirectVideoPatterns(){
+ // A rejected fast path is still handled after navigation by convert().
+ if(!supportedDirectVideoPatterns)supportedDirectVideoPatterns=Promise.all(
+  directVideoPatterns.map(async ({pattern}, index)=>{
+   try{
+    const result=await D.isRegexSupported({regex:pattern,isCaseSensitive:true,requireCapturing:true});
+    return result.isSupported===true?index:-1;
+   }catch{return -1;}
+  })
+ );
+ return supportedDirectVideoPatterns;
 }
-function rulesFor(destination){
+async function rulesFor(destination){
  const target=new URL(destination);
- return rules.map(rule=>{
+ const ordinary=rules.map(rule=>{
   const transform=rule.action.redirect?.transform;
   return transform?{...rule,action:{type:'redirect',redirect:{transform:{...transform,scheme:target.protocol.slice(0,-1),host:target.hostname,port:target.port}}}}:rule;
- }).concat(directVideoRules(destination));
+ });
+ const indices=await checkDirectVideoPatterns();
+ return ordinary.concat(indices.filter(index=>index!==-1).map(index=>{
+  const {pattern,suffix}=directVideoPatterns[index];
+  return {id:rid+index,priority:2,
+   action:{type:'redirect',redirect:{regexSubstitution:destination+suffix}},
+   condition:{...cond,requestDomains:hosts,regexFilter:pattern}};
+ }));
 }
 let queue=Promise.resolve();function serial(fn){const p=queue.then(fn);queue=p.catch(console.error);return p;}
 async function probe(base){try{const r=await fetch(base+'/api/p/health',{cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(1800)});const d=await r.json();return r.ok&&d&&typeof d==='object'&&!Array.isArray(d)&&d.ok!==false&&!['error','unhealthy','down','fail'].includes(String(d.status).toLowerCase());}catch{return false;}}
 async function sync(check=false, failedOrigin=null){const s=await chrome.storage.local.get(stateDefaults);if(check||!s.checked){const candidates=(s.fallback?destinations:[BASE]).filter(base=>base!==failedOrigin);
  const results=await Promise.all(candidates.map(probe));
- s.destination=candidates[results.indexOf(true)]||BASE;s.online=results.includes(true);s.checked=Date.now();await chrome.storage.local.set({online:s.online,checked:s.checked,destination:s.destination});}const enabled=isEnabled(s);const existing=await D.getDynamicRules();await D.updateDynamicRules({removeRuleIds:existing.map(r=>r.id),addRules:enabled&&s.device.mode==='browser'?rulesFor(s.destination):[]});await chrome.action.setBadgeText({text:enabled?'ON':s.until===-1||s.until>Date.now()?'OFF':'ERR'});return {...s,enabled};}
+ s.destination=candidates[results.indexOf(true)]||BASE;s.online=results.includes(true);s.checked=Date.now();await chrome.storage.local.set({online:s.online,checked:s.checked,destination:s.destination});}const enabled=isEnabled(s);const existing=await D.getDynamicRules();await D.updateDynamicRules({removeRuleIds:existing.map(r=>r.id),addRules:enabled&&s.device.mode==='browser'?await rulesFor(s.destination):[]});await chrome.action.setBadgeText({text:enabled?'ON':s.until===-1||s.until>Date.now()?'OFF':'ERR'});return {...s,enabled};}
 async function readState(){
  const s=await chrome.storage.local.get(stateDefaults);
  const deviceProfiles={...s.deviceProfiles};
