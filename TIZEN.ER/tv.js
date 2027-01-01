@@ -251,11 +251,16 @@ function tuneRemote(key,requestedSource){
     }
     if(requestedSource==='lan'){
         if(!lanPl)return notice('Serverový playlist není nastaven.');
+        // The completed refresh may be deferred only to preserve the visible list.
+        if(deferred&&deferred[1]===lanPl&&!deferred[2]){
+            if(hasChannel(deferred[0],key))tuneKnown(key,deferred);
+            else notice('Stanice není ve vybraném playlistu.');
+            return
+        }
         if(source===lanPl&&!sourceFallback&&hasChannel(all,key)){
             cancelListRequest();if(deferred&&deferred[1]!==lanPl)deferred=null;
             tuneKnown(key);return
         }
-        if(deferred&&deferred[1]===lanPl&&!deferred[2]&&hasChannel(deferred[0],key)){tuneKnown(key,deferred);return}
         var cachedList=cachedPlaylistRows(lanPl);
         if(hasChannel(cachedList,key)){cancelListRequest();tuneKnown(key,[cachedList,lanPl]);return}
         pendingTune=key;notice('Hledám stanici v playlistu…');

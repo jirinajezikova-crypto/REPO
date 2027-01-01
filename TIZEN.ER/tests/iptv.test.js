@@ -2006,6 +2006,24 @@ test('an IPTV tune still opens a refreshed stream URL for the same station ID', 
     assert.equal(tv.remote.getState().playing, true);
 });
 
+test('Yatse explicit LAN tune uses the latest deferred playlist instead of the displayed list', () => {
+    for (const kept of [true, false]) {
+        const tv = boot('First', {cachedIds: ['First', 'Second'], age: 21600001});
+        tv.prepared[0].ready();
+        if (kept) tv.respond('First', {id:'Second',url:'https://new.invalid/Second.m3u8'});
+        else tv.respond('First', 'Third');
+        assert.equal(tv.remote.getState().channelKey,'First','refresh leaves the current stream in place');
+        tv.remote.onCmd({action:'tune',source:'lan',key:'Second'});
+        if (kept) {
+            assert.deepEqual(tv.opened,['https://stream.invalid/First.m3u8','https://new.invalid/Second.m3u8']);
+        } else {
+            assert.equal(tv.opened.length,1);
+            assert.equal(tv.remote.getState().channelKey,'First');
+            assert.match(tv.nodes.get('#notice').textContent,/není ve vybraném playlistu/);
+        }
+    }
+});
+
 test('an initial native preparation failure falls back immediately', () => {
     const tv = boot('First', {cachedIds: ['First']});
     tv.prepared[0].fail();
