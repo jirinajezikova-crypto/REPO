@@ -682,13 +682,16 @@
             source = format;
             function currentFormat() { return token === serial && source === format; }
             function streamFailed() {
-                if (!currentFormat()) return;
-                if (ready || !format.fallback) return fail();
-                source = null;
-                try { av.stop(); } catch (e) {}
-                try { av.close(); } catch (e) {}
-                if (entry) entry.format = format.fallback;
-                openStream(format.fallback, length);
+                // Never close or reopen the native player inside its own callback.
+                setTimeout(function () {
+                    if (!currentFormat()) return;
+                    if (ready || !format.fallback) return fail();
+                    source = null;
+                    try { av.stop(); } catch (e) {}
+                    try { av.close(); } catch (e) {}
+                    if (entry) entry.format = format.fallback;
+                    openStream(format.fallback, length);
+                }, 0);
             }
             duration = length || duration;
             if (seekTarget !== null) {
@@ -717,7 +720,7 @@
                     onstreamcompleted: function () { setTimeout(function () {
                         if (currentFormat()) step(1, true);
                     }, 0); },
-                    onerror: function () { setTimeout(streamFailed, 0); },
+                    onerror: streamFailed,
                     oncurrentplaytime: function (ms) {
                         if (!currentFormat() || !ready || !(ms > 0) || !isFinite(ms)) return;
                         var current = offset + ms / 1000, now = Date.now();

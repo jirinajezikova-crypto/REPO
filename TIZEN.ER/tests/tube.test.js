@@ -5,6 +5,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const audio = {type: 'audio/mp4; codecs="mp4a.40.2"', itag: '140', url: '/media/aaaaaaaaaaaaaaaaaaaaaaaa'};
+const alternateAudio = {...audio, itag: 141, url: '/media/eeeeeeeeeeeeeeeeeeeeeeee'};
 const separateVideo = {type: 'video/mp4; codecs="avc1.64001F"', qualityLabel: '720p', url: '/media/bbbbbbbbbbbbbbbbbbbbbbbb'};
 const progressive = {type: 'video/mp4; codecs="avc1.64001F, mp4a.40.2"', itag: 22, qualityLabel: '720p', url: '/media/cccccccccccccccccccccccc'};
 
@@ -28,10 +29,13 @@ test('music stays audio even when TubeHaus also returns video representations', 
 test('music accepts an alternative AAC-LC track and prefers itag 140 when present', () => {
     const ctx=vm.createContext({});
     load(ctx, 'tube-media.js');
-    const alternative={...audio,itag:141,url:'/media/eeeeeeeeeeeeeeeeeeeeeeee'};
-    assert.equal(ctx.tubeMedia.selectFormat({adaptiveFormats:[alternative]},'music').path, alternative.url+'/audio.ts');
-    assert.equal(ctx.tubeMedia.selectFormat({adaptiveFormats:[alternative,audio]},'music').path, audio.url+'/audio.ts');
-    assert.equal(ctx.tubeMedia.selectFormat({adaptiveFormats:[audio,alternative]},'music').path, audio.url+'/audio.ts');
+    const wrongCodec = {...audio, type: 'audio/mp4; codecs="mp4a.40.20"'};
+    assert.equal(ctx.tubeMedia.selectFormat({adaptiveFormats:[alternateAudio]},'music').path, alternateAudio.url+'/audio.ts');
+    const format = ctx.tubeMedia.selectFormat({adaptiveFormats:[wrongCodec, alternateAudio, audio], formatStreams:[progressive]}, 'music');
+    assert.equal(format.path, audio.url+'/audio.ts');
+    assert.equal(format.fallback.path, alternateAudio.url+'/audio.ts');
+    assert.equal(format.fallback.fallback, null);
+    assert.equal(ctx.tubeMedia.selectFormat({adaptiveFormats:[wrongCodec]}, 'music'), null);
 });
 
 test('a capable bridge extracts music from the smallest explicitly AAC progressive stream', () => {
@@ -152,6 +156,30 @@ test('Android music from progressive AAC retains its requested position and paus
     assert.match(tv.played.at(-1), /\/audio\.ts\?start=35$/);
     assert.equal(tv.remote.getState().time,35);
     assert.equal(tv.remote.getState().paused,true);
+});
+
+test('AVPlay can fall back from rejected AAC tracks to audio extracted by a capable bridge', () => {
+    const tv = screen({rejectFirstFormat: true});
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 0});
+    tv.respond({adaptiveFormats: [alternateAudio, audio], formatStreams: [progressive], audioFromVideo: true});
+    assert.equal(tv.played.length, 1, 'do not reopen AVPlay inside the preparation callback');
+    tv.failNextPreparation();
+    tv.flush(0);
+    tv.flush(0);
+    assert.deepEqual(tv.played.map(url => new URL(url).pathname),
+        [audio, alternateAudio, progressive].map(row => '/fictional-code' + row.url + '/audio.ts'));
+    assert.equal(tv.remote.getState().item.title, 'One');
+    assert.equal(tv.remote.getState().mediaType, 'audio');
+});
+
+test('Stop cancels an audio fallback pending after AVPlay rejects a format', () => {
+    const tv = screen({rejectFirstFormat: true});
+    tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 0});
+    tv.respond({adaptiveFormats: [audio, alternateAudio]});
+    tv.press(413);
+    tv.flush(0);
+    assert.equal(tv.played.length, 1);
+    assert.equal(tv.remote.getState().playing, false);
 });
 
 test('TubeHaus zero returns directly to the originating section', () => {
@@ -1499,6 +1527,7 @@ test('a cached stream that fails to open is refreshed before playback', () => {
     tv.respond({adaptiveFormats: [audio]});
     tv.failNextPreparation();
     tv.remote.onCmd({action: 'tube_step', delta: -1});
+    tv.flush(0);
     const refreshed = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
     assert.match(refreshed.x.url, /videos\/abcdefghi01\?/);
     assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 3);
@@ -2065,6 +2094,7 @@ test('TubeHaus tries the joined video after AVPlay rejects the direct format', (
     tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[0].id, t: 25}}]});
     const media = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
     tv.respond({formatStreams: [progressive], adaptiveFormats: [audio, separateVideo], lengthSeconds: 100}, media);
+    tv.flush(0);
     assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 1);
     assert.equal(tv.played.length, 2);
     assert.ok(tv.played[0].endsWith(progressive.url));
