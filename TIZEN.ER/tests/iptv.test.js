@@ -1040,6 +1040,40 @@ test('IPTV buffering indication does not prevent the stall watchdog from reconne
     assert.equal(tv.opened.length, 2);
 });
 
+test('IPTV reconnects after prolonged buffering even when AVPlay reports no playback clock', () => {
+    const tv = boot('First', {cachedIds: ['First']});
+    const listener = tv.listeners[0];
+    tv.prepared[0].ready();
+    tv.flush(30000);
+    assert.equal(tv.remote.getState().playing, true, 'a missing clock alone does not interrupt playback');
+    listener.onbufferingstart();
+    tv.flush(10000);
+    listener.onbufferingstart();
+    tv.flush(7999);
+    assert.equal(tv.remote.getState().playing, true);
+    tv.flush(1);
+    assert.equal(tv.remote.getState().playing, false, 'repeated callbacks do not postpone recovery');
+    tv.flush(1000);
+    assert.equal(tv.opened.length, 2);
+    assert.equal(tv.opened[1], tv.opened[0]);
+    tv.prepared[1].ready();
+    tv.listeners[1].onbufferingstart();
+    tv.flush(18000);
+    assert.deepEqual(tv.htmlPlayed, [tv.opened[0]], 'a second stall goes to the web fallback');
+});
+
+test('IPTV clears the buffering deadline when a clockless player resumes', () => {
+    const tv = boot('First', {cachedIds: ['First']});
+    tv.prepared[0].ready();
+    tv.listeners[0].onbufferingstart();
+    tv.flush(17000);
+    tv.listeners[0].onbufferingcomplete();
+    tv.flush(30000);
+    assert.equal(tv.remote.getState().playing, true);
+    assert.equal(tv.opened.length, 1);
+    assert.deepEqual(tv.htmlPlayed, []);
+});
+
 test('HTML IPTV fallback also clears its waiting indication on recovery and Stop', () => {
     const tv = boot('First', {cachedIds: ['First']});
     tv.prepared[0].fail();

@@ -896,7 +896,7 @@ function cleanup(keepScrobble){
     cancelChannelStep();
     if(!keepScrobble)finishIptvScrobble();
     iptvReady=false;
-    hideOsd();++seq;clearTimeout(watch);clearTimeout(reconnectTimer);clearTimeout(bufferTimer);bufferTimer=0;
+    hideOsd();++seq;clearTimeout(watch);watch=0;clearTimeout(reconnectTimer);clearTimeout(bufferTimer);bufferTimer=0;
     $('#bufferStatus').style.display='none';
     if(nativeMode){try{av.stop()}catch(e){}try{av.close()}catch(e){}}
     nativeMode=false;
@@ -919,7 +919,7 @@ function play(html,retries){
     function failed(){
         if(token!==seq)return;
         if(channelStep>=0)return commitChannelStep();
-        if(lastAdvance&&!retries){
+        if((lastAdvance||(announced&&buffering))&&!retries){
             cleanup(true);
             var retryToken=seq;
             osd('Obnovuji připojení…');
@@ -943,7 +943,9 @@ function play(html,retries){
     function bufferStart(){
         if(token!==seq)return;
         buffering=true;
-        if(!announced||bufferTimer||$('#bufferStatus').style.display==='block')return;
+        if(!announced)return;
+        if(!lastAdvance&&!watch)watch=setTimeout(failed,LIVE_STALL_MS);
+        if(bufferTimer||$('#bufferStatus').style.display==='block')return;
         bufferTimer=setTimeout(function(){
             bufferTimer=0;
             if(token===seq&&buffering&&playing)$('#bufferStatus').style.display='block'
@@ -951,6 +953,7 @@ function play(html,retries){
     }
     function bufferEnd(){
         if(token!==seq)return;
+        if(announced&&!lastAdvance){clearTimeout(watch);watch=0}
         buffering=false;clearTimeout(bufferTimer);bufferTimer=0;$('#bufferStatus').style.display='none'
     }
     function progress(position){
@@ -967,9 +970,9 @@ function play(html,retries){
         if(token!==seq||announced)return;
         announced=true;
         iptvReady=true;
+        // Older TVs may not report a changing clock. In that case, require explicit buffering.
+        if(!lastAdvance){clearTimeout(watch);watch=0}
         if(buffering)bufferStart();
-        // Some live formats on older models do not report a changing clock. Watch for stalls only after movement.
-        if(!lastAdvance)clearTimeout(watch);
         save('last',v.key);tickIptvScrobble();
         if(!menu)osd();
         reportIptvState()
