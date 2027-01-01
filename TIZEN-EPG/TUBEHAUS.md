@@ -82,9 +82,9 @@ Aktualizujte službu `TIZEN-EPG`. Používá dva různé cíle:
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:7b0d65cdbee217e1cca28c0b0501ce133472c9d02f77a032e2d79ca385a50e65 -->
+<!-- coderabbit-ai-generated-section:v1:4c84cd8bfaa3d407fca3e2d32544ad33d44a406aefaeb31990136a27afe33866 -->
 
-Při posunu v přímo přehrávaném MP4 umí most předat i požadavek na konec souboru. Kontrola velikosti média používá požadavek HEAD, pokud ho zdroj podporuje. Pokud TV posun v přímém MP4 odmítne a TubeHaus nabízí kompatibilní obraz a zvuk zvlášť, aplikace zkusí přehrát stejné video od zadaného času přes most.
+Při posunu v přímo přehrávaném MP4 umí most předat i požadavek na konec souboru. Kontrola velikosti média používá požadavek HEAD, pokud ho zdroj podporuje. Pokud TV posun v přímém MP4 odmítne a TubeHaus nabízí kompatibilní obraz a zvuk zvlášť, aplikace zkusí přehrát stejné video od zadaného času přes most. Pokud přímé přehrávání fungovalo, další běžné spuštění může opět použít přímý formát.
 
 <!-- /coderabbit-ai-generated:v1 -->
 

@@ -552,9 +552,9 @@
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:d8f288936f453311578f0a9f1c18cf038622a7e05def2ab52a9abecfb4a03c69 -->
+<!-- coderabbit-ai-generated-section:v1:0bbd9d144acbb2cbc791c947b6c8f28ad3a9a7ce0bfa075f865a966f96461d2c -->
 
-Tento návod platí pro [TIZEN.ER 1.0.249 a odpovídající servery](packages/TIZEN.ER-1.0.249-server-2d81e8fcf5ef.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu. Pro rozbalený Music feed aktualizujte `TIZEN-EPG/tubehaus.py`. Pro přesnější ověření účtu aktualizujte most ZMRD-TV a znovu sestavte jeho kontejner. Pokud už máte aplikaci 1.0.249, WGT není třeba znovu instalovat. Zachovejte vlastní Compose, `.env` a data.
+Tento návod platí pro [TIZEN.ER 1.0.250 a odpovídající servery](packages/TIZEN.ER-1.0.250-server-2c0ef4816d61.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu. Pokud již používáte servery z balíčku 1.0.249 s označením `2d81e8fcf5ef`, pro optimalizaci přehrávání stačí aktualizovat WGT. Zachovejte vlastní Compose, `.env` a data.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -1253,9 +1253,9 @@ Při aktualizaci zazálohujte stávající `docker-compose.yml`, `.env` a adres�
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:9b89557c5ac88cd098cec44ff097e954bc61a31b1a7eb422f71571f224293fc3 -->
+<!-- coderabbit-ai-generated-section:v1:4f884303fc07c91829bcf419562c7ec0f8b376c1c1513cbfee8bfafe35e9060d -->
 
-2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.249-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.250-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
 
 <!-- /coderabbit-ai-generated:v1 -->
 

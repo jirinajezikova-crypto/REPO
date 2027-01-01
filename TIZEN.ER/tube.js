@@ -963,11 +963,8 @@
         if (!row || !idPattern.test(row.id) || !base) return stop('Přehrávání vyžaduje spárovaný most a platnou položku.');
         var token = serial, retry = retryCount || 0, healthySince = null;
         var avChecks = 0;
-        if (entry && preferJoined) {
-            var joined = joinedStream(entry.format);
-            if (joined) entry.format = joined;
-            else entry = null;
-        }
+        var openingFormat = entry && (preferJoined ? joinedStream(entry.format) : entry.format);
+        if (entry && !openingFormat) entry = null;
         var cached = !!entry;
         position = index;
         duration = mediaDuration(row.duration);
@@ -1051,7 +1048,7 @@
                 source = null;
                 try { av.stop(); } catch (e) {}
                 try { av.close(); } catch (e) {}
-                if (entry) entry.format = format.fallback;
+                if (entry && !preferJoined) entry.format = format.fallback;
                 openStream(format.fallback, length, true);
             }
             function streamFailed() {
@@ -1161,7 +1158,7 @@
                 }, streamFailed);
             } catch (e) { streamFailed(); }
         }
-        if (cached) return openStream(entry.format, entry.length);
+        if (cached) return openStream(openingFormat, entry.length);
         var lookupMs = 18000, lookup;
         function startLookup() {
             lookup = xhr('GET', streamInfoUrl(base, row.id), null, lookupMs,
@@ -1182,8 +1179,8 @@
             if (!entry && status === 200 && playbackKind === 'music' &&
                 adjacentPosition(queueStart + position, 1, false) >= 0)
                 return step(1, false, true);
-            if (entry && preferJoined) entry.format = joinedStream(entry.format);
-            if (!entry || !entry.format) return fail(status, preferJoined ? 'Náhradní stream pro posun není dostupný.' : '');
+            var format = entry && (preferJoined ? joinedStream(entry.format) : entry.format);
+            if (!entry || !format) return fail(status, preferJoined ? 'Náhradní stream pro posun není dostupný.' : '');
             // A prefetched address may have expired; a rejected open gets one fresh lookup.
             cached = speculative;
             rememberStream(entry);
@@ -1192,7 +1189,7 @@
                 duration = entry.length || duration;
                 remote.pushState();
             }
-            openStream(entry.format, entry.length);
+            openStream(format, entry.length);
         }
         if (!preloaded) startLookup();
         else {

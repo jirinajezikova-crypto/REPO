@@ -3455,6 +3455,46 @@ test('a rejected seek refreshes expired source URLs and still prefers the joined
     assert.deepEqual(tv.seeks, [60000]);
 });
 
+test('a joined seek fallback does not replace the faster direct format for the next play', () => {
+    for (const [expired, rejectJoined] of [[false, false], [true, false], [false, true], [true, true]]) {
+        const tv = screen({deferSeek: true});
+        const metadata = () => tv.requests.filter(r => r.x.url.includes('/api/v1/videos/'));
+        const info = {formatStreams: [progressive], adaptiveFormats: [audio, alternateAudio, separateVideo], lengthSeconds: 100};
+        const play = {action: 'tube_play', kind: 'video', items, position: 0};
+        tv.remote.onCmd(play);
+        tv.respond(info, metadata().at(-1));
+        assert.match(tv.played[0], /\/media\/cccccccccccccccccccccccc$/);
+        if (expired) tv.advance(91000);
+        tv.remote.onCmd({action: 'seek_sec', sec: 60});
+        tv.flush(250);
+        if (rejectJoined) tv.failNextPreparation();
+        tv.seekFailures[0]();
+        tv.flush(0);
+        if (expired) tv.respond(info, metadata().at(-1));
+        assert.match(tv.played[1], /\/join\/.*\/stream\.ts\?start=60$/);
+        if (rejectJoined) {
+            tv.flush(0);
+            assert.match(tv.played[2], /\/join\/.*eeeeeeeeeeeeeeeeeeeeeeee\/stream\.ts\?start=60$/);
+        }
+        const requestsBeforeReplay = metadata().length;
+        tv.remote.onCmd(play);
+        assert.match(tv.played.at(-1), /\/media\/cccccccccccccccccccccccc$/);
+        assert.equal(metadata().length, requestsBeforeReplay, 'the next play uses cached direct metadata');
+    }
+});
+
+test('a direct format rejected during preparation stays on its working fallback', () => {
+    const tv = screen({rejectFirstFormat: true});
+    const play = {action: 'tube_play', kind: 'video', items, position: 0};
+    tv.remote.onCmd(play);
+    tv.respond({formatStreams: [progressive], adaptiveFormats: [audio, separateVideo]});
+    tv.flush(0);
+    assert.match(tv.played[1], /\/join\//);
+    tv.remote.onCmd(play);
+    assert.match(tv.played.at(-1), /\/join\//);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 1);
+});
+
 test('Stop cancels the joined fallback queued by a rejected seek', () => {
     const tv = screen({deferSeek: true});
     tv.remote.onCmd({action: 'tube_play', kind: 'video', items, position: 0});
