@@ -12,13 +12,23 @@ function workerFixture() {
     const state = {destination: domain, online: true, checked: 1};
     const captured = {};
     const requests = [];
+    const deliveries = [];
+    let tabUrl = domain + page;
+    let allowed = true;
+    let rpcResult = {id: 1, result: 'OK'};
+    const credentials = {};
+    const extension = 'chrome-extension://fixture/';
     let publishedRules = [];
     let now = 1000;
     const alarms = new Map();
     class Clock extends Date { static now() { return now; } }
     const context = vm.createContext({
-        URL, AbortSignal, console, Date: Clock,
-        fetch: async url => {
+        URL, AbortSignal, TextEncoder, btoa, crypto, console, Date: Clock,
+        fetch: async (url, options) => {
+            if (options.method === 'POST') {
+                deliveries.push({url, ...options, payload: JSON.parse(options.body)});
+                return {ok: true, json: async () => rpcResult};
+            }
             requests.push(url);
             return {ok: url.startsWith(fallback)||url.startsWith(domain), json: async () => ({ok: true})};
         },
@@ -26,9 +36,14 @@ function workerFixture() {
             storage: {local: {
                 get: async defaults => ({...defaults, ...state}),
                 set: async data => Object.assign(state, data)
+            }, session:{
+                get: async defaults => ({...defaults, ...credentials}),
+                set: async data => Object.assign(credentials,data)
             }},
+            permissions:{contains:async () => allowed},
             declarativeNetRequest: {
                 getDynamicRules: async () => publishedRules,
+                getSessionRules: async () => [],
                 updateDynamicRules: async ({addRules}) => { publishedRules = addRules; }
             },
             action: {setBadgeText: async () => {}},
@@ -38,26 +53,32 @@ function workerFixture() {
                 onAlarm: {addListener(fn) { captured.alarmListener = fn; }}
             },
             contextMenus: {onClicked: {addListener() {}}},
-            runtime: Object.fromEntries(['onInstalled', 'onStartup', 'onMessage'].map(k => [k, {addListener(fn) { captured[k] = fn; }}])),
+            runtime: {getURL: file => extension+file, ...Object.fromEntries(['onInstalled', 'onStartup', 'onMessage'].map(k => [k, {addListener(fn) { captured[k] = fn; }}]))},
             tabs: {
                 onRemoved: {addListener() {}},
-                get: async () => ({url: domain + page}),
-                update: async (tabId, data) => Object.assign(captured, {tabId, ...data})
+                get: async () => ({url: tabUrl}),
+                update: async (tabId, data) => { tabUrl = data.url; Object.assign(captured, {tabId, ...data}); }
             },
             webNavigation: {
-                onCommitted: {addListener() {}},
+                onCommitted: {addListener(fn) { captured.committed = fn; }},
                 onHistoryStateUpdated: {addListener() {}},
                 onErrorOccurred: {addListener(fn) { captured.errorListener = fn; }}
             }
         }
     });
-    context.importScripts = file => vm.runInContext(source(file), context);
+    context.importScripts = (...files) => files.forEach(file => vm.runInContext(source(file), context));
     vm.runInContext(source('worker.js'), context);
     return {
-        domain, fallback, page, state, captured, requests, alarms,
+        domain, fallback, page, state, captured, requests, alarms, deliveries, extension,
         rules: () => publishedRules,
         setNow: value => { now = value; },
-        message: data => new Promise(resolve => captured.onMessage(data, {}, resolve))
+        setAllowed: value => { allowed = value; },
+        setRpcResult: value => { rpcResult = value; },
+        navigate: (url, frameId = 0) => {
+            tabUrl = url;
+            captured.committed({url, tabId:5, frameId});
+        },
+        message: (data,sender = {}) => new Promise(resolve => captured.onMessage(data, sender, resolve))
     };
 }
 
@@ -189,4 +210,62 @@ test('legacy share links and fragment timestamps preserve the intended video and
     assert.equal(convert('https://www.youtube.com/watch?v=abcdefghijk#comments'), target + '#comments');
     assert.equal(convert('https://www.youtube.com/attribution_link?u=https%3A%2F%2Fyoutube.com.example.org%2Fwatch'), null);
     assert.equal(convert('https://www.youtube.com/attribution_link?u=%2Fattribution_link%3Fu%3D%2Fwatch'), null);
+});
+
+
+test('device mode hands exactly one normalized video or Music link to the selected destination', async () => {
+    for (const [mode, address, link, file] of [
+        ['kodi', 'http://kodi.invalid:8080', 'https://music.youtube.com/watch?v=abcdefghijk&t=12s',
+            'https://yt.south-fork.uk/watch?v=abcdefghijk&t=12s'],
+        ['kodi', 'https://kodi.invalid', 'https://www.youtube.com/playlist?list=PLfixture',
+            'https://yt.south-fork.uk/playlist?list=PLfixture'],
+        ['tv', 'http://epg.invalid:58082', 'https://www.youtube.com/shorts/abcdefghijk#t=1m30s',
+            'tizen://share/tube/video/abcdefghijk?start=90'],
+        ['tv', 'http://epg.invalid:58082', 'https://music.youtube.com/watch?v=abcdefghijk&t=45',
+            'tizen://share/tube/music/abcdefghijk?start=45']
+    ]) {
+        const tv = workerFixture();
+        const sender = {url:tv.extension+'popup.html'};
+        await tv.message({type:'deviceSettings', mode, endpoint:address},sender);
+        assert.equal(tv.rules().length,0,'device mode uses navigation handling, not browser DNR');
+        tv.navigate(link, 1);
+        await flushWorker();
+        assert.equal(tv.captured.url,undefined,'never cast an embedded frame');
+        tv.navigate(link);
+        await flushWorker();
+        const landing = new URL(tv.captured.url);
+        assert.equal(landing.pathname,'/device-send.html');
+        const dispatch = {type:'deviceDispatch',ticket:landing.hash.slice(1)};
+        const receipt = {url:landing.href,tab:{id:5}};
+        assert.doesNotMatch((await tv.message(dispatch,{...receipt,tab:{id:6}})).message,/přijat/);
+        assert.match((await tv.message(dispatch,receipt)).message,/přijat/);
+        await tv.message(dispatch,receipt);
+        assert.equal(tv.deliveries.length,1,'reload or repeated IPC cannot send again');
+        const [rpc] = tv.deliveries;
+        assert.equal(rpc.url,address+'/jsonrpc');
+        assert.equal(rpc.redirect,'error');
+        assert.deepEqual(rpc.payload,{jsonrpc:'2.0',id:1,method:'Player.Open',params:{item:{file}}});
+    }
+});
+
+test('device send failure leaves a browser link and never retries the playback command', async () => {
+    const tv = workerFixture();
+    const sourceUrl = 'https://youtu.be/abcdefghijk';
+    const config = {type:'deviceSettings',mode:'kodi',endpoint:'http://kodi.invalid:8080'};
+    const popup = {url:tv.extension+'popup.html'};
+    tv.setAllowed(false);
+    assert.match((await tv.message(config,popup)).error,/nebyl povolen/);
+    tv.setAllowed(true);
+    await tv.message(config,popup);
+    tv.setRpcResult({id:1,error:{message:'Kodi je offline'}});
+    tv.navigate(sourceUrl);
+    await flushWorker();
+    const landing = new URL(tv.captured.url);
+    const result = await tv.message({type:'deviceDispatch',ticket:landing.hash.slice(1)},
+        {url:landing.href,tab:{id:5}});
+    assert.match(result.message,/Kodi je offline/);
+    assert.equal(result.fallbackLink,sourceUrl+'?yt=1');
+    tv.navigate(result.fallbackLink);
+    await flushWorker();
+    assert.equal(tv.deliveries.length,1);
 });

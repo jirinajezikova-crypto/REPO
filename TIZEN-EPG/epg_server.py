@@ -3011,6 +3011,16 @@ def resolve_share_uri(uri, *, capture_tube_queue=False, tube_cached_only=False):
     uri = (uri or "").strip()
     if not uri:
         return None
+    if uri.startswith("tizen://share/tube/"):
+        direct = re.fullmatch(r"tizen://share/tube/(music|video)/([A-Za-z0-9_-]{11})(?:[?]start=([0-9]{1,6}))?", uri)
+        if not direct:
+            return None
+        kind, media_id, start = direct.groups()
+        if start and int(start) >= 604800:
+            return None
+        # The paired TV resolves the selected ID through its existing TubeHaus bridge.
+        return {"action": "tube_play", "kind": kind, "position": 0,
+                "items": [{"id": media_id, "title": "TubeHaus"}], "shareStart": int(start or 0)}
     if uri.startswith(tubehaus.PLAY_ROOT + "/"):
         return tubehaus.catalog.play(uri, capture_queue=capture_tube_queue, cached_only=tube_cached_only)
     if uri.startswith("tizen://nova/"):

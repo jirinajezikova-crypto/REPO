@@ -1,0 +1,56 @@
+'use strict';
+
+function deviceEndpoint(value) {
+    const u = new URL(String(value).trim());
+    if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password ||
+        u.search || u.hash || !['/', '/jsonrpc'].includes(u.pathname)) {
+        throw Error('Zadej adresu Kodi nebo TIZEN-EPG, například http://192.168.1.10:8080');
+    }
+    return {endpoint: u.origin + '/jsonrpc', permission: u.protocol + '//' + u.hostname + '/*'};
+}
+
+function deviceMedia(raw, mode) {
+    try {
+        const source = new URL(raw);
+        if (source.searchParams.has('yt')) return null;
+        const url = new URL(convert(raw, false, 0, BASE, false) || '');
+        const shorts = /^\/shorts\/([A-Za-z0-9_-]{11})$/.exec(url.pathname);
+        const id = shorts?.[1] || (url.pathname === '/watch' ? url.searchParams.get('v') : '');
+        if (!id && !(mode === 'kodi' && url.pathname === '/playlist' && url.searchParams.get('list'))) return null;
+        if (shorts) {
+            url.pathname = '/watch';
+            url.searchParams.set('v', id);
+        }
+        if (mode === 'kodi') return url.href;
+        const timestamp = url.searchParams.get('t') || url.searchParams.get('start') || '';
+        const parts = /^(?:(\d+)h)?(?:(\d+)m)?(\d+)s$|^(\d+)$|^(?:(\d+)h)?(\d+)m$|^(\d+)h$/i.exec(timestamp);
+        const seconds = parts ? Number(parts[1] || parts[5] || parts[7] || 0) * 3600 +
+            Number(parts[2] || parts[6] || 0) * 60 + Number(parts[3] || parts[4] || 0) : 0;
+        const kind = source.hostname === 'music.youtube.com' ? 'music' : 'video';
+        return 'tizen://share/tube/' + kind + '/' + id + (seconds > 0 && seconds < 604800 ? '?start=' + seconds : '');
+    } catch {
+        return null;
+    }
+}
+
+async function openOnDevice(settings, file, credentials = {}) {
+    const {endpoint, permission} = deviceEndpoint(settings.endpoint);
+    if (!await chrome.permissions.contains({origins: [permission]})) {
+        throw Error('Chrome nemá přístup k cíli. Ulož nastavení zařízení znovu.');
+    }
+    const headers = {'Content-Type': 'application/json'};
+    if (credentials.user || credentials.password) {
+        const bytes = new TextEncoder().encode((credentials.user || '') + ':' + (credentials.password || ''));
+        headers.Authorization = 'Basic ' + btoa(String.fromCharCode(...bytes));
+    }
+    const response = await fetch(endpoint, {
+        method: 'POST', headers, credentials: 'omit', redirect: 'error', cache: 'no-store',
+        signal: AbortSignal.timeout(8000),
+        body: JSON.stringify({jsonrpc: '2.0', id: 1, method: 'Player.Open', params: {item: {file}}})
+    });
+    if (!response.ok) throw Error('Zařízení odpovědělo HTTP ' + response.status);
+    const data = await response.json();
+    if (data?.id !== 1 || data.error || data.result !== 'OK') {
+        throw Error(data?.error?.message || 'Zařízení nepotvrdilo přijetí příkazu.');
+    }
+}

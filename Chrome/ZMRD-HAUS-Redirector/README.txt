@@ -38,3 +38,19 @@ se nemění.
 
 1.3.2: Podpora starších sdílených odkazů /attribution_link a /v/.
 Čas přehrávání ve tvaru #t=1m30s se u videa převede na parametr t.
+
+1.4.0: Cíl po kliknutí lze nastavit na Kodi nebo Samsung TV.
+- Kodi: povolte webový server v Kodi a zadejte jeho HTTP(S) adresu
+  s portem. Doplněk posílá Player.Open s odkazem yt.south-fork.uk.
+  Kodi potřebuje váš existující doplněk pro zpracování těchto URL.
+- Samsung TV: zadejte adresu TIZEN-EPG, typicky port 58082. Aktualizujte
+  server i aplikaci TV na balíček TIZEN.ER 1.0.342 a spusťte ji na
+  spárované TV. Jednotlivé videoklipy se otevřou v TubeHaus Video,
+  odkazy na skladby z music.youtube.com v TubeHaus Music.
+- Vyberte cíl, klikněte na Uložit cíl a potvrďte přístup ke konkrétnímu
+  zařízení. Pokud server vyžaduje HTTP Basic, zadejte uživatele a heslo;
+  ty se uchovají jen do restartu Chrome. Pro přihlášení mimo důvěryhodnou
+  síť použijte HTTPS. Potvrzení v prohlížeči potvrzuje přijetí příkazu,
+  nikoli samotné přehrání. Při chybě je k dispozici odkaz na YouTube.
+  Samostatné playlisty lze předat Kodi; režim Samsung načítá pouze
+  jednotlivé skladby a klipy.

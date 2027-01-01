@@ -1996,7 +1996,9 @@
             stop('');
             return true;
         }
-        begin(cmd.position, castPlaying ? cmd.start : initialStart || 0, castPlaying ? cmd.paused : !!keepPaused);
+        var shareStart = !cmd.continuation && typeof cmd.shareStart === 'number' &&
+            cmd.shareStart >= 0 && cmd.shareStart < 604800 ? Math.floor(cmd.shareStart) : 0;
+        begin(cmd.position, castPlaying ? cmd.start : initialStart || shareStart, castPlaying ? cmd.paused : !!keepPaused);
         return true;
     }
 

@@ -9,3 +9,7 @@ button{background:#222326;color:var(--text);border:1px solid #3b3b3d;border-radi
 button:hover,button:focus-visible{border-color:var(--gold)}
 #status{background:var(--panel);border-radius:8px;padding:8px;margin:10px 0}
 #video-filter-status{display:block;margin:4px 0 8px}
+#device-fields label{display:flex;gap:8px;align-items:center;margin:5px 0}
+#device-fields input:not([type=checkbox]){min-width:0;flex:1}
+#device-status{display:block;margin:4px 0;color:var(--gold)}
+#open-browser{color:var(--gold)}

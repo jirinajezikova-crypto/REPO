@@ -1556,6 +1556,23 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(self.rpc("Player.Open", item={"playlistid": 1, "position": 0})["error"]["code"], -32602)
         self.assertEqual(bridge.tv_cmds, [])
 
+    def test_direct_chrome_share_queues_exact_media_without_querying_the_catalog(self):
+        self.catalog.base = ""
+        for kind in ("video", "music"):
+            response = self.rpc("Player.Open", item={"file": f"tizen://share/tube/{kind}/abcdefghijk?start=90"})
+            self.assertEqual(response["result"], "OK")
+            queued = bridge.tv_cmds[-1]
+            self.assertEqual((queued["action"], queued["kind"], queued["position"], queued["shareStart"]),
+                             ("tube_play", kind, 0, 90))
+            self.assertEqual(queued["items"], [{"id": "abcdefghijk", "title": "TubeHaus"}])
+        before = len(bridge.tv_cmds)
+        for suffix in ("?start=604800", "?start=-1", "?url=http://example.invalid", "/extra"):
+            with self.subTest(suffix=suffix):
+                invalid = self.rpc("Player.Open", item={"file": "tizen://share/tube/video/abcdefghijk" + suffix})
+                self.assertEqual(invalid["error"]["code"], -32602)
+        self.assertEqual(len(bridge.tv_cmds), before)
+        self.assertEqual(self.requests, [])
+
     def test_no_upstream_redirects_and_bad_path_not_forwarded(self):
         with self.assertRaises(tubehaus.Unavailable):
             self.catalog.fetch("/redirect")

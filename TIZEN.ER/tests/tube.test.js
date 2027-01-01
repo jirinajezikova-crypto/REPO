@@ -4275,6 +4275,22 @@ test('Yatse receives the resolved duration before AVPlay starts even when the ti
     assert.equal(tv.playCalls.length, 0);
 });
 
+test('a shared URL starts TubeHaus audio or video at the supplied position across page handoff', () => {
+    for (const kind of ['music', 'video']) {
+        const cmd = {action: 'tube_play', kind, position: 0, items: [{id: items[0].id, title: 'TubeHaus'}],
+            shareStart: 25};
+        for (const source of ['tube', 'iptv']) {
+            const tv = screen(source === 'iptv' ? {launch: {from: 'iptv', cmd}} : {});
+            if (source === 'tube') tv.remote.onCmd(cmd);
+            const metadata = tv.requests.findLast(req => req.x.url.includes('/videos/abcdefghi01?'));
+            assert.ok(metadata);
+            tv.respond({adaptiveFormats: [audio, separateVideo], lengthSeconds: 100}, metadata);
+            assert.match(tv.played.at(-1), /\?start=25$/);
+            assert.equal(tv.remote.getState().mediaType, kind === 'music' ? 'audio' : 'video');
+        }
+    }
+});
+
 test('Yatse sees the new Android title and artwork before AVPlay starts, then clears them on Stop', () => {
     const tv = screen({deferPrepare: true});
     tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 0});

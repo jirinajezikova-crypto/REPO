@@ -1,5 +1,13 @@
-'use strict';importScripts('common.js');
+'use strict';importScripts('common.js','device.js');
 const D=chrome.declarativeNetRequest;
+const deviceSettings={mode:'browser',endpoint:''};
+const stateDefaults={until:0,online:false,checked:0,fallback:true,destination:BASE,device:deviceSettings};
+const devicePage=()=>chrome.runtime.getURL('device-send.html');
+const pendingDevice=new Map();
+
+function isEnabled(s){
+ return !(s.until===-1||s.until>Date.now())&&(s.device.mode!=='browser'||!s.fallback||s.online);
+}
 const cond={resourceTypes:['main_frame'],isUrlFilterCaseSensitive:true};
 const rules=[]; let rid=1;
 const domains=['youtube.com','www.youtube.com','m.youtube.com'];
@@ -31,12 +39,12 @@ function rulesFor(destination){
 }
 let queue=Promise.resolve();function serial(fn){const p=queue.then(fn);queue=p.catch(console.error);return p;}
 async function probe(base){try{const r=await fetch(base+'/api/p/health',{cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(1800)});const d=await r.json();return r.ok&&d&&typeof d==='object'&&!Array.isArray(d)&&d.ok!==false&&!['error','unhealthy','down','fail'].includes(String(d.status).toLowerCase());}catch{return false;}}
-async function sync(check=false, failedOrigin=null){const s=await chrome.storage.local.get({until:0,online:false,checked:0,fallback:true,destination:BASE});if(check||!s.checked){const candidates=(s.fallback?destinations:[BASE]).filter(base=>base!==failedOrigin);
+async function sync(check=false, failedOrigin=null){const s=await chrome.storage.local.get(stateDefaults);if(check||!s.checked){const candidates=(s.fallback?destinations:[BASE]).filter(base=>base!==failedOrigin);
  const results=await Promise.all(candidates.map(probe));
- s.destination=candidates[results.indexOf(true)]||BASE;s.online=results.includes(true);s.checked=Date.now();await chrome.storage.local.set({online:s.online,checked:s.checked,destination:s.destination});}const enabled=!(s.until===-1||s.until>Date.now())&&(!s.fallback||s.online);const existing=await D.getDynamicRules();await D.updateDynamicRules({removeRuleIds:existing.map(r=>r.id),addRules:enabled?rulesFor(s.destination):[]});await chrome.action.setBadgeText({text:enabled?'ON':s.until===-1||s.until>Date.now()?'OFF':'ERR'});return {...s,enabled};}
+ s.destination=candidates[results.indexOf(true)]||BASE;s.online=results.includes(true);s.checked=Date.now();await chrome.storage.local.set({online:s.online,checked:s.checked,destination:s.destination});}const enabled=isEnabled(s);const existing=await D.getDynamicRules();await D.updateDynamicRules({removeRuleIds:existing.map(r=>r.id),addRules:enabled&&s.device.mode==='browser'?rulesFor(s.destination):[]});await chrome.action.setBadgeText({text:enabled?'ON':s.until===-1||s.until>Date.now()?'OFF':'ERR'});return {...s,enabled};}
 async function readState(){
- const s=await chrome.storage.local.get({until:0,online:false,checked:0,fallback:true,destination:BASE});
- return {...s,enabled:!(s.until===-1||s.until>Date.now())&&(!s.fallback||s.online)};
+ const s=await chrome.storage.local.get(stateDefaults);
+ return {...s,enabled:isEnabled(s)};
 }
 function refresh(check){return serial(()=>sync(check));}
 const resumeAlarm='resume-redirects';
@@ -68,9 +76,89 @@ chrome.runtime.onInstalled.addListener(()=>{chrome.contextMenus.removeAll(()=>{c
  }).catch(console.error);
 });
 chrome.contextMenus.onClicked.addListener((i)=>{if(i.menuItemId==='original'){const u=convert(i.linkUrl||i.pageUrl,true);if(u)chrome.tabs.create({url:u});}});
-chrome.runtime.onMessage.addListener((m,s,reply)=>{(async()=>{if(m.type==='state')return readState();if(m.type==='probe')return refresh(true);if(m.type==='mode')return setMode(m.until);if(m.type==='fallback')return serial(async()=>{await chrome.storage.local.set({fallback:!!m.value});return sync(true);});if(m.type==='tab'){const tabId=m.tabId??s.tab?.id;if(!Number.isInteger(tabId)||tabId<0)throw Error('Chybí panel');const id=100000+tabId;const old=await D.getSessionRules();const active=old.some(r=>r.id===id);if(!m.read)await D.updateSessionRules({removeRuleIds:[id],addRules:active?[]:[{id,priority:20,action:{type:'allow'},condition:{tabIds:[tabId],resourceTypes:['main_frame'],requestDomains:hosts}}]});return {bypass:m.read?active:!active};}if(m.type==='spa'){const tabId=s.tab?.id;if(!Number.isInteger(tabId))return;const state=await readState();const bypass=(await D.getSessionRules()).some(r=>r.id===100000+tabId);const current=await chrome.tabs.get(tabId);if(state.enabled&&!bypass&&current.url===m.url&&!new URL(m.url).searchParams.has('yt')){const u=convert(m.url,false,0,state.destination);if(u&&u!==m.url)await chrome.tabs.update(tabId,{url:u});}return {};}})().then(reply,e=>reply({error:String(e)}));return true;});
+chrome.runtime.onMessage.addListener((m,s,reply)=>{(async()=>{if(m.type==='state')return readState();if(m.type==='deviceSettings')return saveDevice(m,s);if(m.type==='deviceDispatch')return dispatchDevice(m,s);if(m.type==='probe')return refresh(true);if(m.type==='mode')return setMode(m.until);if(m.type==='fallback')return serial(async()=>{await chrome.storage.local.set({fallback:!!m.value});return sync(true);});if(m.type==='tab'){const tabId=m.tabId??s.tab?.id;if(!Number.isInteger(tabId)||tabId<0)throw Error('Chybí panel');const id=100000+tabId;const old=await D.getSessionRules();const active=old.some(r=>r.id===id);if(!m.read)await D.updateSessionRules({removeRuleIds:[id],addRules:active?[]:[{id,priority:20,action:{type:'allow'},condition:{tabIds:[tabId],resourceTypes:['main_frame'],requestDomains:hosts}}]});return {bypass:m.read?active:!active};}if(m.type==='spa'){const tabId=s.tab?.id;if(!Number.isInteger(tabId))return;const state=await readState();const bypass=(await D.getSessionRules()).some(r=>r.id===100000+tabId);const current=await chrome.tabs.get(tabId);if(state.enabled&&state.device.mode==='browser'&&!bypass&&current.url===m.url&&!new URL(m.url).searchParams.has('yt')){const u=convert(m.url,false,0,state.destination);if(u&&u!==m.url)await chrome.tabs.update(tabId,{url:u});}return {};}})().then(reply,e=>reply({error:String(e)}));return true;});
 chrome.tabs.onRemoved.addListener(id=>D.updateSessionRules({removeRuleIds:[100000+id]}).catch(console.error));
-function handleNavigation(d){if(d.frameId===0&&hosts.includes(new URL(d.url).hostname)){(async()=>{const state=await readState();const bypass=(await D.getSessionRules()).some(r=>r.id===100000+d.tabId);const t=await chrome.tabs.get(d.tabId);if(state.enabled&&!bypass&&t.url===d.url&&!new URL(d.url).searchParams.has('yt')){const u=convert(d.url,false,0,state.destination);if(u)await chrome.tabs.update(d.tabId,{url:u});}})().catch(console.error);}}
+function saveDevice(message,sender){
+ if(sender.url!==chrome.runtime.getURL('popup.html'))throw Error('Nastavení je dostupné jen z nabídky doplňku.');
+ const mode=message.mode;
+ if(!['browser','kodi','tv'].includes(mode))throw Error('Neplatný cíl přehrávání.');
+ return serial(async()=>{
+  let device=deviceSettings;
+  if(mode!=='browser'){
+   const {endpoint,permission}=deviceEndpoint(message.endpoint);
+   if(!await chrome.permissions.contains({origins:[permission]}))throw Error('Přístup k zařízení nebyl povolen.');
+   device={mode,endpoint};
+  }
+  const previous=(await readState()).device;
+  if(mode==='browser'||previous.endpoint!==device.endpoint||previous.mode!==mode||message.clearCredentials||
+      message.user||message.password){
+   await chrome.storage.session.set({deviceCredentials:mode==='browser'?{}:{
+    user:String(message.user||''),password:String(message.password||'')
+   }});
+  }
+  await chrome.storage.local.set({device});
+  return sync(false);
+ });
+}
+
+let deviceSends=Promise.resolve();
+let latestSend=0;
+async function dispatchDevice(message,sender){
+ const tabId=sender.tab?.id;
+ const pending=pendingDevice.get(tabId);
+ if(!pending||pending.ticket!==message.ticket||sender.url?.split('#')[0]!==devicePage())
+  return {message:'Tento odkaz již není připravený k odeslání.'};
+ pendingDevice.delete(tabId);
+ const turn=++latestSend;
+ const fallbackLink=pending.browserLink;
+ const send=deviceSends.then(async()=>{
+  try{
+   const state=await readState();
+   if(turn!==latestSend||!state.enabled||state.device.mode!==pending.mode||state.device.endpoint!==pending.endpoint)
+    return {message:'Odeslání bylo nahrazeno novějším výběrem nebo změnou nastavení.',fallbackLink};
+   const {deviceCredentials}=await chrome.storage.session.get({deviceCredentials:{}});
+   await openOnDevice(state.device,pending.file,deviceCredentials);
+   return {message:'Příkaz byl přijat: '+(pending.mode==='kodi'?'Kodi':'Samsung TV')+'.',fallbackLink};
+  }catch(error){return {message:'Odeslání se nepodařilo: '+error.message,fallbackLink};}
+ });
+ deviceSends=send.catch(console.error);
+ return send;
+}
+
+function handleNavigation(d){
+ if(d.frameId!==0)return;
+ const url=new URL(d.url);
+ if((!hosts.includes(url.hostname)&&!destinations.includes(url.origin))||url.searchParams.has('yt'))return;
+ (async()=>{
+  const state=await readState();
+  if(!state.enabled||(await D.getSessionRules()).some(r=>r.id===100000+d.tabId))return;
+  const tab=await chrome.tabs.get(d.tabId);
+  if(tab.url!==d.url||tab.pendingUrl&&tab.pendingUrl!==d.url)return;
+  if(state.device.mode!=='browser'){
+   const file=deviceMedia(d.url,state.device.mode);
+   if(file){
+    if(pendingDevice.get(d.tabId)?.url===d.url)return;
+    const ticket=crypto.randomUUID();
+    const browserLink=new URL(hosts.includes(url.hostname)?d.url:convert(d.url,true));
+    browserLink.searchParams.set('yt','1');
+    pendingDevice.set(d.tabId,{ticket,url:d.url,file,browserLink:browserLink.href,...state.device});
+    try{await chrome.tabs.update(d.tabId,{url:devicePage()+'#'+ticket});}
+    catch(error){if(pendingDevice.get(d.tabId)?.ticket===ticket)pendingDevice.delete(d.tabId);throw error;}
+    return;
+   }
+   // Browsing/search links continue to use the normal website redirect.
+   if(!state.fallback||state.online){
+    const target=convert(d.url,false,0,state.destination);
+    if(target&&target!==d.url&&hosts.includes(url.hostname))await chrome.tabs.update(d.tabId,{url:target});
+   }
+   return;
+  }
+  if(!hosts.includes(url.hostname))return;
+  const target=convert(d.url,false,0,state.destination);
+  if(target)await chrome.tabs.update(d.tabId,{url:target});
+ })().catch(console.error);
+}
+chrome.tabs.onRemoved.addListener(id=>pendingDevice.delete(id));
 chrome.webNavigation.onHistoryStateUpdated.addListener(handleNavigation);
 chrome.webNavigation.onCommitted.addListener(handleNavigation);
 

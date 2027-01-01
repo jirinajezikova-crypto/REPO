@@ -1,7 +1,8 @@
 'use strict';
 
 const filterId = 'hide-tiktok-videos';
-const googleVideoOrigins = chrome.runtime.getManifest().optional_host_permissions;
+const googleVideoOrigins = chrome.runtime.getManifest().optional_host_permissions.filter(pattern =>
+    pattern.startsWith('https://www.google.'));
 const filterControl = document.getElementById('hide-tiktok');
 const filterStatus = document.getElementById('video-filter-status');
 
