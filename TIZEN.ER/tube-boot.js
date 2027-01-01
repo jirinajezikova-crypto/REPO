@@ -14,7 +14,6 @@
     }
     back.onclick = goBack;
     document.addEventListener('keydown', key);
-    try { window.tizen.tvinputdevice.registerKey('0'); } catch (e) {}
     function startupError(e) {
         var url = e.filename || (e.target && e.target.src) || '';
         var file = /(?:^|\/)(tube-media|tube|trakt|lan)\.js(?:[?#].*)?$/.exec(url);
@@ -25,6 +24,8 @@
     var timer = setTimeout(function () {
         document.getElementById('status').textContent = 'TubeHaus se nepodařilo spustit' +
             (failedFile ? ' (' + failedFile + ')' : '') + '. [ ZPĚT / 0 ] NÁVRAT';
+        // The rescue path owns this key only if the main screen failed to start.
+        try { window.tizen.tvinputdevice.registerKey('0'); } catch (e) {}
     }, 2500);
     window.tubeBootReady = function () {
         clearTimeout(timer);

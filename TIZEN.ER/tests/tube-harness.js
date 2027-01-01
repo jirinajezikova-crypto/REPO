@@ -7,9 +7,12 @@ function load(context, file) {
 }
 
 function screen({paired = true, launch = null, deferSeek = false, rejectFirstFormat = false, random,
-    avAvailable = true, deferPrepare = false, lan = 'http://epg.invalid:58082', failRemote = false, missingRemote = false} = {}) {
+    avAvailable = true, deferPrepare = false, lan = 'http://epg.invalid:58082', failRemote = false, missingRemote = false,
+    loadPage = false, registerKey} = {}) {
     const nodes = new Map(), requests = [], played = [], seeks = [], seekCallbacks = [], redirects = [], reports = [], listeners = {}, timers = new Map();
     const nativeScripts = [], prepareCallbacks = [], playCalls = [];
+    const html = loadPage ? fs.readFileSync(require.resolve('../tube.html'), 'utf8') : '';
+    const pageIds = new Set(Array.from(html.matchAll(/\bid="([^"]+)"/g), match => match[1]));
     let preparing = false;
     let timerId = 0, now = Date.now(), failRequest = false, failPreparation = false, playerTime = 30000;
     function element() {
@@ -23,9 +26,13 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
         appendChild(script) { nativeScripts.push(script); script.parentNode = this; },
         removeChild(script) { nativeScripts.splice(nativeScripts.indexOf(script), 1); }
     }, getElementById(id) {
+        if (loadPage && !pageIds.has(id)) return null;
         if (!nodes.has(id)) nodes.set(id, element());
         return nodes.get(id);
-    }, createElement: element, addEventListener(name, callback) { listeners[name] = callback; }};
+    }, createElement: element,
+    addEventListener(name, callback) { (listeners[name] ||= new Set()).add(callback); },
+    removeEventListener(name, callback) { listeners[name]?.delete(callback); }};
+    function dispatch(name, event) { for (const fn of listeners[name] || []) fn(event); }
     function Xhr() {
         if (failRequest) {
             failRequest = false;
@@ -71,7 +78,8 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
     const ctx = vm.createContext({
         Math: random ? Object.assign(Object.create(Math), {random}) : Math,
         Date: class extends Date { static now() { return now; } },
-        document: d, window: {get webapis() { avAccesses++; return avAvailable ? {avplay: av} : undefined; }},
+        document: d, window: {get webapis() { avAccesses++; return avAvailable ? {avplay: av} : undefined; },
+            tizen: {tvinputdevice: {registerKey: registerKey || (() => {})}}},
         trakt: {getLanBase: () => lan,
             startRemote(opts) { if (failRemote) throw Error('TV remote unavailable'); remote = opts; },
             stopRemote() {}, pushState() { if (remote) reports.push(remote.getState()); }},
@@ -79,15 +87,19 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
             removeItem: key => storage.delete(key)},
         location: {replace: url => redirects.push(url)}, XMLHttpRequest: Xhr,
         setTimeout: (fn, delay) => { timers.set(++timerId, {fn, delay}); return timerId; },
-        clearTimeout: id => timers.delete(id), setInterval: () => 1,
+        clearTimeout: id => timers.delete(id), setInterval: () => 1, clearInterval() {},
     });
     if (missingRemote) { delete ctx.trakt; ctx.LAN_EPG_BASE = lan; }
-    load(ctx, 'tube-media.js');
-    load(ctx, 'tube.js');
+    if (loadPage) {
+        for (const [, file] of html.matchAll(/<script src="([^"]+)"><\/script>/g)) load(ctx, file);
+    } else {
+        load(ctx, 'tube-media.js');
+        load(ctx, 'tube.js');
+    }
     return {nodes, body: d.body, played, seeks, seekCallbacks, redirects, requests, remote, reports, storage, nativeScripts, prepareCallbacks, playCalls,
         avAccesses: () => avAccesses, enableAv() { avAvailable = true; },
-        hide() { d.hidden = true; listeners.visibilitychange(); },
-        foreground() { d.hidden = false; listeners.visibilitychange(); },
+        hide() { d.hidden = true; dispatch('visibilitychange'); },
+        foreground() { d.hidden = false; dispatch('visibilitychange'); },
         advance(ms) { now += ms; },
         setPlayerTime(ms) { playerTime = ms; },
         failNextRequest() { failRequest = true; },
@@ -96,7 +108,7 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
         complete() { playerListener.onstreamcompleted(); this.flush(0); },
         progress(ms) { playerListener.oncurrentplaytime(ms); },
         failPlayback() { playerListener.onerror('PLAYER_ERROR'); this.flush(0); },
-        press(code) { listeners.keydown({keyCode: code, preventDefault() {}}); }, flush(delay) {
+        press(code) { dispatch('keydown', {keyCode: code, preventDefault() {}}); }, flush(delay) {
         for (const [id, timer] of Array.from(timers)) if (timer.delay === delay && timers.delete(id)) timer.fn();
     }, respond(data, request = requests.at(-1)) {
         request.x.status = 200;

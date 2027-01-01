@@ -826,6 +826,32 @@ test('TubeHaus can browse and play locally when the Yatse module was not loaded'
     assert.match(playback.played[0], /audio\.ts/);
 });
 
+test('TubeHaus starts the catalog and handles Back before registering optional Samsung keys', () => {
+    const registered = [];
+    const registerKey = key => {
+        registered.push(key);
+        if (key === 'Info') throw Error('unsupported key');
+    };
+    const tv = screen({loadPage: true, registerKey});
+    assert.equal(tv.requests[0].body.method, 'Files.GetDirectory');
+    assert.match(tv.requests[0].x.url, /\/jsonrpc$/);
+    assert.equal(tv.nodes.get('tubeBootBack').style.display, 'none');
+    tv.flush(2500);
+    assert.match(tv.nodes.get('status').textContent, /Načítám/);
+    assert.deepEqual(registered, []);
+    tv.flush(40);
+    assert.equal(registered.filter(key => key === '0').length, 1);
+    assert.ok(registered.includes('ColorF0Red'));
+    assert.equal(tv.avAccesses(), 0);
+
+    registered.length = 0;
+    const leaving = screen({loadPage: true, launch: {from: 'play'}, registerKey});
+    leaving.press(10009);
+    leaving.flush(40);
+    assert.deepEqual(leaving.redirects, ['play.html']);
+    assert.deepEqual(registered, []);
+});
+
 test('the TubeHaus rescue controls can return to the source page even if the player script never starts', () => {
     const redirects = [];
     const status = {}, back = {};

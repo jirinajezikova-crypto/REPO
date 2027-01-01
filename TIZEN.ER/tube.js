@@ -1319,10 +1319,6 @@
             if (playing) stop('');
         } else startCastPoll();
     });
-    ['ColorF0Red','ColorF1Green','ColorF2Yellow','ColorF3Blue','ChannelUp','ChannelDown','MediaPlay','MediaPause','MediaPlayPause',
-        'MediaStop','MediaRewind','MediaFastForward','Info','0'].forEach(function (name) {
-        try { w.tizen.tvinputdevice.registerKey(name); } catch (e) {}
-    });
     el('music').onclick = function () { switchKind('music'); };
     el('video').onclick = function () { switchKind('video'); };
     setInterval(function () {
@@ -1345,9 +1341,17 @@
             tubeCanRepeat: playing && !castPlaying, tubeRepeat: playing && !castPlaying ? queueRepeat : 'off', duration: duration,
             title: item && item.title || '', item: item, show: '', channel: '', channelKey: ''};
     }};
-    if (w.tubeBootReady) w.tubeBootReady();
-    try { remote.startRemote(remoteOptions); } catch (e) {}
     if (!deferCatalog) browse(directory, 0);
+    if (w.tubeBootReady) w.tubeBootReady();
+    // Let the initial catalog render and keep Back usable before calling into Samsung's native API.
+    setTimeout(function () {
+        if (leaving) return;
+        ['0','ColorF0Red','ColorF1Green','ColorF2Yellow','ColorF3Blue','ChannelUp','ChannelDown','MediaPlay','MediaPause',
+            'MediaPlayPause','MediaStop','MediaRewind','MediaFastForward','Info'].forEach(function (name) {
+            try { w.tizen.tvinputdevice.registerKey(name); } catch (e) {}
+        });
+    }, 40);
+    try { remote.startRemote(remoteOptions); } catch (e) {}
     if (launch.cmd) onCommand(launch.cmd);
     resumeCatalog();
     startCastPoll();
