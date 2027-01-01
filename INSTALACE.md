@@ -1,0 +1,47 @@
+<!-- coderabbit-ai-generated:v1 -->
+
+# Instalace TIZEN.ER, serveru a Yatse
+
+Tento návod platí pro [TIZEN.ER 1.0.112 a odpovídající server](packages/TIZEN.ER-1.0.112-server-a2ff34f2d72c.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci a `TIZEN-EPG` server.
+
+## Server TIZEN-EPG
+
+Při aktualizaci zazálohujte stávající `docker-compose.yml`, `.env` a adresář `DATA`. Účty ani data ZIP neobsahuje.
+
+1. Nahrajte ze ZIPu do složky služby soubory `epg_server.py`, `tubehaus.py` a celý adresář `iptv-art`.
+2. Porovnejte dodaný `docker-compose.yml` se svou konfigurací a přeneste vlastní porty, síť, úložiště a časové pásmo. Dodaný příklad používá externí síť `south-fork`, pevné IP adresy a proměnné `UNLESS` a `TIME`; upravte je podle svého Dockeru a `.env`.
+3. Zachovejte existující `.env` a `DATA`. Při nové instalaci vytvořte `DATA` a zajistěte zápis pro UID 65534, pod kterým běží dodaný kontejner. Zachovejte i `DATA/pvr-channel-ids.json`, který obsahuje stabilní ID stanic.
+4. Ve složce s výsledným Compose ověřte konfiguraci a spusťte službu:
+
+   ```sh
+   docker compose config --quiet
+   docker compose up -d --force-recreate tizen-epg
+   ```
+
+5. Ověřte `docker compose ps` a otevřete `http://ADRESA_SERVERU:58082/health`. Při jiném mapování použijte svůj port. Předchozí soubory si ponechte pro návrat.
+
+## Samsung TV a Apps2Samsung
+
+1. Připojte TV a počítač do sítě a postupujte podle [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung#how-it-works).
+2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.112-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+3. Otevřete TIZEN.ER. Výchozí adresa serveru je `http://192.168.200.100:58082`. Je-li váš server jinde, upravte `TIZEN.ER/lan.js` ve zdrojovém repozitáři a sestavte nový WGT podle [návodu k sestavení](TIZEN.ER/BUILD.md).
+
+## Yatse
+
+Přidejte hostitele typu **Kodi** s adresou serveru a HTTP portem 58082. Dodaný Compose mapuje UDP EventServer na port 9977. Pokud porty změníte, nastavte i odpovídající `ES_ADVERTISED_PORT`. Otevřete aplikaci na TV a obnovte knihovnu v Yatse. Vyzkoušejte stanici, hlasitost, ztlumení a film. Seriály procházejte přes řady a epizody. Další informace jsou v [návodu Yatse](TIZEN-EPG/YATSE.md).
+
+## TubeHaus a Android
+
+TubeHaus je volitelný; IPTV.ER a PLAY.ER fungují i při jeho výpadku. Pro katalog nastavte `TUBEHAUS_URL` a `TUBEHAUS_AUTH_FILE` a použijte stávající účet. Na TV v obrazovce TubeHaus nastavte adresu a existující párovací klíč mostu ZMRD-TV. Přesný postup včetně souboru účtu a Android odesílání je v [návodu TubeHaus](TIZEN-EPG/TUBEHAUS.md).
+
+V Yatse jsou hudební playlisty v **Hudba → Alba** a videoklipy v **Soubory → TUBEHAUS : Videa**. V telefonu vyberte existující přijímač mostu; pro příjem používejte jednu aplikaci na TV.
+
+## Samostatný Kodi doplněk
+
+V Kodi použijte [plugin.video.iptv_er 10.10.04](packages/plugin.video.iptv_er-10.10.04.zip) přes **Doplňky → Instalovat ze souboru ZIP**. Doplněk nepotřebuje server TIZEN-EPG. Přepínač NOVA TV a obnovu IPTV Simple popisuje [návod Kodi](Kodi/README.md).
+
+## Kontrola
+
+Pokud zařízení server nevidí, ověřte adresu, porty a dostupnost mezi zařízeními. Při chybě TubeHaus ověřte adresu z kontejneru a čitelnost souboru účtu. Po změně seznamu obnovte playlist a program v IPTV.ER a knihovnu v Yatse. Dodaný Compose má logování vypnuté; podle potřeby jej nastavte ve vlastní konfiguraci.
+
+Instalace a přehrávání na skutečné TV s Tizen 2.3, Yatse a Androidem nebyly v tomto prostředí ověřeny.
