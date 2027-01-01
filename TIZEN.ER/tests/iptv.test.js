@@ -1543,6 +1543,59 @@ test('Yatse and Trakt only see an IPTV station playing after the latest stream s
     assert.equal(tv.ctx.iptvScrobble.key, 'Third');
 });
 
+test('repeat Yatse tunes do not restart the same IPTV stream while connecting or playing', () => {
+    const tv = boot('First', {cachedIds: ['First', 'Second']});
+    const tune = () => tv.remote.onCmd({action: 'tune', source: 'lan', key: 'First'});
+    const url = 'https://stream.invalid/First.m3u8', reports = tv.reports();
+    tune();
+    assert.deepEqual(tv.opened, [url]);
+    assert.equal(tv.reports(), reports, 'the current connection attempt is still in progress');
+    tv.prepared[0].ready();
+    assert.equal(tv.remote.getState().playing, true);
+
+    tv.press(427); // Preview Second; selecting First again should cancel the queued change.
+    tune();
+    tv.flush(250);
+    assert.deepEqual(tv.opened, [url]);
+    assert.equal(tv.remote.getState().playing, true);
+    assert.equal(tv.remote.getState().channelKey, 'First');
+
+    tv.listeners[0].oncurrentplaytime(1000);
+    tv.listeners[0].onerror();
+    tune();
+    assert.deepEqual(tv.opened, [url], 'keep the scheduled reconnect instead of reopening immediately');
+    tv.flush(1200);
+    assert.deepEqual(tv.opened, [url, url]);
+    tv.prepared[1].ready();
+    assert.equal(tv.remote.getState().playing, true);
+
+    tv.press(413);
+    assert.equal(tv.remote.getState().playing, false);
+    tune();
+    assert.deepEqual(tv.opened, [url, url, url], 'a tune after Stop must open the stream again');
+});
+
+test('reselecting a NOVA stream does not reopen it', () => {
+    const tv = boot(null, {cachedIds: ['First']});
+    const tune = () => tv.remote.onCmd({action: 'tune', source: 'nova', key: 'Nova'});
+    tune();
+    tv.prepared[0].ready();
+    tune();
+    assert.deepEqual(tv.opened, ['https://stream.invalid/Nova.m3u8']);
+    assert.equal(tv.remote.getState().playing, true);
+});
+
+test('an IPTV tune still opens a refreshed stream URL for the same station ID', () => {
+    const tv = boot('First', {cachedIds: ['First'], age: 21600001});
+    tv.prepared[0].ready();
+    tv.respond({id: 'First', url: 'https://new.invalid/First.m3u8'});
+    tv.remote.onCmd({action: 'tune', key: 'First'});
+    assert.deepEqual(tv.opened, ['https://stream.invalid/First.m3u8', 'https://new.invalid/First.m3u8']);
+    assert.equal(tv.remote.getState().playing, false);
+    tv.prepared[1].ready();
+    assert.equal(tv.remote.getState().playing, true);
+});
+
 test('an initial native preparation failure falls back immediately', () => {
     const tv = boot('First', {cachedIds: ['First']});
     tv.prepared[0].fail();

@@ -214,10 +214,17 @@ function apply(a,url,fallback){
     if(!keep&&!playing)setTimeout(function(){updateGuide(false)},400)
 }
 function hasChannel(list,key){return list.some(function(v){return v.key===key})}
+function playRemoteStation(){
+    var v=current(),t=activeIptvTune;
+    // Repeating a tune must not tear down the identical stream, even while connecting or retrying.
+    if(playing&&v&&t&&t.station.key===v.key&&t.station.url===v.url&&t.station.ua===v.ua&&
+        t.source===source&&t.fallback===sourceFallback)return;
+    play()
+}
 function tuneKnown(key,next){
     if(menu)closeMenu(true);
     if(next){deferred=null;save('source',next[1]);apply(next[0],next[1],next[2])}
-    select(0,key);play()
+    select(0,key);playRemoteStation()
 }
 function tuneRemote(key,requestedSource){
     if(typeof key!=='string'||!key)return;
@@ -229,7 +236,7 @@ function tuneRemote(key,requestedSource){
         if(!hasChannel(all,novaKey))return notice('Stanice není v seznamu NOVA TV.');
         cancelListRequest();deferred=null;
         if(menu)closeMenu(true);
-        pendingNovaGroup=false;select(0,novaKey);play();return
+        pendingNovaGroup=false;select(0,novaKey);playRemoteStation();return
     }
     if(requestedSource==='lan'){
         if(!lanPl)return notice('Serverový playlist není nastaven.');
@@ -371,6 +378,7 @@ function sources(){
     dialog.querySelectorAll('button')[Math.max(0,urls.indexOf(source))].focus()
 }
 var av=window.webapis&&window.webapis.avplay,vid=$('video'),obj=$('object'),nativeMode=false,webSourceActive=false,iptvReady=false,seq=0,watch,reconnectTimer,bufferTimer=0;
+var activeIptvTune=null;
 var LIVE_STALL_MS=18000,LIVE_STABLE_MS=60000,LIVE_RETRY_MS=1000;
 var osdPinned=false,osdIndex=0,activeShow='',activeEp='',swapping=false,stopTubeWake=null;
 function leaveIptvPage(url){
@@ -953,7 +961,7 @@ function tickIptvScrobble(){
 
 function cleanup(keepScrobble){
     cancelChannelStep();
-    if(!keepScrobble)finishIptvScrobble();
+    if(!keepScrobble){activeIptvTune=null;finishIptvScrobble()}
     else suspendIptvScrobble();
     iptvReady=false;
     iptvBuffering=false;
@@ -982,6 +990,7 @@ function play(html,retries){
     if(!continuing){pendingTune='';pendingNovaGroup=false;retries=0}
     cleanup(continuing);
     var v=current(),token=seq,lastPosition=-1,firstAdvance=null,lastAdvance=null,announced=false,buffering=false;
+    activeIptvTune={station:v,source:source,fallback:sourceFallback};
     playing=true;$('main').style.display='none';
     if(typeof pauseExternalGuide==='function')pauseExternalGuide();
     osd(retries?'Obnovuji připojení…':'Připojuji…');
