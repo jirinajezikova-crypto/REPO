@@ -10,9 +10,9 @@ const common = await import(asModule(await readFile(new URL('common.js', root), 
 const picker = await import(asModule(await readFile(new URL('connect-devices.js', root), 'utf8')));
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-function panel({scan, transfer, status} = {}) {
+function panel({scan, transfer, status, overview, remove, switchAccount} = {}) {
   const nodes = new Map(), calls = [], intervals = [];
-  let now = 0;
+  let now = 0, storageChanged;
   class Element {
     constructor(id = '') { this.id=id; this.children=[]; this.dataset={}; this.style={}; this.classList={toggle(){},contains(){return false;},add(){},remove(){}};
       this.open = id === 'connectBox'; this.hidden=false; this.disabled=false; this.textContent=''; this._value='';
@@ -38,16 +38,17 @@ function panel({scan, transfer, status} = {}) {
     {id:'android-123',name:'PHONE'}, {id:'zmrdSamsungJ6200',name:'TV',kind:'tv'}];
   const chrome = {runtime:{getManifest:()=>({version:'0.4.73'}),connect:undefined,
     async sendMessage(msg) { calls.push(msg); let value;
-      if (msg.action==='overview') value=view;
+      if (msg.action==='overview') value=overview ? await overview(view) : view;
       else if (msg.action==='androidDevices') value=scan ? await scan() : found;
       else if (msg.action==='androidStatus') value=status ? await status(msg) : null;
       else if (msg.action==='androidTransfer') value=transfer ? await transfer(msg) : {id:'abcdefghij1',index:0,size:1,position:0,duration:100,playing:true,ended:false};
       else if (msg.action==='tvCommand') value={};
       else if (msg.action==='kodiConnect') value={...view,target:msg.id};
-      else if (msg.action==='kodiRemove') value=view;
+      else if (msg.action==='kodiRemove') value=remove ? await remove(msg,view) : view;
+      else if (msg.action==='switch') value=await switchAccount(msg,view,changes=>storageChanged(changes,'session'));
       else throw Error('Unexpected: '+msg.action);
       return {ok:true,value}; }}, permissions:{request:async()=>true},
-    storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener(){}}}};
+    storage:{local:{get:async()=>({}),set:async()=>{}},onChanged:{addListener(fn){storageChanged=fn;}}}};
   const context = {document,chrome,Option,URL,console,confirm:()=>true,
     performance:{now:()=>now},setInterval:fn=>{intervals.push(fn);return intervals.length;},
     setTimeout:()=>1,clearTimeout(){},globalThis:null,...common,...picker,
@@ -56,6 +57,7 @@ function panel({scan, transfer, status} = {}) {
   context.addEventListener=()=>{};
   vm.runInNewContext(source + '\nglobalThis.__render = render;',context,{filename:'panel.js'});
   return {nodes,calls,view,found,document,advance:ms=>{now+=ms;for(const fn of intervals) fn();},
+    sessionChange:changes=>storageChanged(changes,'session'),
     redraw:(v=view)=>context.__render(v),node:id=>document.getElementById(id)};
 }
 
@@ -271,4 +273,135 @@ test('a removed device cannot repopulate its status after a late response', asyn
   for (let i=0;i<4;i++) await tick();
   assert.ok(!p.node('androidStatus').textContent.includes('OLD'));
   assert.equal(p.node('androidBox').hidden,true);
+});
+
+test('an account storage change hides stale content and waits for its new overview before discovery', async () => {
+  let scans=0, waitOverview=false, resolveOverview;
+  const p=panel({scan:async()=>[{id:++scans===1?'old-device':'new-device',name:'DEVICE'}],
+    overview:view=>waitOverview ? new Promise(resolve=>{resolveOverview=resolve;}) : view});
+  for (let i=0;i<8;i++) await tick();
+  assert.equal(scans,1);
+  waitOverview=true;
+  p.sessionChange({active:{oldValue:'user',newValue:'other'}});
+  for (let i=0;i<4;i++) await tick();
+  assert.equal(p.node('content').hidden,true);
+  assert.equal(scans,1);
+  p.advance(60000);
+  await tick();
+  assert.equal(scans,1);
+  resolveOverview({...p.view,active:'other',accounts:[{user:'other'}]});
+  for (let i=0;i<6;i++) await tick();
+  assert.equal(p.node('content').hidden,false);
+  assert.equal(scans,2);
+  const values=p.node('devices').children.map(x=>x.value);
+  assert.ok(values.includes('cast:new-device'));
+  assert.ok(!values.includes('cast:old-device'));
+});
+
+test('an old overview already in flight cannot delay refreshing the new account', async () => {
+  let requests=0, scans=0, resolveOld;
+  const p=panel({scan:async()=>[{id:++scans===1?'old-device':'new-device',name:'DEVICE'}],
+    overview:view=>++requests===2 ? new Promise(resolve=>{resolveOld=resolve;}) :
+      requests===1 ? view : {...view,active:'other',accounts:[{user:'other'}]}});
+  for (let i=0;i<8;i++) await tick();
+  p.advance(2000);
+  await tick();
+  p.sessionChange({active:{oldValue:'user',newValue:'other'}});
+  await tick();
+  assert.equal(scans,1);
+  resolveOld(p.view);
+  for (let i=0;i<8;i++) await tick();
+  assert.equal(requests,3);
+  assert.equal(scans,2);
+  assert.equal(p.node('accountLabel').textContent,'other');
+});
+
+test('an account change during a receiver command refreshes when the command completes', async () => {
+  let resolveTransfer, scans=0, other=false;
+  const p=panel({scan:async()=>[{id:++scans===1?'old-device':'new-device',name:'DEVICE'}],
+    transfer:()=>new Promise(resolve=>{resolveTransfer=resolve;}),
+    overview:view=>other ? {...view,active:'other',accounts:[{user:'other'}]} : view});
+  for (let i=0;i<8;i++) await tick();
+  p.node('devices').value='cast:old-device'; p.node('devices').onchange();
+  const transferring=p.node('transfer').onclick();
+  await tick();
+  other=true;
+  p.sessionChange({active:{oldValue:'user',newValue:'other'}});
+  await tick();
+  assert.equal(scans,1);
+  assert.equal(p.node('content').hidden,true);
+  resolveTransfer({id:'abcdefghij1',index:0,size:1,position:0,duration:100,playing:true,ended:false});
+  await transferring;
+  for (let i=0;i<8;i++) await tick();
+  assert.equal(scans,2);
+  assert.equal(p.node('accountLabel').textContent,'other');
+  assert.equal(p.node('content').hidden,false);
+});
+
+test('a new epoch for the same account refreshes its receiver list', async () => {
+  let scans=0;
+  const p=panel({scan:async()=>[{id:++scans===1?'old-device':'new-device',name:'DEVICE'}]});
+  for (let i=0;i<8;i++) await tick();
+  p.sessionChange({epoch:{oldValue:'one',newValue:'two'}});
+  for (let i=0;i<8;i++) await tick();
+  const values=p.node('devices').children.map(x=>x.value);
+  assert.equal(scans,2);
+  assert.ok(values.includes('cast:new-device'));
+  assert.ok(!values.includes('cast:old-device'));
+});
+
+test('a failed account overview keeps stale content hidden until retry succeeds', async () => {
+  let scans=0, other=false, fail=false;
+  const p=panel({scan:async()=>[{id:++scans===1?'old-device':'new-device',name:'DEVICE'}],
+    overview:view=>{if(fail) throw Error('Nepodařilo se načíst účet');
+      return other ? {...view,active:'other',accounts:[{user:'other'}]} : view;}});
+  for (let i=0;i<8;i++) await tick();
+  other=true; fail=true;
+  p.sessionChange({active:{oldValue:'user',newValue:'other'}});
+  for (let i=0;i<6;i++) await tick();
+  assert.equal(p.node('content').hidden,true);
+  assert.equal(scans,1);
+  assert.equal(p.node('status').textContent,'Nepodařilo se načíst účet');
+  fail=false;
+  p.advance(2000);
+  for (let i=0;i<8;i++) await tick();
+  assert.equal(p.node('content').hidden,false);
+  assert.equal(p.node('accountLabel').textContent,'other');
+  assert.equal(scans,2);
+});
+
+test('a stale direct action cannot replace the confirmed account after a storage change', async () => {
+  let resolveRemove, other=false;
+  const p=panel({remove:(_msg,view)=>new Promise(resolve=>{resolveRemove=()=>resolve(view);}),
+    overview:view=>other ? {...view,active:'other',accounts:[{user:'other'}]} : view});
+  for (let i=0;i<8;i++) await tick();
+  p.node('devices').value='kodi:manual-kodi'; p.node('devices').onchange();
+  const removing=p.node('deviceRemove').onclick();
+  await tick();
+  other=true;
+  p.sessionChange({active:{oldValue:'user',newValue:'other'}});
+  await tick();
+  resolveRemove();
+  await removing;
+  for (let i=0;i<8;i++) await tick();
+  assert.equal(p.node('accountLabel').textContent,'other');
+  assert.equal(p.node('content').hidden,false);
+});
+
+test('switching accounts from this panel completes after its own session event', async () => {
+  let other=false, scans=0;
+  const p=panel({scan:async()=>[{id:++scans===1?'old-device':'new-device',name:'DEVICE'}],
+    switchAccount:async (_msg,view,changed)=>{
+      other=true;
+      changed({active:{oldValue:'user',newValue:'other'},epoch:{oldValue:'one',newValue:'two'}});
+      return {...view,active:'other',accounts:[{user:'other'}]};
+    },overview:view=>other ? {...view,active:'other',accounts:[{user:'other'}]} : view});
+  for (let i=0;i<8;i++) await tick();
+  p.node('accounts').value='other';
+  p.node('accounts').onchange();
+  for (let i=0;i<12;i++) await tick();
+  assert.equal(p.node('accountLabel').textContent,'other');
+  assert.equal(p.node('content').hidden,false);
+  assert.equal(scans,2);
+  assert.ok(p.node('devices').children.some(x=>x.value==='cast:new-device'));
 });

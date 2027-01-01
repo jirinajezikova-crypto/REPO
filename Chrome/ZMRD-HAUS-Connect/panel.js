@@ -17,6 +17,7 @@ let state = null,
   uiError = false,
   addingAccount = false,
   accountInitialized = false,
+  accountPending = false,
   listGeneration = {search: 0, library: 0, tracks: 0},
   trackRevision = 0,
   hydrateTask = null,
@@ -142,6 +143,7 @@ async function run(fn) {
     status(e.message, true);
   } finally {
     busy--;
+    if (!busy && accountPending) refresh();
   }
 }
 const time = (t) => {
@@ -337,19 +339,20 @@ function clearLists() {
   failedArtwork.clear();
   renderArtwork(null);
 }
-function render(v) {
-  if (!v) return;
+function render(v, confirmedAccount = false) {
+  if (!v || (accountPending && !confirmedAccount)) return;
+  const resetAccount = accountPending || !accountInitialized || currentUser !== v.active;
+  accountPending = false;
   if (state && state.target !== v.target) clearQueue();
   state = v;
-  renderDevices(v);
-  if (!accountInitialized || currentUser !== v.active) {
+  if (resetAccount) {
     resetAndroid();
     accountInitialized = true;
     addingAccount = false;
     clearLists();
     currentUser = v.active;
     $('accountBox').open = !v.active;
-  }
+  } else renderDevices(v);
   renderAccountForm(v);
   showQuickStart();
   $('content').hidden = !v.active;
@@ -405,12 +408,13 @@ async function refresh() {
   const revision = viewRevision;
   try {
     const value = await readPanelOverview(queueOpen);
-    if (revision === viewRevision && !busy) render(value);
+    if (revision === viewRevision && !busy) render(value, true);
   } catch (e) {
     if (revision === viewRevision && !busy) status(e.message, true);
   } finally {
     refreshing = false;
-    if (!queueOpen && $('queueBox').open && !document.hidden) refresh();
+    if (!busy && accountPending && revision !== viewRevision) refresh();
+    else if (!queueOpen && $('queueBox').open && !document.hidden) refresh();
   }
 }
 async function refreshAfterControl(revision) {
@@ -779,6 +783,8 @@ $('queueBox').addEventListener('toggle', () => {
 chrome.storage.onChanged?.addListener((changes, namespace) => {
   if (namespace === 'session' && (changes.active || changes.epoch)) {
     viewRevision++;
+    accountPending = true;
+    $('content').hidden = true;
     resetAndroid();
     clearLists();
     showQuickStart();
@@ -999,7 +1005,7 @@ function resetAndroid() {
   $('discoveryStatus').textContent = '';
   if (state) renderDevices(state);
   showAndroid();
-  if ($('connectBox').open && state?.active && !document.hidden) scanAndroid();
+  if (!accountPending && $('connectBox').open && state?.active && !document.hidden) scanAndroid();
 }
 
 function displayAndroid(value) {
@@ -1011,7 +1017,7 @@ function displayAndroid(value) {
 }
 
 async function refreshAndroid() {
-  if (!androidBox?.open || androidBox.hidden || !$('connectBox').open || document.hidden ||
+  if (accountPending || !androidBox?.open || androidBox.hidden || !$('connectBox').open || document.hidden ||
       !state?.active || !androidSelect.value || androidBusy || androidReading === androidRevision) return;
   const revision = androidRevision;
   androidReading = revision;
@@ -1045,12 +1051,12 @@ function applyAndroidDevices(devices) {
 }
 
 function maybeScanAndroid() {
-  if (state?.active && $('connectBox').open && !document.hidden && performance.now() >= nextAndroidScan)
+  if (!accountPending && state?.active && $('connectBox').open && !document.hidden && performance.now() >= nextAndroidScan)
     scanAndroid();
 }
 
 async function scanAndroid() {
-  if (!state?.active || androidBusy || androidScanOwner) return;
+  if (accountPending || !state?.active || androidBusy || androidScanOwner) return;
   const owner = androidScanOwner = {};
   nextAndroidScan = performance.now() + androidScanInterval;
   $('discoveryStatus').textContent = 'Hledám zařízení TubeHaus…';
@@ -1071,7 +1077,7 @@ async function scanAndroid() {
 }
 
 async function androidCommand(action, command, payload = {}) {
-  if (androidBusy || !androidSelect.value) return;
+  if (accountPending || androidBusy || !androidSelect.value) return;
   const revision = ++androidRevision;
   const owner = androidBusyOwner = {};
   androidBusy = true;

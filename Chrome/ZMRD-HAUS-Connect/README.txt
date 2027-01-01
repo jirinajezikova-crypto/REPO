@@ -1,3 +1,8 @@
+ZMRD|HAUS – Music Connect 0.4.77
+
+Při změně účtu panel počká na aktuální stav účtu před načtením zařízení.
+Opožděné výsledky a povely předchozí relace neobnoví starý seznam.
+
 ZMRD|HAUS – Music Connect 0.4.76
 
 Otevřený CONNECT obnovuje zařízení TubeHaus každou minutu. Ovládání můžeš
