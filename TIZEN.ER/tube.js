@@ -52,7 +52,7 @@
     var clockTimer = 0, clockRecovery = null, clockAdvancedAt = 0, CLOCK_STALL_MS = 25000;
     var STREAM_CACHE_LIMIT = 8, STREAM_CACHE_MS = 90000;
     var seekTimer = 0, seekTarget = null, activeSeek = null, seekLimit = 0, confirmedPosition = null;
-    var reportedPosition = null;
+    var reportedPosition = null, seekClockHold = null, SEEK_CLOCK_GRACE_MS = 1500;
     var settings = false, searching = false, pending = null, leaving = false, hudTimer = 0, browserStatus = '';
     var detailOpen = false, loadingStatus = '';
     var bridgeProbe = null, probeDeadline = 0;
@@ -914,6 +914,7 @@
         clearTimeout(avWait);
         seekTimer = 0;
         seekTarget = activeSeek = null;
+        seekClockHold = null;
         if (request) {
             request.onload = request.onerror = request.ontimeout = null;
             try { request.abort(); } catch (e) {}
@@ -961,10 +962,30 @@
         } catch (e) { return null; }
     }
 
+    function waitingForSeekClock(position, notification) {
+        if (!seekClockHold) return false;
+        var elapsed = playbackClock() - seekClockHold.at;
+        if (elapsed < 0 || elapsed >= SEEK_CLOCK_GRACE_MS) {
+            seekClockHold = null;
+            return false;
+        }
+        if (position !== null && Math.abs(position - seekClockHold.target) <= 2) {
+            // The callback can advance before getCurrentTime() catches up.
+            if (notification) seekClockHold.observed = position;
+            else seekClockHold = null;
+            return false;
+        }
+        return true;
+    }
+
     function currentTime() {
         if (!ready) return offset;
-        var position = nativePosition();
-        if (position !== null) reportedPosition = position;
+        var position = nativePosition(), afterSeek = seekClockHold;
+        if (waitingForSeekClock(position)) return afterSeek.observed === null ? afterSeek.target : afterSeek.observed;
+        if (position !== null) {
+            reportedPosition = position;
+            if (afterSeek) confirmedPosition = position;
+        }
         return reportedPosition === null ? offset : reportedPosition;
     }
 
@@ -1175,9 +1196,9 @@
             forgetStream(row.id, streamKind);
             var denied = status === 401 || status === 403;
             if (cached && !ready && !denied) return begin(index, offset, wantPause, true, retry, preferJoined);
-            if (!denied && ready && (confirmedPosition !== null || seekTarget !== null || activeSeek !== null) && !retry) {
-                var resume = Math.max(0, Math.floor(seekTarget !== null || activeSeek !== null ?
-                    requestedTime() : confirmedPosition));
+            var seekPosition = seekTarget !== null || activeSeek !== null || seekClockHold;
+            if (!denied && ready && (confirmedPosition !== null || seekPosition) && !retry) {
+                var resume = Math.max(0, Math.floor(seekPosition ? requestedTime() : confirmedPosition));
                 if (duration) resume = Math.min(resume, Math.max(0, duration - 1));
                 clearPlayer();
                 offset = resume;
@@ -1286,6 +1307,11 @@
                             // user's requested position instead of advancing the queue.
                             if (seekTarget !== null || activeSeek !== null)
                                 return fail(0, 'Přehrávání se přerušilo během posunu.');
+                            if (seekClockHold) {
+                                currentTime();
+                                if (seekClockHold && seekClockHold.observed === null)
+                                    return fail(0, 'Přehrávání se přerušilo po posunu.');
+                            }
                             // A closed socket can look like EOF to AVPlay. Require progress and
                             // a large gap to the expected end before treating it as a dropout.
                             if (duration && confirmedPosition !== null) {
@@ -1304,6 +1330,8 @@
                     oncurrentplaytime: function (ms) {
                         if (!currentFormat() || !ready || !(ms > 0) || !isFinite(ms)) return;
                         var current = offset + ms / 1000, now = Date.now();
+                        // A late clock notification can still belong to the position before the seek.
+                        if (waitingForSeekClock(current, true)) return;
                         if (bufferRecovery && (confirmedPosition === null || current > confirmedPosition)) bufferEnd();
                         if (healthySince === null || confirmedPosition === null || current < confirmedPosition) healthySince = now;
                         else if (current > confirmedPosition && retry && now - healthySince >= 60000) retry = 0;
@@ -1684,10 +1712,9 @@
                     return;
                 }
                 if (applied) {
-                    // An error can arrive before the first clock tick after a successful seek.
-                    var measured = nativePosition();
-                    if (measured !== null) confirmedPosition = measured;
-                    reportedPosition = measured === null ? target : measured;
+                    // Keep the accepted target until the clock catches up, including for recovery.
+                    seekClockHold = {target: target, at: playbackClock(), observed: null};
+                    currentTime();
                 }
                 if (seekTarget !== null && !seekTimer) {
                     // A second seek must not call into AVPlay from its native callback.

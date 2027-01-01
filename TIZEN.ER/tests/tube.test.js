@@ -3713,9 +3713,12 @@ test('a newer selection cancels recovery; a stable stream can recover from a lat
     tv.failPlayback();
     tv.flush(1000);
     tv.respond({formatStreams: [progressive]});
-    tv.progress(1000);
+    // AVPlay resumed this direct MP4 at the previous 10-second checkpoint.
+    tv.setPlayerTime(11000);
+    tv.progress(11000);
     tv.advance(61000);
-    tv.progress(2000);
+    tv.setPlayerTime(12000);
+    tv.progress(12000);
     tv.failPlayback();
     tv.flush(1000);
     assert.equal(tv.requests.filter(r => r.x.url.includes('/videos/abcdefghi02?')).length, 3);
@@ -4631,17 +4634,50 @@ test('rapid Android seeks coalesce reports while retaining the latest position',
     assert.deepEqual(tv.seeks, [80000]);
 });
 
-test('an actual player position corrects the pending seek report after seek completion', () => {
+test('a completed TubeHaus seek holds the requested time until fresh AVPlay time arrives', () => {
     const tv = readyAndroidVideo({deferSeek: true});
     tv.press(39);
     const pending = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
     tv.respond({}, pending);
     tv.flush(250);
     tv.seekCallbacks[0](); // Simulate AVPlay reporting its unchanged position after completion.
-    const actual = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
-    assert.equal(actual.body.pos, 30000);
-    assert.equal(tv.remote.getState().time, 30);
+    const completed = tv.requests.findLast(r => r.x.url.endsWith('/cast/state'));
+    assert.equal(completed.body.pos, 45000);
+    assert.equal(tv.remote.getState().time, 45);
     assert.equal(tv.remote.getState().seekPending, false);
+    tv.progress(31000); // A queued pre-seek notification must not confirm the old clock.
+    assert.equal(tv.remote.getState().time, 45);
+    tv.progress(46000);
+    assert.equal(tv.remote.getState().time, 46, 'a fresh notification also supersedes the stale getter');
+    tv.respond({}, completed);
+    tv.setPlayerTime(44000);
+    tv.press(19);
+    assert.equal(tv.remote.getState().time, 44);
+    assert.equal(tv.requests.findLast(r => r.x.url.endsWith('/cast/state')).body.pos, 44000);
+});
+
+test('a TubeHaus seek clock hold expires or serves as the resume point on stream failure', () => {
+    for (const outcome of ['expiry', 'failure', 'eof']) {
+        const tv = readyAndroidVideo({deferSeek: true});
+        tv.setPlayerTime(95000);
+        tv.progress(95000);
+        tv.remote.onCmd({action: 'seek_sec', sec: 20});
+        tv.flush(250);
+        tv.seekCallbacks[0]();
+        assert.equal(tv.remote.getState().time, 20);
+        if (outcome === 'expiry') {
+            tv.advance(1500);
+            assert.equal(tv.remote.getState().time, 95, 'an unchanged clock corrects the display after the grace period');
+        } else {
+            if (outcome === 'eof') tv.complete();
+            else tv.failPlayback();
+            assert.equal(tv.remote.getState().time, 20);
+            tv.flush(1000);
+            const media = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/abcdefghi01?'));
+            tv.respond({formatStreams: [progressive], lengthSeconds: 100}, media);
+            assert.deepEqual(tv.seeks, [20000, 20000], 'resume the same item after a stale failure or EOF');
+        }
+    }
 });
 
 test('a new Android selection supersedes an outstanding seek report and timer', () => {

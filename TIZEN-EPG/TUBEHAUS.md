@@ -321,7 +321,15 @@ Příchozí klip přejde přímo k načtení streamu a nečeká na katalog. Hude
 
 <!-- coderabbit-ai-generated-section:v1:33ce56596b8739c31f2b289e8e33c6ac9de135b3463b5ea2449de16144e0580e -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:60010137e6914b251ac3079138779ba2e325eac4ec72ae13c0b7fc6514a732e3 -->
+
 Pokud se již rozběhnutý stream přeruší, TV jednou obnoví adresu a zkusí navázat na poslední potvrzenou pozici. Od verze 1.0.301 může zkusit navázat i tehdy, když se po prokazatelném rozběhu na 25 sekund zastaví čas přehrávání bez hlášení chyby. Při pauze nebo posunu TV tuto kontrolu pozastaví.
+
+Od verze 1.0.310 po potvrzeném posunu v přímo přehrávaném klipu TV krátce podrží novou polohu, pokud přehrávač Samsung ještě hlásí starý čas. Stejnou polohu ukazuje na TV, v Yatse i na Androidu. Pokud stream v tomto okamžiku vypadne, aplikace zkusí navázat na novou pozici ve stejném klipu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 --> Stejně postupuje, když přehrávač nahlásí konec výrazně dřív, než odpovídá známé délce skladby nebo videa. Pokud stream vypadne hned po posunu, TV naváže na pozici potvrzenou po posunu. Stop nebo nová volba pokus zruší. Po aktualizaci TV aplikace i serveru se nová volba z Androidu oznamuje serveru souběžně s načítáním streamu. Opožděné příkazy z Yatse TV před použitím ověří, aby nepřepsaly novější výběr. Pokud po Androidu ihned zvolíte položku dálkovým ovladačem TV, odešle se po dokončení předchozího oznámení; čekání lze zrušit tlačítkem Stop. Jakmile TV oznámí obnovení sítě, příjem příkazů z telefonu pokračuje od posledního zpracovaného příkazu. TV už potvrzené příkazy neprovede podruhé. Pokud po restartu TubeHaus začne číslovat příkazy od začátku, TV se znovu přihlásí k jejich příjmu. Stav příjmu je vpravo v záhlaví TUBE|HAUS MUSIC i TUBE|HAUS VIDEO. „Příjem připraven“ znamená, že most a služba TubeHaus odpověděly na žádost TV v účtu nakonfigurovaném v mostu. Při odmítnutí nebo nedostupnosti lze zeleným tlačítkem otevřít nastavení mostu a použít „Ověřit spojení“.
 
