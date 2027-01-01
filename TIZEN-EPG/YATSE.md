@@ -305,7 +305,13 @@ Když se hlášení stavu nezdaří, TV zkusí odeslat čerstvý stav znovu. Př
 
 ## Webový ovladač
 
-Na adrese serveru TIZEN-EPG otevřete v domácí síti cestu `/remote`. Ovladač ukazuje aktivní sekci TV, přípravu položky nebo probíhající přehrávání. Pokud TV přestane hlásit stav, uvidíte „Čekám na TV“. <!-- coderabbit-ai-generated:v1 -->
+Na adrese serveru TIZEN-EPG otevřete v domácí síti cestu `/remote`. Ovladač ukazuje aktivní sekci TV, přípravu položky nebo probíhající přehrávání. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ff027562e01150ceac0efaabc7440c3ea9e931e3c01540e2cc383591d499b80a -->
+
+Pokud server neobdržel čerstvý stav TV, ovladač čeká a nabídne otevření TIZEN.ER na televizi. Při chybě spojení se serverem zobrazí chybu načtení stavu.
+
+<!-- /coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:18024c30f1ea67d34e0e1a1592c17347d982b1a7dc23380f5e19b09e0de841bf -->
 

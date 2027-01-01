@@ -40,7 +40,7 @@ function remote() {
 test('web remote displays the four TV modes, honest connection status and latest state', async () => {
     const ui = remote();
     await ui.reply({connected: false, page: 'iptv', playing: true, title: 'Old'});
-    assert.equal(ui.node('st').textContent, 'Čekám na TV');
+    assert.equal(ui.node('st').textContent, 'Čekám na TV · Otevřete TIZEN.ER na televizi');
 
     const samples = [
         [{page: 'iptv', playing: true, channel: 'ČT 1'}, 'IPTV.ER · Přehrává se · ČT 1'],

@@ -4712,7 +4712,7 @@ function readJson(response) {
 function displayState(s) {
     if (!s || s.connected !== true) {
         statusNode.removeAttribute('data-mode');
-        statusNode.textContent = 'Čekám na TV';
+        statusNode.textContent = 'Čekám na TV · Otevřete TIZEN.ER na televizi';
         audioNode.textContent = '';
         return;
     }

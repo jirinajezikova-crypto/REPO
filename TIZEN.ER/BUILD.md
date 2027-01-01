@@ -34,7 +34,19 @@ Test potřebuje Node.js s funkcí `fetch`, FFmpeg s enkodérem H.264 `libx264` a
 
 V Apps2Samsung vyberte svou TV a použijte instalaci vlastního souboru `.wgt`. Vyberte balíček s příponou `-unsigned.wgt` po rozbalení společného ZIPu. Apps2Samsung podle své [dokumentace](https://github.com/Apps2Samsung/Apps2Samsung#how-it-works) vytvoří certifikát a aplikaci při instalaci podepíše; řiďte se pokyny instalační aplikace. Při aktualizaci existující instalace záleží na použitém autorském certifikátu. Instalace na konkrétní TV Tizen 2.3 nebyla ověřena.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b3de6925c04eb5bc4fc4a5e5ea36498fca1351a7d88066e3730f744afd8bd7bb -->
+
+## Rychlé spuštění na TV
+
+- **Z ovladače:** pokud Smart Hub nabízí u TIZEN.ER volbu **Přidat na domovskou obrazovku**, připněte si aplikaci na lištu a spouštějte ji přes **Home**. Na některých modelech se nabídka otevírá v **Aplikace → Nastavení**. Viz [návod Samsungu ke správě aplikací](https://www.samsung.com/us/support/answer/ANS00062169/). Nabídka u aplikací instalovaných přes Apps2Samsung se může lišit.
+- **Po zapnutí:** pokud má TV volbu **Automaticky spustit poslední aplikaci**, zapněte ji. Otevřete TIZEN.ER, vypněte TV do pohotovostního režimu bez opuštění aplikace a znovu ji zapněte. Ověřte, zda se aplikace znovu objeví a zda webový ovladač na adrese serveru `/remote` po připojení zobrazí její aktivní sekci. Podporu tohoto postupu pro konkrétní Samsung s Tizen 2.3 je potřeba vyzkoušet.
+- **Z telefonu:** Yatse i `/remote` ovládají otevřenou TIZEN.ER. Hostitel v Yatse je server EPG, takže dostupný hostitel sám o sobě nepotvrzuje, že aplikace na TV běží. Pokud `/remote` čeká na TV, otevřete TIZEN.ER na televizi. Tato integrace aplikaci na dálku nespouští.
+
 ## Sestavení v Tizen Studio
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Alternativně můžete nepodepsaný balíček rozbalit do samostatné složky a podepsat jej vlastním profilem:
 
