@@ -31,7 +31,7 @@ def output_handler(headers=None, command='GET'):
     output = ObservedWriter()
     status, response_headers = [], {}
     return SimpleNamespace(headers=headers or {}, command=command, wfile=output,
-        send_response=status.append, send_header=lambda key, value: response_headers.update({key: value}),
+        send_response=status.append, send_error=status.append, send_header=lambda key, value: response_headers.update({key: value}),
         end_headers=lambda: None, status=status, response_headers=response_headers)
 
 
@@ -145,6 +145,19 @@ class StreamingTest(unittest.TestCase):
         self.assertEqual(handler.wfile.getvalue(), b'abcdef')
         self.assertEqual(handler.status, [200])
 
+    def test_mux_returns_bad_gateway_when_transcoder_exits_without_output(self):
+        handler = output_handler()
+        original_popen = subprocess.Popen
+        def start_fake_transcoder(*_args, **_kwargs):
+            return original_popen([sys.executable, '-c', 'raise SystemExit(1)'],
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        with patch.object(bridge, 'loopback', SimpleNamespace(server_port=12345), create=True), \
+             patch.object(bridge.subprocess, 'Popen', side_effect=start_fake_transcoder):
+            bridge.Handler.mux(handler, ('a' * 24,), 0)
+        self.assertEqual(handler.status, [502])
+        self.assertEqual(handler.wfile.getvalue(), b'')
+        self.assertFalse(getattr(handler, 'started', False))
+
     def test_disconnect_stops_transcoder_and_releases_mux_slot(self):
         handler = output_handler()
         handler.wfile = SimpleNamespace(write=lambda _data: (_ for _ in ()).throw(BrokenPipeError()))
@@ -183,7 +196,8 @@ class StreamingTest(unittest.TestCase):
                 def mux():
                     try: bridge.Handler.mux(handler, ('a' * 24,), 0)
                     except Exception as exc: failures.append(exc)
-                with patch.object(bridge, 'MUX_IDLE_TIMEOUT', 0.2, create=True), \
+                with patch.object(bridge, 'MUX_START_TIMEOUT', 0.2), \
+                     patch.object(bridge, 'MUX_IDLE_TIMEOUT', 0.2), \
                      patch.object(bridge, 'loopback', SimpleNamespace(server_port=12345), create=True), \
                      patch.object(bridge.subprocess, 'Popen', side_effect=start_fake_transcoder):
                     worker = threading.Thread(target=mux, daemon=True)
@@ -202,6 +216,7 @@ class StreamingTest(unittest.TestCase):
                 self.assertTrue(did_write)
                 self.assertTrue(expired, 'a stalled transcoder must not hold a slot indefinitely')
                 self.assertEqual(handler.wfile.getvalue(), first)
+                self.assertEqual(handler.status, [200] if first else [504])
                 self.assertIsNotNone(processes[0].poll())
                 self.assertTrue(bridge.slots.acquire(False))
                 self.assertTrue(bridge.slots.acquire(False))

@@ -154,6 +154,24 @@ test('AVPlay can fall back from rejected AAC tracks to audio extracted by a capa
     assert.equal(tv.remote.getState().mediaType, 'audio');
 });
 
+test('premature stream completion while preparing retries the same music or video item', () => {
+    for (const kind of ['music', 'video']) {
+        const tv = screen({deferPrepare: true});
+        const lower = {...progressive, itag: 18, qualityLabel: '360p', url: '/media/dddddddddddddddddddddddd'};
+        tv.remote.onCmd({action: 'tube_play', kind, items, position: 0});
+        tv.respond(kind === 'music' ? {adaptiveFormats: [audio, alternateAudio]} : {formatStreams: [progressive, lower]});
+        tv.complete();
+        const fallback = kind === 'music' ? alternateAudio.url + '/audio.ts?start=0' : lower.url;
+        assert.ok(tv.played[1] && tv.played[1].endsWith(fallback), kind);
+        assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 1);
+        tv.prepareCallbacks[0]();
+        tv.prepareCallbacks[1]();
+        tv.flush(0);
+        assert.equal(tv.remote.getState().item.title, 'One');
+        assert.equal(tv.remote.getState().playing, true);
+    }
+});
+
 test('Stop cancels an audio fallback pending after AVPlay rejects a format', () => {
     const tv = screen({rejectFirstFormat: true});
     tv.remote.onCmd({action: 'tube_play', kind: 'music', items, position: 0});

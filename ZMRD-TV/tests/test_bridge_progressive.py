@@ -8,6 +8,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
 from urllib.request import urlopen
 
 
@@ -18,17 +19,22 @@ spec.loader.exec_module(bridge)
 
 @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'ffmpeg and ffprobe required')
 class ProgressiveAudioTest(unittest.TestCase):
-    def test_progressive_mp4_yields_only_aac_to_tv_and_supports_resume(self):
+    def test_real_bridge_supports_audio_extraction_and_video_muxing(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / 'source.mp4'
             subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=s=160x90:r=5:d=4',
-                '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4', '-c:v', 'mpeg4', '-c:a', 'aac',
+                '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac',
                 '-threads', '1', '-movflags', '+faststart', '-y', str(source)], check=True, timeout=20)
             media = source.read_bytes()
             audio_source = Path(directory) / 'audio.mp4'
             subprocess.run(['ffmpeg', '-v', 'error', '-i', str(source), '-vn', '-c:a', 'copy',
                 '-movflags', '+faststart', '-y', str(audio_source)], check=True, timeout=20)
             audio_media = audio_source.read_bytes()
+
+            video_source = Path(directory) / 'video.mp4'
+            subprocess.run(['ffmpeg', '-v', 'error', '-i', str(source), '-an', '-c:v', 'copy',
+                '-movflags', '+faststart', '-y', str(video_source)], check=True, timeout=20)
+            video_media = video_source.read_bytes()
 
             class Upstream(BaseHTTPRequestHandler):
                 def log_message(self, *_args): pass
@@ -42,7 +48,11 @@ class ProgressiveAudioTest(unittest.TestCase):
                         self.end_headers()
                         self.wfile.write(payload)
                         return
-                    payload = audio_media if self.path == '/videoplayback?fixture=audio141' else media
+                    if self.path == '/videoplayback?fixture=unavailable':
+                        self.send_error(404)
+                        return
+                    payload = {'/videoplayback?fixture=audio141': audio_media,
+                               '/videoplayback?fixture=video': video_media}.get(self.path, media)
                     start = 0
                     header = self.headers.get('Range', '')
                     if header.startswith('bytes='):
@@ -74,7 +84,7 @@ class ProgressiveAudioTest(unittest.TestCase):
                 for worker in workers: worker.start()
                 try:
                     token = bridge.remember('/videoplayback?fixture=1',
-                        {'type':'video/mp4; codecs="mp4v.20.3, mp4a.40.2"'})
+                        {'type':'video/mp4; codecs="avc1.42C00B, mp4a.40.2"'})
                     durations = []
                     for start in (0, 1, 2):
                         with self.subTest(start=start):
@@ -109,6 +119,24 @@ class ProgressiveAudioTest(unittest.TestCase):
                         '-of', 'json', str(output)], check=True, capture_output=True, text=True, timeout=10)
                     streams = json.loads(probe.stdout)['streams']
                     self.assertEqual([(s['codec_type'], s['codec_name']) for s in streams], [('audio', 'aac')])
+                    base = 'http://127.0.0.1:%d/fixture' % television.server_port
+                    video_token = bridge.remember('/videoplayback?fixture=video',
+                        {'type':'video/mp4; codecs="avc1.42C00B"'}).split('/')[-1]
+                    audio_token = alternative['url'].split('/')[-1]
+                    joined = Path(directory) / 'joined.ts'
+                    with urlopen(f'{base}/join/{video_token}/{audio_token}/stream.ts', timeout=15) as response:
+                        joined.write_bytes(response.read())
+                    probe = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'stream=codec_name,codec_type',
+                        '-of', 'json', str(joined)], check=True, capture_output=True, text=True, timeout=10)
+                    self.assertEqual([(row['codec_type'], row['codec_name']) for row in json.loads(probe.stdout)['streams']],
+                                     [('video', 'h264'), ('audio', 'aac')])
+
+                    broken = bridge.remember('/videoplayback?fixture=unavailable',
+                                             {'type':'audio/mp4; codecs="mp4a.40.2"'})
+                    with self.assertRaises(HTTPError) as error:
+                        urlopen(f'{base}{broken}/audio.ts', timeout=15)
+                    with error.exception as response:
+                        self.assertEqual(response.code, 502)
                 finally:
                     for server in servers: server.shutdown()
                     for server in servers: server.server_close()

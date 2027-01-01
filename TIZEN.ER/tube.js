@@ -781,9 +781,12 @@
                     avObject.style.display = 'block';
                 }
                 av.setListener({
-                    onstreamcompleted: function () { setTimeout(function () {
-                        if (currentFormat()) step(1, true);
-                    }, 0); },
+                    onstreamcompleted: function () {
+                        if (!ready) return streamFailed();
+                        setTimeout(function () {
+                            if (currentFormat()) step(1, true);
+                        }, 0);
+                    },
                     onerror: streamFailed,
                     oncurrentplaytime: function (ms) {
                         if (!currentFormat() || !ready || !(ms > 0) || !isFinite(ms)) return;

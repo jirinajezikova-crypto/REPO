@@ -13,6 +13,7 @@ paths={}
 internal='/'+secrets.token_urlsafe(27)+'/'
 lock=threading.Lock()
 slots=threading.BoundedSemaphore(2)
+MUX_START_TIMEOUT=12
 MUX_IDLE_TIMEOUT=45
 def remember(url,fmt=None):
     if not re.fullmatch(r'/(?:companion/(?:videoplayback|sabr)|videoplayback)\?[^\s#]+',url):return ''
@@ -36,6 +37,20 @@ def copy_available(source,target,idle_timeout=None):
             target.write(data)
     finally:
         if readiness:readiness.close()
+def mux_headers(handler):
+    handler.send_response(200)
+    handler.send_header('Content-Type','video/mp2t')
+    handler.send_header('Connection','close')
+    handler.end_headers()
+    handler.started=True
+
+def first_mux_bytes(source):
+    with selectors.DefaultSelector() as readiness:
+        readiness.register(source,selectors.EVENT_READ)
+        if not readiness.select(MUX_START_TIMEOUT):
+            raise TimeoutError('No MPEG-TS data from FFmpeg')
+        return source.read1(65536)
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*a):pass
     def end_headers(self):
@@ -144,6 +159,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.command!='HEAD':self.wfile.write(data)
         finally:conn.close()
     def mux(self,names,start,trim=False):
+        if self.command=='HEAD':return mux_headers(self)
         if not slots.acquire(False):return self.send_error(503)
         try:
             cmd=['ffmpeg','-nostdin','-v','error']
@@ -159,14 +175,15 @@ class Handler(BaseHTTPRequestHandler):
             cmd+=['-c','copy']
             if not audio:cmd+=['-bsf:v','h264_mp4toannexb,dump_extra=freq=keyframe']
             cmd+=['-f','mpegts','pipe:1']
-            self.send_response(200)
-            self.send_header('Content-Type','video/mp2t')
-            self.send_header('Connection','close')
-            self.end_headers()
-            self.started=True
-            if self.command=='HEAD':return
             with subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL) as p:
-                try:copy_available(p.stdout,self.wfile,MUX_IDLE_TIMEOUT)
+                try:
+                    # Report success only after ffmpeg has started producing the stream.
+                    try:first=first_mux_bytes(p.stdout)
+                    except TimeoutError:return self.send_error(504)
+                    if not first:return self.send_error(502)
+                    mux_headers(self)
+                    self.wfile.write(first)
+                    copy_available(p.stdout,self.wfile,MUX_IDLE_TIMEOUT)
                 finally:
                     if p.poll() is None:p.kill()
         finally:slots.release()
