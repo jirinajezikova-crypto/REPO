@@ -16,6 +16,8 @@ lock=threading.Lock()
 slots=threading.BoundedSemaphore(2)
 MUX_START_TIMEOUT=12
 MUX_IDLE_TIMEOUT=45
+CHECK_TIMEOUT=4
+CHECK_MAX_BYTES=16385
 def remember(url,fmt=None):
     if not re.fullmatch(r'/(?:companion/(?:videoplayback|sabr)|videoplayback)\?[^\s#]+',url):return ''
     name=secrets.token_urlsafe(18)
@@ -58,17 +60,22 @@ def first_mux_bytes(source):
 
 def check_tubehaus():
     # Use the configured account; return only a coarse health result to the TV.
-    conn=http.client.HTTPConnection(*UPSTREAM,timeout=4)
+    deadline=time.monotonic()+CHECK_TIMEOUT
+    conn=http.client.HTTPConnection(*UPSTREAM,timeout=CHECK_TIMEOUT)
     try:
         conn.request('GET','/api/p/auth/me',headers={'Authorization':auth,'Accept-Encoding':'identity'})
-        response=conn.getresponse()
+        remaining=deadline-time.monotonic()
+        if remaining<=0:raise TimeoutError('TubeHaus check timed out')
+        response,upstream_socket=read_bounded_headers(conn,remaining)
         if response.status in (401,403):return 'account'
         if response.status!=200:return 'unavailable'
-        data=json.loads(response.read(16385))
+        remaining=deadline-time.monotonic()
+        if remaining<=0:raise TimeoutError('TubeHaus check timed out')
+        data=json.loads(read_bounded_body(response,CHECK_MAX_BYTES,remaining,upstream_socket))
         if isinstance(data,dict) and isinstance(data.get('user'),str) and data['user'] and data['user']==account_user:
             return 'ready'
         return 'account'
-    except (OSError,http.client.HTTPException,ValueError):
+    except (OSError,http.client.HTTPException,ValueError,RecursionError):
         return 'unavailable'
     finally:conn.close()
 

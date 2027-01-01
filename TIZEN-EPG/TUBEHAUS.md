@@ -402,7 +402,13 @@ Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původ
 
 2. Zeleným tlačítkem na obrazovce TubeHaus otevřete nastavení mostu a uložte jeho adresu a existující párovací klíč. Při prvním přehrávání je možné klíč zadat i z výzvy na TV. Klíč se ukládá lokálně na TV a neodesílá se Yatse.
 
-   Tlačítkem **Ověřit spojení** zkontrolujete právě zadanou adresu a párovací klíč bez jejich uložení. Kontrola rozliší nedostupný most, odmítnutý přístup, nedostupný server TubeHaus a účet, který server nepotvrdil nebo který se liší od účtu v konfiguraci mostu. Kontroluje účet mostu; nastavení účtu EPG samostatně neověřuje. Vyžaduje aktualizovanou aplikaci i most ZMRD-TV. Nespouští přehrávání.
+   Tlačítkem **Ověřit spojení** zkontrolujete právě zadanou adresu a párovací klíč bez jejich uložení. Kontrola rozliší nedostupný most, odmítnutý přístup, nedostupný server TubeHaus a účet, který server nepotvrdil nebo který se liší od účtu v konfiguraci mostu. Kontroluje účet mostu; nastavení účtu EPG samostatně neověřuje. Vyžaduje aktualizovanou aplikaci i most ZMRD-TV. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:6fcdce789f8aab0e0b7fb866bedd4870b751f5a7325ee8c29a3bb2d65c50979b -->
+
+Nespouští přehrávání. Pokud server odpovídá příliš pomalu, kontrola ohlásí jeho nedostupnost; po obnovení spojení ji lze zopakovat.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
    Klíč je hodnota `key` v hostitelském JSON souboru připojeném do mostu jako `/run/zmrd-tv.json`. Například pokud Compose připojuje `./CONFIG/ZMRD-TV/access.json`, zobrazte klíč ve složce s tímto Compose příkazem:
 
