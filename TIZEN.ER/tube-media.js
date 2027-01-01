@@ -1,7 +1,7 @@
 'use strict';
 var tubeMedia = (function () {
     function selectFormat(info, kind) {
-        var audio, alternateAudio, video, progressive, progressiveAudio;
+        var audio, alternateAudio, video, lowerVideo, progressive, progressiveAudio;
         var directFormats = [];
         var aacLc = /mp4a\.40\.2(?:[,\s";]|$)/i;
         function dimensions(value) {
@@ -42,7 +42,11 @@ var tubeMedia = (function () {
                 if (/mp4a/i.test(type) || +f.itag === 18 || +f.itag === 22) {
                     progressive = better(progressive, f);
                     if (kind !== 'music') directFormats.push(f);
-                } else video = better(video, f);
+                } else if (!video) video = f;
+                else if (f.url !== video.url) {
+                    if (h > height(video)) { lowerVideo = video; video = f; }
+                    else if (h < height(video)) lowerVideo = better(lowerVideo, f);
+                }
             }
         });
         if (kind === 'music') {
@@ -61,9 +65,13 @@ var tubeMedia = (function () {
             if (alternateAudio) fallback = audioStream(alternateAudio, fallback);
             return audio ? audioStream(audio, fallback) : fallback;
         }
-        var joined = audio && video ? {
-            path: '/join/' + video.url.slice(7) + '/' + audio.url.slice(7) + '/stream.ts', joined: true
-        } : null;
+        var joined = null;
+        if (audio && video) {
+            // Retry one distinct join with compatible tracks; keep the preferred pair first.
+            var backupJoin = lowerVideo || alternateAudio ?
+                joinedStream(lowerVideo || video, alternateAudio || audio, null) : null;
+            joined = joinedStream(video, audio, backupJoin);
+        }
         if (progressive) {
             var lower;
             directFormats.forEach(function (format) {
@@ -73,6 +81,11 @@ var tubeMedia = (function () {
             return { path: progressive.url, joined: false, fallback: backup };
         }
         return joined;
+    }
+
+    function joinedStream(video, audio, fallback) {
+        return { path: '/join/' + video.url.slice(7) + '/' + audio.url.slice(7) + '/stream.ts',
+            joined: true, fallback: fallback };
     }
 
     function audioStream(format, fallback) {

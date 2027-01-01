@@ -57,6 +57,43 @@ test('music accepts an alternative AAC-LC track and prefers itag 140 when presen
     assert.equal(ctx.tubeMedia.selectFormat({adaptiveFormats:[wrongCodec]}, 'music'), null);
 });
 
+test('a joined clip has a distinct fallback if its audio or picture can be replaced', () => {
+    const ctx = vm.createContext({});
+    load(ctx, 'tube-media.js');
+    const lowerVideo = {...separateVideo, itag: 135, qualityLabel: '480p', url: '/media/dddddddddddddddddddddddd'};
+    const invalidVideo = {...lowerVideo, url: '/media/ffffffffffffffffffffffff', fps: 60};
+    const join = (picture, sound) => '/join/' + picture.url.slice(7) + '/' + sound.url.slice(7) + '/stream.ts';
+    for (const [extras, picture, sound] of [
+        [[alternateAudio], separateVideo, alternateAudio],
+        [[lowerVideo], lowerVideo, audio],
+        [[lowerVideo, alternateAudio], lowerVideo, alternateAudio],
+    ]) {
+        const format = ctx.tubeMedia.selectFormat({
+            adaptiveFormats: [...extras, invalidVideo, separateVideo, audio, separateVideo, audio],
+        }, 'video');
+        assert.equal(format.path, join(separateVideo, audio));
+        assert.equal(format.fallback && format.fallback.path, join(picture, sound));
+        assert.equal(format.fallback.joined, true);
+        assert.equal(format.fallback.fallback, null);
+    }
+});
+
+test('Android video retries the joined format at the same position after a preparation failure', () => {
+    const tv = screen({rejectFirstFormat: true});
+    tv.flush(80);
+    tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[0].id, t: 25}}]});
+    const metadata = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+    tv.respond({adaptiveFormats: [audio, separateVideo, alternateAudio], lengthSeconds: 100}, metadata);
+    tv.flush(0);
+    const expected = [audio, alternateAudio].map(track =>
+        '/fictional-code/join/' + separateVideo.url.slice(7) + '/' + track.url.slice(7) + '/stream.ts?start=25');
+    assert.deepEqual(tv.played.map(url => { const parsed = new URL(url); return parsed.pathname + parsed.search; }), expected);
+    assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 1);
+    assert.equal(tv.remote.getState().mediaType, 'video');
+    assert.equal(tv.remote.getState().playing, true);
+    assert.equal(tv.seeks.length, 0, 'the bridge applies the initial seek to a joined stream');
+});
+
 test('a capable bridge extracts music from the smallest explicitly AAC progressive stream', () => {
     const ctx = vm.createContext({});
     load(ctx, 'tube-media.js');
