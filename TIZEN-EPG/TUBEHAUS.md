@@ -58,7 +58,27 @@ Aktualizujte službu `TIZEN-EPG`. Používá dva různé cíle:
 
 4. Nechte hostitel Yatse a oba mosty v důvěryhodné síti. Povolením katalogu zpřístupníte názvy svých seznamů klientům, kteří se v LAN dostanou k rozhraní Kodi služby EPG. Bez obou nastavených proměnných se zdroje TubeHaus v Yatse nezobrazí.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:839a8658ba1da66c529a3cdff38571af9f05f5cd6c216e07f904d826f77dbc5c -->
+
+### Diagnostika prázdné Hudby v Yatse
+
+Znovu načtěte hudební knihovnu v Yatse a otevřete `/health` na adrese EPG, například `http://192.168.200.100:58082/health`. Položka `tubehausMusic` uvádí poslední výsledek načtení seznamu alb:
+
+| Stav | Význam |
+| --- | --- |
+| `disabled` | V `missing` jsou názvy chybějících proměnných prostředí. |
+| `unchecked` | Od startu EPG ještě nikdo nepožádal o hudební alba. |
+| `ready` | Katalog vrátil uvedený počet alb, případně ze své paměti. |
+| `empty` | Účet nemá dostupné hudební playlisty ani skladby v oblíbených či historii. |
+| `unavailable` | Katalog nešel načíst. `account_file` znamená nečitelný nebo neplatný soubor účtu, `authentication` odmítnuté přihlášení, `url` neplatnou adresu, `connection` nedostupné spojení, `upstream_http` chybu HTTP služby TubeHaus, `response` neplatná data a `busy` obsazené sloty. |
+
+Samotné otevření `/health` TubeHaus nekontaktuje. Kontrola neukazuje adresu katalogu, cestu k souboru účtu ani přihlašovací údaje.
+
 ### Chování při výpadku TubeHaus
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 

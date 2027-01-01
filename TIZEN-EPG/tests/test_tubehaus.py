@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
+import urllib.error
 import urllib.request
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -150,6 +151,30 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(bridge.tv_cmds[-1]["position"], 2)
         self.assertEqual(len(self.requests), 2)
 
+    def test_music_health_distinguishes_configuration_auth_and_an_empty_account(self):
+        self.assertEqual(tubehaus.Catalog().music_health(), {
+            "state": "disabled", "missing": ["TUBEHAUS_URL", "TUBEHAUS_AUTH_FILE"]})
+        missing = tubehaus.Catalog(self.catalog.base, self.catalog.auth_file + ".not-present")
+        with self.assertRaises(tubehaus.Unavailable):
+            missing.albums()
+        self.assertEqual(missing.music_health(), {"state": "unavailable", "reason": "account_file"})
+        self.assertEqual(self.requests, [])
+
+        rejected = tubehaus.Catalog(self.catalog.base, self.catalog.auth_file)
+        failure = urllib.error.HTTPError(self.catalog.base + "/api/p/yt/lib", 401, "fixture secret", {}, None)
+        with patch.object(rejected.opener, "open", side_effect=failure) as attempt:
+            for _ in range(2):
+                with self.assertRaises(tubehaus.Unavailable):
+                    rejected.albums()
+                self.assertEqual(rejected.music_health(), {"state": "unavailable", "reason": "authentication"})
+            self.assertEqual(attempt.call_count, 1, "retry delay preserves the failure reason")
+
+        del self.payloads["/api/p/yt/lib"]["playlists"]["my-music"]
+        self.payloads["/api/p/yt/mstate"] = {"likes": [], "recent": []}
+        self.assertEqual(self.catalog.albums(), [])
+        self.assertEqual(self.catalog.music_health(), {"state": "empty", "albums": 0})
+        self.assertEqual(self.requests, [("/api/p/yt/lib", True), ("/api/p/yt/mstate", True)])
+
     def test_music_library_uses_favorites_and_history_without_playlists_or_an_active_tv(self):
         del self.payloads["/api/p/yt/lib"]["playlists"]["my-music"]
         favorite = {"id": "abcdefghi01", "title": "Skladba", "artist": "Interpret", "len": 200}
@@ -165,10 +190,15 @@ class TubeHausTest(unittest.TestCase):
                     return json.load(response)["result"]
 
             try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/health", timeout=2) as response:
+                    self.assertEqual(json.load(response)["tubehausMusic"], {"state": "unchecked"})
+                self.assertEqual(self.requests, [], "the health check must not contact TubeHaus")
                 self.assertEqual(rpc("Player.GetActivePlayers"), [])
                 self.assertEqual(rpc("XBMC.GetInfoBooleans", booleans=["Library.HasContent(Music)"]),
                                  {"Library.HasContent(Music)": True})
                 albums = rpc("AudioLibrary.GetAlbums")["albums"]
+                with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/health", timeout=2) as response:
+                    self.assertEqual(json.load(response)["tubehausMusic"], {"state": "ready", "albums": 2})
                 self.assertEqual([album["title"] for album in albums], ["Oblíbené · TubeHaus", "Nedávné · TubeHaus"])
                 self.assertTrue(all(album["thumbnail"] for album in albums))
                 self.assertIn("AudioLibrary.GetRecentlyAddedAlbums", rpc("JSONRPC.Introspect")["methods"])
@@ -777,7 +807,7 @@ class TubeHausTest(unittest.TestCase):
                 self.assertEqual(rpc("AudioLibrary.GetAlbums")["error"]["code"], -32100)
                 self.assertEqual(rpc("PVR.GetChannels")["result"]["channels"][0]["label"], "Stanice")
                 self.assertEqual(rpc("JSONRPC.Ping")["result"], "pong")
-                self.assertIsInstance(request("/health"), dict)
+                self.assertEqual(request("/health")["tubehausMusic"], {"state": "unavailable", "reason": "upstream_http"})
                 seq = bridge.tv_cmd_seq
                 rpc("Player.Open", item={"channelid": 1})
                 rpc("Player.Open", item={"file": "tizen://play?title=Test"})

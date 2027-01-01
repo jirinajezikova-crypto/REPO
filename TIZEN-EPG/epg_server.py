@@ -4185,7 +4185,7 @@ class Handler(BaseHTTPRequestHandler):
         qs = urllib.parse.parse_qs(parsed.query)
 
         if path == "/health":
-            return self.send_json(200, status)
+            return self.send_json(200, status | {"tubehausMusic": tubehaus.catalog.music_health()})
 
         if path == "/refresh":
             now = time.time()

@@ -71,7 +71,9 @@ def search_rows(data):
 
 
 class Unavailable(Exception):
-    pass
+    def __init__(self, message, *, reason=None):
+        super().__init__(message)
+        self.reason = reason
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -90,11 +92,20 @@ class Catalog:
         self.lock = threading.Lock()
         self.requests = threading.BoundedSemaphore(4)
         self.retry_after = 0
+        self.retry_reason = None
+        self.music_state = {"state": "unchecked"}
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
     @property
     def enabled(self):
         return bool(self.base and self.auth_file)
+
+    def music_health(self):
+        if not self.enabled:
+            missing = [name for name, value in (("TUBEHAUS_URL", self.base), ("TUBEHAUS_AUTH_FILE", self.auth_file)) if not value]
+            return {"state": "disabled", "missing": missing}
+        with self.lock:
+            return self.music_state.copy()
 
     @staticmethod
     def _read_response(response):
@@ -122,7 +133,7 @@ class Catalog:
         with self.lock:
             pair = cache.get(endpoint)
             if cached_only or now < self.retry_after:
-                result = self._stale(pair, now)
+                result = self._stale(pair, now, self.retry_reason if now < self.retry_after else None)
                 cache.move_to_end(endpoint)
                 return result
             if pair and now - pair[0] < 60:
@@ -147,30 +158,38 @@ class Catalog:
                 self.inflight.pop(endpoint, None)
 
     def _request(self, endpoint, pair):
+        reason = "url"
         try:
             parsed = urllib.parse.urlsplit(self.base)
             if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
                 raise ValueError("Invalid TubeHaus base")
+            reason = "account_file"
             with open(self.auth_file, encoding="utf-8") as stream:
                 account = json.load(stream)["account"]
             if not isinstance(account, list) or len(account) != 2 or not all(isinstance(part, str) for part in account):
                 raise ValueError("Invalid TubeHaus account file")
             credential = base64.b64encode(":".join(account).encode()).decode()
+            reason = "url"
             request = urllib.request.Request(self.base + endpoint, headers={"Authorization": "Basic " + credential,
                                                                             "Accept": "application/json"})
             if not self.requests.acquire(timeout=CATALOG_SLOT_TIMEOUT):
-                self._delay_retry()
-                return self._stale(pair, time.monotonic())
+                self._delay_retry("busy")
+                return self._stale(pair, time.monotonic(), "busy")
             try:
                 with self.lock:
                     if time.monotonic() < self.retry_after:
-                        return self._stale(pair, time.monotonic())
+                        return self._stale(pair, time.monotonic(), self.retry_reason)
                 try:
                     with self.opener.open(request, timeout=5) as response:
+                        reason = "response"
                         raw = self._read_response(response)
                 except OSError as exc:
+                    if isinstance(exc, urllib.error.HTTPError):
+                        reason = "authentication" if exc.code in (401, 403) else "upstream_http"
+                    else:
+                        reason = "connection"
                     if not isinstance(exc, urllib.error.HTTPError) or exc.code in (401, 403, 429) or exc.code >= 500:
-                        self._delay_retry()
+                        self._delay_retry(reason)
                     raise
             finally:
                 self.requests.release()
@@ -183,8 +202,8 @@ class Catalog:
             if isinstance(exc, urllib.error.HTTPError):
                 exc.close()
             elif isinstance(exc, (FileNotFoundError, PermissionError, ValueError, KeyError, TypeError)):
-                self._delay_retry()
-            return self._stale(pair, time.monotonic())
+                self._delay_retry(reason)
+            return self._stale(pair, time.monotonic(), reason)
         self._remember(endpoint, result)
         return result
 
@@ -205,15 +224,16 @@ class Catalog:
             cache[endpoint] = (time.monotonic(), result)
             cache.move_to_end(endpoint)
 
-    def _delay_retry(self):
+    def _delay_retry(self, reason):
         with self.lock:
             self.retry_after = time.monotonic() + RETRY_DELAY
+            self.retry_reason = reason
 
     @staticmethod
-    def _stale(pair, now):
+    def _stale(pair, now, reason=None):
         if pair and now - pair[0] < 600:
             return pair[1]
-        raise Unavailable("TubeHaus catalog unavailable")
+        raise Unavailable("TubeHaus catalog unavailable", reason=reason)
 
     def remember_songs(self, songs):
         with self.lock:
@@ -284,6 +304,18 @@ class Catalog:
         return out
 
     def albums(self, *, cached_only=False):
+        try:
+            albums = self._music_albums(cached_only=cached_only)
+        except Unavailable as exc:
+            if not cached_only:
+                with self.lock:
+                    self.music_state = {"state": "unavailable", "reason": exc.reason or "unknown"}
+            raise
+        with self.lock:
+            self.music_state = {"state": "ready" if albums else "empty", "albums": len(albums)}
+        return albums
+
+    def _music_albums(self, *, cached_only):
         albums = self.playlists("music", cached_only=cached_only)
         if albums:
             return albums
