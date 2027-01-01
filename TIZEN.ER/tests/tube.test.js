@@ -78,6 +78,50 @@ test('a joined clip has a distinct fallback if its audio or picture can be repla
     }
 });
 
+test('video retries a distinct stream of the same resolution when no lower resolution exists', () => {
+    const ctx = vm.createContext({});
+    load(ctx, 'tube-media.js');
+    const sameDirect = {...progressive, url: '/media/dddddddddddddddddddddddd'};
+    const samePicture = {...separateVideo, url: '/media/eeeeeeeeeeeeeeeeeeeeeeee'};
+    const join = (picture) => '/join/' + picture.url.slice(7) + '/' + audio.url.slice(7) + '/stream.ts';
+    const direct = ctx.tubeMedia.selectFormat({formatStreams: [progressive, progressive, sameDirect]}, 'video');
+    assert.equal(direct.path, progressive.url);
+    assert.equal(direct.fallback.path, sameDirect.url);
+    assert.equal(direct.fallback.fallback, null);
+    const combined = ctx.tubeMedia.selectFormat({adaptiveFormats: [separateVideo, separateVideo, samePicture, audio]}, 'video');
+    assert.equal(combined.path, join(separateVideo));
+    assert.equal(combined.fallback.path, join(samePicture));
+    assert.equal(combined.fallback.fallback, null);
+    const lowDirect = {...sameDirect, qualityLabel: '480p', url: '/media/ffffffffffffffffffffffff'};
+    const lowPicture = {...samePicture, qualityLabel: '480p', url: '/media/gggggggggggggggggggggggg'};
+    assert.equal(ctx.tubeMedia.selectFormat({formatStreams: [progressive, sameDirect, lowDirect]}, 'video').fallback.path, lowDirect.url);
+    assert.equal(ctx.tubeMedia.selectFormat({adaptiveFormats: [separateVideo, samePicture, lowPicture, audio]}, 'video').fallback.path, join(lowPicture));
+    const higherPicture = {...separateVideo, qualityLabel: '1080p', url: '/media/hhhhhhhhhhhhhhhhhhhhhhhh'};
+    assert.equal(ctx.tubeMedia.selectFormat({adaptiveFormats: [separateVideo, samePicture, higherPicture, audio]}, 'video').fallback.path, join(separateVideo));
+});
+
+test('Android video starts its same resolution alternative after preparation fails', () => {
+    const second = {...progressive, url: '/media/dddddddddddddddddddddddd'};
+    const secondPicture = {...separateVideo, url: '/media/eeeeeeeeeeeeeeeeeeeeeeee'};
+    for (const [info, expected, seeks] of [
+        [{formatStreams: [progressive, second]}, [progressive.url, second.url], [25000]],
+        [{adaptiveFormats: [separateVideo, secondPicture, audio]},
+            [separateVideo, secondPicture].map(picture => '/join/' + picture.url.slice(7) + '/' + audio.url.slice(7) + '/stream.ts'), []],
+    ]) {
+        const tv = screen({rejectFirstFormat: true});
+        tv.flush(80);
+        tv.respond({seq: 1, cmds: [{cmd: {type: 'play', id: items[0].id, t: 25}}]});
+        const metadata = tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/'));
+        tv.respond({...info, lengthSeconds: 100}, metadata);
+        tv.flush(0);
+        assert.deepEqual(tv.played.map(url => new URL(url).pathname), expected.map(path => '/fictional-code' + path));
+        assert.equal(tv.remote.getState().playing, true);
+        assert.deepEqual(tv.seeks, seeks);
+        if (!seeks.length) assert.ok(tv.played.every(url => new URL(url).searchParams.get('start') === '25'));
+        assert.equal(tv.requests.filter(r => r.x.url.includes('/api/v1/videos/')).length, 1);
+    }
+});
+
 test('Android video retries the joined format at the same position after a preparation failure', () => {
     const tv = screen({rejectFirstFormat: true});
     tv.flush(80);

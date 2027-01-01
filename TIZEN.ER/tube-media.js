@@ -1,7 +1,7 @@
 'use strict';
 var tubeMedia = (function () {
     function selectFormat(info, kind) {
-        var audio, alternateAudio, video, lowerVideo, progressive, progressiveAudio;
+        var audio, alternateAudio, video, lowerVideo, alternateVideo, progressive, progressiveAudio;
         var directFormats = [];
         var aacLc = /mp4a\.40\.2(?:[,\s";]|$)/i;
         function dimensions(value) {
@@ -44,8 +44,9 @@ var tubeMedia = (function () {
                     if (kind !== 'music') directFormats.push(f);
                 } else if (!video) video = f;
                 else if (f.url !== video.url) {
-                    if (h > height(video)) { lowerVideo = video; video = f; }
+                    if (h > height(video)) { lowerVideo = video; video = f; alternateVideo = null; }
                     else if (h < height(video)) lowerVideo = better(lowerVideo, f);
+                    else if (!alternateVideo) alternateVideo = f;
                 }
             }
         });
@@ -68,16 +69,18 @@ var tubeMedia = (function () {
         var joined = null;
         if (audio && video) {
             // Retry one distinct join with compatible tracks; keep the preferred pair first.
-            var backupJoin = lowerVideo || alternateAudio ?
-                joinedStream(lowerVideo || video, alternateAudio || audio, null) : null;
+            var backupJoin = lowerVideo || alternateVideo || alternateAudio ?
+                joinedStream(lowerVideo || alternateVideo || video, alternateAudio || audio, null) : null;
             joined = joinedStream(video, audio, backupJoin);
         }
         if (progressive) {
-            var lower;
+            var lower, alternate;
             directFormats.forEach(function (format) {
                 if (format.url !== progressive.url && height(format) < height(progressive)) lower = better(lower, format);
+                else if (format.url !== progressive.url && height(format) === height(progressive) && !alternate) alternate = format;
             });
-            var backup = lower ? { path: lower.url, joined: false, fallback: joined } : joined;
+            var replacement = lower || alternate;
+            var backup = replacement ? { path: replacement.url, joined: false, fallback: joined } : joined;
             return { path: progressive.url, joined: false, fallback: backup };
         }
         return joined;
