@@ -243,11 +243,12 @@ class Catalog:
                  self.search_cache if path in SEARCH_PATHS else self.cache)
         with self.lock:
             pair = cache.get(endpoint)
-            retry_response = self.response_retry.get(endpoint, 0) > now
+            retry_deadline, response_reason = self.response_retry.get(endpoint, (0, None))
+            retry_response = retry_deadline > now
             if not retry_response:
                 self.response_retry.pop(endpoint, None)
             if cached_only or now < self.retry_after or retry_response:
-                retry_reason = self.retry_reason if now < self.retry_after else "response" if retry_response else None
+                retry_reason = self.retry_reason if now < self.retry_after else response_reason if retry_response else None
                 result = self._stale(pair, now, retry_reason)
                 cache.move_to_end(endpoint)
                 return result
@@ -285,6 +286,8 @@ class Catalog:
 
     def _request(self, endpoint, pair):
         reason = "url"
+        # These resources are optional in the audio library and may fail independently.
+        optional = endpoint.startswith(("/api/p/yt/music/album?", "/api/p/yt/music/mix?list=RDAMVM"))
         try:
             parsed = urllib.parse.urlsplit(self.base)
             if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
@@ -306,6 +309,10 @@ class Catalog:
                         reason = "response"
                         raw = self._read_response(response)
                 except OSError as exc:
+                    if (optional and isinstance(exc, urllib.error.HTTPError) and
+                            (exc.code in (404, 410) or exc.code >= 500)):
+                        reason = "curated_collection"
+                        raise
                     if isinstance(exc, urllib.error.HTTPError):
                         reason = "authentication" if exc.code in (401, 403) else "upstream_http"
                     else:
@@ -332,15 +339,16 @@ class Catalog:
         except (OSError, ValueError, KeyError, TypeError) as exc:
             if isinstance(exc, urllib.error.HTTPError):
                 exc.close()
+            if reason in ("response", "curated_collection"):
+                if optional:
+                    reason = "curated_collection"
+                with self.lock:
+                    self.response_retry[endpoint] = (time.monotonic() + RETRY_DELAY, reason)
+                    self.response_retry.move_to_end(endpoint)
+                    if len(self.response_retry) > RESPONSE_RETRY_LIMIT:
+                        self.response_retry.popitem(last=False)
             elif isinstance(exc, (FileNotFoundError, PermissionError, ValueError, KeyError, TypeError)):
-                if reason == "response":
-                    with self.lock:
-                        self.response_retry[endpoint] = time.monotonic() + RETRY_DELAY
-                        self.response_retry.move_to_end(endpoint)
-                        if len(self.response_retry) > RESPONSE_RETRY_LIMIT:
-                            self.response_retry.popitem(last=False)
-                else:
-                    self._delay_retry(reason)
+                self._delay_retry(reason)
             return self._stale(pair, time.monotonic(), reason)
         self._remember(endpoint, result)
         return result
@@ -721,8 +729,17 @@ class Catalog:
     def collections(self, albums, *, cached_only=False):
         if not albums:
             return []
+        def read(album):
+            try:
+                return self.album_tracks(album, cached_only=cached_only)
+            except Unavailable as exc:
+                # Preserve explicit selection errors and failures shared by the whole account.
+                if len(albums) > 1 and exc.reason == "curated_collection":
+                    return []
+                raise
+
         if cached_only:
-            return [(album, self.album_tracks(album, cached_only=True)) for album in albums]
+            return [(album, read(album)) for album in albums]
         # Capture fresh responses under the lock. Do not send already cached albums to workers.
         fresh, cold = {}, []
         with self.lock:
@@ -741,10 +758,10 @@ class Catalog:
         for index, data in fresh.items():
             results[index] = self._playlist_view("music", albums[index]["id"], data)
         if len(cold) == 1:
-            results[cold[0]] = self.album_tracks(albums[cold[0]])
+            results[cold[0]] = read(albums[cold[0]])
         elif cold:
             with ThreadPoolExecutor(max_workers=min(4, len(cold))) as pool:
-                for index, tracks in zip(cold, pool.map(self.album_tracks, (albums[index] for index in cold))):
+                for index, tracks in zip(cold, pool.map(read, (albums[index] for index in cold))):
                     results[index] = tracks
         return list(zip(albums, results))
 

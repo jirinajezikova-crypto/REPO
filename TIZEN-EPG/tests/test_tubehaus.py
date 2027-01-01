@@ -24,6 +24,7 @@ class TubeHausTest(unittest.TestCase):
         started = self.started = threading.Event()
         resume = self.resume = threading.Event()
         outage = self.outage = threading.Event()
+        errors = self.endpoint_errors = {}
         same = "abcdefghi01"
         entries = self.payloads = {
             "/api/p/yt/lib": {"playlists": {
@@ -51,6 +52,9 @@ class TubeHausTest(unittest.TestCase):
                 requests.append((self.path, bool(self.headers.get("Authorization"))))
                 if outage.is_set() and self.path.startswith("/api/"):
                     self.send_error(503)
+                    return
+                if self.path in errors:
+                    self.send_error(errors[self.path])
                     return
                 if self.path == "/redirect":
                     self.send_response(302)
@@ -489,6 +493,61 @@ class TubeHausTest(unittest.TestCase):
         self.payloads[state]["recent"] = []
         self.assertNotIn(mix_id, [a["albumid"] for a in self.rpc("AudioLibrary.GetAlbums")["result"]["albums"]])
         self.assertEqual(self.rpc("Files.GetDirectory", directory=music + "/recommended")["result"]["files"], [])
+
+    def test_failed_quick_picks_do_not_hide_other_music_or_trigger_global_backoff(self):
+        seed = "abcdefghi01"
+        mix = f"/api/p/yt/music/mix?list=RDAMVM{seed}&v={seed}&hl=cs&region=CZ"
+        self.payloads["/api/p/yt/mstate"] = {"recent": [seed]}
+        self.endpoint_errors[mix] = 503
+        now = [1000]
+        with patch.object(tubehaus, "time", SimpleNamespace(monotonic=lambda: now[0])):
+            albums = self.rpc("AudioLibrary.GetAlbums")["result"]["albums"]
+            quick_id = next(a["albumid"] for a in albums if a["title"].startswith("Rychlý výběr"))
+            songs = self.rpc("AudioLibrary.GetSongs")["result"]["songs"]
+            self.assertEqual({row["album"] for row in songs}, {"Hudba", "Poslechnout znovu · TubeHaus"})
+            self.assertTrue(self.rpc("Files.GetDirectory", directory="tizen://dir/tube/video/feed")["result"]["files"])
+            self.assertEqual(self.rpc("AudioLibrary.GetSongs", filter={"albumid": quick_id})["error"]["code"], -32100)
+            self.assertEqual(self.requests.count((mix, True)), 1)
+            del self.endpoint_errors[mix]
+            self.payloads[mix] = {"songs": [{"id": "abcdefghi04", "title": "Tip"}]}
+            now[0] += tubehaus.RETRY_DELAY + 1
+            song, = self.rpc("AudioLibrary.GetSongs", filter={"albumid": quick_id})["result"]["songs"]
+            self.assertEqual(song["title"], "Tip")
+
+    def test_unavailable_recent_album_preserves_last_good_tracks(self):
+        pid = "MPREtest"
+        endpoint = f"/api/p/yt/music/album?id={pid}&hl=cs&region=CZ"
+        self.payloads["/api/p/yt/mstate"] = {"opened": [{"kind": "album", "id": pid, "title": "Album"}]}
+        self.payloads[endpoint] = {"songs": [{"id": "abcdefghi04", "title": "Track"}]}
+        now = [1000]
+        with patch.object(tubehaus, "time", SimpleNamespace(monotonic=lambda: now[0])):
+            result = self.rpc("AudioLibrary.GetSongs")["result"]
+            self.assertIn("Track", [row["title"] for row in result["songs"]])
+            self.endpoint_errors[endpoint] = 404
+            now[0] += tubehaus.CATALOG_FRESH_SECONDS + 1
+            self.assertEqual(self.rpc("AudioLibrary.GetSongs")["result"], result)
+            now[0] += 600
+            songs = self.rpc("AudioLibrary.GetSongs")["result"]["songs"]
+            self.assertEqual({row["album"] for row in songs}, {"Hudba"})
+            self.assertTrue(self.rpc("Files.GetDirectory", directory="tizen://dir/tube/video/feed")["result"]["files"])
+
+    def test_saved_playlist_order_stays_stable_across_song_pages_with_history(self):
+        first, second = "my-music", "other"
+        playlists = self.payloads["/api/p/yt/lib"]["playlists"]
+        playlists[first]["updated"] = 2
+        playlists[second] = {"title": "Other", "music": True, "updated": 1}
+        self.payloads["/api/p/yt/pl?id=my-music"] = {"items": [{"id": "abcdefghi01", "title": "First"}]}
+        self.payloads["/api/p/yt/pl?id=other"] = {"items": [{"id": "abcdefghi02", "title": "Second"}]}
+        self.payloads["/api/p/yt/mstate"] = {"likes": [{"id": "abcdefghi04", "title": "Liked"}]}
+        first_scan = self.rpc("AudioLibrary.GetSongs")["result"]["songs"]
+        page_a = self.rpc("AudioLibrary.GetSongs", limits={"end": 1})["result"]["songs"]
+        playlists[second]["updated"] = 3
+        self.catalog.cache.pop("/api/p/yt/lib")
+        page_b = self.rpc("AudioLibrary.GetSongs", limits={"start": 1})["result"]["songs"]
+        self.assertEqual(page_a + page_b, first_scan)
+        self.assertEqual(len({song["songid"] for song in page_a + page_b}), 3)
+        recent = self.rpc("AudioLibrary.GetRecentlyAddedSongs")["result"]["songs"]
+        self.assertEqual([row["title"] for row in recent], ["Second", "First", "Liked"])
 
     def test_recent_music_albums_use_opened_music_history_and_play_tracks_as_audio(self):
         self.payloads["/api/p/yt/mstate"] = {"opened": [

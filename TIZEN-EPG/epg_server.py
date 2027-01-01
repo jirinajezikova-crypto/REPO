@@ -3246,11 +3246,10 @@ def tube_audio_library(method, params, *, cached_only=False):
         return kodi_page("albums", tubehaus.ordered(rows, params, tie_key=lambda row: row["albumid"]), params)
     if method in ("AudioLibrary.GetSongs", "AudioLibrary.GetRecentlyAddedSongs"):
         sort = params.get("sort") or {}
-        if (method == "AudioLibrary.GetSongs" and sort.get("method") in (None, "none") and len(albums) > 1 and
-                all(album.get("source", "playlist") == "playlist" for album in albums)):
-            # Use a stable album order for full song scans, independent of playlist edit times.
-            # Keep track order inside each album and the separate Recently Added view unchanged.
-            albums = sorted(albums, key=lambda album: album["albumid"])
+        if method == "AudioLibrary.GetSongs" and sort.get("method") in (None, "none") and len(albums) > 1:
+            # Paged scans keep album order even when playlist edits or listening history reorder the sources.
+            source_order = {"playlist": 0, "likes": 1, "recent": 2, "album": 3, "mix": 4}
+            albums = sorted(albums, key=lambda album: (source_order[album.get("source", "playlist")], album["albumid"]))
         tracks = [track for track in tubehaus.music_tracks(albums, cached_only=cached_only)
                   if not artistid or tubehaus.track_artist_id(track[1]) == artistid]
         page = kodi_page("songs", tubehaus.ordered(tracks, params, tubehaus.track_value,

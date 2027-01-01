@@ -293,7 +293,15 @@ Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původ
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:47e5993176b242d4b5b2d15280253dc6557a9b7f9e69279744cd88321317c66c -->
+
    **Rychlý výběr** stejně jako v doplňku TUBE.ER **Hudba : YATSE CONNECT** použije poslední přehrávanou skladbu. Nabídne až 20 doporučení a vynechá výchozí skladbu. Pokud historie neobsahuje žádnou přehrávanou skladbu, Rychlý výběr se v Albech nezobrazí.
+
+   Když TubeHaus dočasně nedodá doporučený mix nebo jedno nedávné album, při obnově hudební knihovny zůstanou ostatní kolekce dostupné. Pokud má server ještě uložené skladby postižené kolekce, použije je. Při přímém otevření kolekce bez uložených dat Yatse dostane chybu a může zkusit načtení znovu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
