@@ -554,7 +554,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:fb23db78cfe348c9e6e5ee140c0372a7e4a160dfc65deef46b67a00724c2ca00 -->
 
-Tento návod platí pro [TIZEN.ER 1.0.252 a odpovídající servery](packages/TIZEN.ER-1.0.252-server-2796c5b57116.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu. Pokud již používáte servery z balíčku 1.0.251 s označením `b7196aca9334`, pro tuto aktualizaci stačí WGT. Zachovejte vlastní Compose, `.env` a data.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:6aa1d43ee4d3fb2b4fad391927cbf730203e12c6f2d69e0388eb519663cdb8ac -->
+
+Stáhněte [TIZEN.ER 1.0.345 pro TV a server](packages/TIZEN.ER-1.0.345-server-9543dee9f95b.zip). V ZIPu najdete WGT ve složce `app`, soubory serveru v `TIZEN-EPG` a zdroje mostu v `ZMRD-TV`. Pro přímé odesílání z Chrome na Samsung potřebujete nejméně TIZEN.ER 1.0.342 a odpovídající EPG server. Jestli už máte server z verze 1.0.342 až 1.0.344, pro přechod na 1.0.345 stačí WGT. Zachovejte vlastní Compose, `.env` a data.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -1255,7 +1261,13 @@ Při aktualizaci zazálohujte stávající `docker-compose.yml`, `.env` a adres�
 
 <!-- coderabbit-ai-generated-section:v1:e8e534e445c398a88c9e087e611c61afa64623963618e1329b933f76f5ade53c -->
 
-2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.252-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ccac7c8210f6797ec71252e23ac8e038449d6f0298ba617bfaf60506e7e4aabe -->
+
+2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.345-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -1476,7 +1488,13 @@ Přidejte hostitele typu **Kodi** s adresou serveru a HTTP portem 58082. Dodaný
 
 TubeHaus je volitelný; IPTV.ER a PLAY.ER fungují i při jeho výpadku. Pro katalog nastavte `TUBEHAUS_URL` a `TUBEHAUS_AUTH_FILE` a použijte stávající účet. Na TV v obrazovce TubeHaus nastavte adresu a existující párovací klíč mostu ZMRD-TV. Přesný postup včetně souboru účtu a Android odesílání je v [návodu TubeHaus](TIZEN-EPG/TUBEHAUS.md).
 
-V Yatse jsou hudební playlisty v **Hudba → Alba** a videoklipy v **Soubory → TUBEHAUS : Videa**. V telefonu vyberte existující přijímač mostu; pro příjem používejte jednu aplikaci na TV.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c090c422c30c0975750f802c0b9d73a969dfa978aea1d2fbac53763e09744890 -->
+
+Ve výchozím nastavení najdete klipy v Yatse v **Soubory → TUBEHAUS : Videa**. Hudbu vybírejte přímo v TIZEN.ER nebo ji odešlete z aplikace TubeHaus pro Android. Hudební položky v Yatse povolíte volitelnou proměnnou `TUBEHAUS_YATSE_MUSIC=1` v prostředí kontejneru EPG. V telefonu vyberte existující přijímač mostu; pro příjem používejte jednu aplikaci na TV.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Samostatný Kodi doplněk
 
@@ -1538,7 +1556,22 @@ Vlastní URL programu zadané v nastavení IPTV.ER se zkouší jako první; při
 
 Instalace a přehrávání na skutečné TV s Tizen 2.3, Yatse a Androidem nebyly v tomto prostředí ověřeny.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8dfeb0981c1f4ce31d1b0e29311b7c7fa828db4360994031ef743c892b05fac3 -->
+
+## Chrome Redirector: po kliknutí přehrát v Kodi nebo na TV
+
+1. Stáhněte [Redirector 1.5.4](packages/ZMRD-HAUS-Redirector-1.5.4.zip) a rozbalte složku `ZMRD-HAUS-Redirector`. V `chrome://extensions` zapněte **Režim pro vývojáře** a zvolte **Načíst rozbalené**. Při aktualizaci rozbalte obsah do původní složky doplňku a zvolte **Znovu načíst**, aby zůstalo stejné ID a nastavení.
+2. V nabídce Redirectoru otevřete **CONNECT → Nastavení zařízení**. Vyberte Kodi nebo Samsung TV. Pro Kodi zadejte adresu jeho zapnutého webového serveru (např. `http://192.168.200.10:8080`). Pro Samsung zadejte adresu TIZEN-EPG (např. `http://192.168.200.100:58082`) a v televizi otevřete spárovanou aplikaci TIZEN.ER.
+3. Pokud server vyžaduje přihlášení, vyplňte je zde; po restartu Chrome ho zadejte znovu. Použijte **Ověřit spojení** a **Uložit zařízení**. Kontrola u Samsungu rozliší, zda odpovídá jen EPG, nebo se hlásí i aplikace v TV.
+4. Nahoře v **CONNECT** vyberte uložený cíl a zapněte **Automaticky po kliknutí na odkaz**. Další podporovaný odkaz se odešle bez dalšího výběru. Kodi dostává odkaz `yt.south-fork.uk`; v Kodi potřebujete funkční doplněk, který tento odkaz zpracuje. Na Samsungu se jednotlivá skladba nebo klip otevře v odpovídající části TubeHaus.
+
+Pro jednorázové odeslání použijte **Poslat do Kodi**, **Poslat na TV** nebo pravé tlačítko na odkazu. Automatický cíl tím nezměníte. Potvrzení o přijetí příkazu ještě neznamená, že zařízení stream přehrálo. Samostatný doplněk IPTV.ER pro Kodi slouží k IPTV; pro zpracování odkazů TubeHaus použijte svůj již nainstalovaný doplněk.
+
 ## Chrome Music Connect
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 
