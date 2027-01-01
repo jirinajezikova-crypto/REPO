@@ -8,7 +8,23 @@ Hotový nepodepsaný balíček je ve složce [packages](../packages/). Obsahuje 
 python3 tools/build_wgt.py --out-dir ./packages
 ```
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:1543ee71d37ddb7f18703554e270441f9e696e7baa900303c22b82c2e7e16d54 -->
+
 Před sestavením případně upravte adresu svého serveru v `TIZEN.ER/lan.js`. Párovací klíč mostu TubeHaus se zadává až v TV; soubor s účtem serveru ani místní nastavení se do balíčku nepřidávají.
+
+## Místní kontrola příjmu z Androidu
+
+Z kořene zdrojového repozitáře spusťte:
+
+```sh
+python3 -m unittest discover -s ZMRD-TV/tests -p test_bridge_cast.py -v
+```
+
+Test potřebuje Node.js s funkcí `fetch`, FFmpeg s enkodérem H.264 `libx264` a ffprobe. Vytvoří krátké video ve složce s dočasnými soubory. Místní náhrada TubeHaus odešle hudební a video příkaz přes skutečný most ZMRD-TV; test zkontroluje vybraný stream, potvrzení z TV i Stop. ffprobe ověří samostatný AAC zvuk a H.264 se zvukem AAC. Přehrávač Samsung je simulovaný, takže test nenahrazuje zkoušku na televizi. Nevyžaduje účet ani přístup k vašemu serveru.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 
