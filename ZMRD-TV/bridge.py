@@ -28,7 +28,11 @@ def remember(url,fmt=None):
 def lookup_entry(name):
     with lock:
         entry=paths.get(name)
-        return entry if entry and entry[1]>time.monotonic() else None
+        if not entry or entry[1]<=time.monotonic():return None
+        # Keep recently used links when new stream metadata fills the cache,
+        # without extending their lifetime or reviving an evicted entry.
+        if name in paths:paths[name]=paths.pop(name)
+        return entry
 def lookup(name):
     entry=lookup_entry(name)
     return entry[0] if entry else None

@@ -36,6 +36,35 @@ def output_handler(headers=None, command='GET'):
 
 
 class StreamingTest(unittest.TestCase):
+    def test_recently_used_stream_survives_metadata_cache_pressure_without_extending_expiry(self):
+        tokens = [f'{i:024d}' for i in range(4096)]
+        deadline = time.monotonic() + 600
+        entry = ('/videoplayback?fixture=active', deadline, {'type': 'video/mp4'})
+        entries = {token: entry for token in tokens}
+        handler = SimpleNamespace(server=object(), client_address=('127.0.0.1', 1), command='GET',
+            path='/key/media/' + tokens[0], headers={}, forward=lambda path, direct: (path, direct),
+            send_error=lambda status: ('error', status))
+        with (patch.object(bridge, 'loopback', object(), create=True),
+              patch.object(bridge, 'TV', '127.0.0.1', create=True),
+              patch.object(bridge, 'prefix', '/key/', create=True),
+              patch.object(bridge, 'paths', entries),
+              patch.object(bridge.secrets, 'token_urlsafe', return_value='z' * 24)):
+            self.assertEqual(bridge.Handler.handle_request(handler), ('/videoplayback?fixture=active', True))
+            self.assertEqual(bridge.remember('/videoplayback?fixture=new'), '/media/' + 'z' * 24)
+            self.assertEqual(len(entries), 4096)
+            self.assertEqual(bridge.Handler.handle_request(handler), ('/videoplayback?fixture=active', True))
+            self.assertEqual(entries[tokens[0]][1], deadline, 'use must not extend the one-hour lifetime')
+            handler.path = '/key/media/' + tokens[1]
+            self.assertEqual(bridge.Handler.handle_request(handler), ('error', 410))
+
+    def test_expired_stream_is_not_revived_by_access(self):
+        token = 'a' * 24
+        entry = ('/videoplayback?fixture=expired', 100.0, {'type': 'video/mp4'})
+        with (patch.object(bridge, 'paths', {token: entry}),
+              patch.object(bridge.time, 'monotonic', return_value=100.0)):
+            self.assertIsNone(bridge.lookup_entry(token))
+            self.assertEqual(bridge.paths[token], entry)
+
     def test_stream_start_uses_one_snapshot_if_entry_is_evicted_during_lookup(self):
         media = 'a' * 24
         entry = ('/videoplayback?fixture=1', time.monotonic() + 30, {'type': 'video/mp4'})
