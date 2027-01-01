@@ -101,7 +101,7 @@ python3 check_tubehaus.py http://192.168.200.100:58082
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:797612585e12c7eb68a4febfa1a9bc7957b5b7c499eeecff6b3e0ccb31a5ee70 -->
+<!-- coderabbit-ai-generated-section:v1:4c593fd871dbc8cb38256d79f37f123b17288ae691e6683690bbd2436ecdaacc -->
 
 Zadejte adresu EPG. Kontrola vrací dostupnost zdrojů hudby a videa v Souborech a počet alb, skladeb a interpretů v celé hudební knihovně nebo důvod chyby. Nepřehrává obsah ani nevypisuje názvy skladeb a přihlašovací údaje. Sama volá hudební JSON-RPC metody, a proto se objeví v diagnostice posledních požadavků.
 
@@ -112,6 +112,14 @@ python3 check_tubehaus.py http://192.168.200.100:58082 --audit
 ```
 
 `identityAudit` porovná dva úplné průchody. `duplicateIds` počítá opakované identifikátory v odpovědích EPG. `sameIds` znamená, že v obou průchodech přišla stejná sada ID se stejným počtem výskytů. `repeatedAlbumNames` a `recordingsInMultipleAlbums` mohou být běžné: dva různé playlisty mohou mít stejný název a stejná skladba může patřit do obou. `titlesStillIds` ukáže počet skladeb, jejichž název se stále shoduje s ID videa. Výpis uvádí pouze souhrny.
+
+Pro kontrolu jednoho uloženého playlistu použijte jeho přesný název:
+
+```sh
+python3 check_tubehaus.py http://192.168.200.100:58082 --playlist "Název playlistu"
+```
+
+`sameFiles` porovná stejné položky v knihovně **Hudba → Alba** a v **Souborech → TUBEHAUS : Hudba**. `duplicateFiles` nebo `duplicateIds` počítá stejné cesty či ID vrácené vícekrát. `repeatedRecordings` počítá opakované nahrávky i tehdy, když mají každá vlastní položku v playlistu. Pokud existuje více playlistů stejného názvu, kontrola vypíše počet shod a žádný z nich sama nevybere. Výpis neobsahuje název ani adresy skladeb.
 
 
 <!-- /coderabbit-ai-generated:v1 -->

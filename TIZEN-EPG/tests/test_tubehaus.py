@@ -483,6 +483,10 @@ class TubeHausTest(unittest.TestCase):
                 self.assertTrue(report["songs"]["sameIds"])
                 self.assertTrue(report["albums"]["sameIds"])
                 self.assertNotIn("abcdefghi04", run.stdout)
+                ambiguous = subprocess.run(cmd[:-1] + ["--playlist", "Hudba"], capture_output=True, text=True, timeout=5)
+                self.assertEqual(ambiguous.returncode, 1, ambiguous.stderr)
+                self.assertEqual(json.loads(ambiguous.stdout), {
+                    "state": "ambiguous_or_missing_playlist", "albumMatches": 2, "folderMatches": 2})
             finally:
                 server.shutdown()
                 runner.join(2)
@@ -507,6 +511,19 @@ class TubeHausTest(unittest.TestCase):
                 self.assertTrue(result["videoInSharedFiles"])
                 self.assertNotIn("Interpret", ready.stdout)
                 self.assertNotIn("Jedna", ready.stdout)
+                self.assertEqual(bridge.tv_cmds, [])
+                single = subprocess.run(cmd + ["--playlist", "Hudba"], capture_output=True, text=True, timeout=5)
+                self.assertEqual(single.returncode, 0, single.stdout)
+                audit = json.loads(single.stdout)
+                self.assertEqual(audit["state"], "matching_playlist")
+                self.assertTrue(audit["sameFiles"])
+                self.assertEqual(audit["library"]["duplicateIds"], 0)
+                for view in ("library", "files"):
+                    self.assertEqual(audit[view]["rows"], 3)
+                    self.assertEqual(audit[view]["duplicateFiles"], 0)
+                    self.assertEqual(audit[view]["repeatedRecordings"], 1)
+                for private_text in ("Hudba", "abcdefghi01", "Interpret"):
+                    self.assertNotIn(private_text, single.stdout)
                 self.assertEqual(bridge.tv_cmds, [])
                 self.catalog.base = ""
                 disabled = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
