@@ -24,14 +24,14 @@ class PlaybackTest(unittest.TestCase):
             try:
                 with urllib.request.urlopen(base + "/remote", timeout=2) as response:
                     page = response.read().decode()
-                self.assertLess(page.index('onclick="k(48)"'), page.index('onclick="k(457)"'))
-                req = urllib.request.Request(base + "/tv/cmd", data=b'{"action":"key","code":48}',
+                self.assertLess(page.index('onclick="switchSection()"'), page.index('onclick="k(457)"'))
+                req = urllib.request.Request(base + "/tv/cmd", data=b'{"action":"nav","target":"toggle_tube"}',
                                              headers={"Content-Type": "application/json"})
                 with urllib.request.urlopen(req, timeout=2) as response:
                     self.assertTrue(json.load(response)["ok"])
                 with urllib.request.urlopen(base + "/tv/poll?since=0", timeout=2) as response:
                     commands = json.load(response)["cmds"]
-                self.assertEqual([(cmd["action"], cmd["code"]) for cmd in commands], [("key", 48)])
+                self.assertEqual([(cmd["action"], cmd["target"]) for cmd in commands], [("nav", "toggle_tube")])
             finally:
                 server.shutdown()
                 worker.join(2)

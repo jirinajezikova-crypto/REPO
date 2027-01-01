@@ -4593,7 +4593,7 @@ button:active{background:#50e6bf;color:#091c24}.grid{display:grid;grid-template-
 </style></head><body>
 <h2>Tizen.ER · Ovladač a sdílení</h2>
 <div id="st" role="status">Čekám na stav TV…</div>
-<button type="button" class="sectionSwitch" onclick="k(48)" aria-label="0: Přepnout sekci TubeHaus"><strong>0</strong> IPTV.ER / PLAY.ER ↔ TUBE|HAUS</button>
+<button type="button" class="sectionSwitch" onclick="switchSection()" aria-label="0: Přepnout sekci TubeHaus"><strong>0</strong> IPTV.ER / PLAY.ER ↔ TUBE|HAUS</button>
 <form onsubmit="sendSearch();return false"><input id="q" aria-label="Název nebo odkaz" placeholder="Název nebo odkaz"><button class="ok">Odeslat</button></form>
 <div id="feedback" role="status"></div>
 <div class="grid">
@@ -4672,7 +4672,8 @@ function post(path, body, showSuccess) {
             if (revision === commandRevision) feedbackNode.textContent = 'Příkaz se nepodařilo odeslat';
         });
 }
-function k(code) { post('/tv/cmd', {action: 'key', code}, code === 48); }
+function k(code) { post('/tv/cmd', {action: 'key', code}); }
+function switchSection() { post('/tv/cmd', {action: 'nav', target: 'toggle_tube'}, true); }
 function sendSearch() {
     const value = document.getElementById('q').value.trim();
     if (!value) return;

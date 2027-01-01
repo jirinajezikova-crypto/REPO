@@ -185,6 +185,15 @@ test('IPTV zero from Yatse uses the same shortcut', () => {
     assert.deepEqual(tv.redirects, ['tube.html']);
 });
 
+test('the web section switch goes directly to TubeHaus from the IPTV programme guide', () => {
+    const tv = boot(null, {cachedIds: ['First']});
+    tv.press(406);
+    assert.equal(tv.nodes.get('#epg').style.display, 'block');
+    tv.remote.onCmd({action: 'nav', target: 'toggle_tube'});
+    assert.deepEqual(tv.redirects, ['tube.html']);
+    assert.deepEqual(tv.stored.tubeLaunch, {from: 'iptv', cmd: null, cast: null});
+});
+
 test('a newer local selection or menu cancels the pending TubeHaus shortcut', () => {
     const tv = boot(null, {cachedIds:['First','Second']});
     tv.press(48);

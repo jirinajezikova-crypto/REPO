@@ -2044,6 +2044,7 @@
                 if (cmd.playSession && cmd.playSession !== playSession()) return;
                 if (cmd.playLoadingSession && (!remoteSearch || cmd.playLoadingSession !== remoteSearch.loadSession ||
                     (!remoteSearch.autoPending && !playing))) return;
+                if (cmd.action === 'nav' && cmd.target === 'toggle_tube') return openTube();
                 if (cmd.action === 'tube_play' || (cmd.action === 'nav' && cmd.target === 'tube')) return openTube(cmd);
                 if (cmd.action === 'key') {
                     var wasPlaying = playing;

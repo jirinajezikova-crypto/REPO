@@ -2134,6 +2134,7 @@
         if (cmd.action === 'seek_delta' && playing) return queueSeek(cmd.sec, true);
         if (cmd.action === 'tune') return leave('iptv', cmd);
         if (cmd.action === 'search' || cmd.action === 'play_url') return leave('play', cmd);
+        if (cmd.action === 'nav' && cmd.target === 'toggle_tube') return leave(returnTo);
         if (cmd.action === 'nav' && (cmd.target === 'play' || cmd.target === 'iptv')) return leave(cmd.target);
         if (cmd.action === 'nav' && cmd.target === 'tube' && !playing) return switchKind('music');
         if (cmd.action === 'notice' && !playing) put('status', cmd.text);

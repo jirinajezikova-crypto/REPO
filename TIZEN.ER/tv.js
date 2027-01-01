@@ -1318,6 +1318,7 @@ if(typeof trakt!=='undefined'&&trakt.startRemote){
         },
         onCmd:function(cmd){
             if(!cmd||!cmd.action)return;
+            if(cmd.action==='nav'&&cmd.target==='toggle_tube')return openTube();
             if(cmd.action==='key'){if(handleKey(cmd.code,false,null)!==true)trakt.pushState();return}
             if(cmd.action==='tune'&&cmd.key){
                 tuneRemote(cmd.key,cmd.source);

@@ -88,10 +88,22 @@ test('web remote sends search text to the open mode and preserves explicit share
     assert.equal(ui.node('feedback').textContent, 'Příkaz odeslán');
     await ui.reply({connected: true, page: 'play'});
 
-    assert.match(html, /onclick="k\(48\)"/);
     assert.match(html, /onclick="k\(413\)"/);
     ui.box.k(413);
     assert.deepEqual(JSON.parse(ui.requests.at(-1).options.body), {action: 'key', code: 413});
     await ui.reply({ok: false}, ui.requests.at(-1), 503);
     assert.match(ui.node('feedback').textContent, /nepodařilo odeslat/);
+});
+
+test('the visible web zero sends a section switch instead of typing a digit into PLAY.ER', async () => {
+    const ui = remote();
+    await ui.reply({connected: true, page: 'play'});
+    const click = html.match(/class="sectionSwitch" onclick="([^"]+)"/);
+    assert.ok(click);
+    vm.runInContext(click[1], ui.box);
+    assert.equal(ui.requests.at(-1).url, '/tv/cmd');
+    assert.deepEqual(JSON.parse(ui.requests.at(-1).options.body), {action: 'nav', target: 'toggle_tube'});
+    await ui.reply({ok: true});
+    await ui.reply({connected: true, page: 'tube', mediaType: 'audio'});
+    assert.equal(ui.node('st').textContent, 'TUBE|HAUS MUSIC');
 });

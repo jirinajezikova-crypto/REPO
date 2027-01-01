@@ -283,7 +283,13 @@ Na adrese serveru TIZEN-EPG otevřete v domácí síti cestu `/remote`. Ovladač
 
 <!-- coderabbit-ai-generated-section:v1:18024c30f1ea67d34e0e1a1592c17347d982b1a7dc23380f5e19b09e0de841bf -->
 
-Samostatné tlačítko **0** nahoře pod stavem TV funguje stejně jako nula na TV ovladači. **STOP** ukončí přehrávání a **PLAY** ho spustí nebo obnoví.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:09dd814fc563e6155ab3b7f49c7a1d4830a9a44cac579ef661a8478272ea755b -->
+
+Samostatné tlačítko **0** nahoře pod stavem TV otevře TubeHaus přímo z PLAY.ER nebo IPTV.ER, i když je otevřené hledání nebo program. Pokud už jste v TubeHaus, vrátí vás do části, ze které jste přišli. **STOP** ukončí přehrávání a **PLAY** ho spustí nebo obnoví.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 --> Text se hledá v otevřené sekci; vložené odkazy používají stávající sdílení.
 

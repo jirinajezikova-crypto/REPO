@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const test = require('node:test');
 const vm = require('node:vm');
+const {screen} = require('./tube-harness');
 
 function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], trackFails = false, lagAudio = false, traktMock = {}, series = [], captureWindowTimers = false, delaySeek = false, wakeMock = null} = {}) {
     const nodes = new Map(), events = {}, requests = [], opened = [], audioSelections = [], subtitleSilence = [], transport = [], nativeSeeks = [], seekCallbacks = [], redirects = [];
@@ -365,6 +366,27 @@ test('PLAY.ER zero from Yatse opens TubeHaus', () => {
     const tv = openCatalog({remoteEnabled: true});
     tv.remote.onCmd({action:'key', code:48});
     assert.deepEqual(tv.redirects, ['tube.html']);
+});
+
+test('the web section switch opens TubeHaus from focused PLAY.ER search and returns to PLAY.ER', () => {
+    const tv = openCatalog({remoteEnabled: true});
+    tv.document.activeElement = tv.nodes.get('section').children[0];
+    tv.document.activeElement.tagName = 'INPUT';
+    tv.remote.onCmd({action: 'key', code: 48});
+    assert.deepEqual(tv.redirects, [], 'a literal zero is still available for typing');
+    const toggle = {action: 'nav', target: 'toggle_tube'};
+    tv.remote.onCmd(toggle);
+    assert.deepEqual(tv.redirects, ['tube.html']);
+    const launch = JSON.parse(tv.stored.get('tubeLaunch'));
+    assert.equal(launch.from, 'play');
+    assert.equal(launch.cmd, null, 'a switch must not be replayed on the destination screen');
+
+    const tube = screen({launch});
+    assert.deepEqual(tube.redirects, []);
+    tube.press(404); // The physical zero does not close the setup screen.
+    assert.equal(tube.nodes.get('setup').style.display, 'block');
+    tube.remote.onCmd(toggle);
+    assert.deepEqual(tube.redirects, ['play.html']);
 });
 
 test('PLAY.ER movie action uses the same key styling as series', () => {
