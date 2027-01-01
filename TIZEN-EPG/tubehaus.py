@@ -94,6 +94,7 @@ class Catalog:
         self.retry_after = 0
         self.retry_reason = None
         self.music_state = {"state": "unchecked"}
+        self.music_rpc = {}
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
     @property
@@ -106,6 +107,23 @@ class Catalog:
             return {"state": "disabled", "missing": missing}
         with self.lock:
             return self.music_state.copy()
+
+    def remember_music_rpc(self, kind, response):
+        result = response.get("result")
+        if isinstance(result, dict) and isinstance(result.get(kind), list):
+            summary = {"returned": len(result[kind]), "total": result["limits"]["total"]}
+        elif isinstance(response.get("error"), dict):
+            summary = {"errorCode": response["error"]["code"]}
+        else:
+            return
+        with self.lock:
+            self.music_rpc[kind] = (time.monotonic(), summary)
+
+    def music_rpc_health(self):
+        with self.lock:
+            now = time.monotonic()
+            return {kind: dict(summary, ageSeconds=int(now - when))
+                    for kind, (when, summary) in self.music_rpc.items()}
 
     @staticmethod
     def _read_response(response):

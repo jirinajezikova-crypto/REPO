@@ -3263,6 +3263,17 @@ def tube_rpc_error(req, message):
 
 
 def handle_jsonrpc_one(req):
+    result = _dispatch_jsonrpc_one(req)
+    method = req.get("method") if isinstance(req, dict) else None
+    if isinstance(method, str):
+        kind = {"AudioLibrary.GetAlbums": "albums", "AudioLibrary.GetArtists": "artists",
+                "AudioLibrary.GetSongs": "songs"}.get(method)
+        if kind:
+            tubehaus.catalog.remember_music_rpc(kind, result)
+    return result
+
+
+def _dispatch_jsonrpc_one(req):
     intent = None
     if isinstance(req, dict) and req.get("method") == "Player.Open":
         params = req.get("params")
@@ -4202,7 +4213,8 @@ class Handler(BaseHTTPRequestHandler):
         qs = urllib.parse.parse_qs(parsed.query)
 
         if path == "/health":
-            return self.send_json(200, status | {"tubehausMusic": tubehaus.catalog.music_health()})
+            return self.send_json(200, status | {"tubehausMusic": tubehaus.catalog.music_health(),
+                                                 "tubehausMusicRequests": tubehaus.catalog.music_rpc_health()})
 
         if path == "/refresh":
             now = time.time()

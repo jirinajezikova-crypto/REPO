@@ -74,7 +74,15 @@ Znovu načtěte hudební knihovnu v Yatse a otevřete `/health` na adrese EPG, n
 | `empty` | Účet nemá dostupné hudební playlisty ani skladby v oblíbených či historii. |
 | `unavailable` | Katalog nešel načíst. `account_file` znamená nečitelný nebo neplatný soubor účtu, `authentication` odmítnuté přihlášení, `url` neplatnou adresu, `connection` nedostupné spojení, `upstream_http` chybu HTTP služby TubeHaus, `response` neplatná data a `busy` obsazené sloty. |
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ef7738dd7119d09642d9b8392524906a95d5f864ee6e4f8fd726fbfe1b86cb51 -->
+
 Samotné otevření `/health` TubeHaus nekontaktuje. Kontrola neukazuje adresu katalogu, cestu k souboru účtu ani přihlašovací údaje.
+
+Položka `tubehausMusicRequests` ukazuje poslední dokončený dotaz na seznam alb, interpretů a skladeb: počet vrácených položek (`returned`), celkový počet po filtrování (`total`) nebo kód chyby (`errorCode`). `ageSeconds` udává stáří odpovědi. Pokud po obnově v Yatse žádný čerstvý výsledek nepřibude, EPG požadovaný seznam v tu dobu neobsloužil. Údaje zahrnují všechny klienty EPG a po restartu se vynulují.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ### Chování při výpadku TubeHaus
 

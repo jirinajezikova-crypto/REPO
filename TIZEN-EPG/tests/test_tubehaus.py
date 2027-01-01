@@ -205,6 +205,20 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(bridge.tv_cmds[-1]["items"][29]["id"], "sample00120")
         self.assertEqual(self.requests, [("/api/p/yt/lib", True), ("/api/p/yt/pl?id=my-music", True)])
 
+    def test_music_rpc_health_tracks_recent_pages_and_errors_without_request_data(self):
+        self.assertEqual(self.catalog.music_rpc_health(), {})
+        self.rpc("AudioLibrary.GetAlbums")
+        self.rpc("AudioLibrary.GetArtists", limits={"end": 1})
+        self.rpc("AudioLibrary.GetSongs", limits={"start": 1, "end": 2})
+        stats = self.catalog.music_rpc_health()
+        self.assertEqual({key: (row["returned"], row["total"]) for key, row in stats.items()},
+                         {"albums": (1, 1), "artists": (1, 2), "songs": (1, 3)})
+        self.assertTrue(all(set(row) == {"returned", "total", "ageSeconds"} for row in stats.values()))
+        self.outage.set()
+        self.catalog.cache.clear()
+        self.assertIn("error", self.rpc("AudioLibrary.GetSongs"))
+        self.assertEqual(self.catalog.music_rpc_health()["songs"]["errorCode"], -32100)
+
     def test_music_health_distinguishes_configuration_auth_and_an_empty_account(self):
         self.assertEqual(tubehaus.Catalog().music_health(), {
             "state": "disabled", "missing": ["TUBEHAUS_URL", "TUBEHAUS_AUTH_FILE"]})
@@ -252,7 +266,9 @@ class TubeHausTest(unittest.TestCase):
                                  {"Library.HasContent(Music)": True})
                 albums = rpc("AudioLibrary.GetAlbums")["albums"]
                 with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/health", timeout=2) as response:
-                    self.assertEqual(json.load(response)["tubehausMusic"], {"state": "ready", "albums": 2})
+                    health = json.load(response)
+                    self.assertEqual(health["tubehausMusic"], {"state": "ready", "albums": 2})
+                    self.assertEqual(health["tubehausMusicRequests"]["albums"]["returned"], 2)
                 self.assertEqual([album["title"] for album in albums], ["Oblíbené · TubeHaus", "Nedávné · TubeHaus"])
                 self.assertTrue(all(album["thumbnail"] for album in albums))
                 self.assertIn("AudioLibrary.GetRecentlyAddedAlbums", rpc("JSONRPC.Introspect")["methods"])
