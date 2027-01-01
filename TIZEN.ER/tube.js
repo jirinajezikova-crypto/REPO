@@ -1120,15 +1120,35 @@
 
     function paintArtwork(name, id) {
         var slot = el(name), key = typeof id === 'string' && idPattern.test(id) ? id : '';
-        if (slot.artworkId === key) return;
+        var failedAge = slot.artworkFailedAt == null ? null : Date.now() - slot.artworkFailedAt;
+        if (slot.artworkId === key && (failedAge === null || (failedAge >= 0 && failedAge < 30000))) return;
+        if (slot.artworkCancel) slot.artworkCancel();
         slot.artworkId = key;
+        slot.artworkFailedAt = null;
+        slot.artworkCancel = null;
         slot.innerHTML = '';
         if (!key) return;
-        var image = d.createElement('img');
+        var image = d.createElement('img'), active = true, deadline;
         image.alt = '';
         image.style.display = 'none';
-        image.onload = function () { image.style.display = 'block'; };
+        function cancel() {
+            active = false;
+            clearTimeout(deadline);
+        }
+        function fail() {
+            if (!active || slot.artworkId !== key) return;
+            cancel();
+            slot.artworkFailedAt = Date.now();
+        }
+        slot.artworkCancel = cancel;
+        image.onload = function () {
+            if (!active || slot.artworkId !== key) return;
+            cancel();
+            image.style.display = 'block';
+        };
+        image.onerror = fail;
         slot.appendChild(image);
+        deadline = setTimeout(fail, 7000);
         image.src = tubeThumbnail(key);
     }
 

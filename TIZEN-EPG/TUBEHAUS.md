@@ -396,7 +396,15 @@ Po ukončení přehrávání z telefonu se TV vrátí na stejnou položku původ
 
    Klíč ponechte soukromý. V TV se zadává také síťová adresa mostu, obvykle `http://ADRESA-SERVERU:58081`. Po úpravě souborů účtu restartujte EPG i most, aby načetly aktuální údaje.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:10a53b89a9d377ca7eb4a66e4dd2cbbc3411e66074ca63c2275a91700d06d924 -->
+
    Při dostupném serveru EPG se hlavní položky Music feedu na obrazovce TV zobrazují přímo před uloženými hudebními playlisty. Při procházení se vedle seznamu zobrazí náhled vybrané položky, pokud je její obrázek dostupný. Pro rozbalený feed aktualizujte server EPG i aplikaci. Pokud má přehrávaná položka místo názvu pouze ID, TV může po načtení streamu doplnit název a interpreta z jeho metadat; vyplněné názvy z playlistu zachová.
+
+   Od verze 1.0.319 TV při chybě nebo příliš dlouhém načítání náhledu ponechá náhradní grafiku. Po 30 sekundách může obrázek znovu načíst při návratu na stejnou položku.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
    Aktualizovaná aplikace a most při velké dávce z telefonu zahodí jen povely před poslední platnou volbou a zachovají následující ovládání. Se starším mostem aplikace automaticky použije původní komunikaci. Po obnovení sítě nebo při dalším dotazu po minutě znovu ověří, zda most podporuje zkrácení. V IPTV.ER a PLAY.ER TV přeskočí dávku bez výsledné volby; příliš velkou odpověď nebo dávku s příliš mnoha povely po volbě znovu vyžádá bez potvrzení.
 

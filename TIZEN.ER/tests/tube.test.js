@@ -1774,6 +1774,33 @@ test('TubeHaus loads only the requested detail artwork and keeps a local fallbac
     assert.equal(tv.nodes.get('detailArtLabel').textContent, 'VIDEO');
 });
 
+test('TubeHaus retries a failed or stalled thumbnail only after the retry interval', () => {
+    for (const failure of ['error', 'timeout']) {
+        const tv = screen({launch: {cmd: {kind: 'video'}}});
+        const clip = {label: 'Klip', filetype: 'file', file: 'tizen://tube/video/search/play/abcdefghi01?q=A'};
+        tv.respond({result: {files: [clip, {...clip, label: 'Opakování'}]}});
+        tv.press(457);
+        const slot = tv.nodes.get('detailArtImage'), old = slot.children[0], late = old.onload;
+        if (failure === 'error') old.onerror?.();
+        else tv.flush(7000);
+        tv.press(40);
+        assert.equal(slot.children[0], old, 'do not retry on every navigation');
+        tv.advance(30000);
+        tv.press(38);
+        const current = slot.children[0];
+        assert.notEqual(current, old, 'the same selected clip can recover after a network outage');
+        assert.equal(current.src, 'https://i.ytimg.com/vi/abcdefghi01/mqdefault.jpg');
+        assert.equal(current.style.display, 'none');
+        late();
+        assert.equal(current.style.display, 'none', 'an old request cannot reveal the replacement');
+        current.onload();
+        tv.flush(7000);
+        tv.press(40);
+        assert.equal(slot.children[0], current, 'successful artwork remains cached');
+        assert.equal(current.style.display, 'block');
+    }
+});
+
 test('TubeHaus loads folder and generated mix artwork on detail without trusting image URLs', () => {
     const tv = screen();
     tv.respond({result: {files: [
