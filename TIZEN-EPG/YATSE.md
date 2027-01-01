@@ -67,7 +67,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:972e9ea2bc5304f2fcc8b3d564ad8cd27d17fa261ca1ba9c998d6d2ca6117a53 -->
 
-- U rozkoukaného titulu lze navázat na pozici uloženou v Traktu. Aplikace ji použije jen u odpovídajícího výsledku hledání.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:f3ddfb81abff6aea82520a388d6ba332361c40d9c6ee6a9f0c961a6f10bd703d -->
+
+- U rozkoukaného titulu lze navázat na pozici uloženou v Traktu. Aplikace ji použije jen u odpovídajícího výsledku hledání. Pokud se automaticky vybraná verze nespustí v časovém limitu, aplikace může zkusit další přesnou shodu a uloženou pozici zachová i pro následný ruční pokus.
+
+<!-- /coderabbit-ai-generated:v1 -->
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:dff680ee0c8114d669fc87e1718d07ba892e55763f24377310d68155412026bb -->

@@ -841,6 +841,47 @@ test('late completion from a closed Samsung player cannot end HTML fallback play
     assert.equal(tv.remote.getState().playing, false);
 });
 
+test('startup timeout or early completion tries only the next exact episode and preserves Trakt position and pause', () => {
+    for (const failure of ['native timeout', 'HTML timeout', 'early completion']) {
+        const tv = openCatalog({remoteEnabled: true, captureWindowTimers: true});
+        tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1,
+            allowAutoplay: true, progress: 40});
+        searchResult(tv.requests[0], [resultRow('01'), {title: 'Other S02E01', href: '/wrong'},
+            {...resultRow('01'), href: '/next'}]);
+        videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/first.mp4",label:"720p"});');
+        const oldReady = tv.preparedHandle();
+        tv.key(19);
+        if (failure === 'HTML timeout') tv.failPrepare();
+        if (failure === 'early completion') tv.nativeEnded();
+        else tv.fireTimers(20000);
+        assert.match(tv.requests[2].url, /\/next$/);
+        oldReady();
+        assert.deepEqual(tv.transport, []);
+        videoDetail(tv.requests[2], 'videos.push({src:"https://video.prehrajto.cz/next.mp4",label:"720p"});');
+        tv.prepared();
+        tv.fireTimers(1000);
+        assert.equal(tv.remote.getState().item.episode, 1);
+        assert.equal(tv.remote.getState().paused, true);
+        assert.deepEqual(tv.nativeSeeks, [48000]);
+    }
+});
+
+test('the saved Yatse resume position remains available for a manual retry after startup times out', () => {
+    const tv = openCatalog({remoteEnabled: true, captureWindowTimers: true});
+    tv.remote.onCmd({action: 'search', title: 'Movie', allowAutoplay: true, progress: 40});
+    searchResult(tv.requests[0], [{title: 'Movie', href: '/one'}]);
+    const detail = 'videos.push({src:"https://video.prehrajto.cz/first.mp4",label:"720p"});';
+    videoDetail(tv.requests[1], detail);
+    tv.fireTimers(20000);
+    assert.equal(tv.remote.getState().playLoadingSession, '');
+    assert.equal(tv.requests.length, 2);
+    tv.nodes.get('#list').children[0].onclick();
+    videoDetail(tv.requests[2], detail);
+    tv.prepared();
+    tv.fireTimers(1000);
+    assert.deepEqual(tv.nativeSeeks, [48000]);
+});
+
 test('PLAY.ER resumes the same video at the Samsung position after switching engines', () => {
     const tv = openCatalog({remoteEnabled: true});
     tv.remote.onCmd({action: 'play_url', title: 'Clip', url: 'https://example.test/clip.mp4'});

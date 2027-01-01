@@ -588,10 +588,9 @@
                 return;
             }
             var best = Object.keys(urls).sort(function (a, b) { return +b - +a; })[0];
-            if (remoteSearch && remoteSearch.progress > 0 && yatse.canAutoplay(remoteSearch, v)) {
-                pendingResumePct = remoteSearch.progress;
-                remoteSearch.progress = 0;
-            } else if (!remoteSearch && pendingResumePct) {
+            if (remoteSearch) {
+                pendingResumePct = remoteSearch.progress > 0 && yatse.canAutoplay(remoteSearch, v) ? remoteSearch.progress : 0;
+            } else if (pendingResumePct) {
                 var target = fromCat && selected && {
                     title: selected.csTitle || selected.n,
                     altTitle: selected.origTitle || selected.alt,
@@ -1067,6 +1066,7 @@
         if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
         var pct=pendingResumePct;
         pendingResumePct=0;
+        if(remoteSearch&&pct>0)remoteSearch.progress=0;
         if(pct>2&&pct<95){
             var attempts=0;
             scheduledResumePct=pct;
@@ -1147,7 +1147,7 @@
         function armLaunchTimeout() {
             clearTimeout(launchTimer);
             launchTimer = setTimeout(function () {
-                if (id === serial && playing && !ready) stop('Video se nespustilo. Zkus jinou verzi.');
+                if (id === serial && playing && !ready) playbackFailed('Video se nespustilo. Zkus jinou verzi.');
             }, 20000);
         }
         el('main').style.display = 'none';
@@ -1160,8 +1160,11 @@
                 catch(e) { startupPaused=false; }
             }
             var v = rows[pos], a = without('hist', v); a.unshift(v); save('hist', a); beginPanel(id, automatic); }
-            function ended() { if (id === serial)
-                stop('', true); }
+            function ended() {
+                if (id !== serial) return;
+                if (!startedOnce) return playbackFailed('Video skončilo před spuštěním. Zkus jinou verzi.');
+                stop('', true);
+            }
                 function playbackFailed(message) {
                     if (id !== serial) return;
                     var next = !startedOnce && onStartupFailure;
