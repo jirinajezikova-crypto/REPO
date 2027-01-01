@@ -1099,11 +1099,13 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
             try { st.novaEnabled = JSON.parse(localStorage.getItem('iptv.nova.disabled') || 'false') !== true; }
             catch (novaError) { st.novaEnabled = false; }
             try {
-                var audio = window.tizen.tvaudiocontrol;
-                st.volume = audio.getVolume();
-                st.muted = audio.isMute();
-                st.audioSeq = remAudioSeq;
-                if (remEpoch) st.epoch = remEpoch;
+                var audio = window.tizen.tvaudiocontrol, hasAudioState = false;
+                try { st.volume = audio.getVolume(); hasAudioState = true; } catch (volumeError) {}
+                try { st.muted = audio.isMute(); hasAudioState = true; } catch (muteError) {}
+                if (hasAudioState) {
+                    st.audioSeq = remAudioSeq;
+                    if (remEpoch) st.epoch = remEpoch;
+                }
             } catch (audioError) {}
             if (st.playSession || st.tubeQueueSession || st.playLoadingSession) {
                 st.commandSeq = remSeq;

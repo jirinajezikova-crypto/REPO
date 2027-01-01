@@ -39,6 +39,18 @@ class AudioTest(unittest.TestCase):
         bridge.update_tv_state({"volume": 25, "audioSeq": 2})
         self.assertEqual(bridge.tv_state["volume"], 25)
 
+    def test_partial_audio_reports_acknowledge_only_the_reported_control(self):
+        self.rpc("Application.SetVolume", volume=42)
+        self.rpc("Application.SetMute", mute=True)
+        bridge.update_tv_state({"volume": 41, "audioSeq": 1})
+        self.assertEqual(bridge.tv_state["volume"], 41)
+        self.assertTrue(bridge.tv_state["muted"])
+        self.assertNotIn("volume", bridge.pending_audio)
+        self.assertIn("muted", bridge.pending_audio)
+        bridge.update_tv_state({"muted": False, "audioSeq": 2})
+        self.assertFalse(bridge.tv_state["muted"])
+        self.assertNotIn("muted", bridge.pending_audio)
+
     def test_invalid_parameters_and_upper_limit(self):
         self.assertEqual(self.rpc("Application.SetVolume", volume=True)["error"]["code"], -32602)
         self.assertEqual(self.rpc("Application.SetMute", mute="false")["error"]["code"], -32602)

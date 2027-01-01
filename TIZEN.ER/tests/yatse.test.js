@@ -496,6 +496,42 @@ test('the shared bridge coalesces absolute audio writes while preserving command
     assert.deepEqual(state, {page: 'iptv', playing: false, novaEnabled: true, volume: 35, muted: true, audioSeq: 6});
 });
 
+test('audio state reports retain their command sequence when only one TV getter works', () => {
+    for (const failing of ['volume', 'muted']) {
+        const requests = [];
+        let volume = 32, muted = false;
+        function Xhr() {
+            this.open = (_method, url) => { this.url = new URL(url); };
+            this.setRequestHeader = () => {};
+            this.abort = () => {};
+            this.send = body => { this.body = body && JSON.parse(body); requests.push(this); };
+        }
+        const audio = {
+            getVolume() { if (failing === 'volume') throw Error('unsupported'); return volume; },
+            isMute() { if (failing === 'muted') throw Error('unsupported'); return muted; },
+            setVolume(value) { volume = value; }, setMute(value) { muted = value; },
+        };
+        const ctx = vm.createContext({window:{tizen:{tvaudiocontrol:audio}},
+            sessionStorage:storage(), localStorage:storage(), XMLHttpRequest:Xhr,
+            setTimeout:() => 1, setInterval:() => 1, clearTimeout() {}, clearInterval() {}});
+        loadScript('trakt.js', ctx);
+        ctx.trakt.startRemote({syncTrakt:false, getState:() => ({page:'iptv'}), onCmd() {}});
+        const first = requests.find(x => x.url.pathname === '/tv/state');
+        const poll = requests.find(x => x.url.pathname === '/tv/poll');
+        const cmd = failing === 'volume' ? {action:'mute', muted:true, seq:1} : {action:'volume', volume:45, seq:1};
+        poll.status = 200;
+        poll.responseText = JSON.stringify({baseline:0, seq:1, epoch:'test-epoch', cmds:[cmd]});
+        poll.onload();
+        first.status = 200;
+        first.onload();
+        const last = requests.filter(x => x.url.pathname === '/tv/state').at(-1).body;
+        assert.equal(last.audioSeq, 1);
+        assert.equal(last.epoch, 'test-epoch');
+        if (failing === 'volume') { assert.equal(last.muted, true); assert.equal('volume' in last, false); }
+        else { assert.equal(last.volume, 45); assert.equal('muted' in last, false); }
+    }
+});
+
 test('a freshly started TV reports its actual audio state from the new server cursor without replaying old commands', () => {
     const requests = [], writes = [];
     function Xhr() {
