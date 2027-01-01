@@ -12,6 +12,18 @@ from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 MARKER = b'var bundled = null;'
 ADDRESS = re.compile(r'^https?://(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(?::\d{1,5})?$')
 KEY = re.compile(r'^[A-Za-z0-9_-]{1,128}$')
+WIDGET_NAME = re.compile(r'^TIZEN\.ER-\d+\.\d+\.\d+-unsigned\.wgt$')
+
+
+def bundled_widget():
+    directory = Path(__file__).resolve().parent
+    try:
+        name = (directory / 'WIDGET.txt').read_text(encoding='ascii').strip()
+    except OSError as exc:
+        raise ValueError('Není dostupný WIDGET.txt; zadejte cestu pomocí --widget.') from exc
+    if not WIDGET_NAME.fullmatch(name):
+        raise ValueError('WIDGET.txt nemá platný název aplikace; použijte --widget.')
+    return directory / name
 
 
 def make_widget(widget, config, output, address=''):
@@ -50,17 +62,20 @@ def make_widget(widget, config, output, address=''):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--widget', type=Path, required=True, help='původní nepodepsané WGT')
+    parser.add_argument('--widget', type=Path, help='původní nepodepsané WGT; výchozí je aplikace z tohoto balíčku')
     parser.add_argument('--config', type=Path, required=True, help='soukromý JSON používaný mostem ZMRD-TV')
-    parser.add_argument('--out', type=Path, required=True, help='nový soukromý WGT, který ještě neexistuje')
+    parser.add_argument('--out', type=Path, help='nový soukromý WGT, který ještě neexistuje')
     parser.add_argument('--address', default='', help='adresa mostu; výchozí je adresa EPG na portu 58081')
     args = parser.parse_args()
     try:
-        make_widget(args.widget, args.config, args.out, args.address)
+        widget = args.widget or bundled_widget()
+        name = widget.name
+        output = args.out or widget.with_name((name[:-13] if name.endswith('-unsigned.wgt') else widget.stem) + '-private.wgt')
+        make_widget(widget, args.config, output, args.address)
     except (OSError, ValueError, BadZipFile) as exc:
         print('WGT se nepodařilo připravit:', exc, file=sys.stderr)
         return 1
-    print('Soukromé WGT je připraveno:', args.out)
+    print('Soukromé WGT je připraveno:', output)
     print('Nezveřejňujte jej: obsahuje klíč mostu. Nainstalujte jej přes Apps2Samsung.')
     return 0
 

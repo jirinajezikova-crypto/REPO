@@ -53,7 +53,7 @@ class ReleaseArchiveTest(unittest.TestCase):
                 art_names.update(station_index.values())
                 station_manifest = "iptv-art/stations/sources.json"
                 self.assertEqual(set(names), {
-                    "README.md", "SHA256SUMS.txt", "app/BUILD.md", "app/pair_tubehaus.py",
+                    "README.md", "SHA256SUMS.txt", "app/BUILD.md", "app/pair_tubehaus.py", "app/WIDGET.txt",
                     f"app/{widget_name}",
                     "TIZEN-EPG/docker-compose.yml", "TIZEN-EPG/compose.tubehaus.yml", "TIZEN-EPG/epg_server.py",
                     "TIZEN-EPG/tubehaus.py", "TIZEN-EPG/check_tubehaus.py", "TIZEN-EPG/YATSE.md", "TIZEN-EPG/TUBEHAUS.md",
@@ -61,6 +61,7 @@ class ReleaseArchiveTest(unittest.TestCase):
                     "ZMRD-TV/Dockerfile", "ZMRD-TV/bridge.py", "ZMRD-TV/check.py",
                 } | {"TIZEN-EPG/" + name for name in art_names | {station_manifest}})
                 with ZipFile(BytesIO(archive.read(f"app/{widget_name}"))) as widget:
+                    self.assertEqual(archive.read('app/WIDGET.txt').decode('ascii').strip(), widget_name)
                     self.assertIn(b'var bundled = null;', widget.read('tube-pair.js'))
                     self.assertEqual(archive.read('app/pair_tubehaus.py'), (ROOT / 'tools/pair_tubehaus.py').read_bytes())
                     nova_js = widget.read("nova.js").decode().split("var novaPlaylist = ", 1)[1].strip().removesuffix(";")

@@ -12,6 +12,36 @@ TOOL = ROOT / 'tools' / 'pair_tubehaus.py'
 
 
 class PairWidgetTest(unittest.TestCase):
+    def test_bundled_tool_selects_its_widget_even_with_older_versions_present(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bundle = Path(subprocess.run([sys.executable, str(ROOT / 'tools/build_release.py'), '--out-dir', str(root)],
+                                         check=True, text=True, capture_output=True).stdout.strip())
+            with ZipFile(bundle) as archive:
+                names = ('app/pair_tubehaus.py', 'app/WIDGET.txt')
+                name = archive.read('app/WIDGET.txt').decode('ascii').strip()
+                for member in names + ('app/' + name,):
+                    archive.extract(member, root)
+            app = root / 'app'
+            (app / 'TIZEN.ER-1.0.1-unsigned.wgt').write_bytes(b'not the bundled widget')
+            config = root / 'account.json'
+            config.write_text(json.dumps({'key':'fake-key', 'account':['fake-user', 'fake-password']}))
+            command = [sys.executable, str(app / 'pair_tubehaus.py'), '--config', str(config)]
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            output = app / (name[:-13] + '-private.wgt')
+            self.assertTrue(output.exists())
+            self.assertEqual(stat.S_IMODE(output.stat().st_mode), 0o600)
+            with ZipFile(output) as private, ZipFile(app / name) as public:
+                self.assertEqual(private.read('config.xml'), public.read('config.xml'))
+                self.assertIn(b'fake-key', private.read('tube-pair.js'))
+                self.assertNotIn(b'fake-password', private.read('tube-pair.js'))
+            before = output.read_bytes()
+            self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+            self.assertEqual(output.read_bytes(), before)
+            (app / 'WIDGET.txt').write_text('../private.wgt')
+            self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+
     def test_private_widget_uses_only_the_bridge_key_and_does_not_overwrite(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

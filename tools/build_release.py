@@ -27,6 +27,7 @@ def build(output_dir):
     with tempfile.TemporaryDirectory(prefix="tizener-widget-") as temp:
         widget = build_wgt.build(Path(temp))
         files = {f"app/{widget.name}": widget.read_bytes(),
+                 "app/WIDGET.txt": (widget.name + "\n").encode("ascii"),
                  "app/BUILD.md": (ROOT / "TIZEN.ER" / "BUILD.md").read_bytes(),
                  "app/pair_tubehaus.py": (ROOT / "tools" / "pair_tubehaus.py").read_bytes(),
                  "README.md": (ROOT / "packages" / "RELEASE-README.md").read_bytes()}
