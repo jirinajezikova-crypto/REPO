@@ -1295,6 +1295,9 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
         }
         function reconnect() {
             if (!remRunning || remOnline !== reconnect) return;
+            restartTransport();
+        }
+        function restartTransport() {
             resetRemoteTransport();
             pollWasDown = false;
             // Keep the acknowledged command cursor and the monotonic state revision.
@@ -1310,7 +1313,7 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
             if (remPollXhr) releaseRemotePoll(remPollXhr, true);
         }
         function resumePolling() {
-            if (remRunning && !remoteHidden() && !remPollXhr && !remNextTimer) poll();
+            if (remRunning && !remoteHidden() && !remPollXhr && !remNextTimer) restartTransport();
         }
         var lifecycle = remLifecycle = {
             hide: function () { if (remRunning && remLifecycle === lifecycle) { remPageHidden = true; pausePolling(); } },

@@ -1089,6 +1089,27 @@ test('Yatse suspends hidden-page polling and resumes at the last delivered comma
     fx.trakt.stopRemote();
 });
 
+test('Yatse publishes fresh playback state immediately when a hidden TV page resumes', () => {
+    const fx = recoveryFixture();
+    fx.reply(fx.polls()[0], {seq:7, epoch:'a', cmds:[]});
+    const old = fx.states().at(-1);
+    const late = old.onload;
+    fx.hide();
+    fx.setTitle('Playing after resume');
+    fx.show();
+    assert.equal(old.aborted, true);
+    const state = fx.states().at(-1);
+    assert.equal(state.body.title, 'Playing after resume');
+    assert.equal(state.body.stateSession, old.body.stateSession);
+    assert.ok(state.body.stateSeq > old.body.stateSeq);
+    assert.equal(fx.polls().at(-1).url.searchParams.get('since'), '7');
+    const requestCount = fx.states().length;
+    fx.pageShow();
+    fx.reply(old, {}, late);
+    assert.equal(fx.states().length, requestCount, 'duplicate events and stale replies do not restart transport');
+    fx.trakt.stopRemote();
+});
+
 test('a stale pagehide listener cannot stop a newer Yatse session', () => {
     const fx = recoveryFixture(), oldHide = fx.pageHideHandler();
     fx.trakt.stopRemote();
