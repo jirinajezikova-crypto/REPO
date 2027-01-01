@@ -849,7 +849,7 @@ function finishIptvScrobble(disabling){
     var now = Date.now()/1000;
     var dur = Math.max(1, s.progStop - s.progStart);
     var pct = Math.max(0, Math.min(100, (now - s.progStart) / dur * 100));
-    var watchedSec = (Date.now() - s.startedAt) / 1000;
+    var watchedSec = ((s.suspendedAt || Date.now()) - s.startedAt) / 1000;
     var action = disabling ? 'pause' : pct >= 80 ? 'stop' : watchedSec >= 600 ? 'pause' : '';
     if(!action) return;
     if(s.scrobbled) trakt.scrobble(action, s.media, pct);
@@ -927,6 +927,7 @@ function tickIptvScrobble(){
 function cleanup(keepScrobble){
     cancelChannelStep();
     if(!keepScrobble)finishIptvScrobble();
+    else if(iptvScrobble && !iptvScrobble.suspendedAt)iptvScrobble.suspendedAt=Date.now();
     iptvReady=false;
     hideOsd();++seq;clearTimeout(watch);watch=0;clearTimeout(reconnectTimer);clearTimeout(bufferTimer);bufferTimer=0;
     $('#bufferStatus').style.display='none';
@@ -1012,6 +1013,10 @@ function play(html,retries){
         if(token!==seq||announced)return;
         announced=true;
         iptvReady=true;
+        if(iptvScrobble && iptvScrobble.suspendedAt){
+            iptvScrobble.startedAt+=Math.max(0,Date.now()-iptvScrobble.suspendedAt);
+            iptvScrobble.suspendedAt=0;
+        }
         // Older TVs may not report a changing clock. In that case, require explicit buffering.
         if(lastAdvance===null){clearTimeout(watch);watch=0}
         if(buffering)bufferStart();

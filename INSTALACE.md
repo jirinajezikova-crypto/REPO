@@ -530,7 +530,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:d12b4c0a8d41832fb02da7435c8675cd57529cb6404428b466e3f5cac4177d2e -->
 
-Tento návod platí pro [TIZEN.ER 1.0.238 a odpovídající servery](packages/TIZEN.ER-1.0.238-server-34f1d1cf773f.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu. Pokud již používáte server z balíčku 1.0.235 s označením `4053e86692c5`, pro opravu opakování po neplatné odpovědi Yatse stačí aktualizovat WGT. Most ZMRD-TV je shodný s balíčkem 1.0.230.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:fb3f287186ffdd73e5ecfc5d05811dda661ed64f613480a70d3fe13cfacbaf50 -->
+
+Tento návod platí pro [TIZEN.ER 1.0.239 a odpovídající servery](packages/TIZEN.ER-1.0.239-server-22fc8acc6354.zip). Rozbalte ZIP: složka `app` obsahuje aplikaci, `TIZEN-EPG` server a `ZMRD-TV` zdroje mostu. Pokud již používáte server z balíčku 1.0.235 s označením `4053e86692c5`, pro opravu započítávání doby sledování IPTV stačí aktualizovat WGT. Most ZMRD-TV je shodný s balíčkem 1.0.230.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -1195,7 +1201,13 @@ Při aktualizaci zazálohujte stávající `docker-compose.yml`, `.env` a adres�
 
 <!-- coderabbit-ai-generated-section:v1:550ad735121b436e25f94af61a0766aa1e1dda4fed5750d4b3d798f949bfd09b -->
 
-2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.238-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:109f30cf989bd92af2ddacdd9d89c1b75aef77e83dad6502a7991848a3d40799 -->
+
+2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.239-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

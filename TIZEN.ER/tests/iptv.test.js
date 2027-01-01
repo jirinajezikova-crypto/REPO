@@ -672,6 +672,33 @@ test('a successful late IPTV lookup after disabling never starts scrobbling', ()
     assert.equal(tv.ctx.iptvScrobble, null);
 });
 
+test('IPTV scrobbling excludes time spent reconnecting from the viewing threshold', () => {
+    const now = Date.now() / 1000, calls = [];
+    const tv = boot('First', {cachedIds: ['First'], saved: {iptvScrobble: true},
+        programs: () => [[now - 300, now + 3000, 'Series', 'S01E01']]});
+    Object.assign(tv.ctx.trakt, {
+        isSignedIn: () => true,
+        parseTitle: () => ({title: 'Series', season: 1, episode: 1, isSeries: true}),
+        hasEpisode: () => true,
+        resolveMedia(info, done) { calls.push('lookup'); done({...info, traktType: 'show', traktIds: {trakt: 42}}); },
+        scrobble(action, _media, _pct, done) { calls.push(action); if (done) done(true); },
+    });
+    tv.prepared[0].ready();
+    tv.flush(60000);
+    tv.ctx.tickIptvScrobble();
+    assert.deepEqual(calls, []);
+    tv.listeners[0].oncurrentplaytime(3000);
+    tv.listeners[0].onerror();
+    tv.shiftWallClock(120000);
+    tv.flush(1000);
+    tv.prepared[1].ready();
+    tv.ctx.tickIptvScrobble();
+    assert.deepEqual(calls, [], 'waiting for reconnection does not count as watching');
+    tv.flush(60000);
+    tv.ctx.tickIptvScrobble();
+    assert.deepEqual(calls, ['lookup', 'start']);
+});
+
 test('IPTV scrobbles an explicitly identified season-zero special', () => {
     const now = Date.now() / 1000;
     const tv = boot('First', {cachedIds: ['First'], saved: {iptvScrobble:true}, programs: () => [[now - 300, now + 3000, 'Series', 'S00E01']]});
