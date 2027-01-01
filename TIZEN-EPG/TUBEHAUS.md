@@ -522,7 +522,13 @@ Od verze 1.0.56 server předá skok TV bez čekání na katalog. Pokud část fr
 
 <!-- coderabbit-ai-generated-section:v1:dad591101c1f6d096e3812cce636c2b345d6b0114a1ccd213ad7f2182d45ed72 -->
 
-Po dohrání se načte další blok automaticky, ať jste spustili vlastní frontu Yatse, nebo položku přímo ze seznamu TubeHaus. Mezi bloky fungují i příkazy Další a Předchozí. Při ručním přechodu na další nebo předchozí položku zůstane zachována pauza. Po běžném dohrání pokračuje fronta v přehrávání. Při přehrávání přes most si TV ke konci položky může předem načíst údaje o nejbližším bloku fronty, aby přechod nečekal na stejný požadavek. Samotná skladba nebo klip se načítá až při spuštění. Pokud při přechodu mezi bloky uloženého playlistu přestane EPG odpovídat nebo po restartu už nezná frontu, může TV převzít zbytek fronty ze spárovaného mostu. Stejně lze obnovit i frontu spuštěnou přímo přes most, pokud mezitím most restartoval nebo jeho fronta vypršela. Most musí mít stejné položky ve stejném pořadí, včetně opakovaných skladeb či klipů. Při rozdílu TV požádá o nové otevření playlistu. Funkce vyžaduje aktualizovanou TV aplikaci, EPG i most ZMRD-TV.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0e0f7c9a0509d2604f9a182d7aef88c76923f6f713f7b830c6ab936b8163b567 -->
+
+Po dohrání se načte další blok automaticky, ať jste spustili vlastní frontu Yatse, nebo položku přímo ze seznamu TubeHaus. Mezi bloky fungují i příkazy Další a Předchozí. Při ručním přechodu na další nebo předchozí položku zůstane zachována pauza. Po běžném dohrání pokračuje fronta v přehrávání. Při přehrávání přes most si TV ke konci položky může předem načíst údaje o nejbližším bloku fronty, aby přechod nečekal na stejný požadavek. Pokud je další skladba nebo klip už v načtené části fronty, může TV předem zjistit dostupný formát. Samotná zvuková nebo obrazová data se načítají až při zahájení přehrávání. Pokud při přechodu mezi bloky uloženého playlistu přestane EPG odpovídat nebo po restartu už nezná frontu, může TV převzít zbytek fronty ze spárovaného mostu. Stejně lze obnovit i frontu spuštěnou přímo přes most, pokud mezitím most restartoval nebo jeho fronta vypršela. Most musí mít stejné položky ve stejném pořadí, včetně opakovaných skladeb či klipů. Při rozdílu TV požádá o nové otevření playlistu. Funkce vyžaduje aktualizovanou TV aplikaci, EPG i most ZMRD-TV.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

@@ -1129,6 +1129,56 @@ test('TV preloads only the next small bridge block near the end of a track', () 
     }
 });
 
+test('TV reuses one speculative format lookup without opening the next stream early', () => {
+    for (const [kind, ending] of [['music','cached'], ['video','in-flight'], ['music','failure'], ['video','stop']]) {
+        const tv = screen();
+        const format = kind === 'music' ? {adaptiveFormats: [audio]} : {formatStreams: [progressive]};
+        const response = {...format, lengthSeconds: 100};
+        const lookups = () => tv.requests.filter(r => r.x.url.includes('/api/v1/videos/'));
+        tv.remote.onCmd({action: 'tube_play', kind, items, position: 0});
+        tv.respond(response);
+        tv.progress(60000);
+        tv.flush(0);
+        assert.equal(lookups().length, 1);
+        tv.progress(92000);
+        tv.flush(0);
+        tv.progress(95000);
+        tv.flush(0);
+        assert.equal(lookups().length, 2);
+        const speculative = lookups().at(-1);
+        assert.match(speculative.x.url, /\/abcdefghi02\?/);
+        assert.equal(tv.played.length, 1);
+        assert.equal(tv.remote.getState().item.title, 'One');
+
+        if (ending === 'cached') tv.respond(response, speculative);
+        if (ending === 'stop') {
+            const late = speculative.x.onload;
+            tv.press(413);
+            assert.equal(speculative.x.aborted, true);
+            speculative.x.status = 200;
+            speculative.x.responseText = JSON.stringify(response);
+            late();
+            assert.equal(tv.played.length, 1);
+            tv.remote.onCmd({action: 'tube_play', kind, items, position: 1});
+            assert.equal(lookups().length, 3, 'a response from the stopped track must not warm the cache');
+            continue;
+        }
+        tv.complete();
+        assert.equal(lookups().length, 2, 'the transition does not repeat the speculative lookup');
+
+        if (ending === 'in-flight') tv.respond(response, speculative);
+        if (ending === 'failure') {
+            speculative.x.status = 503;
+            speculative.x.onload();
+            assert.equal(lookups().length, 3);
+            tv.respond(response, lookups().at(-1));
+        }
+        assert.equal(tv.played.length, 2);
+        assert.equal(tv.remote.getState().item.title, 'Two');
+        assert.equal(tv.remote.getState().mediaType, kind === 'music' ? 'audio' : 'video');
+    }
+});
+
 test('an older paired bridge still plays a direct track from the loaded page', () => {
     const tv = screen({lan: ''});
     tv.respond({files: [{label: 'Song', file: 'tizen://tube/music/likes/play/abcdefghi01'}]});

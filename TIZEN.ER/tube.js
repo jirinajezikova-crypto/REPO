@@ -37,7 +37,7 @@
     var queueRepeat = 'off', shuffleOrder = null, queueGeneration = 0;
     var queueId = '', queueStart = 0, queueSize = 0, queueBlockSize = 0, queueBridge = '';
     var queueOrigin = '', queueOrder = '';
-    var queuePrefetch = null, queuePrefetchTimer = 0;
+    var queuePrefetch = null, streamPrefetch = null, playbackPrefetchTimer = 0;
     var blockPending = false, blockTarget = -1, blockRequested = -1;
     var tubeBootAt = Date.now();
     var serial = 0, request = null, timeout = 0, prepareLimit = 0, source = null, offset = 0, duration = 0, streamCache = [];
@@ -734,7 +734,7 @@
 
     function clearPlayer() {
         serial++;
-        cancelQueuePrefetch();
+        cancelPlaybackPrefetch();
         stopBufferWatch();
         bufferRecovery = null;
         blockPending = false;
@@ -913,13 +913,27 @@
         return format;
     }
 
+    function streamInfoUrl(base, id) {
+        return base + '/api/v1/videos/' + id + '?local=true&fast=1';
+    }
+
+    function streamEntry(info, status, row, mode) {
+        var format = status === 200 && info ? tubeMedia.selectFormat(info, mode) : null;
+        if (!format) return null;
+        return {id: row.id, kind: mode, at: Date.now(), format: format,
+            length: mediaDuration(info.lengthSeconds) || mediaDuration(row.duration),
+            title: streamLabel(info.title), artist: streamLabel(info.author)};
+    }
+
     function begin(index, start, pause, refreshStream, retryCount, preferJoined) {
+        var row = queue[index], base = tubeMedia.bridgeBase(cfg.address, cfg.code), streamKind = playbackKind;
+        var entry = row && !refreshStream ? findStream(row.id, streamKind) : null;
+        var preloaded = row && base && !entry && !refreshStream && !preferJoined ?
+            takeStreamPrefetch(row.id, streamKind, base) : null;
         clearPlayer();
-        var row = queue[index], base = tubeMedia.bridgeBase(cfg.address, cfg.code);
         if (!row || !idPattern.test(row.id) || !base) return stop('Přehrávání vyžaduje spárovaný most a platnou položku.');
         var token = serial, retry = retryCount || 0, healthySince = null;
         var avChecks = 0;
-        var streamKind = playbackKind, entry = refreshStream ? null : findStream(row.id, streamKind);
         if (entry && preferJoined) {
             var joined = joinedStream(entry.format);
             if (joined) entry.format = joined;
@@ -1086,7 +1100,7 @@
                         if (healthySince === null || confirmedPosition === null || current < confirmedPosition) healthySince = now;
                         else if (current > confirmedPosition && retry && now - healthySince >= 60000) retry = 0;
                         confirmedPosition = current;
-                        scheduleQueuePrefetch(token);
+                        schedulePlaybackPrefetch(token);
                     }
                 });
                 if (format.fallback) prepareLimit = setTimeout(function () {
@@ -1118,31 +1132,44 @@
             } catch (e) { streamFailed(); }
         }
         if (cached) return openStream(entry.format, entry.length);
-        var lookupMs = 18000;
-        var lookup = xhr('GET', base + '/api/v1/videos/' + row.id + '?local=true&fast=1', null, lookupMs, function (info, status) {
+        var lookupMs = 18000, lookup;
+        function startLookup() {
+            lookup = xhr('GET', streamInfoUrl(base, row.id), null, lookupMs,
+                function (info, status) { completeLookup(info, status, false); });
+            request = lookup;
+            streamLookupTimer = setTimeout(function () {
+                if (request === lookup && token === serial)
+                    fail(0, 'Most TubeHaus neodpovídá. [ PLAY ] ZKUSIT ZNOVU');
+            }, lookupMs + 1000);
+        }
+        function completeLookup(info, status, speculative) {
             if (token !== serial || request !== lookup) return;
             clearTimeout(streamLookupTimer);
             streamLookupTimer = 0;
             request = null;
-            var format = status === 200 && info ? tubeMedia.selectFormat(info, playbackKind) : null;
-            if (!format && status === 200 && playbackKind === 'music' &&
+            entry = streamEntry(info, status, row, streamKind);
+            if (!entry && speculative) return startLookup();
+            if (!entry && status === 200 && playbackKind === 'music' &&
                 adjacentPosition(queueStart + position, 1, false) >= 0)
                 return step(1, false, true);
-            if (preferJoined) format = joinedStream(format);
-            if (!format) return fail(status, preferJoined ? 'Náhradní stream pro posun není dostupný.' : '');
-            var length = mediaDuration(info.lengthSeconds) || duration;
-            entry = {id: row.id, kind: streamKind, at: Date.now(), format: format, length: length,
-                title: streamLabel(info.title), artist: streamLabel(info.author)};
+            if (entry && preferJoined) entry.format = joinedStream(entry.format);
+            if (!entry || !entry.format) return fail(status, preferJoined ? 'Náhradní stream pro posun není dostupný.' : '');
+            // A prefetched address may have expired; a rejected open gets one fresh lookup.
+            cached = speculative;
             rememberStream(entry);
             applyCastMetadata(entry);
-            openStream(format, length);
-        });
-        request = lookup;
-        // Keep the network phase bounded separately from AVPlay preparation.
-        streamLookupTimer = setTimeout(function () {
-            if (request === lookup && token === serial)
-                fail(0, 'Most TubeHaus neodpovídá. [ PLAY ] ZKUSIT ZNOVU');
-        }, lookupMs + 1000);
+            openStream(entry.format, entry.length);
+        }
+        if (!preloaded) startLookup();
+        else {
+            lookup = request = preloaded.request;
+            preloaded.promote = function (info, status) { completeLookup(info, status, true); };
+            streamLookupTimer = setTimeout(function () {
+                if (token !== serial || request !== lookup) return;
+                abortRequest(lookup);
+                completeLookup(null, 0, true);
+            }, 8000);
+        }
     }
 
     function bridgeBlockUrl(base, target) {
@@ -1154,28 +1181,61 @@
             next.queueSize === queueSize && next.continuation === true && next.queueStart + next.position === target;
     }
 
-    function cancelQueuePrefetch() {
-        clearTimeout(queuePrefetchTimer);
-        queuePrefetchTimer = 0;
-        if (!queuePrefetch) return;
-        clearTimeout(queuePrefetch.deadline);
-        if (queuePrefetch.request) abortRequest(queuePrefetch.request);
-        queuePrefetch = null;
+    function cancelPlaybackPrefetch() {
+        clearTimeout(playbackPrefetchTimer);
+        playbackPrefetchTimer = 0;
+        [queuePrefetch, streamPrefetch].forEach(function (pending) {
+            if (!pending) return;
+            clearTimeout(pending.deadline);
+            if (pending.request) abortRequest(pending.request);
+        });
+        queuePrefetch = streamPrefetch = null;
     }
 
-    function scheduleQueuePrefetch(token) {
-        // Only the bridge's small metadata blocks are preloaded. Never open a second stream.
-        if (!queueBridge || !queueId || !ready || paused || wantPause || castPlaying || shuffleOrder ||
+    function preloadStreamInfo(row, token) {
+        var mode = playbackKind, base = tubeMedia.bridgeBase(cfg.address, cfg.code);
+        if (!base || !idPattern.test(row.id)) return;
+        var pending = {id: row.id, kind: mode, base: base, request: null, deadline: 0};
+        streamPrefetch = pending;
+        if (findStream(row.id, mode)) return;
+        pending.request = xhr('GET', streamInfoUrl(base, row.id), null, 7000, function (info, status) {
+            clearTimeout(pending.deadline);
+            pending.request = null;
+            if (pending.promote) return pending.promote(info, status);
+            if (token !== serial || streamPrefetch !== pending) return;
+            var entry = streamEntry(info, status, row, mode);
+            if (entry) rememberStream(entry);
+        }, CATALOG_RESPONSE_LIMIT);
+        pending.deadline = setTimeout(function () {
+            if (streamPrefetch !== pending || !pending.request) return;
+            abortRequest(pending.request);
+            pending.request = null;
+        }, 8000);
+    }
+
+    function takeStreamPrefetch(id, mode, base) {
+        var pending = streamPrefetch;
+        if (!pending || !pending.request || pending.id !== id || pending.kind !== mode || pending.base !== base) return null;
+        clearTimeout(pending.deadline);
+        streamPrefetch = null;
+        return pending;
+    }
+
+    function schedulePlaybackPrefetch(token) {
+        // Prepare at most one next item or bridge queue block without opening a second stream.
+        if (!ready || paused || wantPause || castPlaying || shuffleOrder ||
             queueRepeat === 'one' || bufferRecovery || activeSeek !== null || seekTarget !== null || !duration ||
             confirmedPosition === null || duration - confirmedPosition > 12 || confirmedPosition > duration ||
-            queuePrefetch || queuePrefetchTimer) return;
+            queuePrefetch || streamPrefetch || playbackPrefetchTimer) return;
         var target = adjacentPosition(queueStart + position, 1, queueRepeat === 'all');
-        if (target < 0 || queue[target - queueStart]) return;
-        queuePrefetchTimer = setTimeout(function () {
-            queuePrefetchTimer = 0;
+        var row = target >= 0 && queue[target - queueStart];
+        if (target < 0 || (row ? duration < 30 : !queueBridge || !queueId)) return;
+        playbackPrefetchTimer = setTimeout(function () {
+            playbackPrefetchTimer = 0;
             if (token !== serial || !ready || paused || wantPause || bufferRecovery || shuffleOrder ||
                 queueRepeat === 'one' || activeSeek !== null || seekTarget !== null ||
                 adjacentPosition(queueStart + position, 1, queueRepeat === 'all') !== target) return;
+            if (row) return preloadStreamInfo(row, token);
             var pending = {target: target, id: queueId, base: queueBridge, deadline: 0, request: null, next: null};
             queuePrefetch = pending;
             pending.request = xhr('GET', bridgeBlockUrl(queueBridge, target), null, 7000, function (next, status) {
