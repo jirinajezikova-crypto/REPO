@@ -31,6 +31,7 @@
     var folders = [], rows = [], pointer = 0, directory = root + kind, generation = 0, rpcId = 0;
     var modeViews = {}, requestedPointer = 0, requestedFile = '';
     var listRequest = null, listTimer = 0, listStart = 0, rowsAt = null, rowStart = 0, rowTotal = 0;
+    var restoring = false, restoreMoves = [];
     var neighborPage = null, listFallback = null;
     var epgRecovery = null, epgRecoveryTimer = 0, epgRetryAt = 0, EPG_RETRY_MS = 30000;
     var slots = [], paintedRows = null, paintedStart = -1, paintedPointer = -1, previewTimer = 0, listMetadataDirty = false;
@@ -407,8 +408,10 @@
         function browseOnBridge() {
             var alternative = !usingBridge && base && bridgeCatalogPath(path);
             if (!alternative) return false;
+            var moves = restoreMoves.slice();
             epgRetryAt = Date.now() + EPG_RETRY_MS;
             browse(alternative, requestedPointer, null, paging, reopenDetail);
+            if (listRequest && moves.length) { restoring = true; restoreMoves = moves; }
             return true;
         }
         closeDetail();
@@ -417,6 +420,8 @@
         directory = path;
         requestedPointer = selected;
         requestedFile = savedHere && savedHere.file || '';
+        restoring = !!(savedHere && (savedHere.at !== null || requestedFile));
+        restoreMoves = [];
         listFallback = lastView;
         var age = savedHere && savedHere.at !== null ? now - savedHere.at : -1;
         if (remembered) return displayPage(remembered.rows, selected, remembered.at, remembered.start, remembered.total);
@@ -443,7 +448,8 @@
             var staleAge = lastView && lastView.at !== null ? Date.now() - lastView.at : -1;
             if (lastView && lastView.rows && lastView.rows.length && staleAge >= 0 && staleAge < STALE_VIEW_MS) {
                 neighborPage = null;
-                return displayPage(lastView.rows, lastView.pointer, lastView.at, lastView.start, lastView.total,
+                var wanted = applyRestoreMoves(lastView.pointer, lastView.start, lastView.start + lastView.rows.length - 1);
+                return displayPage(lastView.rows, wanted, lastView.at, lastView.start, lastView.total,
                     'Katalog neodpovídá · poslední načtený seznam');
             }
             if (!browseOnBridge()) displayPage([], requestedPointer, null, 0, 0);
@@ -489,14 +495,26 @@
             if (!page) return catalogFailure();
             var files = page.files, start = page.start, total = page.total, wanted = requestedPointer;
             if (neighborPage && neighborPage.total !== total) neighborPage = null;
-            if (!files.length && total > 0 && wanted >= total) return browse(path, total - 1, null, true, reopenDetail);
+            if (!files.length && total > 0 && wanted >= total) {
+                wanted = applyRestoreMoves(total - 1, 0, total - 1);
+                rowTotal = total;
+                return browse(path, wanted, null, true, reopenDetail);
+            }
             if (requestedFile) files.some(function (row, i) {
                 if (row && row.file === requestedFile) { wanted = start + i; return true; }
                 return false;
             });
             if (files.length) {
-                wanted = Math.min(wanted, total - 1);
-                if (wanted < start || wanted >= start + files.length) return catalogFailure();
+                var moved = restoreMoves.length > 0;
+                wanted = applyRestoreMoves(Math.max(0, Math.min(wanted, total - 1)), 0, total - 1);
+                if (wanted < start || wanted >= start + files.length) {
+                    if (!moved) return catalogFailure();
+                    // Keep the resolved page if the requested neighboring page fails.
+                    listFallback = {rows: files, at: Date.now(), start: start, total: total,
+                        pointer: Math.max(start, Math.min(wanted, start + files.length - 1))};
+                    rowTotal = total;
+                    return browse(path, wanted, null, true, reopenDetail);
+                }
             }
             displayPage(files, wanted, Date.now(), start, total);
         }
@@ -513,6 +531,8 @@
     }
 
     function showRows(result, selected, loadedAt, start, total, message) {
+        restoring = false;
+        restoreMoves = [];
         listFallback = null;
         rows = result;
         rowsAt = loadedAt;
@@ -535,8 +555,21 @@
             file: rowsAt === null ? requestedFile : rowAt(pointer) && rowAt(pointer).file || ''};
     }
 
+    function applyRestoreMoves(index, low, high) {
+        restoreMoves.forEach(function (delta) { index = Math.max(low, Math.min(high, index + delta)); });
+        restoreMoves = [];
+        restoring = false;
+        return index;
+    }
+
     function movePointer(delta, detail) {
         cancelEpgRecovery();
+        if (listRequest && restoring) {
+            var last = restoreMoves.length - 1;
+            if (last >= 0 && (restoreMoves[last] > 0) === (delta > 0)) restoreMoves[last] += delta;
+            else restoreMoves.push(delta);
+            return;
+        }
         if (!rowTotal) return;
         var next = Math.max(0, Math.min(rowTotal - 1, (listRequest ? requestedPointer : pointer) + delta));
         var start = Math.floor(next / CATALOG_PAGE_ROWS) * CATALOG_PAGE_ROWS;

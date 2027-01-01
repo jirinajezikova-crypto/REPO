@@ -1682,6 +1682,155 @@ test('a relocated remembered item can be restored on a different catalogue page'
     assert.equal(active.children[1].textContent, 'Položka 31');
 });
 
+test('navigation during catalogue restoration follows the relocated item', () => {
+    for (const bridge of [false, true]) for (const target of [30, 55]) {
+        const tv = bridge ? screen({lan: ''}) : screen();
+        const selected = 'tizen://tube/music/likes/play/abcdefghi01';
+        const page = (start, end, at) => {
+            const content = {limits: {start, end, total: 60}, files: Array.from({length: end - start}, (_, i) => ({
+                label: 'Položka ' + (start + i + 1), file: start + i === at ? selected : 'item-' + (start + i)}))};
+            return bridge ? content : {result: content};
+        };
+        const empty = bridge ? {files: []} : {result: {files: []}};
+        tv.respond(page(0, 28, 0));
+        tv.press(403);
+        tv.respond(empty);
+        tv.advance(31000);
+        tv.press(403);
+        const restore = tv.requests.at(-1);
+        tv.press(40);
+        tv.respond(page(28, 56, target), restore);
+        if (target === 55) {
+            const next = tv.requests.at(-1);
+            if (bridge) assert.equal(new URL(next.x.url).searchParams.get('start'), '56');
+            else assert.deepEqual(next.body.params.limits, {start: 56, end: 84});
+            tv.press(40);
+            tv.respond(page(56, 60, target), next);
+        }
+        assert.equal(tv.nodes.get('listPosition').textContent, (target + (target === 55 ? 3 : 2)) + ' / 60');
+    }
+});
+
+test('navigation during restoration respects sequential list boundaries', () => {
+    const tv = screen();
+    const page = {result: {files: [
+        {label: 'První', file: 'tizen://tube/music/likes/play/abcdefghi01'},
+        {label: 'Druhá', file: 'tizen://tube/music/likes/play/abcdefghi02'}]}};
+    tv.respond(page);
+    tv.press(403);
+    tv.respond({result: {files: []}});
+    tv.advance(31000);
+    tv.press(403);
+    const restore = tv.requests.at(-1);
+    tv.press(38);
+    tv.press(40);
+    tv.respond(page, restore);
+    assert.equal(tv.nodes.get('listPosition').textContent, '2 / 2');
+});
+
+test('queued navigation survives the old bridge focus retry', () => {
+    const tv = screen({lan: ''});
+    const page = {files: [
+        {label: 'První', file: 'tizen://tube/music/likes/play/abcdefghi01'},
+        {label: 'Druhá', file: 'tizen://tube/music/likes/play/abcdefghi02'}]};
+    tv.respond(page);
+    tv.press(403);
+    tv.respond({files: []});
+    tv.advance(31000);
+    tv.press(403);
+    const focused = tv.requests.at(-1);
+    tv.press(40);
+    focused.x.status = 400;
+    focused.x.onload();
+    tv.respond(page, tv.requests.at(-1));
+    assert.equal(tv.nodes.get('listPosition').textContent, '2 / 2');
+});
+
+test('queued navigation follows the fallback page without copying an EPG item to the bridge', () => {
+    const tv = screen();
+    const page = {result: {files: [
+        {label: 'EPG A', file: 'tizen://dir/tube/music/playlist/a'},
+        {label: 'EPG B', file: 'tizen://dir/tube/music/playlist/b'}]}};
+    tv.respond(page);
+    tv.press(403);
+    tv.respond({result: {files: []}});
+    tv.advance(301000);
+    tv.press(403);
+    const restore = tv.requests.at(-1);
+    tv.press(40);
+    restore.x.status = 503;
+    restore.x.onload();
+    const fallback = tv.requests.at(-1);
+    assert.equal(new URL(fallback.x.url).searchParams.has('focus'), false);
+    tv.respond({files: [
+        {label: 'Most A', file: 'tizen://dir/tube-bridge/music/playlist/a'},
+        {label: 'Most B', file: 'tizen://dir/tube-bridge/music/playlist/b'}]}, fallback);
+    assert.equal(tv.nodes.get('listPosition').textContent, '2 / 2');
+    assert.equal(tv.nodes.get('rows').children[1].children[1].textContent, 'Most B');
+});
+
+test('switching modes cancels queued navigation for a previous restoration', () => {
+    const tv = screen();
+    tv.respond({result: {files: [{label: 'Hudba', file: 'music-item'}]}});
+    tv.press(403);
+    tv.respond({result: {files: [{label: 'Video A', file: 'video-a'}, {label: 'Video B', file: 'video-b'}]}});
+    tv.advance(31000);
+    tv.press(403);
+    const old = tv.requests.at(-1), late = old.x.onload;
+    tv.press(40);
+    tv.press(403);
+    assert.equal(old.x.aborted, true);
+    old.x.status = 200;
+    old.x.responseText = JSON.stringify({result: {files: [{label: 'Pozdní', file: 'old'}]}});
+    late();
+    tv.respond({result: {files: [{label: 'Video A', file: 'video-a'}, {label: 'Video B', file: 'video-b'}]}});
+    assert.equal(tv.nodes.get('listPosition').textContent, '1 / 2');
+    assert.equal(tv.nodes.get('rows').children[0].children[1].textContent, 'Video A');
+});
+
+test('navigation during a failed restoration is applied to the available saved page', () => {
+    const tv = screen();
+    const page = {result: {files: [
+        {label: 'První', file: 'tizen://tube/music/likes/play/abcdefghi01'},
+        {label: 'Druhá', file: 'tizen://tube/music/likes/play/abcdefghi02'}]}};
+    tv.respond(page);
+    tv.press(403);
+    tv.respond({result: {files: []}});
+    tv.advance(31000);
+    tv.press(403);
+    const restore = tv.requests.at(-1);
+    tv.press(40);
+    restore.x.status = 502;
+    restore.x.onload();
+    assert.equal(tv.nodes.get('listPosition').textContent, '2 / 2');
+    assert.match(tv.nodes.get('status').textContent, /poslední načtený seznam/);
+});
+
+test('a failed neighboring page keeps the newly resolved page during restoration', () => {
+    for (const bridge of [false, true]) {
+        const tv = bridge ? screen({lan: ''}) : screen();
+        const selected = 'tizen://tube/music/likes/play/abcdefghi01';
+        const page = (start, end, at) => {
+            const content = {limits: {start, end, total: 60}, files: Array.from({length: end - start}, (_, i) => ({
+                label: 'Položka ' + (start + i + 1), file: start + i === at ? selected : 'item-' + (start + i)}))};
+            return bridge ? content : {result: content};
+        };
+        tv.respond(page(0, 28, 0));
+        tv.press(403);
+        tv.respond(bridge ? {files: []} : {result: {files: []}});
+        tv.advance(31000);
+        tv.press(403);
+        const restore = tv.requests.at(-1);
+        tv.press(40);
+        tv.respond(page(28, 56, 55), restore);
+        const next = tv.requests.at(-1);
+        next.x.status = 502;
+        next.x.onload();
+        assert.equal(tv.nodes.get('listPosition').textContent, '56 / 60');
+        assert.match(tv.nodes.get('status').textContent, /poslední načtený seznam/);
+    }
+});
+
 test('a relocated remembered item is restored in the direct bridge catalogue', () => {
     const tv = screen({lan: ''});
     const selected = 'tizen://tube/music/likes/play/abcdefghi01';
