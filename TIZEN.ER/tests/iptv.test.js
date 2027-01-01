@@ -2006,6 +2006,61 @@ test('an IPTV tune still opens a refreshed stream URL for the same station ID', 
     assert.equal(tv.remote.getState().playing, true);
 });
 
+test('IPTV reconnect gets the latest unambiguous stream from the same playlist', () => {
+    for (const html of [false, true]) {
+        const tv = boot('First', {cachedIds: ['First', 'Second'], age: 21600001});
+        const getState = () => tv.remote.getState();
+        const session = getState().playSession;
+        const url = 'https://stream.invalid/First.m3u8', latest = 'https://new.invalid/First.m3u8';
+        const started = html ? tv.htmlPlayed : tv.opened;
+        const video = tv.nodes.get('video');
+        if (html) {
+            tv.prepared[0].fail();
+            video.onplaying();
+            video.currentTime = 1;
+            video.ontimeupdate();
+        } else {
+            tv.prepared[0].ready();
+            tv.listeners[0].oncurrentplaytime(1000);
+        }
+        if (html) video.onerror();
+        else tv.listeners[0].onerror();
+        assert.equal(getState().iptvConnecting, true);
+        // The refresh may finish while the retry is already waiting.
+        tv.respond('Second', {id: 'First', url: latest});
+        const requestCount = tv.requests.length;
+        assert.deepEqual(started, [url], 'no restart until the scheduled retry');
+        tv.flush(1000);
+        assert.deepEqual(started, [url, latest]);
+        assert.equal(tv.requests.length, requestCount, 'use the refresh already in memory');
+        if (html) video.onplaying();
+        else tv.prepared[1].ready();
+        assert.deepEqual([getState().playing, getState().channelKey, getState().playSession], [true, 'First', session]);
+        tv.remote.onCmd({action: 'key', code: 413, playSession: session});
+        assert.equal(getState().playing, false, 'Yatse Stop still targets the same session after recovery');
+    }
+});
+
+test('IPTV retries its original stream if the refreshed station cannot be identified safely', () => {
+    const original = 'https://stream.invalid/First.m3u8', latest = 'https://new.invalid/First.m3u8';
+    for (const issue of ['different source', 'missing station', 'two old matches', 'two new matches']) {
+        const alternate = {id: 'First', url: 'https://alternate.invalid/First.m3u8'};
+        const cachedIds = ['First', issue === 'two old matches' ? alternate : 'Second'];
+        const tv = boot('First', {cachedIds, age: 21600001});
+        tv.prepared[0].ready();
+        tv.listeners[0].oncurrentplaytime(1000);
+        if (issue === 'different source') tv.ctx.fetchList('https://other.invalid/channels.m3u', true);
+        if (issue === 'missing station') tv.respond('Second');
+        else if (issue === 'two new matches') tv.respond({id: 'First', url: latest}, alternate);
+        else tv.respond({id: 'First', url: latest});
+        assert.deepEqual(tv.opened, [original], 'refresh alone never interrupts the current stream');
+        tv.listeners[0].onerror();
+        tv.flush(1000);
+        assert.deepEqual(tv.opened, [original, original], issue);
+        assert.equal(tv.remote.getState().channelKey, 'First');
+    }
+});
+
 test('Yatse explicit LAN tune uses the latest deferred playlist instead of the displayed list', () => {
     for (const kept of [true, false]) {
         const tv = boot('First', {cachedIds: ['First', 'Second'], age: 21600001});

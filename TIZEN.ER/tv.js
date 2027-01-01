@@ -221,6 +221,15 @@ function apply(a,url,fallback){
     if(!keep&&!playing)setTimeout(function(){updateGuide(false)},400)
 }
 function hasChannel(list,key){return list.some(function(v){return v.key===key})}
+function uniqueChannel(list,key){
+    var match=null;
+    for(var i=0;i<list.length;i++){
+        if(list[i].key!==key)continue;
+        if(match)return null;
+        match=list[i]
+    }
+    return match
+}
 function selectBookmark(bookmark){
     var g=Math.max(0,groups.indexOf(bookmark.group));
     select(hasChannel(groupRows(g),bookmark.key)?g:0,bookmark.key)
@@ -1029,6 +1038,15 @@ function liveElapsedClock(){
     var perf=window.performance;
     return perf&&typeof perf.now==='function'?perf.now():Date.now()
 }
+function useRefreshedLiveStation(){
+    var tune=activeIptvTune;
+    // Keep the visible playlist and the playback session. Only replace the
+    // current station when both versions of the same playlist agree on its ID.
+    if(!tune||tune.fallback||!tune.station.id||tune.station.tuneSource==='nova'||
+        source!==tune.source||!deferred||deferred[1]!==tune.source||deferred[2])return;
+    var key=tune.station.key,updated=uniqueChannel(deferred[0],key);
+    if(updated&&uniqueChannel(baseRows,key))tune.station=updated
+}
 function play(html,retries){
     var continuing=typeof retries==='number'&&!!activeIptvTune;
     var v=continuing?activeIptvTune.station:current();
@@ -1054,6 +1072,7 @@ function play(html,retries){
             reconnectTimer=setTimeout(function(){
                 if(retryToken!==seq||!playing||swapping)return;
                 if(channelStep>=0)return commitChannelStep();
+                useRefreshedLiveStation();
                 play(html,1)
             },LIVE_RETRY_MS);
             return;

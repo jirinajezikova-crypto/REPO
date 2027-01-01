@@ -578,7 +578,13 @@
 
 <!-- coderabbit-ai-generated-section:v1:a1db9cabe63b7bd01999bd16276105c5dd591b6d898fc587ed46e074b58279cc -->
 
-Stáhněte [TIZEN.ER 1.0.349 pro TV a server](packages/TIZEN.ER-1.0.349-server-16c19246faab.zip). V ZIPu najdete WGT ve složce `app`, soubory serveru v `TIZEN-EPG` a zdroje mostu v `ZMRD-TV`. Pokud už používáte server z verze 1.0.348, pro opravu souběžných příkazů z Yatse a Androidu stačí aktualizovat WGT na TV. Pro přímé odesílání z Chrome na Samsung potřebujete nejméně TIZEN.ER 1.0.342 a odpovídající EPG server. Zachovejte vlastní Compose, `.env` a data.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:f054fc0d1fc6a0669197e12be805dccce514fbc203ef1544b3df4c44b7bacc29 -->
+
+Stáhněte [TIZEN.ER 1.0.350 pro TV a server](packages/TIZEN.ER-1.0.350-server-a2a85b93e473.zip). V ZIPu najdete WGT ve složce `app`, soubory serveru v `TIZEN-EPG` a zdroje mostu v `ZMRD-TV`. Pokud už používáte server z verze 1.0.348 nebo 1.0.349, pro opravu obnovy IPTV stačí aktualizovat WGT na TV. Pro přímé odesílání z Chrome na Samsung potřebujete nejméně TIZEN.ER 1.0.342 a odpovídající EPG server. Zachovejte vlastní Compose, `.env` a data.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -1311,7 +1317,13 @@ Při aktualizaci zazálohujte stávající `docker-compose.yml`, `.env` a adres�
 
 <!-- coderabbit-ai-generated-section:v1:6bc413518980df9f845cfabd3a7671146c1a7a8276bae95561a7260f4dcaa712 -->
 
-2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.349-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0bc7ad684477fcf7aa175571f21454dc6fc659af636c59e1400de3c15c4533d5 -->
+
+2. V Apps2Samsung vyberte TV, instalaci vlastního souboru a `app/TIZEN.ER-1.0.350-unsigned.wgt` z rozbaleného ZIPu. Apps2Samsung aplikaci při instalaci podepíše. Při aktualizaci existující instalace záleží na původním autorském certifikátu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

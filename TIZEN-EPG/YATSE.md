@@ -346,7 +346,15 @@ Pokud je aktivní přehrávač, `jsonRpc.timeline` zaznamená také polohu a dé
 
 Aplikace posílá stav průběžně ze všech tří obrazovek. Server odmítá opožděné zprávy z téže relace i z předchozí relace, kterou již nahradila novější. Pokud TV 20 sekund nic neohlásí, server přestane zobrazovat poslední přehrávanou položku. Po návratu aplikace se přehrávání znovu zobrazí podle čerstvého stavu. Detail přehrávané položky a obal přehrávače používají stejný výběr grafiky. Po přepnutí mezi hudbou a videem se opožděný dotaz na předchozí přehrávač nespojí s novou položkou. Při startu server drží povely od prvního dotazu TV na příkazy nebo od prvního hlášení stavu, podle toho, co dorazí dřív. Pokud se odpověď ztratí, TV při opakování dotazu dostane i mezitím odeslané povely, které ještě nevypršely.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:06c4722fcb7229bdecfeb40392786f4e12df848928a2a209e080289bcb91bc0f -->
+
 Od verze 1.0.313 server při ladění nebo obnově IPTV streamu nabízí Yatse název a logo vybrané stanice. Čas a název pořadu ohlásí až po spuštění streamu. Webový ovladač mezitím ukazuje „Připojuji“ a název stanice.
+
+Od verze 1.0.350 použije IPTV.ER při obnově aktuální adresu stanice, pokud se mezitím načetl nový seznam ze stejného zdroje a ID stanice je v obou seznamech jednoznačné. Obnova zachová stejnou relaci pro Yatse i Stop. Samotná aktualizace playlistu přehrávání nepřeruší.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
