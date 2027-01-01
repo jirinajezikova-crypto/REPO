@@ -584,3 +584,34 @@ test('Kodi can be selected before a page commits and still sends exactly once', 
         assert.equal(tv.deliveries[0].payload.params.item.file,'https://yt.south-fork.uk/watch?start=21&v=abcdefghijk');
     }
 });
+
+test('automatic device mode can process Google video redirect links, while leaving ordinary search alone', async () => {
+    const tv=workerFixture();
+    const wrapper='https://www.google.cz/url?url=';
+    const media='https://music.youtube.com/watch?v=abcdefghijk&t=42s';
+    const url=wrapper+encodeURIComponent(media);
+    const popup={url:tv.extension+'popup.html'};
+    tv.beforeNavigate(url,url);
+    await flushWorker();
+    assert.equal(tv.captured.url,undefined,'browser routing does not take over the Google wrapper');
+    await tv.message({type:'deviceSettings',mode:'tv',endpoint:'http://epg.invalid:58082'},popup);
+
+    for (const link of [
+        wrapper+encodeURIComponent('https://example.invalid/watch?v=abcdefghijk'),
+        wrapper+encodeURIComponent('https://www.youtube.com/results?search_query=test'),
+        wrapper+encodeURIComponent(media+'&yt=1'),
+        'https://www.google.cz.example.invalid/url?url='+encodeURIComponent(media)
+    ]) {
+        tv.beforeNavigate(link,link);
+        await flushWorker();
+        assert.equal(tv.captured.url,undefined);
+    }
+    tv.beforeNavigate(url,url);
+    await flushWorker();
+    const landing=new URL(tv.captured.url);
+    const reply=await tv.message({type:'deviceDispatch',ticket:landing.hash.slice(1)},
+        {url:landing.href,tab:{id:5}});
+    assert.equal(tv.deliveries.length,1);
+    assert.equal(tv.deliveries[0].payload.params.item.file,'tizen://share/tube/music/abcdefghijk?start=42');
+    assert.equal(reply.fallbackLink,media+'&yt=1');
+});

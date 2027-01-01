@@ -95,3 +95,7 @@ nenainstaluje. Takový odkaz zůstane zpracovatelný po navigaci.
 1.5.2: Pokud Chrome zpřístupní přesnou cílovou adresu už při zahájení
 navigace, automatické odeslání převezme odkaz před zobrazením YouTube.
 Pokud adresa ještě není dostupná, použije se odeslání po načtení.
+
+1.5.3: Automatický cíl umí převzít podporovaný odkaz z přesměrování
+ve výsledcích Google na google.com, google.cz nebo google.sk. Běžné
+odkazy na jiné weby ani vyhledávání se do zařízení neposílají.

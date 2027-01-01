@@ -262,28 +262,33 @@ async function sendDeviceNow(message,sender){
 
 function handleNavigation(d, early){
  if(d.frameId!==0)return;
- const url=new URL(d.url);
- if((!hosts.includes(url.hostname)&&!destinations.includes(url.origin))||url.searchParams.has('yt'))return;
+ const mediaUrl=searchResultLink(d.url);
+ if(!mediaUrl)return;
+ let url;
+ try{url=new URL(mediaUrl)}catch{return;}
+ const wrapped=mediaUrl!==d.url;
+ if(!['https:','http:'].includes(url.protocol)||url.username||url.password||
+   (!hosts.includes(url.hostname)&&!destinations.includes(url.origin))||url.searchParams.has('yt'))return;
  (async()=>{
   const state=await readState();
-  if(!state.enabled||(early&&state.device.mode==='browser')||
+  if(!state.enabled||((early||wrapped)&&state.device.mode==='browser')||
     (await D.getSessionRules()).some(r=>r.id===100000+d.tabId))return;
   const tab=await chrome.tabs.get(d.tabId);
   // Early navigation can be replaced only if Chrome still reports this exact pending URL.
   if(early?tab.pendingUrl!==d.url:tab.url!==d.url||tab.pendingUrl&&tab.pendingUrl!==d.url)return;
   if(state.device.mode!=='browser'){
-   const file=deviceMedia(d.url,state.device.mode);
+   const file=deviceMedia(mediaUrl,state.device.mode);
    if(file){
     if(pendingDevice.get(d.tabId)?.url===d.url)return;
     const ticket=crypto.randomUUID();
-    const browserLink=new URL(hosts.includes(url.hostname)?d.url:convert(d.url,true));
+    const browserLink=new URL(hosts.includes(url.hostname)?mediaUrl:convert(mediaUrl,true));
     browserLink.searchParams.set('yt','1');
     pendingDevice.set(d.tabId,{ticket,url:d.url,file,browserLink:browserLink.href,...state.device});
     try{await chrome.tabs.update(d.tabId,{url:devicePage()+'#'+ticket});}
     catch(error){if(pendingDevice.get(d.tabId)?.ticket===ticket)pendingDevice.delete(d.tabId);throw error;}
     return;
    }
-   if(early)return;
+   if(early||wrapped)return;
    // Browsing/search links continue to use the normal website redirect.
    if(!state.fallback||state.online){
     const target=convert(d.url,false,0,state.destination);
