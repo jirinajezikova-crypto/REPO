@@ -127,6 +127,7 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
     return {nodes, body: d.body, played, seeks, seekCallbacks, redirects, requests, remote, reports, storage, nativeScripts, prepareCallbacks, playCalls,
         avAccesses: () => avAccesses, enableAv() { avAvailable = true; },
         hide() { d.hidden = true; listeners.visibilitychange(); },
+        foreground() { d.hidden = false; listeners.visibilitychange(); },
         advance(ms) { now += ms; },
         setPlayerTime(ms) { playerTime = ms; },
         failNextRequest() { failRequest = true; },
@@ -1371,7 +1372,7 @@ test('Android receiver retries transient failures quickly with a bounded backoff
     assert.equal(polls().length, 7);
 });
 
-test('Android music keeps its audio queue and leaving the foreground cancels the receiver', () => {
+test('Android receiver suspends in the background and resumes from the last command', () => {
     const tv = screen();
     tv.flush(80);
     tv.respond({seq: 1, cmds: [{cmd: {type: 'music', queue: items.map(row => row.id), index: 1, paused: true}}]});
@@ -1388,6 +1389,17 @@ test('Android music keeps its audio queue and leaving the foreground cancels the
     tv.flush(80);
     tv.flush(5000);
     assert.equal(tv.requests.length, count);
+
+    tv.foreground();
+    tv.flush(80);
+    const resumed = tv.requests.at(-1);
+    assert.match(resumed.x.url, /since=1&music=1/);
+    assert.equal(tv.played.length, 1);
+    tv.respond({seq: 2, cmds: [{cmd: {type: 'music', queue: [items[0].id], index: 0}}]}, resumed);
+    assert.match(tv.requests.at(-1).x.url, /\/videos\/abcdefghi01\?/);
+    tv.respond({adaptiveFormats: [audio], title: 'One'});
+    assert.equal(tv.remote.getState().item.title, 'One');
+    assert.equal(tv.remote.getState().mediaType, 'audio');
 });
 
 test('one Android receiver reply resolves only the newest valid selection and keeps subsequent controls', () => {

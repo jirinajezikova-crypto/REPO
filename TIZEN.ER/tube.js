@@ -1286,8 +1286,9 @@
         if (!e.repeat || [37,38,39,40,427,428].indexOf(code) !== -1) key(code);
     });
     d.addEventListener('visibilitychange', function () {
-        stopCastPoll();
         if (d.hidden) {
+            // Suspend the request without discarding the last acknowledged command.
+            pauseCastPoll();
             if (playing) stop('');
         } else startCastPoll();
     });
