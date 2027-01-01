@@ -146,9 +146,14 @@
                     return yatse.episodeMatch(row.title, remote.season, remote.episode);
                 });
             }
-            if (!rows.length && remote && remote.episode && scanEpisode && next && n < episodeSearchPageLimit) {
-                search(n + 1, true, scanEpisode);
-                return;
+            if (remote && remote.episode && scanEpisode && next && n < episodeSearchPageLimit) {
+                var hasCandidate = remote.autoplay ? rows.some(function (row) {
+                    return yatse.canAutoplay(remote, row);
+                }) : rows.length > 0;
+                if (!hasCandidate) {
+                    search(n + 1, true, scanEpisode);
+                    return;
+                }
             }
             if (!rows.length && tryOtherTitle && fallbacks.length) {
                 input.value = fallbacks.shift();

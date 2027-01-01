@@ -430,13 +430,15 @@ test('a Yatse episode without a season does not autoplay a guessed special', () 
 });
 
 test('PLAY.ER looks on the next page for the exact episode before changing the search title', () => {
-    const tv = openCatalog({remoteEnabled: true});
-    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
-    searchResult(tv.requests[0], [resultRow('02')], true);
-    assert.match(tv.requests[1].url, /Series%20S02E01\?videoListing-visualPaginator-page=2$/);
-    searchResult(tv.requests[1], [resultRow('10'), resultRow('01')]);
-    assert.match(tv.requests[2].url, /\/episode-01$/);
-    assert.equal(tv.nodes.get('#list').children.length, 1);
+    for (const firstPage of [[resultRow('02')], [{title: 'Other Series S02E01', href: '/wrong'}]]) {
+        const tv = openCatalog({remoteEnabled: true});
+        tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+        searchResult(tv.requests[0], firstPage, true);
+        assert.match(tv.requests[1].url, /Series%20S02E01\?videoListing-visualPaginator-page=2$/);
+        searchResult(tv.requests[1], [resultRow('10'), resultRow('01')]);
+        assert.match(tv.requests[2].url, /\/episode-01$/);
+        assert.equal(tv.nodes.get('#list').children.length, 1);
+    }
 });
 
 test('manual back paging does not automatically skip forward and search mode does not autoplay', () => {
