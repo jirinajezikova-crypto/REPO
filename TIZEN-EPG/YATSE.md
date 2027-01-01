@@ -79,7 +79,14 @@ Při souběžném načítání stejného seznamu Trakt může server při vyšš
 
 <!-- coderabbit-ai-generated-section:v1:f3ddfb81abff6aea82520a388d6ba332361c40d9c6ee6a9f0c961a6f10bd703d -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:2537b68f43169e6d73f5fb457c68883d1a417328d8dc07aed7d7a0c2734a3a4e -->
+
 - U rozkoukaného titulu lze navázat na pozici uloženou v Traktu. Aplikace ji použije jen u odpovídajícího výsledku hledání. Pokud se automaticky vybraná verze nespustí v časovém limitu, aplikace může zkusit další přesnou shodu a uloženou pozici zachová i pro následný ruční pokus.
+- Od verze 1.0.308 PLAY.ER po rychlých povelech k posunu počká na dokončení předchozího posunu a použije nejnovější požadovanou polohu. Stop čekající posun zruší.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 <!-- coderabbit-ai-generated:v1 -->

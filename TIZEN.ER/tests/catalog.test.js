@@ -70,7 +70,12 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
             pause() { recordNative('pause'); transport.push('pause'); },
             stop() { recordNative('stop'); },
             close() { recordNative('close'); },
-            seekTo(ms, done) { nativeSeeks.push(ms); if (delaySeek) seekCallbacks.push(done); else done(); },
+            seekTo(ms, done, fail) {
+                recordNative('seek');
+                nativeSeeks.push(ms);
+                if (delaySeek) seekCallbacks.push({done, fail});
+                else done();
+            },
             getCurrentTime() { if (timeFails) throw Error('clock unavailable'); return nativeTime; },
             getDuration() { if (durationFails) throw Error('duration unavailable'); return durationSequence.length ? durationSequence.shift() : nativeDuration; },
             getState() { if (stateFails) throw Error('state unavailable'); return nativeState; },
@@ -121,7 +126,7 @@ function openCatalog({remoteEnabled = false, remoteMode = "auto", tracks = [], t
         failDuration(value) { durationFails = value; },
         setCurrentStreams(reader) { readCurrentStreams = reader || (() => currentAudio ? [currentAudio] : []); },
         setDurationSequence(values) { durationSequence = values.slice(); },
-        finishSeek() { seekCallbacks.shift()(); },
+        finishSeek(flush, failed = false) { emitNative(seekCallbacks.shift()[failed ? 'fail' : 'done'], flush); },
         fireTimers, key(code) { events.keydown({keyCode: code, preventDefault() {}}); },
         pageHide() { if (events['window:pagehide']) events['window:pagehide'](); },
         hide() { document.hidden = true; events.visibilitychange(); }};
@@ -2070,6 +2075,47 @@ test('startup seek follows video into HTML fallback', () => {
     tv.fireTimers(1000);
     assert.equal(video.currentTime, 70);
     assert.equal(tv.remote.getState().seekPending, false);
+});
+
+test('PLAY.ER drains rapid mixed seeks outside the native seek callback', () => {
+    for (const failed of [false, true]) {
+        const tv = startingTrackedResume({delaySeek: true});
+        tv.prepared();
+        tv.setDuration(600000);
+        tv.setTime(10000);
+        const {playSession} = tv.remote.getState();
+        tv.remote.onCmd({action: 'seek_sec', sec: 40, playSession});
+        tv.fireTimers(240);
+        tv.remote.onCmd({action: 'seek_sec', sec: 70, playSession});
+        tv.key(417);
+        tv.fireTimers(240);
+        assert.deepEqual(tv.nativeSeeks, [40000]);
+
+        tv.finishSeek(false, failed);
+        assert.deepEqual(tv.reentrantTransport, [], 'do not seek from within the native completion callback');
+        assert.deepEqual(tv.nativeSeeks, [40000]);
+        assert.equal(tv.remote.getState().seekPending, true);
+        tv.fireTimers(0);
+        assert.deepEqual(tv.nativeSeeks, [40000, 130000]);
+
+        tv.setTime(130000);
+        tv.finishSeek();
+        assert.equal(tv.remote.getState().time, 130);
+        assert.equal(tv.remote.getState().seekPending, false);
+    }
+});
+
+test('Stop clears a follow-up seek waiting for the native callback to return', () => {
+    const tv = startingTrackedResume({delaySeek: true});
+    tv.prepared();
+    const {playSession} = tv.remote.getState();
+    tv.remote.onCmd({action: 'seek_sec', sec: 40, playSession});
+    tv.fireTimers(240);
+    tv.remote.onCmd({action: 'seek_sec', sec: 70, playSession});
+    tv.finishSeek(false);
+    tv.remote.onCmd({action: 'key', code: 413, playSession});
+    tv.fireTimers(0);
+    assert.deepEqual(tv.nativeSeeks, [40000]);
 });
 
 test('HTML fallback preserves the newest unfinished seek and ignores a late native callback', () => {

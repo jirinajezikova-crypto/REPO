@@ -673,25 +673,28 @@
     function resetPanel(){
         closeTrackPanel();hidePanel();recentTrackSelection={};lastPauseRequest=null;ready=false;goal=-1;busySeek=false;seekId++;clearTimeout(seekTimer);clearTimeout(seekLimit);clearTimeout(timer);clearTimeout(resumeTimer);clearTimeout(deferredSeekTimer);scheduledResumePct=0;hud.style.display='none'
     }
+    function queueSeekCommit(delay){
+        clearTimeout(seekTimer);
+        seekTimer=w.setTimeout(function(){seekTimer=0;commitSeek()},delay)
+    }
     function commitSeek(){
         if(!playing||!ready||goal<0||busySeek)return;
         var target=goal,token=++seekId;busySeek=true;
         function done(error){
             if(token!==seekId)return;
             seekId++;clearTimeout(seekLimit);busySeek=false;
+            // Let AVPlay leave its callback before sending a newer queued target.
+            if(goal!==target){queueSeekCommit(0);return}
+            goal=-1;
             if(error){
-                if(goal!==target){commitSeek();return}
-                goal=-1;hint('Posun se nezdařil.');
-                if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
+                hint('Posun se nezdařil.');
             }
-            else if(goal===target){
-                goal=-1;
+            else {
                 var a=values(), paused=lastPauseRequest&&Date.now()-lastPauseRequest.at<1500
                     ?lastPauseRequest.paused:a.paused;
                 if(scrobbleMedia&&a.len>0&&typeof trakt!=='undefined')trakt.scrobble(paused?'pause':'start',scrobbleMedia,target*100/a.len);
-                if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
             }
-            else{commitSeek();return}
+            if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
             reveal()
         }
         try{
@@ -742,7 +745,7 @@
     function scheduleSeek(target,length){
         clearTimeout(resumeTimer);resumeTimer=0;scheduledResumePct=0;
         goal=Math.max(0,Math.min(Math.max(0,length-1),target));
-        clearTimeout(seekTimer);seekTimer=w.setTimeout(commitSeek,240);reveal()
+        queueSeekCommit(240);reveal()
     }
     function seek(delta,ratio){
         if(deferredSeeks.length){
