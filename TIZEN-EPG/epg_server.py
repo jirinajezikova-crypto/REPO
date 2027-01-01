@@ -1729,6 +1729,7 @@ IMAGE_STALE_AGE = 30 * 86400
 IMAGE_RETRY_AGE = 300
 IMAGE_RETRY_DELAY = 30
 IMAGE_RETRY_LIMIT = 512
+IMAGE_MAX_BYTES = 16 * 1024 * 1024
 
 
 class ImageBusy(Exception):
@@ -1795,10 +1796,10 @@ def read_cached_image(data_path, meta_path):
         age = time.time() - os.path.getmtime(data_path)
         if age < IMAGE_STALE_AGE:
             with open(data_path, "rb") as f:
-                data = f.read()
+                data = f.read(IMAGE_MAX_BYTES + 1)
             with open(meta_path, "r", encoding="utf-8") as f:
                 ctype = f.read().strip() or "image/jpeg"
-            if data and ctype.lower().startswith("image/") and "svg" not in ctype.lower():
+            if 0 < len(data) <= IMAGE_MAX_BYTES and ctype.lower().startswith("image/") and "svg" not in ctype.lower():
                 if age < IMAGE_FRESH_AGE:
                     return data, ctype, 86400
                 return data, ctype, IMAGE_RETRY_AGE
@@ -1826,12 +1827,12 @@ def read_or_download_image(url, cache_dir, timeout):
             return stale
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
-                data = resp.read()
+                data = resp.read(IMAGE_MAX_BYTES + 1)
                 ctype = resp.headers.get("Content-Type") or ""
         finally:
             image_download_slots.release()
         ctype = ctype.partition(";")[0].strip().lower()
-        if not data:
+        if not data or len(data) > IMAGE_MAX_BYTES:
             defer_image_retry(key)
             return stale
         if not ctype or ctype == "application/octet-stream":

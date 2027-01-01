@@ -1015,6 +1015,44 @@ class PlaybackTest(unittest.TestCase):
             self.assertEqual(bridge.fetch_channel_art(route), (cached_png, "image/png", 86400))
             upstream.assert_called_once()
 
+    def test_oversized_logo_uses_stale_or_fallback_and_bounded_reads(self):
+        logo = "https://art.test/oversized.png"
+        channel = {"num": 6, "group": "News", "logo": logo}
+        small = b"valid-png", b"image/png"
+        read_sizes = []
+
+        class Response(io.BytesIO):
+            headers = {"Content-Type": "image/png"}
+            def read(self, size=-1):
+                read_sizes.append(size)
+                return super().read(size)
+
+        def download(request, timeout):
+            return Response(b"x" * 17)
+
+        with (tempfile.TemporaryDirectory() as folder, patch.object(bridge, "DATA_DIR", folder),
+              patch.object(bridge, "IMAGE_MAX_BYTES", 16, create=True),
+              patch.object(bridge, "load_lan_channels", return_value=[channel]),
+              patch.object(bridge.urllib.request, "urlopen", side_effect=download)):
+            route = bridge.CHANNEL_ART.fullmatch(bridge.decode_kodi_image_path(bridge.kodi_channel_art(channel)))
+            self.assertEqual(bridge.fetch_channel_art(route), (bridge.load_iptv_category_art("news"), "image/png", 300))
+            self.assertEqual(read_sizes, [17])
+            self.assertFalse(list(Path(folder).rglob("*.bin")))
+            self.assertEqual(bridge.handle_jsonrpc_one({"id": 1, "method": "JSONRPC.Ping"})["result"], "pong")
+
+            data_path, meta_path = bridge.image_cache_paths(os.path.join(folder, "img_cache"), logo)
+            Path(data_path).parent.mkdir(parents=True, exist_ok=True)
+            Path(data_path).write_bytes(small[0])
+            Path(meta_path).write_bytes(small[1])
+            expired_at = bridge.time.time() - 8 * 86400
+            os.utime(data_path, (expired_at, expired_at))
+            self.assertEqual(bridge.fetch_channel_art(route), (small[0], "image/png", 300))
+            self.assertEqual(Path(data_path).read_bytes(), small[0])
+            Path(data_path).write_bytes(b"x" * 16)
+            self.assertEqual(bridge.read_cached_image(data_path, meta_path), (b"x" * 16, "image/png", 86400))
+            Path(data_path).write_bytes(b"x" * 17)
+            self.assertEqual(bridge.read_cached_image(data_path, meta_path), (None, "", 0))
+
     def test_unavailable_logo_waits_before_retry_and_does_not_delay_other_art(self):
         broken, healthy = "https://art.test/unavailable.png", "https://art.test/available.png"
         channels = [{"num": n, "logo": url, "group": "News"} for n, url in enumerate((broken, healthy), 1)]
