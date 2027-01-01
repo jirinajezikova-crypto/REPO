@@ -575,14 +575,32 @@ def retain_missing_epg(merged, stations, cfg, use_mapping, now):
     targets = {(MAPPING.get(ch["base"]) if use_mapping else None) or ch["base"] or ch["name"]
                for ch in stations}
     cached = 0
-    for target in sorted(targets - merged.keys()):
+    for target in sorted(targets):
         programmes = previous.get(target)
         if not isinstance(programmes, list):
             continue
         active = [p for p in programmes if isinstance(p, list) and len(p) >= 3
                   and type(p[0]) is int and type(p[1]) is int and p[0] < p[1] and isinstance(p[2], str) and p[2].strip()
                   and p[1] > now - 600 and p[0] <= now + HOURS_AHEAD * 3600]
-        if active:
+        if not active:
+            continue
+        fresh = merged.get(target)
+        if fresh:
+            # Only attach an unambiguous, continuous tail; never replace fresh
+            # programmes or fill a gap with an old schedule that may have changed.
+            boundary = max(row[1] for row in fresh)
+            by_start = {}
+            for row in active:
+                by_start.setdefault(row[0], []).append(row)
+            tail = []
+            while boundary in by_start and len(by_start[boundary]) == 1:
+                row = by_start[boundary][0]
+                tail.append(row)
+                boundary = row[1]
+            if tail:
+                merged[target] = fresh + tail
+                cached += 1
+        else:
             merged[target] = active
             cached += 1
     return cached

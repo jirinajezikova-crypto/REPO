@@ -435,13 +435,15 @@ Ruční požadavek na serveru (`GET /refresh`) vrací HTTP 202. Hodnota `started
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:2a12d0816aea20671a5b4a724d33eac0032797f9d963c3188b3feadaf0bb81a0 -->
+<!-- coderabbit-ai-generated-section:v1:d454651126ed163f7d1c36be1973ac095b0d39df76f27a79d44ea533241c6715 -->
 
 Pokud se TV program nebo seznam stanic bez programu nezměnil, server příslušný soubor nepřepíše. Čas poslední kontroly sledujte přes `updated` a úspěch přes `epg_ok` v části `cz` nebo `sk` na `/health`. Čas změny souboru označuje poslední změnu jeho obsahu.
 
 Od verze 1.0.306 si IPTV.ER při další kontrole může ponechat český nebo slovenský LAN program, který už má v paměti. Pokud se obsah nezměnil, server znovu neposílá data a TV je nemusí zpracovat. Při změně zdroje, po restartu aplikace nebo se starším serverem zůstává běžné načtení programu.
 
 Server při importu i obnově uloženého programu vynechává pořady, které končí před začátkem nebo ve stejný čas. Pokud zdroj obsahuje jen neplatné pořady, uložený program jimi nepřepíše.
+
+Pokud při obnově jeden ze zdrojů programu selže, server může k nově načteným pořadům připojit přesně navazující uložené pořady stejné stanice. Uložený program může být neaktuální; po úspěšné obnově všech zdrojů se znovu použijí čerstvá data.
 
 <!-- /coderabbit-ai-generated:v1 -->
 

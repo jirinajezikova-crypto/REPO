@@ -139,6 +139,43 @@ class PVRGuideTest(unittest.TestCase):
 
 
 class EPGSnapshotTest(unittest.TestCase):
+    def test_partial_refresh_retains_only_contiguous_cached_following_programmes(self):
+        now = 1800000000
+        names = ("One", "Two", "Three")
+        playlist = ("#EXTM3U\n" + "".join(
+            f'#EXTINF:-1 tvg-id="{name}",{name}\nhttps://tv.test/{name}\n' for name in names)).encode()
+        cfg = {"cz": {"m3u": ["playlist"], "epg": ["primary", "secondary"], "m3u_out": "ces.m3u",
+                      "epg_out": "epg.json", "missing_out": "missing.json", "skip": set()}}
+        guide = ("<tv>" + "".join(
+            f'<programme channel="{name}" start="20270115075820 +0000" stop="20270115080140 +0000">'
+            f'<title>Fresh {name}</title></programme>' for name in names) + "</tv>").encode()
+        old = {"One": [[now - 80, now + 120, "Conflicting old"],
+                       [now + 100, now + 200, "Cached next"],
+                       [now + 190, now + 250, "Overlapping old"],
+                       [now + 200, now + 300, "Cached later"],
+                       [now + 400, now + 500, "After gap"]],
+               "Removed": [[now + 100, now + 200, "Removed station"]]}
+        with (tempfile.TemporaryDirectory() as directory, patch.object(bridge, "DATA_DIR", directory),
+              patch.object(bridge, "SOURCES", cfg), patch.object(bridge, "status", {}),
+              patch.object(bridge, "load_nova_channels", return_value=[]),
+              patch.object(bridge.time, "time", return_value=now),
+              patch.object(bridge, "fetch_bytes", side_effect=[
+                  playlist, guide, OSError("secondary offline"), playlist, guide, b"<tv/>"])):
+            bridge.atomic_write("epg.json", json.dumps(old).encode())
+            self.assertTrue(bridge.update_lang("cz"))
+            self.assertEqual(bridge.load_lan_epg()["One"], [
+                [now - 100, now + 100, "Fresh One"],
+                [now + 100, now + 200, "Cached next"],
+                [now + 200, now + 300, "Cached later"]])
+            self.assertNotIn("Removed", bridge.load_lan_epg())
+            self.assertEqual(bridge.status["cz"]["epg_cached_channels"], 1)
+            station = rpc("PVR.GetChannels")["result"]["channels"][0]
+            self.assertEqual((station["broadcastnow"]["title"], station["broadcastnext"]["title"]),
+                             ("Fresh One", "Cached next"))
+            self.assertTrue(bridge.update_lang("cz"))
+            self.assertEqual(bridge.load_lan_epg()["One"], [[now - 100, now + 100, "Fresh One"]])
+            self.assertEqual(bridge.status["cz"]["epg_cached_channels"], 0)
+
     def test_invalid_programme_intervals_do_not_replace_a_valid_guide(self):
         now = 1800000000
         names = ("One", "Two", "Three")
@@ -160,6 +197,18 @@ class EPGSnapshotTest(unittest.TestCase):
             self.assertFalse(bridge.update_lang("cz"))
             self.assertEqual(bridge.load_lan_epg(), original)
             self.assertFalse(bridge.status["cz"]["epg_ok"])
+
+    def test_cached_tail_stops_at_ambiguous_start_and_keeps_fresh_overlaps(self):
+        now = 1800000000
+        with tempfile.TemporaryDirectory() as directory, patch.object(bridge, "DATA_DIR", directory):
+            bridge.atomic_write("epg.json", json.dumps({"One": [
+                [now + 100, now + 200, "First possibility"],
+                [now + 100, now + 300, "Second possibility"]]}).encode())
+            fresh = [[now - 100, now + 80, "First fresh"], [now - 80, now + 100, "Second fresh"]]
+            merged = {"One": fresh[:]}
+            stations = [{"base": "One", "name": "One"}]
+            self.assertEqual(bridge.retain_missing_epg(merged, stations, {"epg_out": "epg.json"}, False, now), 0)
+            self.assertEqual(merged["One"], fresh)
 
     def test_invalid_rows_are_not_returned_from_partial_guide_cache(self):
         now = 1800000000
