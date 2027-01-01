@@ -253,7 +253,15 @@ Od verze 1.0.352 server v jedné dávce dotazů na čtení používá stejný st
 
 <!-- coderabbit-ai-generated-section:v1:ae05828227a1e188c5855b0738b33c4b4c36e297824feb77b1a496a4fcff94f0 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:3211d6edabed499dc8d829582ae9b49f494c120f41a50e24e707bb0d96248fd4 -->
+
 Po obnovení sítě se TV hned pokusí obnovit příjem příkazů Yatse a odešle svůj aktuální stav. Pokračuje od posledního zpracovaného příkazu. Pokud se odeslání stavu zasekne, TV po několika sekundách zkusí odeslat nejnovější stav znovu. Opakovaný povel ze stejné relace už TV neprovede podruhé; po restartu serveru přijme povely z nové relace.
+
+Od verze 1.0.354 TV odmítne nesprávně seřazenou dávku příkazů a zopakuje dotaz od posledního potvrzeného příkazu. Tím se neprovedený Stop neztratí při chybné odpovědi.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Od verze 1.0.302 aplikace obnoví spojení i po delší pauze časovačů, pokud TV po probuzení neoznámí návrat aplikace ani sítě. Na TV to ověříte tak, že necháte TIZEN.ER otevřenou, vypnete TV do pohotovostního režimu a po opětovném zapnutí zkontrolujete stav na `/remote` a reakci na první povel z Yatse.
 

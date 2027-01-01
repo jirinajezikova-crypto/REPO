@@ -1395,6 +1395,27 @@ test('Yatse slows down after malformed replies and keeps its acknowledged cursor
     fx.trakt.stopRemote();
 });
 
+test('Yatse retries an out-of-order command batch before acknowledging or applying any command', () => {
+    const fx = recoveryFixture();
+    fx.reply(fx.polls()[0], {seq:7, epoch:'a', cmds:[{seq:7, action:'key', code:19}]});
+    fx.fire(80);
+    fx.reply(fx.polls().at(-1), {seq:9, epoch:'a', cmds:[
+        {seq:9, action:'key', code:415}, {seq:8, action:'key', code:413},
+    ]});
+    assert.deepEqual(fx.delivered,[7], 'a malformed batch must not partially execute');
+    fx.fire(3000);
+    const retry=fx.polls().at(-1);
+    assert.equal(retry.url.searchParams.get('since'),'7');
+    fx.reply(retry, {seq:9, epoch:'a', cmds:[
+        {seq:7, action:'key', code:19}, {seq:8, action:'key', code:413},
+        {seq:8, action:'key', code:413}, {seq:9, action:'key', code:415},
+    ]});
+    assert.deepEqual(fx.delivered,[7,8,9], 'duplicate acknowledgements remain safe');
+    fx.fire(80);
+    assert.equal(fx.polls().at(-1).url.searchParams.get('since'),'9');
+    fx.trakt.stopRemote();
+});
+
 test('Yatse retries an overloaded TV poll without losing its command cursor', () => {
     const fx = recoveryFixture();
     fx.reply(fx.polls()[0], {seq: 7, epoch: 'a', cmds: []});

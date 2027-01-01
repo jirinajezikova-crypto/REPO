@@ -1265,11 +1265,14 @@ return { title: s, year: year, season: season, episode: episode, isSeries: !!(ep
                                 throw new Error('Invalid poll baseline');
                             last = res.baseline;
                         }
+                        var previousCommandSeq = -1;
                         for (var n = 0; n < res.cmds.length; n++) {
                             var candidate = res.cmds[n];
                             if (!candidate || typeof candidate.seq !== 'number' || candidate.seq < 0 ||
-                                candidate.seq > res.seq || Math.floor(candidate.seq) !== candidate.seq)
+                                candidate.seq > res.seq || Math.floor(candidate.seq) !== candidate.seq ||
+                                candidate.seq < previousCommandSeq)
                                 throw new Error('Invalid command sequence');
+                            previousCommandSeq = candidate.seq;
                             if (candidate.seq > last) {
                                 fresh.push(candidate);
                                 last = candidate.seq;
