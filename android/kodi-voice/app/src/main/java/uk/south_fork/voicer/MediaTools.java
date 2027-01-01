@@ -9,6 +9,7 @@ import org.json.JSONObject;
 final class MediaTools {
     interface Yatse {
         boolean selectCenter(int center);
+        boolean selectRenderer(int type, boolean migrate);
         boolean playLocally(String uri);
     }
 
@@ -31,7 +32,8 @@ final class MediaTools {
         try {
             return switch (name) {
                 case "prepnout_yatse" -> select(args.optString("cil"));
-                case "hudba_do_telefonu" -> handoff();
+                case "hudba_do_telefonu" -> renderer("telefon", "prevest_frontu");
+                case "prepnout_prehravac_yatse" -> renderer(args.optString("cil"), args.optString("rezim"));
                 case "hudba_v_telefonu" -> phoneMusic(args);
                 case "tv_program" -> guide(args);
                 case "prepnout_tv" -> lastGuide == null ? fail("Nejdřív načti TV program.")
@@ -69,9 +71,24 @@ final class MediaTools {
                 : fail("Aplikace Yatse nebo její rozhraní není dostupné.");
     }
 
-    private JSONObject handoff() {
-        return fail("Přenos celé fronty do telefonu přes API Yatse zatím není ověřený. "
-                + "Otevři Yatse, přepni přehrávač na místní zařízení a v dialogu potvrď předání fronty.");
+    private JSONObject renderer(String target, String mode) throws IOException, JSONException {
+        int type = switch (target) {
+            case "telefon" -> 2;
+            case "vychozi" -> 1;
+            default -> -1;
+        };
+        if (type < 0 || !(mode.equals("jen_prepnout") || mode.equals("prevest_frontu")))
+            return fail("Vyber telefon nebo výchozí přehrávač a upřesni, zda chceš přenést frontu.");
+        boolean migrate = mode.equals("prevest_frontu");
+        if (migrate && type != 2)
+            return fail("Přenos fronty zpět na výchozí přehrávač zatím není ověřený.");
+        if (migrate && !kodi.isPlayingConnectAudio())
+            return fail("V Kodi musí hrát skladba z HUDBA: YATSE CONNECT se zaregistrovaným síťovým zdrojem. "
+                    + "Přenos ostatního obsahu není podporován.");
+        if (!yatse.selectRenderer(type, migrate))
+            return fail("Aplikace Yatse nebo její rozhraní není dostupné.");
+        return obj("ok", true, "cil", target, "rezim", mode,
+                "stav", "Požadavek odeslán do Yatse. Stav přehrávače a přenos fronty zatím nejsou potvrzené.");
     }
 
     private JSONObject phoneMusic(JSONObject args) throws IOException, JSONException {

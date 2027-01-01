@@ -8,13 +8,29 @@
 
 <!-- coderabbit-ai-generated-section:v1:9993bab91a70e69f103046f0f2a494e6f6e5a5461b725ac51134ec766ec390a1 -->
 
-1. V Kodi nastav v TUBE.ER funkci **HUDBA: YATSE CONNECT** a přidej její síťový zdroj do zdrojů hudby. Telefon musí mít k této adrese přístup.
-2. Pokud chceš přenést současnou frontu s pozicí, otevři Yatse, přepni přehrávač na místní zařízení a v dialogu potvrď předání fronty.
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:d8557c2a47487277d444d42931fc9bbf72686a4bc2a56a628791d73fb2d502fa -->
+<!-- coderabbit-ai-generated-section:v1:a1fdb8b2d8398bf556a13d1d3051378165741c4cc21f583b804c354b66d9f377 -->
 
-3. Hlasový povel „Pošli to do telefonu“ zatím sdělí tento postup. Automatický přenos fronty přes API Yatse není potvrzený. Povel `SELECT_RENDERER` sám podle testu na zařízení jen přepíná přehrávač. V APK Yatse 12.0.0 je také nedokumentovaný textový parametr `MIGRATE`; přenos fronty a pozice pomocí něj zatím není ověřený.
+1. V Kodi nastav v TUBE.ER funkci **HUDBA: YATSE CONNECT** a přidej její síťový zdroj do zdrojů hudby. Telefon musí mít k této adrese přístup.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:74a0ed176ea6a1e86307f76a089a40ac575abc02f2987a32db9c0568f766d280 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ebc0248a50f5f6effa38b9bad691cb9755c3b9c570543bfb9a79ddd825c29fe5 -->
+
+2. V Yatse vyber Kodi jako aktuální mediální centrum; VOICER toto nastavení zatím neumí ověřit. Při přehrávání hudby řekni „Pokračuj na telefonu“ nebo „Přenes frontu do telefonu“. VOICER ověří, že položky přehrávané fronty mají platné adresy registrovaného zdroje YATSE CONNECT, a požádá Yatse o její přenos.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
+3. Pro změnu bez přenosu řekni „Přepni přehrávač Yatse na telefon bez fronty“. „Přepni výstup na výchozí přehrávač bez fronty“ vybere výchozí přehrávač aktuálního mediálního centra. U nejasného zadání se VOICER doptá.
+
+Yatse 12.0.0 používá při přenosu nedokumentovaný parametr `MIGRATE`. Uživatel ověřil jeho předání fronty do telefonu pomocí ADB. Odeslání povelu ve VOICERu není samo o sobě potvrzením dokončení; pozici ani zastavení Kodi v aplikaci neověřujeme. Smíšenou, neúplnou nebo nedostupnou frontu VOICER nepřenáší. Zpětný přenos na výchozí přehrávač zatím není ověřený.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

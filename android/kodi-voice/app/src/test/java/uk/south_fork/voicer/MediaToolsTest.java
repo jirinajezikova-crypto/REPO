@@ -15,21 +15,76 @@ import org.junit.Test;
 public final class MediaToolsTest {
     private static final class Receiver implements MediaTools.Yatse {
         int center = -1;
+        int renderer = -1;
+        Boolean migrate;
+        int rendererCalls;
+        boolean available = true;
         String audio;
         @Override public boolean selectCenter(int id) { center = id; return true; }
+        @Override public boolean selectRenderer(int type, boolean transfer) {
+            rendererCalls++;
+            renderer = type;
+            migrate = transfer;
+            return available;
+        }
         @Override public boolean playLocally(String url) { audio = url; return true; }
     }
 
-    @Test public void handoffDoesNotReplaceTheQueueOrChangePlayer() throws Exception {
+    @Test public void handoffMigratesOnlyVerifiedConnectQueueAndNeverPlaysUri() throws Exception {
         try (MockWebServer server = new MockWebServer()) {
             Receiver receiver = new Receiver();
             MediaTools tools = new MediaTools(kodi(server), null, receiver, -1, -1);
+            String origin = "http://192.168.1.22:8782";
+            String active = audio(origin, Instant.now().getEpochSecond() + 3600, "00001-A1b2C3d4E5f");
+            String next = audio(origin, Instant.now().getEpochSecond() + 3600, "00001-B1b2C3d4E5f");
+            enqueueQueue(server, active, arr(obj("file", active), obj("file", next)), 2);
             JSONObject result = tools.execute("hudba_do_telefonu", obj("url", "https://example.test/song"));
-            assertFalse(result.getBoolean("ok"));
-            assertTrue(result.getString("detail").contains("Yatse"));
+            assertTrue(result.getBoolean("ok"));
+            assertTrue(result.getString("stav").contains("nejsou potvrzené"));
+            assertEquals(2, receiver.renderer);
+            assertEquals(Boolean.TRUE, receiver.migrate);
+            assertEquals(1, receiver.rendererCalls);
             assertNull(receiver.audio);
             assertEquals(-1, receiver.center);
+            assertEquals(5, server.getRequestCount());
+            assertEquals("Playlist.GetItems", requestAt(server, 5).getString("method"));
+        }
+    }
+
+    @Test public void rejectsMixedOrIncompleteQueuesBeforeMigration() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            String origin = "http://192.168.1.22:8782";
+            String active = audio(origin, Instant.now().getEpochSecond() + 3600, "A1b2C3d4E5f");
+            enqueueQueue(server, active, arr(obj("file", active), obj("file", "plugin://other/video")), 2);
+            enqueueQueue(server, active, arr(obj("file", active)), 2);
+            Receiver receiver = new Receiver();
+            MediaTools tools = new MediaTools(kodi(server), null, receiver, -1, -1);
+            assertFalse(tools.execute("hudba_do_telefonu", obj()).getBoolean("ok"));
+            assertFalse(tools.execute("hudba_do_telefonu", obj()).getBoolean("ok"));
+            assertEquals(0, receiver.rendererCalls);
+            assertNull(receiver.audio);
+        }
+    }
+
+    @Test public void switchOnlyAndMigrationAreSeparateExplicitActions() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            Receiver receiver = new Receiver();
+            MediaTools tools = new MediaTools(kodi(server), null, receiver, -1, -1);
+            assertFalse(tools.execute("prepnout_prehravac_yatse", obj("cil", "telefon")).getBoolean("ok"));
+            assertFalse(tools.execute("prepnout_prehravac_yatse",
+                    obj("cil", "vychozi", "rezim", "prevest_frontu")).getBoolean("ok"));
+            assertTrue(tools.execute("prepnout_prehravac_yatse",
+                    obj("cil", "telefon", "rezim", "jen_prepnout")).getBoolean("ok"));
+            assertEquals(2, receiver.renderer);
+            assertEquals(Boolean.FALSE, receiver.migrate);
+            assertTrue(tools.execute("prepnout_prehravac_yatse",
+                    obj("cil", "vychozi", "rezim", "jen_prepnout")).getBoolean("ok"));
+            assertEquals(1, receiver.renderer);
+            assertNull(receiver.audio);
             assertEquals(0, server.getRequestCount());
+            receiver.available = false;
+            assertFalse(tools.execute("prepnout_prehravac_yatse",
+                    obj("cil", "telefon", "rezim", "jen_prepnout")).getBoolean("ok"));
         }
     }
 
@@ -131,6 +186,21 @@ public final class MediaToolsTest {
         var request = server.takeRequest(2, TimeUnit.SECONDS);
         assertNotNull(request);
         return new JSONObject(request.getBody().readUtf8());
+    }
+
+    private static JSONObject requestAt(MockWebServer server, int count) throws Exception {
+        JSONObject result = null;
+        for (int i = 0; i < count; i++) result = request(server);
+        return result;
+    }
+
+    private static void enqueueQueue(MockWebServer server, String active, org.json.JSONArray items, int total) {
+        String origin = HttpUrl.get(active).newBuilder().encodedPath("/tubeer-audio/").build().toString();
+        enqueue(server, arr(obj("playerid", 0, "type", "audio")));
+        enqueue(server, obj("item", obj("file", active)));
+        enqueue(server, obj("sources", arr(obj("file", origin))));
+        enqueue(server, obj("playlistid", 0, "position", 0));
+        enqueue(server, obj("items", items, "limits", obj("start", 0, "end", items.length(), "total", total)));
     }
 
     private static void enqueue(MockWebServer server, Object result) {

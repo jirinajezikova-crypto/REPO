@@ -145,6 +145,43 @@ final class Kodi {
         }
     }
 
+    boolean isPlayingConnectAudio() throws IOException, JSONException {
+        JSONArray players = (JSONArray) call("Player.GetActivePlayers", obj());
+        JSONObject player = players.optJSONObject(0);
+        if (players.length() != 1 || player == null || !player.optString("type").equals("audio")
+                || player.optInt("playerid", -1) != 0) return false;
+        JSONObject item = ((JSONObject) call("Player.GetItem", obj("playerid", 0,
+                "properties", arr("file")))).optJSONObject("item");
+        if (item == null) return false;
+        String current = item.optString("file");
+        HttpUrl audio = HttpUrl.parse(current);
+        long now = Instant.now().getEpochSecond();
+        if (!YatseCommands.isConnectAudio(audio, now)) return false;
+        JSONArray sources = connectSources();
+        if (!registeredConnectUrl(audio, sources)) return false;
+        JSONObject properties = (JSONObject) call("Player.GetProperties", obj("playerid", 0,
+                "properties", arr("playlistid", "position")));
+        int playlistId = properties.optInt("playlistid", -2);
+        if (playlistId == -1) return true;
+        if (playlistId != 0) return false;
+        int position = properties.optInt("position", -1);
+        JSONObject queue = (JSONObject) call("Playlist.GetItems", obj("playlistid", 0, "properties", arr("file"),
+                "limits", obj("start", 0, "end", 500)));
+        JSONArray items = queue.optJSONArray("items");
+        JSONObject limits = queue.optJSONObject("limits");
+        if (items == null || limits == null || limits.optInt("start", -1) != 0
+                || limits.optInt("total", -1) != items.length() || items.length() > 500
+                || position < 0 || position >= items.length()) return false;
+        JSONObject active = items.optJSONObject(position);
+        if (active == null || !current.equals(active.optString("file"))) return false;
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject row = items.optJSONObject(i);
+            HttpUrl url = row == null ? null : HttpUrl.parse(row.optString("file"));
+            if (!YatseCommands.isConnectAudio(url, now) || !registeredConnectUrl(url, sources)) return false;
+        }
+        return true;
+    }
+
     private JSONArray connectSources() throws IOException, JSONException {
         return ((JSONObject) call("Files.GetSources", obj("media", "music"))).optJSONArray("sources");
     }

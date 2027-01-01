@@ -7,6 +7,22 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 public class LiveProtocolTest {
+    @Test public void exposesSeparateExplicitModesForTheYatseRenderer() throws Exception {
+        var tools = LiveProtocol.setup(false).getJSONObject("setup").getJSONArray("tools")
+                .getJSONObject(0).getJSONArray("functionDeclarations");
+        JSONObject renderer = null;
+        for (int i = 0; i < tools.length(); i++) {
+            JSONObject candidate = tools.getJSONObject(i);
+            if (candidate.getString("name").equals("prepnout_prehravac_yatse")) renderer = candidate;
+        }
+        assertNotNull(renderer);
+        var params = renderer.getJSONObject("parameters");
+        var modes = params.getJSONObject("properties").getJSONObject("rezim").getJSONArray("enum");
+        assertEquals("jen_prepnout", modes.getString(0));
+        assertEquals("prevest_frontu", modes.getString(1));
+        assertEquals(2, params.getJSONArray("required").length());
+    }
+
     @Test public void audioAndToolRepliesUseTheLiveWebSocketEnvelopes() throws Exception {
         JSONObject input = LiveProtocol.audio("AA==").getJSONObject("realtimeInput").getJSONObject("audio");
         assertEquals("audio/pcm;rate=16000", input.getString("mimeType"));

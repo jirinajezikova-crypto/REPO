@@ -90,4 +90,12 @@ Z tohoto adresáře s JDK 17, Gradle 8.11.1 a Android SDK Platform 35 / Build To
 gradle --no-daemon testDebugUnitTest lintDebug assembleDebug
 ```
 
-Zkušební APK s místním ladicím podpisem je v `app/build/outputs/apk/debug/app-debug.apk`. Testy používají místní náhradu Kodi; skutečné spojení s Gemini, přehrání v Kodi a mikrofon je potřeba ověřit na telefonu. Formát Gemini Live vychází z [dokumentace WebSocket API](https://aistudio.google.com/docs/live-api/get-started-websocket).
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4b9c67933b41f76e6c20324577690ec73911b4a25f8a4b7240f69362f0ed31d8 -->
+
+Pro zachování stejného podpisu zkušebních aktualizací nastav před sestavením `VOICER_DEBUG_KEYSTORE="$WORKSPACE_ROOT/.voicer-private/debug.keystore"` na existující soukromý ladicí klíč. Klíč se nesmí nahrávat do repozitáře ani sdílet. Pokud proměnná není nastavena, Gradle použije svůj běžný místní ladicí klíč.
+
+Zkušební APK s místním ladicím podpisem je v `app/build/outputs/apk/debug/app-debug.apk`.
+
+<!-- /coderabbit-ai-generated:v1 --> Testy používají místní náhradu Kodi; skutečné spojení s Gemini, přehrání v Kodi a mikrofon je potřeba ověřit na telefonu. Formát Gemini Live vychází z [dokumentace WebSocket API](https://aistudio.google.com/docs/live-api/get-started-websocket).

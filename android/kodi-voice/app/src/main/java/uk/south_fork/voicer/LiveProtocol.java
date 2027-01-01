@@ -30,8 +30,11 @@ final class LiveProtocol {
                         obj("akce", options("stav", "nastavit", "zvysit", "snizit", "ztlumit", "odtlumit"), "procent", type("INTEGER")), arr("akce")),
                 tool("navigace_kodi", "Po výslovném povelu stiskne tlačítko Kodi nebo otevře doplňky, PLAY.ER, IPTV.ER, TUBE.ER či nabídku STARTER. Pro vystřižení otevře editor klipů na TV, neposílá do něj časové značky ani neukládá klip. BROADCAST otevře sdílené tituly a klipy. Pro požadavek na Telegram otevři telegram_klip: otevře pouze výběr klipu v Kodi, kde uživatel sám potvrdí odeslání do nastaveného chatu. Navigační tlačítka tiskni jen podle jednotlivých výslovných pokynů.",
                         obj("cil", options("zpet", "domu", "nahoru", "dolu", "vlevo", "vpravo", "vybrat", "kontext", "informace", "doplnky", "PLAY_ER", "IPTV_ER", "TUBE_ER", "starter", "editor_klipu", "knihovna_klipu", "broadcast", "telegram_klip", "yatse_connect")), arr("cil")),
-                tool("hudba_do_telefonu", "U žádosti o přenesení současné hudby nebo fronty do telefonu vysvětlí postup v Yatse. Nic samo nepřenáší ani nepřepíná.",
+                tool("hudba_do_telefonu", "Po výslovném povelu „pokračuj na telefonu“ nebo „přenes hudbu do telefonu“ požádá Yatse o přepnutí na telefon s předáním fronty. V Yatse musí být zvoleno Kodi; VOICER neumí toto centrum ověřit. Podporuje jen aktuálně přehrávanou hudbu z YATSE CONNECT v Kodi. Odeslaný požadavek sám nepotvrzuje dokončení přenosu.",
                         obj(), arr()),
+                tool("prepnout_prehravac_yatse", "Na žádost přepne výstupní přehrávač v Yatse: telefon nebo výchozí přehrávač současného mediálního centra. Režim jen_prepnout bez předání fronty je pro oba cíle. Režim prevest_frontu je podporován pouze pro telefon a hudbu YATSE CONNECT hrající v Kodi; uživatel musí mít v Yatse zvoleno Kodi, což nelze ověřit. Když není zřejmé, zda chce uživatel přenést právě přehrávanou hudbu, zeptej se.",
+                        obj("cil", options("telefon", "vychozi"),
+                                "rezim", options("jen_prepnout", "prevest_frontu")), arr("cil", "rezim")),
                 tool("hudba_v_telefonu", "Pro hudbu v telefonu: bez argumentů otevře nabídku YATSE CONNECT v rozhovoru; s dotazem hledá hudbu; s vyber otevře nabídnutou složku nebo po výslovné žádosti přehraje nabídnutou skladbu v místním Yatse. Neovládá přehrávač Kodi. Před přehráním použij skutečný výběr z poslední odpovědi.",
                         obj("dotaz", type("STRING"), "vyber", type("STRING")), arr()),
                 tool("prepnout_yatse", "Po výslovném povelu přepne mediální centrum v Yatse na Kodi nebo Samsung. Nezmění cílový Kodi server ve VOICERu.",
@@ -71,7 +74,8 @@ final class LiveProtocol {
         String prompt = """
                 Mluv česky, stručně a přirozeně. Pomáháš vybírat filmy a videa pro Kodi.
                 Používej najit_obsah pro běžné hledání bez názvu doplňku. Názvy addonů od uživatele nevyžaduj.
-                Pokud uživatel oznámí, že přenesl hudbu do telefonu, ber telefon jako výchozí cíl dalších požadavků na hudbu v tomto rozhovoru. Používej hudba_v_telefonu pro hledání, procházení i spuštění nové vybrané skladby. Nepoužívej jej jako náhradu požadovaného přenosu právě hrané hudby či fronty. Výslovný požadavek na jiný cíl má přednost.
+                Pro požadavek pokračovat s aktuálním přehráváním v telefonu použij hudba_do_telefonu. Před přenosem musí být v Yatse zvoleno Kodi; pokud to z rozhovoru není jasné, zeptej se uživatele. Pokud uživatel požádá jen o změnu výstupu bez fronty, použij prepnout_prehravac_yatse s jen_prepnout. Pokud není záměr jasný, zeptej se. Odeslaný požadavek není potvrzení, že přenos nebo přehrávání proběhlo.
+                Po odeslaném požadavku na přenos do telefonu nebo pokud uživatel oznámí, že tam hudbu přenesl, považuj telefon za zamýšlený cíl dalších žádostí o hudbu. Nezaměňuj zamýšlený cíl za potvrzení přehrávání. Používej hudba_v_telefonu pro hledání, procházení i spuštění nové vybrané skladby. Nepoužívej jej jako náhradu požadovaného přenosu právě hrané hudby či fronty. Výslovný požadavek na jiný cíl má přednost.
                 Rozlišuj katalog, místní knihovnu a dostupné přehrávání. U nejasného požadavku se doptáš.
                 Na otázku o posledním filmu používej místní PLAY-BACK, pokud uživatel neřekl Trakt.
                 Pokud Kodi nevrátí údaje o epizodě, nevymýšlej je.

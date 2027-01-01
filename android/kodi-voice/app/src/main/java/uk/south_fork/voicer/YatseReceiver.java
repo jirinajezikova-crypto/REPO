@@ -28,6 +28,19 @@ final class YatseReceiver implements MediaTools.Yatse {
         return send(command("SELECT_RENDERER").putExtra("TYPE", 2), command("PLAY_URI").putExtra("URI", uri));
     }
 
+    @Override public boolean selectRenderer(int type, boolean migrate) {
+        Intent intent = command("SELECT_RENDERER").putExtra("TYPE", type);
+        if (migrate) intent.putExtra("MIGRATE", "yes");
+        try {
+            var receiver = context.getPackageManager().getReceiverInfo(RECEIVER, 0);
+            if (!receiver.enabled || !receiver.exported || !receiver.applicationInfo.enabled) return false;
+            context.sendBroadcast(intent);
+            return true;
+        } catch (PackageManager.NameNotFoundException | SecurityException e) {
+            return false;
+        }
+    }
+
     private boolean send(Intent first, Intent second) {
         try {
             var receiver = context.getPackageManager().getReceiverInfo(RECEIVER, 0);
