@@ -1737,8 +1737,8 @@
         castTimer = 0;
         var base = tubeMedia.bridgeBase(cfg.address, cfg.code);
         if (castRequest || !base || leaving || d.hidden || settings) return;
-        var waitMs = 35000;
-        var active = xhr('GET', base + '/cast/wait?since=' + castCursor + '&music=1', null, waitMs, completeCastPoll);
+        var waitMs = 35000, since = castCursor;
+        var active = xhr('GET', base + '/cast/wait?since=' + since + '&music=1', null, waitMs, completeCastPoll);
         castRequest = active;
         // A stalled WebKit request can outlive its own timeout callback.
         castDeadline = setTimeout(function () {
@@ -1753,12 +1753,17 @@
             castDeadline = 0;
             castRequest = null;
             var valid = status === 200 && reply && typeof reply.seq === 'number' &&
-                reply.seq >= 0 && reply.seq <= 9999999999999999 && Math.floor(reply.seq) === reply.seq &&
+                reply.seq >= 0 && reply.seq <= 9007199254740991 && Math.floor(reply.seq) === reply.seq &&
                 Array.isArray(reply.cmds);
             if (valid) {
-                castCursor = reply.seq;
                 castPollFailures = 0;
-                applyCastBatch(reply.cmds);
+                if (reply.seq < since) {
+                    // TubeHaus is using a new command sequence. Register without replaying the old batch.
+                    castCursor = -1;
+                } else if (reply.seq > since) {
+                    castCursor = reply.seq;
+                    applyCastBatch(reply.cmds);
+                }
             }
             var delay = 80;
             if (!valid) {
@@ -1798,6 +1803,14 @@
         if (!castTimer && !castRequest && !settings && !leaving && !d.hidden &&
             tubeMedia.bridgeBase(cfg.address, cfg.code)) castTimer = setTimeout(pollCast, 80);
     }
+
+    if (typeof w.addEventListener === 'function') w.addEventListener('online', function () {
+        if (leaving || d.hidden || settings) return;
+        // Replace a long poll on the former connection; keep the last consumed command.
+        pauseCastPoll();
+        castPollFailures = 0;
+        startCastPoll();
+    });
 
     function key(code) {
         var back = code === 27 || code === 10009 || code === 461;

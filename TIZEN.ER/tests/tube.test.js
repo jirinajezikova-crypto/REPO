@@ -2149,6 +2149,70 @@ test('Android receiver retries transient failures quickly with a bounded backoff
     assert.equal(polls().length, 7);
 });
 
+test('Android receiver immediately replaces a stuck poll when the TV network returns', () => {
+    const tv = screen();
+    const polls = () => tv.requests.filter(r => r.x.url.includes('/cast/wait?'));
+    const media = () => tv.requests.filter(r => r.x.url.includes('/api/v1/videos/'));
+    tv.flush(80);
+    tv.respond({seq: 76, cmds: []}, polls().at(-1));
+    tv.flush(80);
+    const stalled = polls().at(-1);
+    const stale = stalled.x.onload;
+    tv.reconnect();
+    assert.equal(stalled.x.aborted, true);
+    tv.flush(80);
+    const current = polls().at(-1);
+    assert.equal(polls().length, 3);
+    assert.match(current.x.url, /since=76&/);
+    stalled.x.status = 200;
+    stalled.x.responseText = JSON.stringify({seq: 77, cmds: [{cmd: {type: 'play', id: items[0].id}}]});
+    stale();
+    assert.equal(media().length, 0);
+    tv.respond({seq: 77, cmds: [{cmd: {type: 'play', id: items[1].id}}]}, current);
+    assert.match(media()[0].x.url, /abcdefghi02/);
+
+    tv.flush(80);
+    const failed = polls().at(-1);
+    failed.x.status = 503;
+    failed.x.onload();
+    tv.reconnect();
+    tv.flush(80);
+    assert.match(polls().at(-1).x.url, /since=77&/);
+    tv.flush(500);
+    assert.equal(polls().length, 5, 'network recovery cancels the old retry timer');
+
+    tv.hide();
+    tv.reconnect();
+    tv.flush(80);
+    assert.equal(polls().length, 5, 'a network event cannot reactivate the background receiver');
+});
+
+test('Android receiver ignores duplicate batches and re-registers on a restarted command sequence', () => {
+    const tv = screen();
+    const latest = () => tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+    const next = (seq, cmds = []) => {
+        tv.respond({seq, cmds: cmds.map(cmd => ({cmd}))}, latest());
+        tv.flush(80);
+    };
+    tv.flush(80);
+    next(123, [{type: 'music', queue: items.map(row => row.id), index: 0}]);
+    tv.respond({adaptiveFormats: [audio]}, tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/')));
+    assert.equal(tv.remote.getState().playing, true);
+
+    next(123, [{type: 'stop'}]);
+    assert.match(latest().x.url, /since=123&/);
+    assert.equal(tv.remote.getState().playing, true, 'the command for an acknowledged sequence must not replay');
+
+    next(2, [{type: 'stop'}]);
+    assert.equal(tv.remote.getState().playing, true, 'a reply from a lower sequence may only reset registration');
+    assert.match(latest().x.url, /since=-1&/);
+    next(2);
+    assert.match(latest().x.url, /since=2&/);
+    next(3, [{type: 'play', id: items[1].id}]);
+    tv.respond({formatStreams: [progressive]}, tv.requests.findLast(r => r.x.url.includes('/api/v1/videos/abcdefghi02')));
+    assert.equal(tv.remote.getState().mediaType, 'video');
+});
+
 test('Android receiver suspends in the background and resumes from the last command', () => {
     const tv = screen();
     tv.flush(80);

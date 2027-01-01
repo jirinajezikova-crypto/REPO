@@ -78,7 +78,8 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
     const ctx = vm.createContext({
         Math: random ? Object.assign(Object.create(Math), {random}) : Math,
         Date: class extends Date { static now() { return now; } },
-        document: d, window: {get webapis() { avAccesses++; return avAvailable ? {avplay: av} : undefined; },
+        document: d, window: {addEventListener: d.addEventListener,
+            removeEventListener: d.removeEventListener, get webapis() { avAccesses++; return avAvailable ? {avplay: av} : undefined; },
             tizen: {tvinputdevice: {registerKey: registerKey || (() => {})}}},
         trakt: {getLanBase: () => lan,
             startRemote(opts) { if (failRemote) throw Error('TV remote unavailable'); remote = opts; },
@@ -100,6 +101,7 @@ function screen({paired = true, launch = null, deferSeek = false, rejectFirstFor
         avAccesses: () => avAccesses, enableAv() { avAvailable = true; },
         hide() { d.hidden = true; dispatch('visibilitychange'); },
         foreground() { d.hidden = false; dispatch('visibilitychange'); },
+        reconnect() { dispatch('online'); },
         advance(ms) { now += ms; },
         setPlayerTime(ms) { playerTime = ms; },
         failNextRequest() { failRequest = true; },
