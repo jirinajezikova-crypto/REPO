@@ -2761,7 +2761,7 @@ def tube_audio_library(method, params, *, cached_only=False):
     if method in ("AudioLibrary.GetAlbums", "AudioLibrary.GetRecentlyAddedAlbums"):
         rows = [tubehaus.album_object(a, kodi_image_uri) for a in albums]
         return kodi_page("albums", tubehaus.ordered(rows, params), params)
-    songs = tubehaus.music_rows(albums, kodi_image_uri)
+    songs = tubehaus.music_rows(albums, kodi_image_uri, cached_only=cached_only)
     filters = params.get("filter") or {}
     if isinstance(filters, dict) and filters.get("artistid"):
         songs = [song for song in songs if filters["artistid"] in song["artistid"]]
@@ -2774,6 +2774,8 @@ def tube_audio_library(method, params, *, cached_only=False):
                                  "art": song["art"], "genre": song["genre"]})
     if method == "AudioLibrary.GetArtistDetails":
         detail = artists.get(params.get("artistid"))
+        if not detail and cached_only:
+            raise tubehaus.Unavailable("Artist may not be in cached catalog")
         return {"artistdetails": detail} if detail else None
     return kodi_page("artists", tubehaus.ordered(list(artists.values()), params), params)
 
@@ -2821,9 +2823,10 @@ def uses_tubehaus(req, open_playlist):
 
 def tube_cache_safe(req, open_playlist):
     method = req.get("method")
-    if method in ("AudioLibrary.GetAlbums", "AudioLibrary.GetRecentlyAddedAlbums",
-                  "AudioLibrary.GetAlbumDetails", "AudioLibrary.GetGenres", "Files.GetDirectory",
-                  "TubeHaus.GetQueueBlock"):
+    if method in ("AudioLibrary.GetAlbums", "AudioLibrary.GetRecentlyAddedAlbums", "AudioLibrary.GetAlbumDetails",
+                  "AudioLibrary.GetSongs", "AudioLibrary.GetRecentlyAddedSongs",
+                  "AudioLibrary.GetArtists", "AudioLibrary.GetArtistDetails", "AudioLibrary.GetGenres",
+                  "Files.GetDirectory", "TubeHaus.GetQueueBlock"):
         return True
     params = req.get("params") or {}
     if method in ("Playlist.Add", "Playlist.Insert"):
