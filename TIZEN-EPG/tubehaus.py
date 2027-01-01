@@ -93,6 +93,7 @@ class Catalog:
     def __init__(self, base="", auth_file=""):
         self.base = base.rstrip("/")
         self.auth_file = auth_file
+        self._credential = None
         self.cache = OrderedDict()
         self.search_cache = OrderedDict()
         self.normalized_playlists = OrderedDict()
@@ -193,6 +194,17 @@ class Catalog:
             with self.lock:
                 self.inflight.pop(endpoint, None)
 
+    def _account_credential(self):
+        # A catalog and all its caches belong to one account for the process lifetime.
+        with self.lock:
+            if self._credential is None:
+                with open(self.auth_file, encoding="utf-8") as stream:
+                    account = json.load(stream)["account"]
+                if not isinstance(account, list) or len(account) != 2 or not all(isinstance(part, str) for part in account):
+                    raise ValueError("Invalid TubeHaus account file")
+                self._credential = base64.b64encode(":".join(account).encode()).decode()
+            return self._credential
+
     def _request(self, endpoint, pair):
         reason = "url"
         try:
@@ -200,11 +212,7 @@ class Catalog:
             if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
                 raise ValueError("Invalid TubeHaus base")
             reason = "account_file"
-            with open(self.auth_file, encoding="utf-8") as stream:
-                account = json.load(stream)["account"]
-            if not isinstance(account, list) or len(account) != 2 or not all(isinstance(part, str) for part in account):
-                raise ValueError("Invalid TubeHaus account file")
-            credential = base64.b64encode(":".join(account).encode()).decode()
+            credential = self._account_credential()
             reason = "url"
             request = urllib.request.Request(self.base + endpoint, headers={"Authorization": "Basic " + credential,
                                                                             "Accept": "application/json"})
@@ -384,6 +392,8 @@ class Catalog:
         out = []
         occurrences = {}
         for item in items if isinstance(items, list) else []:
+            if isinstance(item, str):
+                item = {"id": item}
             if not isinstance(item, dict) or item.get("kind") or any(item.get(k) for k in ("live", "liveNow", "isUpcoming")):
                 continue
             mid = text(item.get("id") or item.get("videoId"))
@@ -395,8 +405,8 @@ class Catalog:
             if isinstance(performer, list):
                 performer = ", ".join(text(p if isinstance(p, str) else p.get("name")) for p in performer
                                       if isinstance(p, (str, dict)))
-            out.append({"id": mid, "occurrence": occurrence, "title": text(item.get("title")) or mid,
-                        "artist": text(performer), "duration": seconds(item.get("len") or item.get("lengthSeconds")),
+            out.append({"id": mid, "occurrence": occurrence, "title": text(item.get("title")) or text(item.get("videoTitle")) or text(item.get("name")) or mid,
+                        "artist": text(performer), "duration": seconds(item.get("len") or item.get("lengthSeconds") or item.get("duration")),
                         "thumb": f"https://i.ytimg.com/vi/{mid}/mqdefault.jpg"})
         return out
 
@@ -503,8 +513,18 @@ def track_artist_id(row):
 
 
 def music_tracks(albums, *, cached_only=False):
-    for album, items in catalog.collections(albums, cached_only=cached_only):
+    collections = catalog.collections(albums, cached_only=cached_only)
+    known = {}
+    for _, items in collections:
+        for row in items:
+            if row["title"] != row["id"]:
+                known.setdefault(row["id"], row)
+    for album, items in collections:
         for number, row in enumerate(items, 1):
+            if row["title"] == row["id"] and row["id"] in known:
+                donor = known[row["id"]]
+                row = dict(row, title=donor["title"], artist=row["artist"] or donor["artist"],
+                           duration=row["duration"] or donor["duration"])
             yield album, row, number
 
 

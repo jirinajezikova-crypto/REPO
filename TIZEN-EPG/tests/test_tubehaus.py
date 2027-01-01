@@ -174,6 +174,34 @@ class TubeHausTest(unittest.TestCase):
                 server.shutdown()
                 runner.join(2)
 
+    def test_repeated_music_refresh_preserves_ids_and_reuses_available_titles(self):
+        self.payloads["/api/p/yt/lib"]["playlists"]["history"] = {"title": "Jiný seznam", "music": True}
+        self.payloads["/api/p/yt/pl?id=history"] = {"items": [
+            "abcdefghi01", {"videoId": "abcdefghi04", "videoTitle": "Název", "duration": 180},
+        ]}
+        first = self.rpc("AudioLibrary.GetSongs")["result"]
+        second = self.rpc("AudioLibrary.GetSongs")["result"]
+        self.assertEqual(first, second)
+        songs = first["songs"]
+        self.assertEqual(len({song["songid"] for song in songs}), len(songs))
+        row = next(song for song in songs if song["album"] == "Jiný seznam" and song["track"] == 1)
+        self.assertEqual((row["title"], row["artist"]), ("Jedna", ["Interpret"]))
+        self.assertTrue(any(song["title"] == "Název" and song["duration"] == 180 for song in songs))
+
+    def test_catalog_keeps_one_account_until_the_server_restarts(self):
+        auth_file = Path(self.catalog.auth_file)
+        creds = self.catalog._account_credential()
+        auth_file.write_text(json.dumps({"account": ["next-fixture", "not-a-real-password"]}))
+        with patch.object(self.catalog.opener, "open", wraps=self.catalog.opener.open) as request:
+            self.rpc("AudioLibrary.GetAlbums")
+            self.rpc("AudioLibrary.GetSongs")
+            self.assertTrue(all(call.args[0].get_header("Authorization") == "Basic " + creds
+                                for call in request.call_args_list))
+        restarted = tubehaus.Catalog(self.catalog.base, str(auth_file))
+        self.assertNotEqual(restarted._account_credential(), creds)
+        self.assertEqual(restarted.cache, {})
+        self.assertEqual(restarted.songs, {})
+
     def test_music_album_and_tracks_lazy_and_cached(self):
         album, = self.rpc("AudioLibrary.GetAlbums")["result"]["albums"]
         self.assertEqual(album["title"], "Hudba")

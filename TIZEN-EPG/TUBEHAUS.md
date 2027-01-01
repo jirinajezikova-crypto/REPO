@@ -32,7 +32,13 @@ Aktualizujte službu `TIZEN-EPG`. Používá dva různé cíle:
 1. Nastavte v prostředí nebo v `TIZEN-EPG/.env` hodnoty `TUBEHAUS_URL` a `TUBEHAUS_AUTH_FILE`. První musí označovat přímo službu TubeHaus dostupnou z kontejneru EPG. Druhá je cesta k souboru **uvnitř** kontejneru, například `/app/data/.tubehaus-account.json`. Pokud jste EPG připojili k existující síti Docker, například Inviduous, použijte jméno nebo alias služby TubeHaus v této síti a její interní port. Při aktualizaci zdrojových souborů ponechte vlastní `docker-compose.yml`, `.env` a `DATA`.
 
 <!-- /coderabbit-ai-generated:v1 -->
-2. Do místního souboru `TIZEN-EPG/DATA/.tubehaus-account.json` uložte JSON s polem `account` se dvěma prvky: existujícím jménem a heslem TubeHaus. Soubor je ignorovaný v Gitu. Zpřístupněte jej pro čtení uživateli kontejneru EPG (UID 65534) a nezpřístupňujte jej jako veřejný soubor.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:98d974e1000c96282145480549a1fbb01205fcb1fcb9e62ce17754208ebcd17d -->
+
+2. Do místního souboru `TIZEN-EPG/DATA/.tubehaus-account.json` uložte JSON s polem `account` se dvěma prvky: existujícím jménem a heslem TubeHaus. Soubor je ignorovaný v Gitu. Zpřístupněte jej pro čtení uživateli kontejneru EPG (UID 65534) a nezpřístupňujte jej jako veřejný soubor. EPG používá jeden účet pro katalog i jeho mezipaměť. Po úpravě účtu v souboru restartujte službu EPG, aby se načetl nový účet bez předchozích výsledků.
+
+<!-- /coderabbit-ai-generated:v1 -->
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:9718d4b07e02a3ce443a43ef0d704cf79e5ce8ad09cfdb9f9c75c545d32cef5a -->
