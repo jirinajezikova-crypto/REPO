@@ -498,7 +498,6 @@ test('CONNECT popup saves devices separately, then enables automatic Kodi sends 
     const tv = workerFixture();
     const popup = {url:tv.extension+'popup.html'};
     await tv.message({type:'mode',until:-1});
-    await tv.message({type:'deviceSettings',mode:'kodi',endpoint:'http://kodi.invalid:8080',profileOnly:true},popup);
     assert.equal((await tv.message({type:'state'})).device.mode,'browser');
     const elements = new Map();
     function element(id) {
@@ -513,13 +512,25 @@ test('CONNECT popup saves devices separately, then enables automatic Kodi sends 
         URL, document:{getElementById:element},
         chrome:{
             tabs:{query:async()=>[{id:5}]},
-            runtime:{getManifest:()=>({version:'1.5.0'}),sendMessage:message=>tv.message(message,popup)}
+            scripting:{getRegisteredContentScripts:async()=>[]},
+            permissions:{request:async()=>true},
+            runtime:{getManifest:()=>JSON.parse(source('manifest.json')),sendMessage:message=>tv.message(message,popup)}
         }
     });
-    vm.runInContext(source('popup.js'),context);
+    // The extension loads classic scripts into one shared global scope.
+    for (const match of source('popup.html').matchAll(/<script src="([^"]+)"><\/script>/g)) {
+        vm.runInContext(source(match[1]),context,{filename:match[1]});
+    }
     await flushWorker();
+    assert.equal(element('device-save').disabled,false);
+    assert.equal(element('device-test').disabled,false);
+    assert.equal(element('hide-tiktok').disabled,false);
     assert.equal(element('auto-route').checked,false);
     const target=element('route-target');
+    assert.equal(target.options[1].disabled,true);
+    element('device-address').value='http://kodi.invalid:8080';
+    await element('device-save').click();
+    assert.match(element('device-status').textContent,/Zařízení uloženo/);
     assert.equal(target.options[1].disabled,false);
     assert.equal(target.options[2].disabled,true);
     target.value='kodi';

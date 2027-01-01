@@ -29,7 +29,7 @@ for (const [mode, button] of Object.entries(sendButtons)) {
             if (!current?.url) throw Error('Otevři podporované video nebo skladbu.');
             let time;
             try { time = (await chrome.tabs.sendMessage(current.id,{type:'time'}))?.time; } catch {}
-            const reply = await send({type:'deviceSendNow',mode,url:current.url,time,tabId:current.id});
+            const reply = await redirectorPopup.send({type:'deviceSendNow',mode,url:current.url,time,tabId:current.id});
             sendStatus.textContent = reply.message;
         } catch (error) {
             sendStatus.textContent = error.message;
@@ -52,7 +52,7 @@ function loadDeviceFields() {
     deviceClear.checked = false;
 }
 deviceMode.addEventListener('change', loadDeviceFields);
-send({type:'state'}).then(state => {
+redirectorPopup.send({type:'state'}).then(state => {
     deviceMode.value = state.device.mode === 'tv' ? 'tv' : 'kodi';
     savedProfiles = state.deviceProfiles;
     loadDeviceFields();
@@ -70,7 +70,7 @@ async function useDevice(type) {
             throw Error('Přístup k zařízení nebyl povolen.');
         }
         const endpoint = device?.endpoint || '';
-        const state = await send({type,mode,endpoint,profileOnly:true,user:deviceUser.value,
+        const state = await redirectorPopup.send({type,mode,endpoint,profileOnly:true,user:deviceUser.value,
             password:devicePassword.value,clearCredentials:deviceClear.checked});
         if (type === 'deviceProbe') {
             deviceStatus.textContent = mode !== 'tv' ? 'Kodi odpovídá. Nastavení ulož tlačítkem Uložit zařízení.'
@@ -79,7 +79,7 @@ async function useDevice(type) {
                 : 'Adresa odpovídá na JSON-RPC, stav TV se nepodařilo zjistit.';
             return;
         }
-        await show(state);
+        await redirectorPopup.show(state);
         if (endpoint) savedProfiles[mode] = endpoint;
         updateSendButtons();
         loadDeviceFields();

@@ -102,3 +102,6 @@ odkazy na jiné weby ani vyhledávání se do zařízení neposílají.
 
 1.5.4: Kontrola dostupnosti nepřepisuje pravidla Chrome, pokud se
 aktivní server a stav přesměrování nezměnily.
+
+1.5.5: Oprava načtení nabídky CONNECT. Ovládání nabídky má oddělený
+rozsah názvů a test načítá všechny skripty stejně jako popup.html.
