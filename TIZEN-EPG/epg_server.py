@@ -4027,8 +4027,18 @@ def _handle_jsonrpc_one(req, open_playlist, *, tube_cached_only=False, open_inte
         dpath = str(params.get("directory") or "")
         files = []
         if dpath.startswith(tubehaus.ROOT + "/"):
-            files = tubehaus.directory(dpath, kodi_image_uri, compact=params.get("tizenCompact") is True,
+            compact = params.get("tizenCompact") is True
+            files = tubehaus.directory(dpath, kodi_image_uri, compact=compact,
                                        cached_only=tube_cached_only)
+            focus = params.get("tizenFocus")
+            if compact and isinstance(focus, str) and 0 < len(focus) <= 2048:
+                limits = params.get("limits") or {}
+                size = int(limits.get("end") or 0) - int(limits.get("start") or 0)
+                if 0 < size <= 100:
+                    index = next((i for i, row in enumerate(files) if row["file"] == focus), None)
+                    if index is not None:
+                        start = (index // size) * size
+                        params = {**params, "limits": {"start": start, "end": start + size}}
         elif dpath == "tizen://dir/iptv-nova":
             if state.get("novaEnabled") is True:
                 channels = load_nova_channels()

@@ -833,6 +833,52 @@ test('TubeHaus keeps seven row elements while moving through a large list', () =
     assert.equal(tv.requests.length, 1);
 });
 
+test('TubeHaus loads a large catalogue in bounded pages and keeps the absolute selection', () => {
+    const tv = screen();
+    const page = (start, end) => ({result: {limits: {start, end, total: 68},
+        files: Array.from({length: end - start}, (_, i) => ({label: `Položka ${start+i+1}`, filetype: 'file'}))}});
+    assert.deepEqual(tv.requests[0].body.params.limits, {start: 0, end: 28});
+    tv.respond(page(0, 28));
+    for (let n = 0; n < 4; n++) tv.press(427);
+    const pending = tv.requests.at(-1);
+    assert.deepEqual(pending.body.params.limits, {start: 28, end: 56});
+    tv.press(40);
+    tv.press(40);
+    assert.equal(tv.requests.length, 2, 'changes within a loading page do not restart the request');
+    tv.respond(page(28, 56), pending);
+    assert.equal(tv.nodes.get('listPosition').textContent, '31 / 68');
+    assert.equal(tv.nodes.get('rows').children[2].children[1].textContent, 'Položka 31');
+    tv.press(457);
+    assert.equal(tv.nodes.get('detailPosition').textContent, '31 / 68');
+});
+
+test('the TubeHaus catalogue has a separate deadline and ignores responses after it expires', () => {
+    const tv = screen({launch: {from: 'play'}});
+    const pending = tv.requests[0];
+    const late = pending.x.onload;
+    tv.flush(15500);
+    assert.equal(pending.x.aborted, true);
+    assert.match(tv.nodes.get('status').textContent, /Katalog TubeHaus neodpovídá/);
+    pending.x.status = 200;
+    pending.x.responseText = JSON.stringify({result: {files: [{label: 'Late', filetype: 'file'}]}});
+    late();
+    assert.match(tv.nodes.get('status').textContent, /Katalog TubeHaus neodpovídá/);
+    tv.press(13);
+    assert.equal(tv.requests.filter(r => r.body?.method === 'Files.GetDirectory').length, 2);
+    tv.press(10009);
+    assert.deepEqual(tv.redirects, ['play.html']);
+});
+
+test('an oversized TubeHaus catalogue reply does not replace the responsive screen', () => {
+    const tv = screen();
+    tv.respond({result: {files: [{label: 'x'.repeat(160000), filetype: 'file'}]}});
+    assert.match(tv.nodes.get('status').textContent, /Katalog TubeHaus neodpovídá/);
+    tv.press(403);
+    assert.equal(tv.body.className, 'tube-video');
+    tv.press(48);
+    assert.deepEqual(tv.redirects, ['index.html']);
+});
+
 test('Info shows the full selected title and navigates without reloading the list', () => {
     const tv = screen();
     const longTitle = '<Dlouhý název> ' + 'videoklip '.repeat(20);

@@ -244,6 +244,17 @@ class TubeHausTest(unittest.TestCase):
         self.assertEqual(self.rpc("Player.Open", item={"file": compact["files"][1]["file"]})["result"], "OK")
         self.assertEqual(bridge.tv_cmds[-1]["items"][1]["title"], "Druhá")
 
+    def test_compact_directory_can_find_the_page_containing_a_previously_selected_duplicate(self):
+        path = "tizen://dir/tube/music/playlist/my-music"
+        files = self.rpc("Files.GetDirectory", tizenCompact=True, directory=path)["result"]["files"]
+        focus = files[2]["file"]
+        args = {"directory": path, "limits": {"start": 0, "end": 2}, "tizenFocus": focus}
+        result = self.rpc("Files.GetDirectory", tizenCompact=True, **args)["result"]
+        self.assertEqual(result["limits"], {"start": 2, "end": 3, "total": 3})
+        self.assertEqual(result["files"], [files[2]])
+        regular = self.rpc("Files.GetDirectory", **args)["result"]
+        self.assertEqual(regular["limits"], {"start": 0, "end": 2, "total": 3})
+
     def test_tv_local_selection_ticket_is_returned_with_the_queue(self):
         file = tubehaus.path_for("video", "playlist", "clip-set", "abcdefghiv1")
         self.assertEqual(self.rpc("Player.Open", item={"file": file}, tizenOpenTicket="1700000000000-1")["result"], "OK")

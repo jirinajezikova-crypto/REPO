@@ -18,10 +18,11 @@
     var playbackKind = kind;
     var folders = [], rows = [], pointer = 0, directory = root + kind, generation = 0, rpcId = 0;
     var modeViews = {}, requestedPointer = 0, requestedFile = '';
-    var listRequest = null, rowsAt = null, slots = [], paintedRows = null, paintedStart = -1, paintedPointer = -1;
+    var listRequest = null, listTimer = 0, listStart = 0, rowsAt = null, rowStart = 0, rowTotal = 0;
+    var slots = [], paintedRows = null, paintedStart = -1, paintedPointer = -1;
     var openingItems = Object.create(null);
     var openTicket = '', openFile = '', openCounter = 0;
-    var PAGE_ROWS = 7, RETURN_CACHE_MS = 30000;
+    var PAGE_ROWS = 7, CATALOG_PAGE_ROWS = 28, CATALOG_RESPONSE_LIMIT = 160000, RETURN_CACHE_MS = 30000;
     var queue = [], position = -1, playing = false, ready = false, paused = false, wantPause = false;
     var queueRepeat = 'off', shuffleOrder = null, queueGeneration = 0;
     var queueId = '', queueStart = 0, queueSize = 0, queueBlockSize = 0;
@@ -39,7 +40,7 @@
     var remoteIntentEpoch = '', remoteIntentVersion = 0;
     var address = lan.replace(/:\d+\/?$/, '').replace(/\/+$/, '') + ':58081';
 
-    function xhr(method, url, body, limit, cb) {
+    function xhr(method, url, body, limit, cb, maxChars) {
         var x;
         function finish(data) {
             x.onload = x.onerror = x.ontimeout = null;
@@ -52,7 +53,10 @@
             if (body) x.setRequestHeader('Content-Type', 'application/json');
             x.onload = function () {
                 var value = null;
-                try { value = JSON.parse(x.responseText); } catch (e) {}
+                try {
+                    var raw = x.responseText;
+                    if (!maxChars || raw.length <= maxChars) value = JSON.parse(raw);
+                } catch (e) {}
                 finish(value);
             };
             x.onerror = x.ontimeout = function () { finish(null); };
@@ -66,9 +70,9 @@
         return x;
     }
 
-    function rpc(method, params, done) {
+    function rpc(method, params, done, maxChars) {
         return xhr('POST', lan + '/jsonrpc', {jsonrpc: '2.0', id: ++rpcId, method: method, params: params}, 15000,
-            function (res) { done(res && !res.error ? res.result : null); });
+            function (res) { done(res && !res.error ? res.result : null); }, maxChars);
     }
 
     function registerLocalIntent() {
@@ -115,6 +119,8 @@
         put('detailMode', label);
     }
 
+    function rowAt(index) { return rows[index - rowStart]; }
+
     function draw() {
         if (!playing) paintTheme(kind);
         el('music').className = kind === 'music' ? 'active' : '';
@@ -144,7 +150,7 @@
         }
         if (paintedRows !== rows || paintedStart !== start) {
             slots.forEach(function (slot, i) {
-                var index = start + i, row = rows[index];
+                var index = start + i, row = rowAt(index);
                 slot.line.style.display = row ? 'block' : 'none';
                 slot.line.className = index === pointer ? 'row active' : 'row';
                 slot.line.rowIndex = index;
@@ -165,19 +171,21 @@
         paintedRows = rows;
         paintedStart = start;
         paintedPointer = pointer;
-        if (selectionChanged) put('status', openTicket && rows[pointer] && rows[pointer].file === openFile ?
+        if (selectionChanged) put('status', openTicket && rowAt(pointer) && rowAt(pointer).file === openFile ?
             'Načítám přehrávání…' : browserStatus);
-        put('listPosition', rows.length ? String(pointer + 1) + ' / ' + String(rows.length) : '');
+        put('listPosition', rows.length ? String(pointer + 1) + ' / ' + String(rowTotal) : '');
     }
 
     function cancelBrowse() {
+        clearTimeout(listTimer);
+        listTimer = 0;
         if (!listRequest) return;
         listRequest.onload = listRequest.onerror = listRequest.ontimeout = null;
         try { listRequest.abort(); } catch (e) {}
         listRequest = null;
     }
 
-    function browse(path, selected, saved) {
+    function browse(path, selected, saved, paging, reopenDetail) {
         var token = ++generation;
         closeDetail();
         cancelLocalOpen();
@@ -187,7 +195,7 @@
         requestedFile = saved && saved.file || '';
         var age = saved && saved.at !== null ? Date.now() - saved.at : -1;
         if (age >= 0 && age < RETURN_CACHE_MS) {
-            showRows(saved.rows, selected, saved.at);
+            showRows(saved.rows, selected, saved.at, saved.start, saved.total);
             return;
         }
         if (!lan) {
@@ -197,28 +205,54 @@
         }
         rows = [];
         rowsAt = null;
-        pointer = 0;
+        if (!paging) rowTotal = 0;
+        pointer = selected;
+        listStart = Math.floor(selected / CATALOG_PAGE_ROWS) * CATALOG_PAGE_ROWS;
         browserStatus = 'Načítám TubeHaus…';
         put('status', browserStatus);
         draw();
-        listRequest = rpc('Files.GetDirectory', {
-            media: kind === 'music' ? 'music' : 'video', directory: path, tizenCompact: true
-        }, function (res) {
+        var params = {media: kind === 'music' ? 'music' : 'video', directory: path, tizenCompact: true,
+            limits: {start: listStart, end: listStart + CATALOG_PAGE_ROWS}};
+        if (requestedFile) params.tizenFocus = requestedFile;
+        listTimer = setTimeout(function () {
             if (token !== generation) return;
+            generation++;
+            cancelBrowse();
+            showRows([], requestedPointer, null);
+        }, 15500);
+        listRequest = rpc('Files.GetDirectory', params, function (res) {
+            if (token !== generation) return;
+            clearTimeout(listTimer);
+            listTimer = 0;
             listRequest = null;
             var files = res && Array.isArray(res.files) ? res.files : null;
+            var limits = res && res.limits, start = 0, total = files ? files.length : 0;
+            var wanted = requestedPointer;
+            if (files && limits && typeof limits.start === 'number' && typeof limits.total === 'number' &&
+                limits.start >= 0 && limits.start + files.length <= limits.total && limits.end === limits.start + files.length) {
+                start = limits.start;
+                total = limits.total;
+            }
+            if (files && !files.length && total > 0 && wanted >= total) return browse(path, total - 1, null, true, reopenDetail);
             if (files && requestedFile) files.some(function (row, i) {
-                if (row && row.file === requestedFile) { selected = i; return true; }
+                if (row && row.file === requestedFile) { wanted = start + i; return true; }
                 return false;
             });
-            showRows(files || [], selected, files ? Date.now() : null);
-        });
+            showRows(files || [], wanted, files ? Date.now() : null, start, total);
+            if (reopenDetail && rowAt(pointer)) {
+                detailOpen = true;
+                paintDetail();
+                show('itemDetail', true);
+            }
+        }, CATALOG_RESPONSE_LIMIT);
     }
 
-    function showRows(result, selected, loadedAt) {
+    function showRows(result, selected, loadedAt, start, total) {
         rows = result;
         rowsAt = loadedAt;
-        pointer = Math.min(selected || 0, Math.max(0, rows.length - 1));
+        rowStart = start || 0;
+        rowTotal = total || 0;
+        pointer = rows.length ? Math.max(rowStart, Math.min(selected, rowStart + rows.length - 1)) : 0;
         var title = folders.length ? folders[folders.length - 1].title : 'Seznamy TubeHaus';
         if (rowsAt === null) browserStatus = 'Katalog TubeHaus neodpovídá. [ OK ] ZKUSIT ZNOVU';
         else if (!rows.length) browserStatus = directory.indexOf('/search?') !== -1 ? title + ' · Žádné položky.' : 'Žádné položky.';
@@ -228,9 +262,20 @@
     }
 
     function viewState() {
-        return {path: directory, rows: rows, at: rowsAt,
+        return {path: directory, rows: rows, at: rowsAt, start: rowStart, total: rowTotal,
             pointer: rowsAt === null ? requestedPointer : pointer,
-            file: rowsAt === null ? requestedFile : rows[pointer] && rows[pointer].file || ''};
+            file: rowsAt === null ? requestedFile : rowAt(pointer) && rowAt(pointer).file || ''};
+    }
+
+    function movePointer(delta, detail) {
+        if (!rowTotal) return;
+        var next = Math.max(0, Math.min(rowTotal - 1, (listRequest ? requestedPointer : pointer) + delta));
+        var start = Math.floor(next / CATALOG_PAGE_ROWS) * CATALOG_PAGE_ROWS;
+        if (listRequest && start === listStart) { requestedPointer = next; return; }
+        if (!rowAt(next)) return browse(directory, next, null, true, detail);
+        pointer = next;
+        draw();
+        if (detail) paintDetail();
     }
 
     function rememberFolder(title) {
@@ -262,7 +307,7 @@
     }
 
     function select() {
-        var row = rows[pointer];
+        var row = rowAt(pointer);
         if (!row) {
             if (!listRequest) browse(directory, requestedPointer, {at: null, file: requestedFile});
             return;
@@ -284,7 +329,7 @@
                     if (openingItems[file] === ticket) delete openingItems[file];
                     if (!ok && openTicket === ticket) {
                         openTicket = openFile = '';
-                        if (token === generation && !playing && rows[pointer] && rows[pointer].file === file)
+                        if (token === generation && !playing && rowAt(pointer) && rowAt(pointer).file === file)
                             put('status', 'Položku nelze otevřít.');
                     }
                 });
@@ -300,7 +345,7 @@
     }
 
     function paintDetail() {
-        var row = rows[pointer], artist = row && row.artist, meta = [];
+        var row = rowAt(pointer), artist = row && row.artist, meta = [];
         if (!row) return closeDetail();
         var media = row.filetype !== 'directory' &&
             /^tizen:\/\/tube\/(?:music|video)\/(?:playlist\/[\w-]{1,128}|likes|recent|feed|trending|search)\/play\/([A-Za-z0-9_-]{11})(?:\/[0-9]{1,6})?(?:\?[^#]*)?$/.exec(row.file);
@@ -311,7 +356,7 @@
         if (row.filetype !== 'directory' && row.duration > 0) meta.push(clock(row.duration));
         put('detailTitle', row.label || row.title || '');
         put('detailMeta', meta.join(' · '));
-        put('detailPosition', String(pointer + 1) + ' / ' + String(rows.length));
+        put('detailPosition', String(pointer + 1) + ' / ' + String(rowTotal));
     }
 
     function cancelLocalOpen() {
@@ -1087,11 +1132,7 @@
             if (code === 413) { closeDetail(); return key(code); }
             if (back || code === 457) return closeDetail();
             if (code === 13 || code === 415) { closeDetail(); return select(); }
-            if (code === 38 || code === 40) {
-                pointer = Math.max(0, Math.min(rows.length - 1, pointer + (code === 38 ? -1 : 1)));
-                draw();
-                return paintDetail();
-            }
+            if (code === 38 || code === 40) return movePointer(code === 38 ? -1 : 1, true);
             return;
         }
         if (searching) {
@@ -1129,12 +1170,10 @@
         if (code === 403 || code === 37 || code === 39) return switchKind(kind === 'music' ? 'video' : 'music');
         if (code === 404) return openSetup();
         if (code === 406) return openSearch();
-        if (code === 457 && rows[pointer]) { detailOpen = true; paintDetail(); return show('itemDetail', true); }
+        if (code === 457 && rowAt(pointer)) { detailOpen = true; paintDetail(); return show('itemDetail', true); }
         if (code === 13 || code === 415) return select();
         if (code === 38 || code === 40 || code === 427 || code === 428) {
-            pointer = Math.max(0, Math.min(rows.length - 1, pointer + (code === 38 ? -1 : code === 40 ? 1 :
-                code === 427 ? PAGE_ROWS : -PAGE_ROWS)));
-            draw();
+            return movePointer(code === 38 ? -1 : code === 40 ? 1 : code === 427 ? PAGE_ROWS : -PAGE_ROWS, false);
         }
     }
 
