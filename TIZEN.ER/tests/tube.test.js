@@ -2149,6 +2149,51 @@ test('Android receiver retries transient failures quickly with a bounded backoff
     assert.equal(polls().length, 7);
 });
 
+test('both TubeHaus modes report phone receiver readiness without replacing the catalog status', () => {
+    const tv = screen({loadPage: true});
+    const status = () => tv.nodes.get('castStatus').textContent;
+    const latest = () => tv.requests.findLast(r => r.x.url.includes('/cast/wait?'));
+    assert.equal(status(), 'Telefon: ověřuji příjem');
+    tv.respond({result: {files: [{label: 'Playlist', filetype: 'directory', file: 'tizen://dir/tube/music/likes'}]}});
+    const catalogStatus = tv.nodes.get('status').textContent;
+
+    tv.flush(80);
+    tv.respond({seq: 3, cmds: []}, latest());
+    assert.equal(status(), 'Telefon: příjem připraven');
+    assert.equal(tv.nodes.get('status').textContent, catalogStatus);
+    assert.equal(tv.nodes.get('castStatus').className, 'cast-ready');
+
+    tv.press(403);
+    assert.equal(tv.nodes.get('sectionName').textContent, 'TUBE|HAUS VIDEO');
+    assert.equal(status(), 'Telefon: příjem připraven');
+    tv.disconnect();
+    assert.equal(status(), 'Telefon: obnovuji příjem');
+    tv.reconnect();
+    assert.equal(status(), 'Telefon: ověřuji příjem');
+    tv.flush(80);
+    latest().x.status = 403;
+    latest().x.onload();
+    assert.equal(status(), 'Telefon: přístup odmítnut');
+
+    tv.flush(5000);
+    tv.respond({seq: 1, cmds: []}, latest());
+    assert.equal(status(), 'Telefon: obnovuji příjem', 'a reset sequence is not yet registered');
+    tv.flush(80);
+    assert.match(latest().x.url, /since=-1&/);
+    tv.respond({seq: 1, cmds: []}, latest());
+    assert.equal(status(), 'Telefon: příjem připraven');
+
+    tv.press(404);
+    tv.nodes.get('bridgeAddress').value = 'http://other-bridge.invalid:58081';
+    tv.nodes.get('apply').click();
+    assert.equal(status(), 'Telefon: ověřuji příjem', 'old bridge readiness does not survive pairing changes');
+
+    const unpaired = screen({paired: false, loadPage: true});
+    unpaired.flush(80);
+    assert.equal(unpaired.nodes.get('castStatus').textContent, 'Telefon: nastav most');
+    assert.equal(unpaired.requests.some(r => r.x.url.includes('/cast/wait?')), false);
+});
+
 test('Android receiver immediately replaces a stuck poll when the TV network returns', () => {
     const tv = screen();
     const polls = () => tv.requests.filter(r => r.x.url.includes('/cast/wait?'));

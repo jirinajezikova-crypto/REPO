@@ -7,6 +7,9 @@
 *{box-sizing:border-box}body{margin:0;background:#1d1118;color:#f6fafc;font:23px Arial,sans-serif}
 main,#stage,#setup,#searchPanel{width:1280px;height:720px;padding:36px 50px}
 header{height:64px;font-size:31px;color:#f3a1bf;font-weight:bold;border-left:6px solid #f3a1bf;padding-left:16px}
+#castStatus{float:right;max-width:415px;margin-top:1px;padding:4px 13px;border:1px solid #71626a;border-radius:18px;background:#30242c;color:#f2e5eb;font-size:18px;line-height:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#castStatus.cast-ready{border-color:#458363;background:#1c382c;color:#d2fbe0}
+#castStatus.cast-retry,#castStatus.cast-denied,#castStatus.cast-unavailable{border-color:#9a6a48;background:#392b23;color:#ffe2c6}
 nav{margin-bottom:12px}nav span{display:inline-block;padding:9px 20px;margin-right:12px;background:#302029;border-radius:6px}
 nav .active{background:#f3a1bf;color:#190b10}
 #status,#artist,#time{color:#c3d2e1}#status{height:48px;padding:9px 135px 9px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -64,7 +67,7 @@ body.tube-video input:focus,body.tube-video button:focus{border-color:#ff7770}
 </head>
 <body class="tube-music">
 <main id="browser">
-  <header id="sectionName">TUBE|HAUS MUSIC</header>
+  <header><span id="castStatus" role="status"></span><span id="sectionName">TUBE|HAUS MUSIC</span></header>
   <nav><span id="music">TUBE|HAUS MUSIC</span><span id="video">TUBE|HAUS VIDEO</span></nav>
   <span id="listPosition" aria-label="Pozice v seznamu"></span>
   <div id="status" role="status">Načítám TubeHaus…</div><button id="tubeBootBack" type="button">Zpět do IPTV.ER / PLAY.ER</button><div id="rows"></div>

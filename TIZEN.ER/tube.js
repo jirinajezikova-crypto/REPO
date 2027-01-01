@@ -49,7 +49,10 @@
     var detailOpen = false, loadingStatus = '';
     var bridgeProbe = null, probeDeadline = 0;
     var castRequest = null, castTimer = 0, castDeadline = 0, castCursor = -1, castPlaying = false;
-    var castPollFailures = 0;
+    var castPollFailures = 0, castUiStatus = '';
+    var castLabels = {unpaired: 'Telefon: nastav most', connecting: 'Telefon: ověřuji příjem',
+        ready: 'Telefon: příjem připraven', retry: 'Telefon: obnovuji příjem',
+        denied: 'Telefon: přístup odmítnut', unavailable: 'Telefon: příjem nedostupný'};
     var castReports = Object.create(null), castReportedAt = 0;
     var localIntent = null, localIntentCounter = 0, intentRequest = null, intentAck = '', intentAckEpoch = '', intentWaiters = [];
     var intentDeadline = 0;
@@ -1733,6 +1736,13 @@
             setPaused(cmd.type === 'pause' || (cmd.type === 'toggle' && !wantPause));
     }
 
+    function setCastStatus(state) {
+        if (castUiStatus === state) return;
+        castUiStatus = state;
+        el('castStatus').className = 'cast-' + state;
+        put('castStatus', castLabels[state]);
+    }
+
     function pollCast() {
         castTimer = 0;
         var base = tubeMedia.bridgeBase(cfg.address, cfg.code);
@@ -1760,17 +1770,23 @@
                 if (reply.seq < since) {
                     // TubeHaus is using a new command sequence. Register without replaying the old batch.
                     castCursor = -1;
-                } else if (reply.seq > since) {
-                    castCursor = reply.seq;
-                    applyCastBatch(reply.cmds);
+                    setCastStatus('retry');
+                } else {
+                    setCastStatus('ready');
+                    if (reply.seq > since) {
+                        castCursor = reply.seq;
+                        applyCastBatch(reply.cmds);
+                    }
                 }
             }
             var delay = 80;
             if (!valid) {
                 if (!status || status >= 500) {
+                    setCastStatus('retry');
                     castPollFailures = Math.min(3, castPollFailures + 1);
                     delay = castPollFailures === 1 ? 500 : castPollFailures === 2 ? 1500 : 5000;
                 } else {
+                    setCastStatus(status === 401 || status === 403 ? 'denied' : 'unavailable');
                     castPollFailures = 3;
                     delay = 5000;
                 }
@@ -1800,17 +1816,25 @@
     }
 
     function startCastPoll() {
-        if (!castTimer && !castRequest && !settings && !leaving && !d.hidden &&
-            tubeMedia.bridgeBase(cfg.address, cfg.code)) castTimer = setTimeout(pollCast, 80);
+        if (castTimer || castRequest || settings || leaving || d.hidden) return;
+        if (!tubeMedia.bridgeBase(cfg.address, cfg.code)) return setCastStatus('unpaired');
+        setCastStatus('connecting');
+        castTimer = setTimeout(pollCast, 80);
     }
 
-    if (typeof w.addEventListener === 'function') w.addEventListener('online', function () {
-        if (leaving || d.hidden || settings) return;
-        // Replace a long poll on the former connection; keep the last consumed command.
-        pauseCastPoll();
-        castPollFailures = 0;
-        startCastPoll();
-    });
+    if (typeof w.addEventListener === 'function') {
+        w.addEventListener('online', function () {
+            if (leaving || d.hidden || settings) return;
+            // Replace a long poll on the former connection; keep the last consumed command.
+            pauseCastPoll();
+            castPollFailures = 0;
+            startCastPoll();
+        });
+        w.addEventListener('offline', function () {
+            if (!leaving && !d.hidden && !settings && tubeMedia.bridgeBase(cfg.address, cfg.code))
+                setCastStatus('retry');
+        });
+    }
 
     function key(code) {
         var back = code === 27 || code === 10009 || code === 461;
