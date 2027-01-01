@@ -203,6 +203,54 @@ test('the PLAY.ER timeline remains on the same title while the backup player pre
     assert.deepEqual([fallback.time, fallback.duration], [35, 125]);
 });
 
+test('replacing a prepared video announces the new session without an idle report', () => {
+    const reports = [];
+    const tv = openCatalog({remoteEnabled: true, traktMock: {
+        pushState() { reports.push(tv.remote.getState()); },
+    }});
+    tv.remote.onCmd({action: 'play_url', title: 'First', url: 'https://example.test/first.mp4'});
+    tv.prepared();
+    const oldSession = tv.remote.getState().playSession;
+    reports.length = 0;
+
+    tv.remote.onCmd({action: 'play_url', title: 'Second', url: 'https://example.test/second.mp4'});
+    assert.equal(reports.length, 1);
+    const replacement = reports[0];
+    assert.deepEqual([replacement.playing, replacement.title, replacement.time, replacement.duration],
+        [true, 'Second', 0, 0]);
+    assert.notEqual(replacement.playSession, oldSession);
+
+    tv.remote.onCmd({action: 'key', code: 413, playSession: oldSession});
+    assert.equal(reports.length, 1);
+    tv.remote.onCmd({action: 'key', code: 413, playSession: replacement.playSession});
+    assert.equal(reports.length, 2);
+    assert.deepEqual([reports[1].playing, reports[1].playSession, reports[1].title], [false, '', '']);
+});
+
+test('a direct video supersedes a preparing automatic result without reporting its old loading session', () => {
+    const reports = [];
+    const tv = openCatalog({remoteEnabled: true, traktMock: {
+        pushState() { reports.push(tv.remote.getState()); },
+    }});
+    tv.remote.onCmd({action: 'search', title: 'Series', isSeries: true, season: 2, episode: 1, allowAutoplay: true});
+    const oldLoading = tv.remote.getState().playLoadingSession;
+    assert.ok(oldLoading);
+    searchResult(tv.requests[0], [resultRow('01')]);
+    videoDetail(tv.requests[1], 'videos.push({src:"https://video.prehrajto.cz/clip.mp4",label:"720p"});');
+    const staleReady = tv.preparedHandle();
+    assert.ok(staleReady);
+    reports.length = 0;
+
+    tv.remote.onCmd({action: 'play_url', title: 'Direct', url: 'https://example.test/direct.mp4'});
+    staleReady();
+    tv.remote.onCmd({action: 'key', code: 413, playLoadingSession: oldLoading});
+    assert.deepEqual(reports.map(r => [r.playing, r.title, r.playLoadingSession]), [[true, 'Direct', '']]);
+    assert.deepEqual(tv.transport, []);
+
+    tv.fireTimers(20000);
+    assert.deepEqual(reports.map(r => [r.playing, r.title]), [[true, 'Direct'], [false, '']]);
+});
+
 test('PLAY.ER reports the last confirmed pause through missing Samsung state samples', () => {
     const tv = openCatalog({remoteEnabled: true});
     tv.remote.onCmd({action: 'play_url', title: 'Film', url: 'https://example.test/first.mp4'});

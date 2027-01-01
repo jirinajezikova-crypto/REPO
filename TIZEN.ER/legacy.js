@@ -20,12 +20,15 @@
     function favorite(v) { return read('fav').some(function (a) { return a.href === v.href; }); }
     var netTimer=0,netId=0,launchTimer=0,remoteSearch=null,nowPlaying=null,nowPlayingSource=null,activePlaySession='',startupPaused=false,loadCounter=0;
     var searchReturn = null;
-    function endAutoLoading(remote,keepToken){
-        if(!remote)return;
+    function clearAutoLoading(remote,keepToken){
+        if(!remote)return false;
         var wasPending=remote.autoPending;
         remote.autoPending=false;
         if(!keepToken){remote.autoplay=false;remote.loadSession='';}
-        if(wasPending&&typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
+        return wasPending;
+    }
+    function endAutoLoading(remote,keepToken){
+        if(clearAutoLoading(remote,keepToken)&&typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
     }
     function autoPaused(fallback){
         return remoteSearch&&remoteSearch.autoPending?!!remoteSearch.paused:fallback;
@@ -1106,7 +1109,7 @@
         }
     }
 
-    function stop(reason, completed, keepLoading) {
+    function teardownPlayback(completed, keepLoading) {
         var finalPct=completed?100:currentPct();
         clearInterval(scrobbleBeat);scrobbleBeat=0;
         clearTimeout(scrobbleRetry);scrobbleRetry=0;
@@ -1119,7 +1122,7 @@
         clearTimeout(launchTimer);resetPanel();
         ++serial;
         playing = false;
-        if(!keepLoading)endAutoLoading(remoteSearch,false);
+        if(!keepLoading)clearAutoLoading(remoteSearch,false);
         activePlaySession = '';
         startupPaused = false;
         deferredSeeks = [];
@@ -1147,6 +1150,9 @@
         vid.style.display = obj.style.display = hud.style.display = 'none';
         el('main').style.display = '';
         d.body.style.background = '';
+    }
+    function stop(reason, completed, keepLoading) {
+        teardownPlayback(completed, keepLoading);
         draw();
         if(typeof trakt!=='undefined'&&trakt.pushState)trakt.pushState();
         if (reason)
@@ -2036,8 +2042,11 @@
                     (!remoteSearch.autoPending && !playing))) return;
                 if (cmd.action === 'tube_play' || (cmd.action === 'nav' && cmd.target === 'tube')) return openTube(cmd);
                 if (cmd.action === 'key') {
+                    var wasPlaying = playing;
                     if (playing && (cmd.playSession || cmd.playLoadingSession) && (cmd.code === 19 || cmd.code === 415)) transportKey(cmd.code, true);
                     else handleKey(cmd.code, false, null);
+                    // Stop already reported the transition, or navigation is closing the bridge.
+                    if (wasPlaying && !playing) return;
                     if (typeof trakt !== 'undefined' && trakt.pushState) trakt.pushState();
                     return;
                 }
@@ -2074,7 +2083,8 @@
                     return;
                 }
                 if (cmd.action === 'play_url' && cmd.url) {
-                    if (playing) stop();
+                    // The replacement publishes its own state in this command. Do not announce an intermediate Stop.
+                    if (playing) teardownPlayback(false, false);
                     if (ptLogin.visible()) ptLogin.stop();
                     if (traktUI.visible()) traktUI.close();
                     if (modal) closePop();
