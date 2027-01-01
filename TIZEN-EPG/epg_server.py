@@ -194,8 +194,8 @@ ONSCREEN_EP_RE = re.compile(r"\bS(\d{1,2})\s*E(\d{1,3})\b|\b(\d{1,2})x(\d{1,3})\
 
 
 status = {"cz": {}, "sk": {}}
-lock = threading.Lock()
-last_manual_refresh = 0.0
+refresh_lock = threading.Lock()
+last_manual_refresh = float("-inf")
 epg_retry_after = {}
 EPG_RATE_LIMIT_FALLBACK = 300
 
@@ -717,34 +717,71 @@ def update_lang(lang, read_guide=download_guide):
     return info["epg_ok"] and info["m3u_ok"]
 
 
-def update_all():
-    with lock:
-        shared = set(SOURCES["cz"]["epg"]) & set(SOURCES["sk"]["epg"])
-        downloads = {}
-        remaining = 16 * 1024 * 1024
+def refresh_guide_files():
+    shared = set(SOURCES["cz"]["epg"]) & set(SOURCES["sk"]["epg"])
+    downloads = {}
+    remaining = 16 * 1024 * 1024
 
-        def read_guide(lang, url):
-            nonlocal remaining
-            if url in downloads:
-                raw, error = downloads.pop(url)
-                if error is not None:
-                    raise OSError(error)
-                print(f"[{lang}] Reusing EPG from this refresh: {url}")
-                return raw
-            try:
-                raw = download_guide(lang, url)
-            except Exception as exc:
-                if lang == "cz" and url in shared:
-                    downloads[url] = (None, str(exc))
-                raise
-            if lang == "cz" and url in shared and len(raw) <= remaining:
-                downloads[url] = (raw, None)
-                remaining -= len(raw)
+    def read_guide(lang, url):
+        nonlocal remaining
+        if url in downloads:
+            raw, error = downloads.pop(url)
+            if error is not None:
+                raise OSError(error)
+            print(f"[{lang}] Reusing EPG from this refresh: {url}")
             return raw
+        try:
+            raw = download_guide(lang, url)
+        except Exception as exc:
+            if lang == "cz" and url in shared:
+                downloads[url] = (None, str(exc))
+            raise
+        if lang == "cz" and url in shared and len(raw) <= remaining:
+            downloads[url] = (raw, None)
+            remaining -= len(raw)
+        return raw
 
-        ok_cz = update_lang("cz", read_guide)
-        ok_sk = update_lang("sk", read_guide)
-        return ok_cz and ok_sk
+    ok_cz = update_lang("cz", read_guide)
+    ok_sk = update_lang("sk", read_guide)
+    return ok_cz and ok_sk
+
+
+def update_all():
+    with refresh_lock:
+        return refresh_guide_files()
+
+
+def manual_refresh_worker():
+    try:
+        refresh_guide_files()
+    except Exception as exc:
+        print(f"[refresh] error: {exc}")
+    finally:
+        refresh_lock.release()
+
+
+def start_manual_refresh():
+    global last_manual_refresh
+    if not refresh_lock.acquire(blocking=False):
+        return False
+    started = False
+    try:
+        now = time.monotonic()
+        if now - last_manual_refresh < 30:
+            return False
+        previous = last_manual_refresh
+        last_manual_refresh = now
+        try:
+            # The worker owns the lock from admission through final publication.
+            threading.Thread(target=manual_refresh_worker, daemon=True).start()
+        except RuntimeError:
+            last_manual_refresh = previous
+            return False
+        started = True
+        return True
+    finally:
+        if not started:
+            refresh_lock.release()
 
 
 def bg_loop():
@@ -4608,7 +4645,6 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
-        global last_manual_refresh
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path
         qs = urllib.parse.parse_qs(parsed.query)
@@ -4623,17 +4659,7 @@ class Handler(BaseHTTPRequestHandler):
                                                  "tvBridge": tv_bridge_health()})
 
         if path == "/refresh":
-            now = time.time()
-            if now - last_manual_refresh > 30:
-                last_manual_refresh = now
-                threading.Thread(target=update_all, daemon=True).start()
-            self.send_response(202)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", "16")
-            self.send_cors()
-            self.end_headers()
-            self.wfile.write(b'{"started":true}')
-            return
+            return self.send_json(202, {"started": start_manual_refresh()})
 
         if path in self.FILES:
             fname, ctype = self.FILES[path]

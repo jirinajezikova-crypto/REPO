@@ -304,7 +304,15 @@ Po aktualizaci z verze 1.0.39 nebo starší jednou obnovte TV program v Yatse. N
 
 ### Obnova seznamu stanic
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:7f3c4d63a8ecd3cc068449c85fefe164543426eea08d7b069b70fbeeebf5fc74 -->
+
 Při výpadku zdroje playlistu server dál používá poslední uložený seznam. Po obnově všech zdrojů se seznam aktualizuje. Na nové instalaci lze při prvním spuštění použít i částečný seznam.
+
+Ruční požadavek na serveru (`GET /refresh`) vrací HTTP 202. Hodnota `started: true` znamená, že server spustil novou obnovu. Pokud už obnova běží nebo od posledního ručního spuštění neuplynulo 30 sekund, vrátí `started: false` a další úlohu nezařadí. Během obnovy Yatse používá poslední zveřejněný seznam a program.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 

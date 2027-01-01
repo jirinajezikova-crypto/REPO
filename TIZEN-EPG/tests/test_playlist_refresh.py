@@ -1,7 +1,9 @@
 import json
 import tempfile
+import threading
 import unittest
 import urllib.error
+import urllib.request
 from email.utils import formatdate
 from pathlib import Path
 from unittest.mock import patch
@@ -27,6 +29,68 @@ class PlaylistRefreshTest(unittest.TestCase):
         for adjustment in (patch.object(bridge, "SOURCES", config), patch.object(bridge, "DATA_DIR", folder),
                            patch.object(bridge, "status", {}), patch.object(bridge, "tv_cmds", [])):
             self.enterContext(adjustment)
+
+    def test_manual_refresh_coalesces_with_running_guide_and_keeps_kodi_responsive(self):
+        bridge.SOURCES["sk"] = {"epg": []}
+        self.path.write_bytes(stations("Previous"))
+        active = threading.Event()
+        release = threading.Event()
+        downloads = []
+
+        def slow_source(lang, read_guide):
+            downloads.append(lang)
+            active.set()
+            release.wait(3)
+            return True
+
+        with (patch.object(bridge, "last_manual_refresh", float("-inf")),
+              patch.object(bridge, "update_lang", side_effect=slow_source),
+              bridge.Server(("127.0.0.1", 0), bridge.Handler) as server):
+            serving = threading.Thread(target=server.serve_forever, daemon=True)
+            scheduled = threading.Thread(target=bridge.update_all, daemon=True)
+            serving.start()
+            scheduled.start()
+            base = f"http://127.0.0.1:{server.server_port}"
+            try:
+                self.assertTrue(active.wait(1))
+                for _ in range(3):
+                    with urllib.request.urlopen(base + "/refresh", timeout=1) as response:
+                        self.assertEqual(response.status, 202)
+                        self.assertEqual(json.load(response), {"started": False})
+                req = urllib.request.Request(
+                    base + "/jsonrpc", data=b'{"jsonrpc":"2.0","id":1,"method":"PVR.GetChannels"}',
+                    headers={"Content-Type": "application/json"},
+                )
+                with urllib.request.urlopen(req, timeout=1) as response:
+                    channels = json.load(response)["result"]["channels"]
+                    self.assertEqual([item["label"] for item in channels], ["Previous"])
+                self.assertEqual(downloads, ["cz"])
+            finally:
+                release.set()
+                scheduled.join(3)
+                server.shutdown()
+                serving.join(3)
+            self.assertEqual(downloads, ["cz", "sk"])
+
+    def test_manual_refresh_cooldown_does_not_block_a_later_refresh_or_survive_start_failure(self):
+        lock = threading.Lock()
+        now = [100]
+        with (patch.object(bridge, "refresh_lock", lock),
+              patch.object(bridge, "last_manual_refresh", float("-inf")),
+              patch.object(bridge.time, "monotonic", side_effect=lambda: now[0]),
+              patch.object(bridge, "refresh_guide_files", return_value=True) as refresh):
+            with patch.object(bridge.threading, "Thread", side_effect=RuntimeError("no thread available")):
+                self.assertFalse(bridge.start_manual_refresh())
+            self.assertTrue(bridge.start_manual_refresh(), "a failed launch does not consume the cooldown")
+            self.assertTrue(lock.acquire(timeout=1))
+            lock.release()
+            now[0] += 29
+            self.assertFalse(bridge.start_manual_refresh())
+            now[0] += 1
+            self.assertTrue(bridge.start_manual_refresh())
+            self.assertTrue(lock.acquire(timeout=1))
+            lock.release()
+            self.assertEqual(refresh.call_count, 2)
 
     def test_full_refresh_shares_success_and_rate_limit_without_mixing_country_priority(self):
         cfg = bridge.SOURCES
