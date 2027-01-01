@@ -624,6 +624,22 @@ class TubeHausTest(unittest.TestCase):
             self.assertEqual([row["title"] for row in playlist["result"]["files"]], [row["title"] for row in songs])
             self.assertEqual(len(self.requests), 5, "searches must not evict the album or its playlist")
 
+    def test_repeat_music_pages_use_fresh_albums_without_worker_threads(self):
+        self.payloads["/api/p/yt/lib"]["playlists"]["other"] = {"title": "Second", "music": True}
+        endpoint = "/api/p/yt/pl?id=other"
+        self.payloads[endpoint] = {"items": [{"id": "abcdefghi04", "title": "Fourth"}]}
+        first = self.rpc("AudioLibrary.GetSongs")["result"]
+        upstream = list(self.requests)
+        with patch.object(tubehaus, "ThreadPoolExecutor", side_effect=AssertionError("no parallel I/O needed")):
+            self.assertEqual(self.rpc("AudioLibrary.GetSongs")["result"], first)
+            self.assertEqual(self.requests, upstream)
+            _, data = self.catalog.cache[endpoint]
+            self.catalog.cache[endpoint] = (tubehaus.time.monotonic() - 61, data)
+            self.payloads[endpoint]["items"][0]["title"] = "Refreshed"
+            refreshed = self.rpc("AudioLibrary.GetSongs")["result"]["songs"]
+        self.assertEqual(self.requests[len(upstream):], [(endpoint, True)])
+        self.assertEqual([row["title"] for row in refreshed if row["album"] == "Second"], ["Refreshed"])
+
     def test_cache_keeps_recently_used_entries_in_both_pools(self):
         for name in ("one", "two", "three"):
             self.payloads[f"/api/p/yt/pl?id={name}"] = {"items": [{"id": "abcdefghi01", "title": name}]}

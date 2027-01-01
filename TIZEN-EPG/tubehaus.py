@@ -20,6 +20,7 @@ MAX_QUEUE = 500
 SOURCES = "playlist|likes|recent|feed|trending|search"
 RETRY_DELAY = 15
 CATALOG_SLOT_TIMEOUT = 5
+CATALOG_FRESH_SECONDS = 60
 CATALOG_BODY_TIMEOUT = 10
 CATALOG_MAX_BYTES = 4_000_000
 CATALOG_CACHE_LIMIT = 256
@@ -228,7 +229,7 @@ class Catalog:
                 result = self._stale(pair, now, retry_reason)
                 cache.move_to_end(endpoint)
                 return result
-            if pair and now - pair[0] < 60:
+            if pair and now - pair[0] < CATALOG_FRESH_SECONDS:
                 cache.move_to_end(endpoint)
                 return pair[1]
             pending = self.inflight.get(endpoint)
@@ -463,10 +464,7 @@ class Catalog:
     def entries(self, kind, source, pid=None, query="", *, cached_only=False, preserve_repeats=False):
         if source == "playlist" and pid and PLAYLIST_ID.fullmatch(pid):
             data = self.fetch("/api/p/yt/pl", id=pid, cached_only=cached_only)
-            rows = self._playlist_entries(pid, data)
-            if self.hides_repeats(kind, source) and not preserve_repeats:
-                return unique_playlist_tracks(rows)
-            return rows
+            return self._playlist_view(kind, pid, data, preserve_repeats)
         elif kind == "music" and source in ("likes", "recent"):
             data = self.fetch("/api/p/yt/mstate", cached_only=cached_only)
             items = data.get(source) if isinstance(data, dict) else []
@@ -484,6 +482,10 @@ class Catalog:
 
     def hides_repeats(self, kind, source):
         return self.unique_music_playlists and kind == "music" and source == "playlist"
+
+    def _playlist_view(self, kind, pid, data, preserve_repeats=False):
+        rows = self._playlist_entries(pid, data)
+        return unique_playlist_tracks(rows) if self.hides_repeats(kind, "playlist") and not preserve_repeats else rows
 
     def _playlist_entries(self, pid, data):
         endpoint = "/api/p/yt/pl?id=" + pid  # PLAYLIST_ID allows only URL-safe characters.
@@ -566,9 +568,30 @@ class Catalog:
             return []
         if cached_only:
             return [(album, self.album_tracks(album, cached_only=True)) for album in albums]
-        # One bounded pool per cold library view; no per-track calls.
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            return list(zip(albums, pool.map(self.album_tracks, albums)))
+        # Capture fresh responses under the lock. Do not send already cached albums to workers.
+        fresh, cold = {}, []
+        with self.lock:
+            now = time.monotonic()
+            for index, album in enumerate(albums):
+                pid = album["id"]
+                if album.get("source", "playlist") == "playlist" and pid and PLAYLIST_ID.fullmatch(pid):
+                    endpoint = "/api/p/yt/pl?id=" + pid
+                    pair = self.cache.get(endpoint)
+                    if pair and now - pair[0] < CATALOG_FRESH_SECONDS:
+                        self.cache.move_to_end(endpoint)
+                        fresh[index] = pair[1]
+                        continue
+                cold.append(index)
+        results = [None] * len(albums)
+        for index, data in fresh.items():
+            results[index] = self._playlist_view("music", albums[index]["id"], data)
+        if len(cold) == 1:
+            results[cold[0]] = self.album_tracks(albums[cold[0]])
+        elif cold:
+            with ThreadPoolExecutor(max_workers=min(4, len(cold))) as pool:
+                for index, tracks in zip(cold, pool.map(self.album_tracks, (albums[index] for index in cold))):
+                    results[index] = tracks
+        return list(zip(albums, results))
 
     def play(self, path, *, capture_queue=False, cached_only=False):
         base, query = split_path(path)
