@@ -4,17 +4,10 @@ import android.annotation.SuppressLint;
 import android.app.PendingIntent;
 import android.content.Intent;
 import android.os.Build;
-import android.os.SystemClock;
 import android.service.quicksettings.Tile;
 import android.service.quicksettings.TileService;
-import java.util.UUID;
 
 public final class VoiceTileService extends TileService {
-    private static final String EXTRA_TICKET = "uk.south_fork.voicer.voice_tile_ticket";
-    private static final long TICKET_LIFETIME_MS = 30_000;
-    private static String ticket;
-    private static long expiresAt;
-
     @Override public void onStartListening() {
         super.onStartListening();
         Tile tile = getQsTile();
@@ -31,13 +24,7 @@ public final class VoiceTileService extends TileService {
     }
 
     private void openVoice() {
-        // MainActivity also accepts ordinary launcher intents. Only a recent tile tap can start the mic.
-        ticket = UUID.randomUUID().toString();
-        expiresAt = SystemClock.elapsedRealtime() + TICKET_LIFETIME_MS;
-        Intent request = new Intent(this, MainActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
-                        | Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .putExtra(EXTRA_TICKET, ticket);
+        Intent request = QuickLaunch.intent(this, QuickLaunch.Mode.VOICE);
         if (Build.VERSION.SDK_INT >= 34) {
             PendingIntent launch = PendingIntent.getActivity(this, 2, request,
                     PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_ONE_SHOT);
@@ -54,10 +41,4 @@ public final class VoiceTileService extends TileService {
         startActivityAndCollapse(request);
     }
 
-    static boolean consume(Intent intent) {
-        if (intent == null || ticket == null || !ticket.equals(intent.getStringExtra(EXTRA_TICKET))) return false;
-        ticket = null;
-        intent.removeExtra(EXTRA_TICKET);
-        return SystemClock.elapsedRealtime() <= expiresAt;
-    }
 }

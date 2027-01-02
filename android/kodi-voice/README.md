@@ -93,7 +93,16 @@ VOICER má tři spodní záložky. **Rozhovor** zobrazuje stav připojení a př
 
 ### Rychlé spuštění hlasu
 
-V rychlém nastavení Androidu klepni na tužku a přetáhni dlaždici **Mluvit s VOICERem** mezi používané. Klepnutí otevře aplikaci a spustí hlas, pokud je připojení nastavené a mikrofon povolený. Na zamčeném telefonu dlaždice nejprve požádá o odemčení. Běžné otevření ikony VOICER mikrofon samo nespustí.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:9c0d2638e5b99ef517107f9eae0d263417d88c618f8c93d0bdf09f7db1a46aa0 -->
+
+- **Widget na ploše:** v nastavení VOICERu otevři **Rychlé spuštění → Přidat widget na plochu**. Pokud plocha přímé přidání nepodporuje, podrž prázdné místo na ploše, vyber widgety a najdi VOICER. Klepnutí na widget spustí hlas, pokud je připojení nastavené a mikrofon povolený.
+- **Zkratky pod ikonou:** podrž na ploše ikonu VOICERu a vyber **Mluvit** nebo **Napsat**. Zkratky lze na podporované ploše připnout samostatně. Běžné otevření ikony mikrofon samo nespustí.
+- **Dlaždice:** v rychlém nastavení Androidu klepni na tužku a přetáhni dlaždici **Mluvit s VOICERem** mezi používané. Na zamčeném telefonu nejprve požádá o odemčení.
+- **Výchozí asistent:** v nastavení VOICERu zvol **Nastavit jako výchozího asistenta**. V nastavení Androidu otevři **Digitální asistent** a vyber VOICER, pokud ho telefon nabízí. Systémové gesto pak otevře rozhovor. Mikrofon spustíš klepnutím na **Začít hlasový rozhovor**.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ### Katalogy a aktuální vysílání
 

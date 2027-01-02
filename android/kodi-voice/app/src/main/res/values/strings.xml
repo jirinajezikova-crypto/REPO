@@ -1,4 +1,9 @@
 <resources>
     <string name="app_name">VOICER</string>
     <string name="voice_tile">Mluvit s VOICERem</string>
+    <string name="widget_button">Mluvit</string>
+    <string name="widget_description">Spustí hlasový rozhovor s VOICERem přímo z plochy</string>
+    <string name="shortcut_voice">Mluvit</string>
+    <string name="shortcut_text">Napsat</string>
+    <string name="shortcut_text_long">Napsat VOICERu</string>
 </resources>

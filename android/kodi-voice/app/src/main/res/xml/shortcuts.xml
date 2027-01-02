@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="voice"
+        android:icon="@mipmap/voicer"
+        android:shortcutShortLabel="@string/shortcut_voice"
+        android:shortcutLongLabel="@string/voice_tile">
+        <intent android:action="uk.south_fork.voicer.quick.VOICE"
+            android:targetPackage="uk.south_fork.voicer"
+            android:targetClass="uk.south_fork.voicer.QuickEntryActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="text"
+        android:icon="@mipmap/voicer"
+        android:shortcutShortLabel="@string/shortcut_text"
+        android:shortcutLongLabel="@string/shortcut_text_long">
+        <intent android:action="uk.south_fork.voicer.quick.TEXT"
+            android:targetPackage="uk.south_fork.voicer"
+            android:targetClass="uk.south_fork.voicer.QuickEntryActivity" />
+    </shortcut>
+</shortcuts>

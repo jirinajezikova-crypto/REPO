@@ -5,6 +5,8 @@ import static uk.south_fork.voicer.Json.obj;
 
 import android.Manifest;
 import android.app.Activity;
+import android.appwidget.AppWidgetManager;
+import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.ServiceConnection;
@@ -17,6 +19,7 @@ import android.graphics.drawable.InsetDrawable;
 import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.IBinder;
+import android.provider.Settings;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.view.View;
@@ -62,14 +65,14 @@ public final class MainActivity extends Activity {
     private ConversationService conversation;
     private boolean bound;
     private boolean visible;
-    private boolean quickVoiceRequested;
+    private QuickLaunch.Mode pendingLaunch;
     private final Runnable observer = this::refresh;
     private final ServiceConnection connection = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
             if (!visible) return;
             conversation = ((ConversationService.Connection) binder).service();
             conversation.listen(observer);
-            maybeStartQuickVoice();
+            handleQuickLaunch();
         }
         @Override public void onServiceDisconnected(ComponentName name) {
             conversation = null;
@@ -214,6 +217,11 @@ public final class MainActivity extends Activity {
             if (persist()) setStatus("Nastavení uloženo v telefonu.");
         });
         styleButton(save, true);
+        LinearLayout access = card(panels[2]);
+        title(access, "RYCHLÉ SPUŠTĚNÍ", 15);
+        button(access, "Přidat widget na plochu", this::pinVoiceWidget);
+        button(access, "Nastavit jako výchozího asistenta", this::openAssistantSettings);
+        label(access, "Systémové gesto otevře rozhovor. Hlas spustíš klepnutím.");
         LinearLayout navigation = new LinearLayout(this);
         navigation.setBackgroundColor(0xFF211E1A);
         navigation.setPadding(dp(8), dp(5), dp(8), dp(5));
@@ -236,32 +244,54 @@ public final class MainActivity extends Activity {
         boolean missingConfig = !hasKodiProfile() || apiKey.getText().toString().isBlank();
         showTab(saved != null ? saved.getInt("tab", 0) : missingConfig ? 2 : 0);
         refresh();
-        quickVoiceRequested = VoiceTileService.consume(getIntent());
+        pendingLaunch = QuickLaunch.consume(getIntent());
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if (VoiceTileService.consume(intent)) {
-            quickVoiceRequested = true;
-            maybeStartQuickVoice();
+        QuickLaunch.Mode launch = QuickLaunch.consume(intent);
+        if (launch != null) {
+            pendingLaunch = launch;
+            handleQuickLaunch();
         }
     }
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) maybeStartQuickVoice();
+        if (hasFocus) handleQuickLaunch();
     }
 
-    private void maybeStartQuickVoice() {
-        if (!quickVoiceRequested || !visible || !hasWindowFocus() || conversation == null) return;
-        quickVoiceRequested = false;
+    private void handleQuickLaunch() {
+        if (pendingLaunch == null || !visible || !hasWindowFocus() || conversation == null) return;
+        QuickLaunch.Mode launch = pendingLaunch;
+        pendingLaunch = null;
         if (!hasKodiProfile() || !LiveSession.validKey(apiKey.getText().toString().trim())) {
             showTab(2);
             setStatus("Nejdřív nastav profil Kodi a klíč Gemini API.");
             return;
         }
         showTab(0);
-        if (!conversation.state().active()) requestVoice();
+        if (launch == QuickLaunch.Mode.TEXT) {
+            if (!conversation.state().active()) start(false, false);
+            message.post(() -> scroll.smoothScrollTo(0, message.getTop() + ((View) message.getParent()).getTop()));
+        } else if (launch == QuickLaunch.Mode.VOICE && !conversation.state().active()) {
+            requestVoice();
+        }
+    }
+
+    private void pinVoiceWidget() {
+        AppWidgetManager manager = getSystemService(AppWidgetManager.class);
+        if (manager != null && manager.isRequestPinAppWidgetSupported()
+                && manager.requestPinAppWidget(new ComponentName(this, VoiceWidget.class), null, null)) return;
+        setStatus("Na ploše podrž prázdné místo a v nabídce widgetů vyber VOICER.");
+    }
+
+    private void openAssistantSettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
+        } catch (ActivityNotFoundException e) {
+            setStatus("V nastavení Androidu otevři Aplikace → Výchozí aplikace → Digitální asistent.");
+        }
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
