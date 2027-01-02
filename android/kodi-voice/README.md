@@ -131,6 +131,14 @@ V **Rozhovoru** klepni na **Místní ovládání Kodi** a ve **Volbách** vyber 
 
 <!-- coderabbit-ai-generated-section:v1:a5834e0553eda63080c3632677f7121d646818ad8d7d8879b87b02aa11e0da18 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5d3db5f454bc527fb981309b09e61180262a2cbf317f5cb8c9630e0bfbb5055e -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:41c0f0ab360fc179aff808f7da3766f18ffd42e98b44e62b818ffbef24247a86 -->
+
 ### Groq (klíč z console.groq.com)
 
 V **Nastavení** vyber **Groq** a vlož klíč do pole **Klíč Groq API**, pak nastavení ulož. Pokud jsi ho předtím zadal do pole xAI, přesuň ho do pole Groq. Vyzkoušej nejdřív textový rozhovor: „Co se právě přehrává?“
@@ -138,6 +146,14 @@ V **Nastavení** vyber **Groq** a vlož klíč do pole **Klíč Groq API**, pak 
 Hlasový rozhovor Groq běží po jednotlivých větách: Whisper (`whisper-large-v3` nebo `whisper-large-v3-turbo`) přepíše zvuk a jazykový model zpracuje dotaz a nástroje Kodi. Odpověď čte český hlas Androidu; v telefonu musí být nainstalovaný. Ukázka tohoto hlasu nevolá Groq API a nepoužívá klíč. Zesílení VOICERu se na hlas Androidu nevztahuje, použij hlasitost telefonu. Čekání na „Hey Jarvis“ je místní; po oslovení běží rozhovor Groq až do ukončení nebo nastaveného návratu k čekání. Kvalitu rozpoznávání a chování při zamčení je nutné ověřit na zařízení.
 
 Zvuk povelu, text rozhovoru a výsledky potřebné pro odpověď se odesílají Groq. Groq má samostatnou kvótu; nabídku a aktuální limity zjistíš ve svém účtu. [Přepis řeči](https://console.groq.com/docs/speech-to-text) · [Limity](https://console.groq.com/docs/rate-limits)
+
+Pokud Groq vrátí limit 429 a uvede krátkou dobu čekání do 30 sekund, VOICER počká a jednou zopakuje stejný požadavek. Delší limit zobrazí a ponechá rozhovor otevřený. Pokud už Kodi mezitím provedlo povel a Groq pak nedokončí odpověď, VOICER upozorní na nutnost ověřit stav Kodi. Kvóty požadavků, tokenů a zvuku se mohou vyčerpat nezávisle.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+Pro úsporu Groq používá posledních pět výměn rozhovoru a přizpůsobí maximální délku odpovědi nastavení Přirozená, Stručná nebo Podrobná. Pokud bude odpověď useknutá, zvol Podrobná. Starší části rozhovoru už model nemusí znát. Gemini a Grok mají vlastní nastavení stručnosti.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ### Grok (xAI)
 

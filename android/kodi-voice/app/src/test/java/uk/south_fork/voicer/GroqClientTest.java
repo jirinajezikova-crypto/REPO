@@ -80,6 +80,56 @@ public class GroqClientTest {
         }
     }
 
+    @Test public void retriesOnlyOnceWhenGroqProvidesAShortWait() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(new MockResponse().setResponseCode(429).addHeader("Retry-After", "0"));
+            server.enqueue(new MockResponse().setBody("{\"text\":\"Ahoj\"}"));
+            server.enqueue(new MockResponse().setResponseCode(429).addHeader("Retry-After", "120"));
+            try (var client = new GroqClient(server.url("/"), "synthetic-key", new GroqClient.Options(0, 0), new OkHttpClient())) {
+                var retries = new java.util.concurrent.atomic.AtomicInteger();
+                client.onRetry(seconds -> retries.incrementAndGet());
+                assertEquals("Ahoj", client.transcribe(new byte[16]));
+                assertEquals(1, retries.get());
+                try { client.transcribe(new byte[16]); fail(); }
+                catch (GroqClient.Failure e) { assertTrue(e.getMessage().contains("120 sekund")); }
+                assertEquals(3, server.getRequestCount());
+            }
+        }
+        assertEquals(-1, GroqClient.retryAfter("-1"));
+        assertEquals(-1, GroqClient.retryAfter("1234567"));
+        assertEquals(-1, GroqClient.retryAfter("garbage"));
+    }
+
+    @Test public void requestedAnswerLengthSetsGroqOutputBudget() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            for (int i = 0; i < 3; i++) server.enqueue(new MockResponse().setBody("{}"));
+            try (var client = new GroqClient(server.url("/"), "synthetic-key", new GroqClient.Options(0, 0), new OkHttpClient())) {
+                for (int length : new int[]{0, 1, 2}) client.chat(arr(), GroqClient.setup("", length), length);
+                assertEquals(768, new JSONObject(server.takeRequest().getBody().readUtf8()).getInt("max_completion_tokens"));
+                assertEquals(512, new JSONObject(server.takeRequest().getBody().readUtf8()).getInt("max_completion_tokens"));
+                assertEquals(1024, new JSONObject(server.takeRequest().getBody().readUtf8()).getInt("max_completion_tokens"));
+            }
+        }
+    }
+
+    @Test public void closingInterruptsQuotaWaitWithoutAnotherRequest() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(new MockResponse().setResponseCode(429).addHeader("Retry-After", "20"));
+            var client = new GroqClient(server.url("/"), "synthetic-key", new GroqClient.Options(0, 0), new OkHttpClient());
+            var waiting = new java.util.concurrent.CountDownLatch(1);
+            var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+            client.onRetry(seconds -> waiting.countDown());
+            try {
+                var future = executor.submit(() -> { try { client.transcribe(new byte[16]); return false; }
+                    catch (Exception expected) { return true; } });
+                assertTrue(waiting.await(3, TimeUnit.SECONDS));
+                client.close();
+                assertTrue(future.get(3, TimeUnit.SECONDS));
+                assertEquals(1, server.getRequestCount());
+            } finally { client.close(); executor.shutdownNow(); }
+        }
+    }
+
     @Test public void constructsSixteenKhzMonoWav() {
         byte[] wav = GroqClient.wav(new byte[]{1,2,3,4});
         assertEquals(48, wav.length);

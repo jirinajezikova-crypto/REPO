@@ -5,6 +5,7 @@ import static uk.south_fork.voicer.Json.obj;
 
 import java.io.IOException;
 import java.util.concurrent.TimeUnit;
+import java.util.function.IntConsumer;
 import okhttp3.Call;
 import okhttp3.HttpUrl;
 import okhttp3.MediaType;
@@ -28,6 +29,7 @@ final class GroqClient implements AutoCloseable {
     private final OkHttpClient http;
     private volatile boolean closed;
     private volatile Call current;
+    private IntConsumer retryListener = seconds -> {};
 
     record Options(int chat, int speech) {
         Options { chat = bound(chat, CHAT_MODELS.length); speech = bound(speech, SPEECH_MODELS.length); }
@@ -45,6 +47,8 @@ final class GroqClient implements AutoCloseable {
     GroqClient(HttpUrl base, String key, Options options, OkHttpClient http) {
         this.base = base; this.key = key; this.options = options; this.http = http;
     }
+
+    void onRetry(IntConsumer listener) { retryListener = listener; }
 
     static GrokProtocol.Setup setup(String style, int length) {
         return GrokProtocol.setup(false, false, style, new GrokProtocol.Options(0, 0, 2, false), length);
@@ -71,15 +75,47 @@ final class GroqClient implements AutoCloseable {
     }
 
     JSONObject chat(JSONArray messages, GrokProtocol.Setup setup) throws IOException, JSONException {
+        return chat(messages, setup, 0);
+    }
+
+    JSONObject chat(JSONArray messages, GrokProtocol.Setup setup, int responseLength) throws IOException, JSONException {
+        int outputLimit = responseLength == 1 ? 512 : responseLength == 2 ? 1024 : 768;
         JSONObject body = obj("model", options.chatModel(), "messages", messages,
                 "tools", tools(setup), "tool_choice", "auto", "reasoning_effort", "low",
-                "max_completion_tokens", 1024);
+                "max_completion_tokens", outputLimit);
         return request("chat/completions", RequestBody.create(body.toString(), JSON));
     }
 
     private JSONObject request(String path, RequestBody body) throws IOException, JSONException {
         Request request = new Request.Builder().url(base.resolve(path)).header("Authorization", "Bearer " + key)
                 .post(body).build();
+        for (int attempt = 0; ; attempt++) {
+            int waitSeconds = -1;
+            try {
+                return execute(request, path);
+            } catch (Failure failure) {
+                if (failure.code != 429 || attempt != 0 || failure.retryAfter < 0 || failure.retryAfter > 30)
+                    throw failure;
+                waitSeconds = failure.retryAfter;
+            }
+            retryListener.accept(waitSeconds);
+            synchronized (this) {
+                if (closed) throw new IOException("closed");
+                try {
+                    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(waitSeconds);
+                    long remaining;
+                    while (!closed && (remaining = deadline - System.nanoTime()) > 0)
+                        TimeUnit.NANOSECONDS.timedWait(this, remaining);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("interrupted", e);
+                }
+                if (closed) throw new IOException("closed");
+            }
+        }
+    }
+
+    private JSONObject execute(Request request, String path) throws IOException, JSONException {
         Call call = http.newCall(request);
         synchronized (this) {
             if (closed) throw new IOException("closed");
@@ -93,7 +129,8 @@ final class GroqClient implements AutoCloseable {
                     JSONObject error = new JSONObject(response.peekBody(4096).string()).optJSONObject("error");
                     if (error != null) code = error.optString("code");
                 } catch (IOException | JSONException ignored) { /* Use the HTTP status when the body is unavailable. */ }
-                throw new Failure(response.code(), code, speech, speech ? options.speechModel() : options.chatModel());
+                throw new Failure(response.code(), code, speech, speech ? options.speechModel() : options.chatModel(),
+                        retryAfter(response.header("Retry-After")));
             }
             if (response.body() == null) throw new IOException("empty response");
             var source = response.body().source();
@@ -102,6 +139,12 @@ final class GroqClient implements AutoCloseable {
         } finally {
             synchronized (this) { if (current == call) current = null; }
         }
+    }
+
+    static int retryAfter(String value) {
+        if (value == null || !value.matches("[0-9]{1,6}")) return -1;
+        int seconds = Integer.parseInt(value);
+        return seconds <= 86400 ? seconds : -1;
     }
 
     static byte[] wav(byte[] pcm) {
@@ -125,17 +168,21 @@ final class GroqClient implements AutoCloseable {
     }
     static final class Failure extends IOException {
         final int code;
-        Failure(int code, String apiCode, boolean speech, String model) {
+        final int retryAfter;
+        Failure(int code, String apiCode, boolean speech, String model, int retryAfter) {
             super("Groq · " + (speech ? "přepis" : "rozhovor") + " (" + model + ", HTTP " + code + "): "
                     + switch (apiCode) {
                 case "model_not_found", "model_decommissioned" -> "Model v projektu není dostupný.";
                 case "tool_use_failed" -> "Model nevytvořil platný povel Kodi. Zkus dotaz přeformulovat.";
                 case "context_length_exceeded" -> "Rozhovor je příliš dlouhý. Začni nový.";
-                default -> code == 400 ? "Služba odmítla požadavek."
+                default -> code == 429 && retryAfter > 0
+                        ? "Limit. Zkus to znovu za " + retryAfter + " sekund."
+                        : code == 400 ? "Služba odmítla požadavek."
                         : code == 404 ? "Služba nenašla model nebo rozhraní." : error(code);
             });
             this.code = code;
+            this.retryAfter = retryAfter;
         }
     }
-    @Override public synchronized void close() { closed = true; if (current != null) current.cancel(); }
+    @Override public synchronized void close() { closed = true; if (current != null) current.cancel(); notifyAll(); }
 }

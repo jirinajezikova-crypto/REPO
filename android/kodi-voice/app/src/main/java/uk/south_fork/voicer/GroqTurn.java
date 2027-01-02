@@ -19,6 +19,13 @@ final class GroqTurn {
     interface Execute { JSONObject run(String name, JSONObject args); }
     record Pending(String id, String name, JSONObject args) {}
     record Result(String answer, JSONArray history) {}
+    static final class AfterActionFailure extends IOException {
+        AfterActionFailure(GroqClient.Failure cause) { super(cause.getMessage(), cause); }
+    }
+    static final class OutputLimit extends IOException {
+        final boolean afterAction;
+        OutputLimit(boolean afterAction) { this.afterAction = afterAction; }
+    }
     private GroqTurn() {}
 
     static Result run(String text, List<JSONArray> history, GrokProtocol.Setup setup, Chat chat,
@@ -30,13 +37,21 @@ final class GroqTurn {
         JSONArray turn = new JSONArray().put(obj("role", "user", "content", text));
         messages.put(turn.get(0));
         Set<String> seen = new HashSet<>();
+        boolean executed = false;
         for (int round = 0; round < 5 && active.getAsBoolean(); round++) {
-            JSONObject response = chat.request(messages);
+            JSONObject response;
+            try { response = chat.request(messages); }
+            catch (GroqClient.Failure failure) {
+                if (executed) throw new AfterActionFailure(failure);
+                throw failure;
+            }
             if (!active.getAsBoolean()) return null;
             JSONObject usageData = response.optJSONObject("usage");
             if (usageData != null) usage.accept(usageData);
             JSONArray choices = response.optJSONArray("choices");
             JSONObject choice = choices == null || choices.length() == 0 ? null : choices.optJSONObject(0);
+            if (choice != null && "length".equals(choice.optString("finish_reason")))
+                throw new OutputLimit(executed);
             JSONObject message = choice == null ? null : choice.optJSONObject("message");
             if (message == null) throw new JSONException("missing message");
             JSONArray calls = message.optJSONArray("tool_calls");
@@ -61,6 +76,7 @@ final class GroqTurn {
             for (Pending call : pending) {
                 if (!active.getAsBoolean()) return null;
                 working.run();
+                executed = true;
                 JSONObject result = execute.run(call.name(), call.args());
                 if (!active.getAsBoolean()) return null;
                 JSONObject item = obj("role", "tool", "tool_call_id", call.id(), "content", result.toString());

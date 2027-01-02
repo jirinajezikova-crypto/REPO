@@ -42,6 +42,40 @@ public class GroqTurnTest {
         }
     }
 
+    @Test public void warnsWhenRateLimitFollowsAnExecutedKodiAction() throws Exception {
+        var setup = GroqClient.setup("", 0);
+        var requests = new AtomicInteger();
+        var actions = new AtomicInteger();
+        JSONObject call = obj("id", "call_1", "type", "function", "function", obj("name", "ovladat_kodi", "arguments", "{}"));
+        try {
+            GroqTurn.run("Pozastav", List.of(), setup, messages -> {
+                if (requests.getAndIncrement() == 0)
+                    return obj("choices", arr(obj("message", obj("role", "assistant", "tool_calls", arr(call)))));
+                throw new GroqClient.Failure(429, "", false, "openai/gpt-oss-120b", 40);
+            }, (name, args) -> { actions.incrementAndGet(); return obj("ok", true); },
+                    () -> true, usage -> {}, () -> {});
+            fail();
+        } catch (GroqTurn.AfterActionFailure expected) {
+            assertEquals(1, actions.get());
+            assertTrue(expected.getMessage().contains("40 sekund"));
+        }
+    }
+
+    @Test public void rejectsTruncatedToolCallBeforeExecutingIt() throws Exception {
+        var setup = GroqClient.setup("", 0);
+        var actions = new AtomicInteger();
+        JSONObject call = obj("id", "call_1", "type", "function", "function", obj("name", "ovladat_kodi", "arguments", "{}"));
+        JSONObject incomplete = obj("choices", arr(obj("finish_reason", "length", "message", obj("tool_calls", arr(call)))));
+        try {
+            GroqTurn.run("Pozastav", List.of(), setup, messages -> incomplete,
+                    (name, args) -> { actions.incrementAndGet(); return obj(); }, () -> true, usage -> {}, () -> {});
+            fail();
+        } catch (GroqTurn.OutputLimit expected) {
+            assertFalse(expected.afterAction);
+            assertEquals(0, actions.get());
+        }
+    }
+
     @Test public void rejectsUnrecognizedAndDuplicateCallsBeforeExecutingAnyOfTheBatch() throws Exception {
         var setup = GroqClient.setup("", 0);
         var counter = new AtomicInteger();
