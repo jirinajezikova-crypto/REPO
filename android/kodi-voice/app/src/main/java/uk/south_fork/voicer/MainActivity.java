@@ -33,6 +33,7 @@ import android.view.Gravity;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.ArrayAdapter;
+import android.widget.AdapterView;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -60,13 +61,14 @@ public final class MainActivity extends Activity {
     private static final int MAX_GAIN = 45;
 
     private SettingsStore settings;
-    private EditText apiKey, message, prompt, localCommand;
+    private EditText apiKey, grokApiKey, message, prompt, localCommand;
     private final ProfileFields[] profiles = new ProfileFields[KodiProfile.COUNT];
     private EditText samsungAddress, samsungCenter;
     private Spinner voiceChoice, thinking, responseLength, directPlayer, modelChoice;
     private final java.util.List<Button> directButtons = new java.util.ArrayList<>();
     private TextView directStatus;
     private Button localVoice, sendLocalCommand;
+    private Spinner providerChoice;
     private SpeechRecognizer localRecognition;
     private boolean directBusy;
     private int directGeneration;
@@ -180,10 +182,10 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams usageParams = new LinearLayout.LayoutParams(-1, -2);
         usageParams.topMargin = dp(7);
         console.addView(usageRow, usageParams);
-        button(console, "Ovládání bez Gemini", () -> showTab(1));
+        button(console, "Místní ovládání Kodi", () -> showTab(1));
         LinearLayout dialog = card(talk);
         title(dialog, "ZPRÁVY", 15);
-        message = field(dialog, "Napsat Gemini…", InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        message = field(dialog, "Napsat zprávu…", InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         message.setFilters(new InputFilter[]{new InputFilter.LengthFilter(1000)});
         message.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
         message.setOnEditorActionListener((v, id, event) -> {
@@ -199,10 +201,10 @@ public final class MainActivity extends Activity {
         title(shortcuts, "RYCHLÉ VOLBY", 26);
         label(shortcuts, "Připraví zprávu k odeslání v rozhovoru.");
         LinearLayout direct = card(shortcuts);
-        title(direct, "OVLÁDÁNÍ BEZ GEMINI", 15);
+        title(direct, "MÍSTNÍ OVLÁDÁNÍ KODI", 15);
         directPlayer = spinner(direct, java.util.Arrays.stream(PLAYER_SLOTS)
                 .map(slot -> "KODI PLAYER  ::  " + slot).toArray(String[]::new));
-        localVoice = button(direct, "Hlasový povel bez Gemini", this::requestLocalVoice);
+        localVoice = button(direct, "Místní hlasový povel", this::requestLocalVoice);
         localCommand = field(direct, "Např. nastav hlasitost na 30", InputType.TYPE_TEXT_VARIATION_NORMAL);
         localCommand.setFilters(new InputFilter[]{new InputFilter.LengthFilter(100)});
         localCommand.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
@@ -242,7 +244,11 @@ public final class MainActivity extends Activity {
         LinearLayout options = card(panels[2]);
         settingsStatus = label(options, "PŘIPOJENÍ  :  Připraveno");
         settingsStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        label(options, "Poskytovatel rozhovoru");
+        providerChoice = spinner(options, new String[]{"Gemini Live", "Grok (xAI)"});
         apiKey = field(options, "Klíč Gemini API", InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        grokApiKey = field(options, "Klíč xAI API", InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        label(options, "Pro Grok je potřeba klíč xAI. Hlasové API může být zpoplatněné.");
         for (int i = 0; i < profiles.length; i++) profiles[i] = new ProfileFields(panels[2], i);
         options = card(panels[2]);
         title(options, "YATSE A SAMSUNG", 15);
@@ -314,7 +320,14 @@ public final class MainActivity extends Activity {
             tabs[i] = item;
         }
         restore();
-        boolean missingConfig = !hasKodiProfile() || apiKey.getText().toString().isBlank();
+        providerChoice.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                refreshProviderSettings(conversation == null || !conversation.state().active());
+            }
+
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        boolean missingConfig = !hasKodiProfile() || selectedKey().isBlank();
         showTab(saved != null ? saved.getInt("tab", 0) : missingConfig ? 2 : 0);
         refresh();
         pendingLaunch = QuickLaunch.consume(getIntent());
@@ -338,9 +351,9 @@ public final class MainActivity extends Activity {
         if (pendingLaunch == null || !visible || !hasWindowFocus() || conversation == null) return;
         QuickLaunch.Mode launch = pendingLaunch;
         pendingLaunch = null;
-        if (!hasKodiProfile() || !LiveSession.validKey(apiKey.getText().toString().trim())) {
+        if (!hasKodiProfile() || !LiveSession.validKey(selectedKey())) {
             showTab(2);
-            setStatus("Nejdřív nastav profil Kodi a klíč Gemini API.");
+            setStatus("Nejdřív nastav profil Kodi a API klíč pro vybraného poskytovatele.");
             return;
         }
         showTab(0);
@@ -678,15 +691,34 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private VoiceProvider selectedProvider() {
+        return providerChoice.getSelectedItemPosition() == 1 ? VoiceProvider.GROK : VoiceProvider.GEMINI;
+    }
+
+    private String selectedKey() {
+        return (selectedProvider() == VoiceProvider.GROK ? grokApiKey : apiKey).getText().toString().trim();
+    }
+
+    private void refreshProviderSettings(boolean editable) {
+        boolean gemini = selectedProvider() == VoiceProvider.GEMINI;
+        apiKey.setEnabled(editable && gemini);
+        grokApiKey.setEnabled(editable && !gemini);
+        voiceChoice.setEnabled(editable && gemini);
+        modelChoice.setEnabled(editable && gemini);
+        webSearch.setEnabled(editable && gemini);
+    }
+
     private void start(boolean microphone, boolean keepBackground) {
         start(microphone, keepBackground, false);
     }
 
     private void start(boolean microphone, boolean keepBackground, boolean wakeMode) {
         if (!visible || localRecognition != null || conversation == null || conversation.state().active()) return;
-        String key = apiKey.getText().toString().trim();
+        VoiceProvider provider = selectedProvider();
+        String key = selectedKey();
         if (!LiveSession.validKey(key)) {
-            setStatus("Zadej vlastní klíč Gemini API v nastavení.");
+            setStatus(provider == VoiceProvider.GROK ? "Zadej vlastní klíč xAI API v nastavení."
+                    : "Zadej vlastní klíč Gemini API v nastavení.");
             return;
         }
         MediaTools media;
@@ -709,11 +741,11 @@ public final class MainActivity extends Activity {
         if (wakeMode) {
             conversation.waitForWake(media, key, webSearch.isChecked(), (String) voiceChoice.getSelectedItem(),
                     prompt.getText().toString(), gain.getProgress(), thinking.getSelectedItemPosition(),
-                    responseLength.getSelectedItemPosition(), idleTimeout.isChecked(), modelChoice.getSelectedItemPosition(), rearmWake.isChecked());
+                    responseLength.getSelectedItemPosition(), idleTimeout.isChecked(), modelChoice.getSelectedItemPosition(), rearmWake.isChecked(), provider);
         } else {
             conversation.begin(media, key, microphone, webSearch.isChecked(),
                     (String) voiceChoice.getSelectedItem(), prompt.getText().toString(),
-                    gain.getProgress(), thinking.getSelectedItemPosition(), responseLength.getSelectedItemPosition(), keepBackground, idleTimeout.isChecked(), modelChoice.getSelectedItemPosition());
+                    gain.getProgress(), thinking.getSelectedItemPosition(), responseLength.getSelectedItemPosition(), keepBackground, idleTimeout.isChecked(), modelChoice.getSelectedItemPosition(), provider);
         }
     }
 
@@ -724,13 +756,15 @@ public final class MainActivity extends Activity {
             return;
         }
         if (conversation.state().active()) return;
-        String key = apiKey.getText().toString().trim();
+        VoiceProvider provider = selectedProvider();
+        String key = selectedKey();
         if (!LiveSession.validKey(key)) {
-            setStatus("Zadej vlastní klíč Gemini API v nastavení.");
+            setStatus(provider == VoiceProvider.GROK ? "Zadej vlastní klíč xAI API v nastavení."
+                    : "Zadej vlastní klíč Gemini API v nastavení.");
             return;
         }
         conversation.preview(key, (String) voiceChoice.getSelectedItem(), prompt.getText().toString(),
-                gain.getProgress(), thinking.getSelectedItemPosition(), responseLength.getSelectedItemPosition(), modelChoice.getSelectedItemPosition());
+                gain.getProgress(), thinking.getSelectedItemPosition(), responseLength.getSelectedItemPosition(), modelChoice.getSelectedItemPosition(), provider);
     }
 
     private void sendText() {
@@ -743,6 +777,7 @@ public final class MainActivity extends Activity {
             var savedProfiles = arr();
             for (ProfileFields fields : profiles) savedProfiles.put(fields.value().save());
             settings.save(obj("kodiProfiles", savedProfiles, "apiKey", apiKey.getText().toString(),
+                    "grokApiKey", grokApiKey.getText().toString(), "voiceProvider", selectedProvider().name(),
                     "samsungAddress", samsungAddress.getText().toString(),
                     "samsungCenter", samsungCenter.getText().toString(),
                     "prompt", prompt.getText().toString(), "voice", voiceChoice.getSelectedItemPosition(),
@@ -768,6 +803,8 @@ public final class MainActivity extends Activity {
             JSONObject config = settings.read();
             for (int i = 0; i < profiles.length; i++) profiles[i].restore(KodiProfile.read(config, i, defaults));
             apiKey.setText(ConnectionDefaults.value(config, "apiKey", BuildConfig.DEFAULT_GEMINI_API_KEY));
+            grokApiKey.setText(config.optString("grokApiKey"));
+            providerChoice.setSelection(VoiceProvider.read(config.optString("voiceProvider")) == VoiceProvider.GROK ? 1 : 0);
             samsungAddress.setText(config.optString("samsungAddress"));
             samsungCenter.setText(config.optString("samsungCenter"));
             prompt.setText(config.optString("prompt"));
@@ -798,8 +835,9 @@ public final class MainActivity extends Activity {
         }
         beacon.update(active, ready && state.microphone());
         for (ProfileFields fields : profiles) fields.editable(!active);
-        for (View view : new View[]{apiKey, prompt, voiceChoice, modelChoice, gain, thinking, responseLength, samsungAddress,
-                samsungCenter, webSearch, keepScreen, background, idleTimeout, rearmWake, save}) view.setEnabled(!active);
+        for (View view : new View[]{providerChoice, prompt, gain, thinking, responseLength, samsungAddress,
+                samsungCenter, keepScreen, background, idleTimeout, rearmWake, save}) view.setEnabled(!active);
+        refreshProviderSettings(!active);
         boolean canStart = conversation != null && !active && localRecognition == null;
         localVoice.setEnabled(canStart && !directBusy);
         sendLocalCommand.setEnabled(localRecognition == null && !directBusy);

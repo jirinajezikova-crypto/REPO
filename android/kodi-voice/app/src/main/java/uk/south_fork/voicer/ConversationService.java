@@ -35,7 +35,7 @@ public final class ConversationService extends Service {
     private WakeRequest wakeRequest;
 
     private record WakeRequest(MediaTools media, String key, boolean web, String voice, String prompt,
-                               int boost, int thinking, int responseLength, boolean idleTimeout, int model, boolean repeatWake) {}
+                               int boost, int thinking, int responseLength, boolean idleTimeout, int model, boolean repeatWake, VoiceProvider provider) {}
     private volatile int generation;
     private volatile long lastActivity;
     private boolean ready;
@@ -77,21 +77,21 @@ public final class ConversationService extends Service {
     }
 
     void begin(MediaTools media, String key, boolean mic, boolean web, String voice, String prompt,
-               int boost, int thinking, int responseLength, boolean keepBackground, boolean idleTimeout, int model) {
+               int boost, int thinking, int responseLength, boolean keepBackground, boolean idleTimeout, int model, VoiceProvider provider) {
         if (state().active()) return;
         wakeOrigin = false;
         rearmRequest = null;
-        startSession(media, key, mic, web, voice, prompt, boost, thinking, responseLength, keepBackground, false, idleTimeout, model);
+        startSession(media, key, mic, web, voice, prompt, boost, thinking, responseLength, keepBackground, false, idleTimeout, model, provider);
     }
 
-    void preview(String key, String voice, String prompt, int boost, int thinking, int responseLength, int model) {
-        startSession(null, key, false, false, voice, prompt, boost, thinking, responseLength, false, true, false, model);
+    void preview(String key, String voice, String prompt, int boost, int thinking, int responseLength, int model, VoiceProvider provider) {
+        startSession(null, key, false, false, voice, prompt, boost, thinking, responseLength, false, true, false, model, provider);
     }
 
     void waitForWake(MediaTools media, String key, boolean web, String voice, String prompt,
-                     int boost, int thinking, int responseLength, boolean idleTimeout, int model, boolean repeatWake) {
+                     int boost, int thinking, int responseLength, boolean idleTimeout, int model, boolean repeatWake, VoiceProvider provider) {
         startWake(new WakeRequest(media, key, web, voice, prompt, boost, thinking, responseLength,
-                idleTimeout, model, repeatWake), false);
+                idleTimeout, model, repeatWake, provider), false);
     }
 
     @SuppressLint("WakelockTimeout")
@@ -141,7 +141,7 @@ public final class ConversationService extends Service {
             wakingConversation = true;
             rearmRequest = request.repeatWake() ? request : null;
             startSession(request.media(), request.key(), true, request.web(), request.voice(), request.prompt(),
-                    request.boost(), request.thinking(), request.responseLength(), true, false, request.idleTimeout() || request.repeatWake(), request.model());
+                    request.boost(), request.thinking(), request.responseLength(), true, false, request.idleTimeout() || request.repeatWake(), request.model(), request.provider());
         } else {
             String reason = wakeStopping ? wakeStopReason : error.isEmpty() ? "Čekání na oslovení ukončeno." : error;
             boolean notify = !wakeStopping && wakeOrigin && listener == null;
@@ -152,7 +152,7 @@ public final class ConversationService extends Service {
     }
 
     private void startSession(MediaTools media, String key, boolean mic, boolean web, String voice, String prompt,
-                              int boost, int thinking, int responseLength, boolean keepBackground, boolean previewOnly, boolean idleTimeout, int model) {
+                              int boost, int thinking, int responseLength, boolean keepBackground, boolean previewOnly, boolean idleTimeout, int model, VoiceProvider provider) {
         if (session != null || wakeListener != null || rearming) return;
         boolean foregroundAlreadyRunning = background && wakeLock != null;
         preview = previewOnly;
@@ -174,7 +174,7 @@ public final class ConversationService extends Service {
         ready = false;
         if (!previewOnly) transcript = "";
         usage = "";
-        message = previewOnly ? "Připravuji ukázku hlasu…" : "Připojuji se ke Gemini…";
+        message = previewOnly ? "Připravuji ukázku hlasu…" : "Připojuji se · " + provider.title + "…";
         int current = ++generation;
         lastActivity = SystemClock.elapsedRealtime();
         session = new LiveSession(media, new LiveSession.View() {
@@ -203,7 +203,7 @@ public final class ConversationService extends Service {
                 update(current, () -> {
                     if (report.equals(usage)) return;
                     usage = report;
-                    UsageWidget.record(ConversationService.this, report, LiveProtocol.MODELS[model]);
+                    UsageWidget.record(ConversationService.this, report, provider.modelName(model));
                 });
             }
             @Override public void ended(String text) {
@@ -213,14 +213,14 @@ public final class ConversationService extends Service {
                     if (notify) wakeEndedNotification(text);
                 });
             }
-        }, mic, web, voice, prompt, boost, thinking, responseLength, previewOnly, model);
+        }, mic, web, voice, prompt, boost, thinking, responseLength, previewOnly, model, provider);
         publish();
         session.start(key);
         if (idleTimeout && !previewOnly) scheduleIdleCheck(current);
         main.postDelayed(() -> {
             if (current == generation && session != null && !ready) {
                 boolean notify = wakeOrigin && listener == null;
-                String reason = "Gemini neodpovědělo včas. Zkontroluj síť, klíč a kvótu.";
+                String reason = provider.title + " neodpověděl včas. Zkontroluj síť, klíč a kvótu.";
                 end(reason);
                 if (notify) wakeEndedNotification(reason);
             }

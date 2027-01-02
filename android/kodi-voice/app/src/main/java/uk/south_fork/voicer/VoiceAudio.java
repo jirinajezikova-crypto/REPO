@@ -158,7 +158,7 @@ final class VoiceAudio implements AutoCloseable {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (RuntimeException e) {
-            if (running) error.accept("Zvuk Gemini se nepodařilo přehrát.");
+            if (running) error.accept("Zvuk odpovědi se nepodařilo přehrát.");
         } finally {
             if (track != null) track.release();
         }

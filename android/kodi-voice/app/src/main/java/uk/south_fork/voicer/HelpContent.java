@@ -16,7 +16,11 @@ final class HelpContent {
             https://ai.google.dev/gemini-api/docs/pricing
             https://ai.google.dev/gemini-api/docs/rate-limits
 
-            Po chybě limitu chvíli počkej nebo zkontroluj kvótu projektu. Tlačítko Ovládání bez Gemini v Rozhovoru otevře místní povely. Na vybraném Kodi můžeš říct či napsat „nastav hlasitost na 30“ nebo „posuň o 2 minuty zpět“. Mluvené povely vyžadují místní rozpoznávání češtiny v Androidu. Nevyžaduje Gemini API, telefon a Kodi ale musí být propojené. Nový klíč ve stejném projektu nezvyšuje kvótu. V nastavení lze zapnout ukončení rozhovoru po dvou minutách bez rozpoznané řeči a odpovědi. Aktivní hlasové spojení může účtovat i ticho; samotné čekání na oslovení Gemini nepoužívá.
+            Po chybě limitu chvíli počkej nebo zkontroluj kvótu projektu. Tlačítko Místní ovládání Kodi v Rozhovoru otevře místní povely. Na vybraném Kodi můžeš říct či napsat „nastav hlasitost na 30“ nebo „posuň o 2 minuty zpět“. Mluvené povely vyžadují místní rozpoznávání češtiny v Androidu. Nevyžaduje Gemini API, telefon a Kodi ale musí být propojené. Nový klíč ve stejném projektu nezvyšuje kvótu. V nastavení lze zapnout ukončení rozhovoru po dvou minutách bez rozpoznané řeči a odpovědi. Aktivní hlasové spojení může účtovat i ticho; samotné čekání na oslovení Gemini nepoužívá.
+
+            GROK (xAI)
+
+            V Nastavení vyber Grok (xAI), vyplň vlastní klíč xAI API a ulož nastavení. Při použití Groku se zvuk, text a výsledky potřebné pro odpověď posílají xAI. Grok používá hlas Eve a může být zpoplatněný. Čeština u hlasu Grok není zaručená; můžeš poslat text česky. Přehled tokenů zobrazuje pomlčky, pokud poskytovatel počty nedodá.
 
             ZAPLACENÉ SLUŽBY A SOUKROMÍ
 

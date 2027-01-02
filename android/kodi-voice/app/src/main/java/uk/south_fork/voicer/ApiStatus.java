@@ -15,7 +15,7 @@ final class ApiStatus {
 
     static String error(int code, String detail) {
         if (quota(code, detail)) return "Gemini hlásí vyčerpaný limit. Zkontroluj kvótu v AI Studiu; "
-                + "můžeš použít Ovládání bez Gemini.";
+                + "můžeš použít Místní ovládání Kodi.";
         if (code == 0) return "Gemini se nepodařilo připojit. Zkontroluj internet a nastavení API.";
         return "Spojení s Gemini skončilo (kód " + code + "). Zkontroluj model, klíč a kvótu.";
     }

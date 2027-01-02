@@ -117,7 +117,17 @@ Pro experimentální hlasové probuzení otevři VOICER a klepni na **Čekat na 
 
 <!-- coderabbit-ai-generated-section:v1:e2da6c5c7844eeebd0e9670eceb39185ae59dff75a39f370b3b34725fe4437d0 -->
 
-V **Rozhovoru** klepni na **Ovládání bez Gemini** a ve **Volbách** vyber Kodi. Klepni na **Hlasový povel bez Gemini** nebo povel napiš a vyber **Provést napsaný povel**. Zkus „nastav hlasitost na 30“, „posuň o dvě minuty zpět“, „zapni zvuk“, „vlevo“, „stiskni OK“ nebo „otevři doplňky“. Fungují i základní povely jako „pauza“ a „co se přehrává“. Mluvené povely vyžadují místní rozpoznávání češtiny v Androidu. Psané povely a tlačítka fungují i bez něj. Kodi musí být dostupné v místní síti.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b67df3fbb650922e25aed01426c529d76843ab9cc9c0d8f03fd59c37067b2d2c -->
+
+V **Rozhovoru** klepni na **Místní ovládání Kodi** a ve **Volbách** vyber Kodi. Klepni na **Místní hlasový povel** nebo povel napiš a vyber **Provést napsaný povel**. Zkus „nastav hlasitost na 30“, „posuň o dvě minuty zpět“, „zapni zvuk“, „vlevo“, „stiskni OK“ nebo „otevři doplňky“. Fungují i základní povely jako „pauza“ a „co se přehrává“. Mluvené povely vyžadují místní rozpoznávání češtiny v Androidu. Psané povely a tlačítka fungují i bez něj. Kodi musí být dostupné v místní síti.
+
+### Grok (xAI)
+
+V **Nastavení → Poskytovatel rozhovoru** zvol **Grok (xAI)**, vyplň vlastní klíč xAI a klepni na **Uložit nastavení**. Zkus napsat „Co se přehrává?“ nebo stejný dotaz vyslovit. Grok používá hlas Eve; hlasová čeština je experimentální. Údaje z rozhovoru a výsledky povelů pro odpověď posílá VOICER vybranému poskytovateli. Grok má samostatný účet a hlasové API může být zpoplatněné. [Dokumentace Grok Voice](https://docs.x.ai/developers/model-capabilities/audio/voice-agent) · [Modely a ceny](https://docs.x.ai/developers/models)
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
