@@ -70,6 +70,23 @@ public class LiveProtocolTest {
         assertEquals(Short.MIN_VALUE, pcm.getShort(6));
     }
 
+    @Test public void deeperThinkingUsesNonBlockingToolsAndKeepsTheFastDefault() throws Exception {
+        JSONObject setup = LiveProtocol.setup(false, "Sulafat", "", 2, 1).getJSONObject("setup");
+        JSONObject config = setup.getJSONObject("generationConfig");
+        assertEquals("MEDIUM", config.getJSONObject("thinkingConfig").getString("thinkingLevel"));
+        assertEquals("Sulafat", config.getJSONObject("speechConfig").getJSONObject("voiceConfig")
+                .getJSONObject("prebuiltVoiceConfig").getString("voiceName"));
+        assertTrue(setup.getJSONObject("systemInstruction").getJSONArray("parts").getJSONObject(1)
+                .getString("text").contains("jedna až dvě věty"));
+        var tools = setup.getJSONArray("tools").getJSONObject(0).getJSONArray("functionDeclarations");
+        for (int i = 0; i < tools.length(); i++)
+            assertEquals("NON_BLOCKING", tools.getJSONObject(i).getString("behavior"));
+        JSONObject fast = LiveProtocol.setup(false).getJSONObject("setup");
+        assertFalse(fast.getJSONObject("generationConfig").has("thinkingConfig"));
+        assertFalse(fast.getJSONArray("tools").getJSONObject(0).getJSONArray("functionDeclarations")
+                .getJSONObject(0).has("behavior"));
+    }
+
     @Test public void onlyEnablesGoogleSearchOnRequest() throws Exception {
         assertEquals(1, LiveProtocol.setup(false).getJSONObject("setup").getJSONArray("tools").length());
         assertTrue(LiveProtocol.setup(true).getJSONObject("setup").getJSONArray("tools")

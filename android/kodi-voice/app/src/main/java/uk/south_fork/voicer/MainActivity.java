@@ -1,5 +1,6 @@
 package uk.south_fork.voicer;
 
+import static uk.south_fork.voicer.Json.arr;
 import static uk.south_fork.voicer.Json.obj;
 
 import android.Manifest;
@@ -12,6 +13,7 @@ import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.IBinder;
@@ -27,6 +29,7 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 import org.json.JSONObject;
@@ -36,14 +39,18 @@ public final class MainActivity extends Activity {
     private static final int AMBER = 0xFFFFB65F, INK = 0xFF21170D, TEXT = 0xFFF7EEE6, MUTED = 0xFFC9B9A9;
     private static final int MICROPHONE = 1;
     private static final int NOTIFICATIONS = 2;
-    private static final String[] GAINS = {"Bez zesílení", "Hlas +15 %", "Hlas +30 %", "Hlas +45 %"};
+    private static final String[] THINKING_LABELS = {"Rychlé (výchozí)", "Nízké", "Střední", "Vysoké"};
+    private static final String[] RESPONSE_LABELS = {"Přirozená", "Stručná", "Podrobná"};
+    private static final int MAX_GAIN = 45;
 
     private SettingsStore settings;
-    private EditText address, user, password, apiKey, message, prompt;
-    private EditText samsungAddress, kodiCenter, samsungCenter;
-    private Spinner voiceChoice, gain;
+    private EditText apiKey, message, prompt;
+    private final ProfileFields[] profiles = new ProfileFields[KodiProfile.COUNT];
+    private EditText samsungAddress, samsungCenter;
+    private Spinner voiceChoice, thinking, responseLength;
+    private SeekBar gain;
     private CheckBox webSearch, keepScreen, background;
-    private Button check, voice, type, end, send, save;
+    private Button voice, type, end, send, save;
     private TextView status, settingsStatus, transcript;
     private VoiceBeacon beacon;
     private ScrollView scroll;
@@ -54,7 +61,6 @@ public final class MainActivity extends Activity {
     private boolean bound;
     private boolean visible;
     private boolean quickVoiceRequested;
-    private int checkGeneration;
     private final Runnable observer = this::refresh;
     private final ServiceConnection connection = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
@@ -159,23 +165,40 @@ public final class MainActivity extends Activity {
         title(options, "PŘIPOJENÍ", 15);
         settingsStatus = label(options, "Připraveno");
         settingsStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        address = field(options, "Adresa Kodi, např. http://192.168.1.20:8080", InputType.TYPE_TEXT_VARIATION_URI);
-        user = field(options, "Uživatelské jméno Kodi", InputType.TYPE_TEXT_VARIATION_NORMAL);
-        password = field(options, "Heslo Kodi", InputType.TYPE_TEXT_VARIATION_PASSWORD);
         apiKey = field(options, "Klíč Gemini API", InputType.TYPE_TEXT_VARIATION_PASSWORD);
         label(options, "Uložené údaje jsou šifrované a zůstávají v telefonu.");
-        check = button(options, "Ověřit spojení s Kodi", this::checkKodi);
-        label(options, "Volitelné: Yatse a TV program ze Samsungu");
-        kodiCenter = field(options, "ID centra Kodi v Yatse", InputType.TYPE_TEXT_VARIATION_NORMAL);
+        label(options, "Pokud Kodi ovládáš jen přes Yatse, stačí vyplnit číslo centra.");
+        for (int i = 0; i < profiles.length; i++) profiles[i] = new ProfileFields(panels[2], i);
+        options = card(panels[2]);
+        title(options, "YATSE A SAMSUNG", 15);
+        label(options, "ID center Kodi patří do jejich profilů výše.");
         samsungCenter = field(options, "ID centra Samsung v Yatse", InputType.TYPE_TEXT_VARIATION_NORMAL);
-        kodiCenter.setInputType(InputType.TYPE_CLASS_NUMBER);
         samsungCenter.setInputType(InputType.TYPE_CLASS_NUMBER);
         samsungAddress = field(options, "Adresa mostu Samsung, např. http://192.168.1.20:58082",
                 InputType.TYPE_TEXT_VARIATION_URI);
+        options = card(panels[2]);
+        title(options, "HLAS A ODPOVĚDI", 15);
         label(options, "Hlas Gemini (použije se od nového rozhovoru)");
         voiceChoice = spinner(options, LiveProtocol.VOICES);
-        label(options, "Zesílení hlasu v telefonu");
-        gain = spinner(options, GAINS);
+        TextView gainLabel = label(options, "Zesílení hlasu v telefonu: +30 %");
+        gain = new SeekBar(this);
+        gain.setContentDescription("Zesílení hlasu v telefonu v procentech");
+        gain.setMax(MAX_GAIN);
+        gain.setMinHeight(dp(48));
+        gain.setProgressTintList(ColorStateList.valueOf(AMBER));
+        gain.setThumbTintList(ColorStateList.valueOf(AMBER));
+        options.addView(gain, new LinearLayout.LayoutParams(-1, dp(48)));
+        gain.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
+                gainLabel.setText("Zesílení hlasu v telefonu: +" + value + " %");
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) {}
+            @Override public void onStopTrackingTouch(SeekBar bar) {}
+        });
+        label(options, "Délka odpovědí");
+        responseLength = spinner(options, RESPONSE_LABELS);
+        label(options, "Hloubka přemýšlení (vyšší volba může zpomalit odpověď)");
+        thinking = spinner(options, THINKING_LABELS);
         prompt = field(options, "Vlastní styl, např. Odpovídej stručně a tykej mi", InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         prompt.setSingleLine(false);
         prompt.setMinLines(2);
@@ -200,11 +223,13 @@ public final class MainActivity extends Activity {
             item.setTextSize(13);
             item.setPadding(dp(5), 0, dp(5), 0);
             item.setOnClickListener(v -> showTab(selected));
-            navigation.addView(item, new LinearLayout.LayoutParams(0, dp(48), 1));
+            LinearLayout.LayoutParams tabLayout = new LinearLayout.LayoutParams(0, dp(48), 1);
+            tabLayout.setMargins(dp(4), 0, dp(4), 0);
+            navigation.addView(item, tabLayout);
             tabs[i] = item;
         }
         restore();
-        boolean missingConfig = address.getText().toString().isBlank() || apiKey.getText().toString().isBlank();
+        boolean missingConfig = !hasKodiProfile() || apiKey.getText().toString().isBlank();
         showTab(saved != null ? saved.getInt("tab", 0) : missingConfig ? 2 : 0);
         refresh();
         quickVoiceRequested = VoiceTileService.consume(getIntent());
@@ -226,9 +251,9 @@ public final class MainActivity extends Activity {
     private void maybeStartQuickVoice() {
         if (!quickVoiceRequested || !visible || !hasWindowFocus() || conversation == null) return;
         quickVoiceRequested = false;
-        if (address.getText().toString().isBlank() || !LiveSession.validKey(apiKey.getText().toString().trim())) {
+        if (!hasKodiProfile() || !LiveSession.validKey(apiKey.getText().toString().trim())) {
             showTab(2);
-            setStatus("Nejdřív nastav adresu Kodi a klíč Gemini API.");
+            setStatus("Nejdřív nastav profil Kodi a klíč Gemini API.");
             return;
         }
         showTab(0);
@@ -246,6 +271,7 @@ public final class MainActivity extends Activity {
             panels[i].setVisibility(i == selected ? View.VISIBLE : View.GONE);
             tabs[i].setSelected(i == selected);
             styleButton(tabs[i], i == selected);
+            tabs[i].setBackground(new InsetDrawable(tabs[i].getBackground(), 0, dp(4), 0, dp(4)));
         }
         scroll.scrollTo(0, 0);
     }
@@ -267,7 +293,10 @@ public final class MainActivity extends Activity {
 
     @Override protected void onStop() {
         visible = false;
-        ++checkGeneration;
+        for (ProfileFields fields : profiles) {
+            ++fields.checkGeneration;
+            fields.feedback.setText("");
+        }
         if (conversation != null) {
             conversation.unlisten(observer);
             conversation.activityHidden();
@@ -302,38 +331,91 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void checkKodi() {
+    private boolean hasKodiProfile() {
+        for (ProfileFields fields : profiles) {
+            KodiProfile profile = fields.value();
+            if (profile.enabled() && (!profile.address().isBlank() || !profile.center().isBlank())) return true;
+        }
+        return false;
+    }
+
+    private void checkKodi(ProfileFields fields) {
+        KodiProfile profile = fields.value();
         Kodi kodi;
-        try { kodi = kodiConfig(); }
-        catch (IllegalArgumentException e) { setStatus(e.getMessage()); return; }
-        int attempt = ++checkGeneration;
-        setStatus("Ověřuji spojení s Kodi…");
-        check.setEnabled(false);
+        try { kodi = profile.client(); }
+        catch (IllegalArgumentException e) { fields.feedback.setText(e.getMessage()); return; }
+        int attempt = ++fields.checkGeneration;
+        fields.feedback.setText("Ověřuji spojení…");
         new Thread(() -> {
             JSONObject result = kodi.execute("ovladat_kodi", obj("akce", "pripojeni"));
             runOnUiThread(() -> {
-                if (!visible || checkGeneration != attempt) return;
-                setStatus(result.optBoolean("ok") ? "Kodi odpovídá."
+                if (!visible || fields.checkGeneration != attempt || !fields.value().equals(profile)) return;
+                fields.feedback.setText(result.optBoolean("ok") ? "Kodi odpovídá."
                         : result.optString("detail", "Kodi neodpovědělo podle očekávání."));
-                check.setEnabled(true);
             });
         }, "VOICER connection check").start();
     }
 
-    private Kodi kodiConfig() {
-        return new Kodi(address.getText().toString(), user.getText().toString(), password.getText().toString());
-    }
+    private final class ProfileFields {
+        final EditText name, address, user, password, center;
+        final CheckBox enabled, authentication;
+        final Button check;
+        final TextView feedback;
+        final LinearLayout form;
+        int checkGeneration;
 
-    private static int centerId(EditText field) {
-        String value = field.getText().toString().strip();
-        if (value.isEmpty()) return -1;
-        try {
-            int id = Integer.parseInt(value);
-            if (id >= 0) return id;
-        } catch (NumberFormatException ignored) {
-            // Android's numeric keyboard does not validate pasted content.
+        ProfileFields(LinearLayout page, int index) {
+            LinearLayout group = card(page);
+            title(group, KodiProfile.label(index), 16);
+            enabled = checkbox(group, "Používat tento přehrávač");
+            form = column();
+            group.addView(form, new LinearLayout.LayoutParams(-1, -2));
+            name = field(form, "Název pro hlasové povely (např. Ložnice)", InputType.TYPE_TEXT_VARIATION_NORMAL);
+            name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(40)});
+            address = field(form, "Adresa Kodi, např. http://192.168.1.20:8080", InputType.TYPE_TEXT_VARIATION_URI);
+            authentication = checkbox(form, "Používat přihlášení");
+            user = field(form, "Uživatelské jméno Kodi", InputType.TYPE_TEXT_VARIATION_NORMAL);
+            password = field(form, "Heslo Kodi", InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            center = field(form, "ID centra v Yatse (volitelné)", InputType.TYPE_TEXT_VARIATION_NORMAL);
+            center.setInputType(InputType.TYPE_CLASS_NUMBER);
+            check = button(form, "Ověřit spojení s Kodi", () -> checkKodi(this));
+            feedback = label(form, "");
+            feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            enabled.setOnCheckedChangeListener((box, value) -> {
+                ++checkGeneration;
+                feedback.setText("");
+                form.setVisibility(value ? View.VISIBLE : View.GONE);
+            });
+            authentication.setOnCheckedChangeListener((box, value) -> updateAuthentication());
         }
-        throw new IllegalArgumentException("ID centra v Yatse musí být nezáporné celé číslo.");
+
+        void updateAuthentication() {
+            int visibility = authentication.isChecked() ? View.VISIBLE : View.GONE;
+            user.setVisibility(visibility);
+            password.setVisibility(visibility);
+        }
+
+        void restore(KodiProfile profile) {
+            enabled.setChecked(profile.enabled());
+            form.setVisibility(profile.enabled() ? View.VISIBLE : View.GONE);
+            authentication.setChecked(profile.authentication());
+            updateAuthentication();
+            name.setText(profile.name());
+            address.setText(profile.address());
+            user.setText(profile.user());
+            password.setText(profile.password());
+            center.setText(profile.center());
+        }
+
+        KodiProfile value() {
+            return new KodiProfile(name.getText().toString(), address.getText().toString(), user.getText().toString(),
+                    password.getText().toString(), center.getText().toString(), enabled.isChecked(), authentication.isChecked());
+        }
+
+        void editable(boolean value) {
+            for (View view : new View[]{enabled, authentication, name, address, user, password, center, check})
+                view.setEnabled(value);
+        }
     }
 
     private void start(boolean microphone, boolean keepBackground) {
@@ -347,14 +429,22 @@ public final class MainActivity extends Activity {
         try {
             String bridge = samsungAddress.getText().toString().strip();
             Kodi tv = bridge.isEmpty() ? null : new Kodi(bridge, "", "");
-            media = new MediaTools(kodiConfig(), tv, new YatseReceiver(this),
-                    centerId(kodiCenter), centerId(samsungCenter));
+            java.util.List<MediaTools.Player> players = new java.util.ArrayList<>();
+            for (int i = 0; i < profiles.length; i++) {
+                KodiProfile profile = profiles[i].value();
+                if (!profile.enabled()) continue;
+                try { players.add(profile.player(i)); }
+                catch (IllegalArgumentException e) {
+                    throw new IllegalArgumentException(KodiProfile.label(i) + ": " + e.getMessage(), e);
+                }
+            }
+            media = new MediaTools(players, tv, new YatseReceiver(this),
+                    KodiProfile.centerId(samsungCenter.getText().toString()));
         } catch (IllegalArgumentException e) { setStatus(e.getMessage()); return; }
-        ++checkGeneration;
         persist();
         conversation.begin(media, key, microphone, webSearch.isChecked(),
                 (String) voiceChoice.getSelectedItem(), prompt.getText().toString(),
-                gain.getSelectedItemPosition() * 15, keepBackground);
+                gain.getProgress(), thinking.getSelectedItemPosition(), responseLength.getSelectedItemPosition(), keepBackground);
     }
 
     private void sendText() {
@@ -364,12 +454,14 @@ public final class MainActivity extends Activity {
 
     private boolean persist() {
         try {
-            settings.save(obj("address", address.getText().toString(), "user", user.getText().toString(),
-                    "password", password.getText().toString(), "apiKey", apiKey.getText().toString(),
-                    "samsungAddress", samsungAddress.getText().toString(), "kodiCenter", kodiCenter.getText().toString(),
+            var savedProfiles = arr();
+            for (ProfileFields fields : profiles) savedProfiles.put(fields.value().save());
+            settings.save(obj("kodiProfiles", savedProfiles, "apiKey", apiKey.getText().toString(),
+                    "samsungAddress", samsungAddress.getText().toString(),
                     "samsungCenter", samsungCenter.getText().toString(),
                     "prompt", prompt.getText().toString(), "voice", voiceChoice.getSelectedItemPosition(),
-                    "gain", gain.getSelectedItemPosition(), "web", webSearch.isChecked(),
+                    "gainPercent", gain.getProgress(), "thinking", thinking.getSelectedItemPosition(),
+                    "responseLength", responseLength.getSelectedItemPosition(), "web", webSearch.isChecked(),
                     "screen", keepScreen.isChecked(), "background", background.isChecked()));
             return true;
         } catch (Exception e) {
@@ -379,20 +471,23 @@ public final class MainActivity extends Activity {
     }
 
     private void restore() {
-        gain.setSelection(2);
+        gain.setProgress(30);
         keepScreen.setChecked(true);
+        KodiProfile defaults = new KodiProfile("", BuildConfig.DEFAULT_KODI_ADDRESS, BuildConfig.DEFAULT_KODI_USER,
+                BuildConfig.DEFAULT_KODI_PASSWORD, "", true, false);
+        for (int i = 0; i < profiles.length; i++) profiles[i].restore(KodiProfile.read(obj(), i, defaults));
         try {
             JSONObject config = settings.read();
-            address.setText(ConnectionDefaults.value(config, "address", BuildConfig.DEFAULT_KODI_ADDRESS));
-            user.setText(ConnectionDefaults.value(config, "user", BuildConfig.DEFAULT_KODI_USER));
-            password.setText(ConnectionDefaults.value(config, "password", BuildConfig.DEFAULT_KODI_PASSWORD));
+            for (int i = 0; i < profiles.length; i++) profiles[i].restore(KodiProfile.read(config, i, defaults));
             apiKey.setText(ConnectionDefaults.value(config, "apiKey", BuildConfig.DEFAULT_GEMINI_API_KEY));
             samsungAddress.setText(config.optString("samsungAddress"));
-            kodiCenter.setText(config.optString("kodiCenter"));
             samsungCenter.setText(config.optString("samsungCenter"));
             prompt.setText(config.optString("prompt"));
             voiceChoice.setSelection(Math.max(0, Math.min(config.optInt("voice", 0), LiveProtocol.VOICES.length - 1)));
-            gain.setSelection(Math.max(0, Math.min(config.optInt("gain", 2), GAINS.length - 1)));
+            int legacyGain = Math.max(0, Math.min(config.optInt("gain", 2), 3)) * 15;
+            gain.setProgress(Math.max(0, Math.min(config.optInt("gainPercent", legacyGain), MAX_GAIN)));
+            thinking.setSelection(Math.max(0, Math.min(config.optInt("thinking"), THINKING_LABELS.length - 1)));
+            responseLength.setSelection(Math.max(0, Math.min(config.optInt("responseLength"), RESPONSE_LABELS.length - 1)));
             webSearch.setChecked(config.optBoolean("web"));
             keepScreen.setChecked(config.optBoolean("screen", true));
             background.setChecked(config.optBoolean("background"));
@@ -410,9 +505,9 @@ public final class MainActivity extends Activity {
             transcript.setText(state.transcript());
         }
         beacon.update(active, ready && state.microphone());
-        for (View view : new View[]{address, user, password, apiKey, prompt, voiceChoice, gain, samsungAddress,
-                kodiCenter, samsungCenter,
-                check, webSearch, keepScreen, background, save}) view.setEnabled(!active);
+        for (ProfileFields fields : profiles) fields.editable(!active);
+        for (View view : new View[]{apiKey, prompt, voiceChoice, gain, thinking, responseLength, samsungAddress,
+                samsungCenter, webSearch, keepScreen, background, save}) view.setEnabled(!active);
         voice.setEnabled(conversation != null && !active);
         type.setEnabled(conversation != null && !active);
         end.setEnabled(active);

@@ -54,7 +54,7 @@ public final class ConversationService extends Service {
     }
 
     void begin(MediaTools media, String key, boolean mic, boolean web, String voice, String prompt,
-               int boost, boolean keepBackground) {
+               int boost, int thinking, int responseLength, boolean keepBackground) {
         if (session != null) return;
         microphone = mic;
         background = mic && keepBackground;
@@ -87,7 +87,7 @@ public final class ConversationService extends Service {
             @Override public void ended(String text) {
                 update(current, () -> end(text));
             }
-        }, mic, web, voice, prompt, boost);
+        }, mic, web, voice, prompt, boost, thinking, responseLength);
         publish();
         session.start(key);
         main.postDelayed(() -> {

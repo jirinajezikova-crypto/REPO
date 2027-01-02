@@ -40,6 +40,7 @@ final class LiveSession implements AutoCloseable {
     private final boolean microphone;
     private final JSONObject setup;
     private final VoiceAudio audio;
+    private final boolean backgroundThinking;
     private final ExecutorService tools = Executors.newSingleThreadExecutor();
     private final Set<String> cancelled = ConcurrentHashMap.newKeySet();
     private final StringBuilder inputText = new StringBuilder();
@@ -49,11 +50,12 @@ final class LiveSession implements AutoCloseable {
     private volatile boolean ready;
     private volatile WebSocket socket;
 
-    LiveSession(MediaTools media, View view, boolean microphone, boolean webSearch, String voice, String style, int boost) {
+    LiveSession(MediaTools media, View view, boolean microphone, boolean webSearch, String voice, String style, int boost, int thinking, int responseLength) {
         this.media = media;
         this.view = view;
         this.microphone = microphone;
-        this.setup = LiveProtocol.setup(webSearch, voice, style);
+        this.setup = LiveProtocol.setup(webSearch, voice, style, thinking, responseLength);
+        this.backgroundThinking = thinking > 0;
         audio = new VoiceAudio(this::sendAudio, this::fail, boost);
     }
 
@@ -167,6 +169,13 @@ final class LiveSession implements AutoCloseable {
             emit(inputText, "Ty");
             emit(outputText, "Gemini");
         }
+        if (backgroundThinking) {
+            switch (content.optString("interactionStatus")) {
+                case "IN_PROGRESS" -> view.working("Gemini přemýšlí…");
+                case "IDLE" -> showReady();
+                default -> {}
+            }
+        }
     }
 
     private static void append(StringBuilder buffer, String text) {
@@ -202,6 +211,10 @@ final class LiveSession implements AutoCloseable {
             if (!cancelled.remove(id)) answers.put(obj("id", id, "name", name, "response", result));
         }
         if (active && answers.length() > 0) send(LiveProtocol.response(answers));
+        if (!backgroundThinking) showReady();
+    }
+
+    private void showReady() {
         if (active) view.working(microphone ? "Poslouchám…" : "Připraveno pro text.");
     }
 

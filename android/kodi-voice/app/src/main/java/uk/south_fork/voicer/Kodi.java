@@ -144,6 +144,7 @@ final class Kodi {
                 case "prehrat_z_knihovny" -> playLibrary(args);
                 case "otevrit_odkaz" -> openLink(args);
                 case "ovladat_kodi" -> control(args);
+                case "napajeni_kodi" -> power(args);
                 case "hlasitost_kodi" -> volume(args);
                 case "navigace_kodi" -> navigate(args);
                 case "video_addony" -> listVideoAddons();
@@ -1035,6 +1036,18 @@ final class Kodi {
             if (player.optString("type").equals("video")) return player;
         }
         return chosen;
+    }
+
+    private JSONObject power(JSONObject args) throws IOException, JSONException {
+        String method = switch (args.optString("akce")) {
+            case "ukoncit_aplikaci" -> "Application.Quit";
+            case "restart_zarizeni" -> "System.Reboot";
+            case "vypnout_zarizeni" -> "System.Shutdown";
+            default -> null;
+        };
+        if (method == null) return fail("Neznámá akce napájení.");
+        if (!"OK".equals(call(method, obj()))) return fail("Kodi nepotvrdilo přijetí povelu.");
+        return accepted();
     }
 
     private JSONObject control(JSONObject args) throws IOException, JSONException {

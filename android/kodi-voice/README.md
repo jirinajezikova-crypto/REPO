@@ -26,7 +26,36 @@ Aplikace pro přirozený český rozhovor s Gemini Live. V místní knihovně Ko
 
 ## Hlas a pozadí
 
-V nastavení lze změnit hlas Gemini, přidat vlastní pokyny ke stylu odpovědí a upravit zesílení hlasu v telefonu. Výchozí zesílení je +30 %; to je zesílení zvukového signálu, nikoli hlasitosti Kodi. Hlas a styl se použijí při dalším rozhovoru.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:cda57f1444f4795cbde967f0c97a214740f6e5386a05f4d5cd5005b150137129 -->
+
+V nastavení lze změnit hlas Gemini, vybrat stručné nebo podrobné odpovědi a přidat vlastní pokyny ke stylu. Posuvník upravuje zesílení hlasu v telefonu od 0 do +45 %; výchozí hodnota je +30 %. Hlasitost Kodi má vlastní povely. Nastavení se použije od nového rozhovoru.
+
+Pro běžné povely ponech **Rychlé** přemýšlení. Pro složitější dotazy můžeš vyzkoušet nízké, střední nebo vysoké přemýšlení; odpověď může trvat déle. [Gemini Live – přemýšlení](https://ai.google.dev/gemini-api/docs/live-api/thinking) · [Hlasy Gemini Live](https://ai.google.dev/gemini-api/docs/live-api/capabilities#change-voice-and-language)
+
+## Více přehrávačů Kodi
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:72393b6068fa24276443f5e18f8901ae9cf35098af2278867ab80397553ca2f9 -->
+
+V nastavení můžeš mít až tři profily. Každému dej název pro hlasové povely (např. **Ložnice**). Pro ovládání přes Yatse stačí číslo jeho centra; přihlášení si spravuje Yatse. Pro přímé funkce VOICERu (stav, hledání nebo přehrávání bez Yatse) přidej adresu a ověř spojení. **Používat přihlášení** vypni, pokud ho tvoje Kodi nevyžaduje. Vypnutím **Používat tento přehrávač** profil skryješ z hlasové nabídky a VOICER se na něj nepřipojí. Uložené údaje zůstanou pro příští zapnutí. Nový rozhovor začíná na prvním zapnutém profilu s přímou adresou, pokud nějaký máš.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+- „Jaké mám přehrávače Kodi?“ → „Ovládej Kodi v ložnici.“ → „Pozastav přehrávání.“ Další povely míří na vybraný profil, jako při práci s novým ovladačem.
+- Pro Yatse přidej číslo centra do stejného profilu. „Přepni Yatse na Kodi v ložnici“ změní centrum v Yatse. „Přepni výstup Yatse na Kodi v ložnici bez fronty“ požádá o změnu výstupu. Tím se nemění, na které Kodi míří přímé povely VOICERu.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:adb8f50b2d1a648f45f0b7d2f8e7bb6c1d0fcd4fbce70c25200e40a89f520797 -->
+
+- Dosavadní přenos hudební fronty YATSE CONNECT do telefonu vyžaduje, aby bylo v Yatse vybrané stejné Kodi. Přenos celé fronty mezi dvěma přehrávači Kodi není ověřený.
+- „Probuď zařízení právě vybrané v Yatse“ použije **Wake on LAN** podle nastavení Yatse. Vyber centrum předem; hlasový povel ho sám nepřepíná. „Ukonči aplikaci Kodi v ložnici“ končí jen Kodi. „Restartuj celé zařízení v ložnici“ nebo „Vypni zařízení v ložnici“ ovládá celý host. Povel může uspět, jen pokud jej podporuje konfigurace cílového zařízení. [Rozhraní Yatse](https://yatse.tv/wiki/yatse-api)
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Displej ve výchozím nastavení zůstává při hlasovém rozhovoru v aplikaci rozsvícený. Pro pokračování po zamčení či přechodu do jiné aplikace zapni **Pokračovat na pozadí** a povol oznámení. Už spuštěný rozhovor ukončíš v aplikaci nebo v oznámení. Aplikace ve vypnutém stavu nečeká na povel k probuzení.
 

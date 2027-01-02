@@ -5,6 +5,7 @@ import static uk.south_fork.voicer.Json.arr;
 import static uk.south_fork.voicer.Json.obj;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import okhttp3.HttpUrl;
 import okhttp3.mockwebserver.MockResponse;
@@ -43,10 +44,12 @@ public final class MediaToolsTest {
     private static final class Receiver implements MediaTools.Yatse {
         int center = -1;
         int renderer = -1;
+        int remote = -1;
         Boolean migrate;
         int rendererCalls;
         boolean available = true;
         String audio;
+        String power;
         @Override public boolean selectCenter(int id) { center = id; return true; }
         @Override public boolean selectRenderer(int type, boolean transfer) {
             rendererCalls++;
@@ -54,6 +57,8 @@ public final class MediaToolsTest {
             migrate = transfer;
             return available;
         }
+        @Override public boolean mediaPower(String command) { power = command; return available; }
+        @Override public boolean selectRemoteRenderer(int id) { remote = id; return available; }
         @Override public boolean playLocally(String url) { audio = url; return true; }
     }
 
@@ -198,6 +203,68 @@ public final class MediaToolsTest {
             assertEquals(40, tune.getJSONObject("params").getJSONObject("item").getInt("channelid"));
             assertEquals(1, server.getRequestCount());
             assertEquals(2, tv.getRequestCount());
+        }
+    }
+
+    @Test public void guardsSelectionsAcrossKodiPlayersAndUsesOnlyEnabledCenters() throws Exception {
+        try (MockWebServer primary = new MockWebServer(); MockWebServer second = new MockWebServer()) {
+            enqueue(primary, obj("movies", arr(obj("movieid", 42, "title", "Mars"))));
+            enqueue(second, obj("movies", arr(obj("movieid", 42, "title", "Země"))));
+            enqueue(second, "OK");
+            Receiver receiver = new Receiver();
+            MediaTools tools = new MediaTools(List.of(
+                    new MediaTools.Player("kodi", "Obývák", kodi(primary), 7),
+                    new MediaTools.Player("kodi2", "Ložnice", kodi(second), 9)), null, receiver, -1);
+            assertEquals(2, tools.execute("prehravace_kodi", obj()).getJSONArray("prehravace").length());
+            assertFalse(tools.execute("prepnout_kodi", obj("cil", "kodi3")).getBoolean("ok"));
+            assertEquals(0, primary.getRequestCount());
+            assertEquals(0, second.getRequestCount());
+            String home = tools.execute("hledat_v_kodi", obj("typ", "movie", "dotaz", "Mars"))
+                    .getJSONArray("vysledky").getJSONObject(0).getString("vyber");
+            assertTrue(tools.execute("prepnout_kodi", obj("cil", "kodi2")).getBoolean("ok"));
+            String bedroom = tools.execute("hledat_v_kodi", obj("typ", "movie", "dotaz", "Země"))
+                    .getJSONArray("vysledky").getJSONObject(0).getString("vyber");
+            assertFalse(tools.execute("prehrat_z_knihovny", obj("vyber", home)).getBoolean("ok"));
+            assertTrue(tools.execute("prehrat_z_knihovny", obj("vyber", bedroom)).getBoolean("ok"));
+            assertEquals(1, primary.getRequestCount());
+            assertEquals(2, second.getRequestCount());
+            assertEquals("VideoLibrary.GetMovies", request(second).getString("method"));
+            assertEquals("Player.Open", request(second).getString("method"));
+            assertFalse(tools.execute("prepnout_prehravac_yatse", obj("cil", "kodi3", "rezim", "jen_prepnout")).getBoolean("ok"));
+            assertFalse(tools.execute("prepnout_prehravac_yatse", obj("cil", "kodi2", "rezim", "prevest_frontu")).getBoolean("ok"));
+            assertEquals(-1, receiver.remote);
+            assertTrue(tools.execute("prepnout_prehravac_yatse", obj("cil", "kodi2", "rezim", "jen_prepnout")).getBoolean("ok"));
+            assertEquals(9, receiver.remote);
+            assertEquals(-1, receiver.center);
+            assertTrue(tools.execute("prepnout_yatse", obj("cil", "kodi2")).getBoolean("ok"));
+            assertEquals(9, receiver.center);
+        }
+    }
+
+    @Test public void controlsPowerOnAnExplicitTargetAndCanWakeWithoutDirectAccess() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            Receiver receiver = new Receiver();
+            MediaTools.Player bedroom = new KodiProfile("Ložnice", "", "", "", "9", true, false).player(1);
+            assertNull(bedroom.client());
+            MediaTools tools = new MediaTools(List.of(bedroom,
+                    new MediaTools.Player("kodi", "Obývák", kodi(server), 7)), null, receiver, -1);
+            assertTrue(tools.execute("prepnout_yatse", obj("cil", "kodi2")).getBoolean("ok"));
+            assertEquals(9, receiver.center);
+            assertFalse(tools.execute("prepnout_kodi", obj("cil", "kodi2")).getBoolean("ok"));
+            assertFalse(tools.execute("napajeni_kodi", obj("akce", "restart_zarizeni")).getBoolean("ok"));
+            assertFalse(tools.execute("napajeni_kodi", obj("cil", "kodi2", "akce", "probudit")).getBoolean("ok"));
+            assertFalse(tools.execute("napajeni_kodi", obj("cil", "aktualni_yatse", "akce", "power")).getBoolean("ok"));
+            assertNull(receiver.power);
+            assertEquals(0, server.getRequestCount());
+            assertTrue(tools.execute("napajeni_kodi", obj("cil", "aktualni_yatse", "akce", "probudit")).getBoolean("ok"));
+            assertEquals("wol", receiver.power);
+            assertEquals(9, receiver.center);
+            enqueue(server, "OK");
+            assertTrue(tools.execute("napajeni_kodi", obj("cil", "kodi", "akce", "ukoncit_aplikaci")).getBoolean("ok"));
+            assertEquals("Application.Quit", request(server).getString("method"));
+            enqueue(server, "OK");
+            assertTrue(tools.execute("napajeni_kodi", obj("cil", "kodi", "akce", "restart_zarizeni")).getBoolean("ok"));
+            assertEquals("System.Reboot", request(server).getString("method"));
         }
     }
 

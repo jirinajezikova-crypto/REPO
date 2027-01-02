@@ -4,12 +4,18 @@ import static uk.south_fork.voicer.Json.arr;
 import static uk.south_fork.voicer.Json.obj;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 final class LiveProtocol {
     static final String MODEL = "gemini-live-1";
 
-    static final String[] VOICES = {"Výchozí", "Kore", "Puck", "Aoede", "Zephyr", "Charon"};
+    static final String[] VOICES = {"Výchozí", "Kore", "Puck", "Aoede", "Zephyr", "Charon",
+            "Achernar", "Achird", "Algenib", "Algieba", "Alnilam", "Autonoe", "Callirrhoe", "Despina",
+            "Enceladus", "Erinome", "Fenrir", "Gacrux", "Iapetus", "Laomedeia", "Leda", "Orus",
+            "Pulcherrima", "Rasalgethi", "Sadachbia", "Sadaltager", "Schedar", "Sulafat", "Umbriel",
+            "Vindemiatrix", "Zubenelgenubi"};
+    private static final String[] THINKING = {"", "LOW", "MEDIUM", "HIGH"};
 
     private LiveProtocol() {}
 
@@ -18,12 +24,22 @@ final class LiveProtocol {
     }
 
     static JSONObject setup(boolean webSearch, String voice, String style) {
+        return setup(webSearch, voice, style, 0, 0);
+    }
+
+    static JSONObject setup(boolean webSearch, String voice, String style, int thinking, int responseLength) {
         JSONArray tools = arr(obj("functionDeclarations", arr(
+                tool("prehravace_kodi", "Vypíše zapnuté profily Kodi, jejich názvy, ID a právě aktivní profil pro hlasové povely. Nepřipojuje se k nim.", obj(), arr()),
+                tool("prepnout_kodi", "Po výslovné žádosti přesměruje následující povely VOICERu na vybraný Kodi. Nepřesouvá přehrávání a nemění Yatse. Pro pojmenované přehrávače nejprve použij prehravace_kodi.",
+                        obj("cil", options("kodi", "kodi2", "kodi3")), arr("cil")),
                 tool("hledat_v_kodi", "Hledá v místní knihovně Kodi a vrací volby pro přehrání. "
                                 + "Nejde o historii Trakt. U epizod hledej podle názvu epizody.",
                         obj("dotaz", type("STRING"), "typ", options("movie", "tvshow", "episode"),
                                 "pole", options("title", "genre", "actor"), "jen_nezhlednute", type("BOOLEAN")),
                         arr("dotaz", "typ")),
+                tool("napajeni_kodi", "Po jednoznačném výslovném povelu ukončí aplikaci Kodi, restartuje nebo vypne celé zařízení. Zadej ID konkrétního zapnutého profilu s přímým přístupem nebo aktualni_yatse, pokud uživatel výslovně míní právě zvolené centrum v Yatse. Jen aktualni_yatse podporuje probudit (Wake on LAN). Nikdy automaticky nepřepínej centrum a poté neposílej povel napájení. Pokud není jasný cíl nebo zda jde o aplikaci či celé zařízení, doptáš se.",
+                        obj("cil", options("kodi", "kodi2", "kodi3", "aktualni_yatse"),
+                                "akce", options("probudit", "ukoncit_aplikaci", "restart_zarizeni", "vypnout_zarizeni")), arr("cil", "akce")),
                 tool("najit_obsah", "Výchozí hledání bez názvu addonu. Pro film nebo seriál porovná knihovnu a PLAY.ER, pro stanici použije IPTV.ER, pro klip nebo trailer TUBE.ER. Vrací zdroj, druh akce a ID pro otevrit_nalezeny_obsah.",
                         obj("typ", options("film", "serial", "stanice", "video"), "dotaz", type("STRING"),
                                 "zanr", options("scifi", "akce", "dobrodruzny", "animovany", "komedie", "krimi",
@@ -37,19 +53,19 @@ final class LiveProtocol {
                         obj("cil", options("zpet", "domu", "nahoru", "dolu", "vlevo", "vpravo", "vybrat", "kontext", "informace", "doplnky", "PLAY_ER", "IPTV_ER", "TUBE_ER", "starter", "editor_klipu", "knihovna_klipu", "broadcast", "telegram_klip", "yatse_connect")), arr("cil")),
                 tool("hudba_do_telefonu", "Po výslovném povelu „pokračuj na telefonu“ nebo „přenes hudbu do telefonu“ požádá Yatse o přepnutí na telefon s předáním fronty. V Yatse musí být zvoleno Kodi; VOICER neumí toto centrum ověřit. Podporuje jen aktuálně přehrávanou hudbu z YATSE CONNECT v Kodi. Odeslaný požadavek sám nepotvrzuje dokončení přenosu.",
                         obj(), arr()),
-                tool("prepnout_prehravac_yatse", "Na žádost přepne výstupní přehrávač v Yatse: telefon nebo výchozí přehrávač současného mediálního centra. Režim jen_prepnout bez předání fronty je pro oba cíle. Režim prevest_frontu je podporován pouze pro telefon a hudbu YATSE CONNECT hrající v Kodi; uživatel musí mít v Yatse zvoleno Kodi, což nelze ověřit. Když není zřejmé, zda chce uživatel přenést právě přehrávanou hudbu, zeptej se.",
-                        obj("cil", options("telefon", "vychozi"),
+                tool("prepnout_prehravac_yatse", "Na žádost přepne výstupní přehrávač v Yatse: telefon nebo výchozí přehrávač nebo další nastavené Kodi podle ID z prehravace_kodi. Režim jen_prepnout bez předání fronty je pro všechny cíle. Režim prevest_frontu je podporován pouze pro telefon a hudbu YATSE CONNECT hrající v Kodi; uživatel musí mít v Yatse zvoleno Kodi, což nelze ověřit. Když není zřejmé, zda chce uživatel přenést právě přehrávanou hudbu, zeptej se.",
+                        obj("cil", options("telefon", "vychozi", "kodi", "kodi2", "kodi3"),
                                 "rezim", options("jen_prepnout", "prevest_frontu")), arr("cil", "rezim")),
                 tool("hudba_v_telefonu", "Pro hudbu v telefonu: bez argumentů otevře nabídku YATSE CONNECT v rozhovoru; s dotazem hledá hudbu; s vyber otevře nabídnutou složku nebo po výslovné žádosti přehraje nabídnutou skladbu v místním Yatse. Neovládá přehrávač Kodi. Před přehráním použij skutečný výběr z poslední odpovědi.",
                         obj("dotaz", type("STRING"), "vyber", type("STRING")), arr()),
                 tool("prepnout_yatse", "Po výslovném povelu přepne mediální centrum v Yatse na Kodi nebo Samsung. Nezmění cílový Kodi server ve VOICERu.",
-                        obj("cil", options("kodi", "samsung")), arr("cil")),
+                        obj("cil", options("kodi", "kodi2", "kodi3", "samsung")), arr("cil")),
                 tool("tv_program", "Načte aktuální a následující pořady z PVR v Kodi nebo z mostu Samsung, včetně dostupných popisů. Volitelně filtruj podle názvu stanice. Další stránku žádej jen pokud je potřeba; výběry platí z poslední stránky.",
-                        obj("cil", options("kodi", "samsung"), "stanice", type("STRING"), "strana", type("INTEGER")), arr()),
+                        obj("cil", options("kodi", "kodi2", "kodi3", "samsung"), "stanice", type("STRING"), "strana", type("INTEGER")), arr()),
                 tool("prepnout_tv", "Po výslovné žádosti přepne na stanici z poslední odpovědi tv_program ve stejném zařízení. Použij přesně vrácené vyber, při více možnostech se doptáš.",
                         obj("vyber", type("STRING")), arr("vyber")),
                 tool("najit_aktualni_porad", "Zjistí právě vysílaný pořad na aktivní PVR stanici Kodi nebo Samsungu a podle jeho názvu hledá v katalogu PLAY.ER. Nepřepíná TV ani nic nepřehrává. Pokud je zřejmé, že jde o seriál, uveď typ serialy.",
-                        obj("cil", options("kodi", "samsung"), "typ", options("filmy", "serialy")), arr()),
+                        obj("cil", options("kodi", "kodi2", "kodi3", "samsung"), "typ", options("filmy", "serialy")), arr()),
                 tool("udaje_o_titulu", "Vrátí dostupný děj, žánry a obsazení aktuálního přehrávání nebo dříve nalezené položky. Uveď vrácené vyber, pokud se uživatel ptá na výsledek hledání.",
                         obj("vyber", type("STRING")), arr()),
                 tool("najit_herce", "Vyhledá herce jménem v katalogu PLAY.ER. Pro otázku, kde ještě hraje, otevři jeho filmografii podle vráceného vyber. Pokud nelze jednoznačně vybrat osobu, doptáš se.",
@@ -88,6 +104,8 @@ final class LiveProtocol {
                 Používej najit_obsah pro běžné hledání bez názvu doplňku. Názvy addonů od uživatele nevyžaduj. Zadej buď dotaz s názvem, nebo zanr pro obecný výběr typu „nějaké sci-fi“. jen_nezhlednute filtruje jen knihovnu Kodi; katalog tím není ověřený proti historii.
                 Pro požadavek pokračovat s aktuálním přehráváním v telefonu použij hudba_do_telefonu. Před přenosem musí být v Yatse zvoleno Kodi; pokud to z rozhovoru není jasné, zeptej se uživatele. Pokud uživatel požádá jen o změnu výstupu bez fronty, použij prepnout_prehravac_yatse s jen_prepnout. Pokud není záměr jasný, zeptej se. Odeslaný požadavek není potvrzení, že přenos nebo přehrávání proběhlo.
                 Po odeslaném požadavku na přenos do telefonu nebo pokud uživatel oznámí, že tam hudbu přenesl, považuj telefon za zamýšlený cíl dalších žádostí o hudbu. Nezaměňuj zamýšlený cíl za potvrzení přehrávání. Používej hudba_v_telefonu pro hledání, procházení i spuštění nové vybrané skladby. Nepoužívej jej jako náhradu požadovaného přenosu právě hrané hudby či fronty. Výslovný požadavek na jiný cíl má přednost.
+                U napájení vždy vyžaduj výslovnou žádost a jednoznačný cíl. „Restartuj Kodi“ nerozšiřuj na restart celého zařízení; zeptej se. Zakázané nebo vypnuté profily nepoužívej. Pokud je profil pouze v Yatse, nepředstírej přímé vyhledávání ani ověření stavu.
+                Pro hlasové ovládání konkrétního Kodi nejdřív ověř profily přes prehravace_kodi a po výslovné žádosti vyber správný profil pomocí prepnout_kodi. Nezaměňuj to s přepnutím v Yatse; pro přenos hudby do telefonu musí být v Yatse zvolené stejné Kodi. Bez požadavku nepřepínej na jiný přehrávač, ani když zvolený neodpovídá. ID výsledku zachovej celé včetně předpony.
                 Rozlišuj katalog, místní knihovnu a dostupné přehrávání. U nejasného požadavku se doptáš.
                 Na otázku o posledním filmu používej místní PLAY-BACK, pokud uživatel neřekl Trakt.
                 Pokud Kodi nevrátí údaje o epizodě, nevymýšlej je.
@@ -110,10 +128,22 @@ final class LiveProtocol {
         if (!voice.equals(VOICES[0]) && java.util.Arrays.asList(VOICES).contains(voice))
             config = obj("responseModalities", arr("AUDIO"),
                     "speechConfig", obj("voiceConfig", obj("prebuiltVoiceConfig", obj("voiceName", voice))));
+        if (thinking > 0 && thinking < THINKING.length) {
+            try {
+                config.put("thinkingConfig", obj("thinkingLevel", THINKING[thinking]));
+                JSONArray declarations = tools.getJSONObject(0).getJSONArray("functionDeclarations");
+                for (int i = 0; i < declarations.length(); i++)
+                    declarations.getJSONObject(i).put("behavior", "NON_BLOCKING");
+            } catch (JSONException e) {
+                throw new IllegalStateException("Neplatná konfigurace Gemini Live.", e);
+            }
+        }
         String userStyle = style.strip();
         if (userStyle.length() > 1500) userStyle = userStyle.substring(0, 1500);
         JSONArray instructions = arr(obj("text", prompt));
         if (!userStyle.isEmpty()) instructions.put(obj("text", "Preference stylu uživatele: " + userStyle));
+        if (responseLength == 1) instructions.put(obj("text", "Preferovaná délka: obvykle stačí jedna až dvě věty."));
+        if (responseLength == 2) instructions.put(obj("text", "Preferovaná délka: při složitější otázce přidej užitečné podrobnosti; u jednoduchých povelů stačí krátké potvrzení."));
         return obj("setup", obj("model", "models/" + MODEL,
                 "generationConfig", config,
                 "systemInstruction", obj("parts", instructions),

@@ -31,6 +31,19 @@ final class YatseReceiver implements MediaTools.Yatse {
     @Override public boolean selectRenderer(int type, boolean migrate) {
         Intent intent = command("SELECT_RENDERER").putExtra("TYPE", type);
         if (migrate) intent.putExtra("MIGRATE", "yes");
+        return broadcast(intent);
+    }
+
+    @Override public boolean selectRemoteRenderer(int center) {
+        return broadcast(command("SELECT_RENDERER").putExtra("TYPE", 3)
+                .putExtra("IDENTIFIER", Integer.toString(center)));
+    }
+
+    @Override public boolean mediaPower(String value) {
+        return broadcast(command("MEDIA_COMMAND").putExtra("COMMAND", value));
+    }
+
+    private boolean broadcast(Intent intent) {
         try {
             var receiver = context.getPackageManager().getReceiverInfo(RECEIVER, 0);
             if (!receiver.enabled || !receiver.exported || !receiver.applicationInfo.enabled) return false;
