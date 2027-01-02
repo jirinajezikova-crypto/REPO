@@ -34,7 +34,19 @@ V nastavení lze změnit hlas Gemini, vybrat stručné nebo podrobné odpovědi 
 
 Pro běžné povely ponech **Rychlé** přemýšlení. Pro složitější dotazy můžeš vyzkoušet nízké, střední nebo vysoké přemýšlení; odpověď může trvat déle. [Gemini Live – přemýšlení](https://ai.google.dev/gemini-api/docs/live-api/thinking) · [Hlasy Gemini Live](https://ai.google.dev/gemini-api/docs/live-api/capabilities#change-voice-and-language)
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:9414fea74549c235915eb850bcd1fd910f10a679f16e94559f9ea97110763071 -->
+
+## Hudba v Kodi a na NAS
+
+„Najdi alba od Daft Punk v Kodi“ → „Pusť druhé album“ nebo „Přidej ho do fronty“. Stejně lze hledat skladby podle názvu a interpreta nebo přehrát hudbu od vybraného interpreta. Hudební fronta patří vybranému Kodi.
+
+Hudba uložená na NAS musí být v hudební knihovně právě vybraného Kodi. Zdroj, přihlášení na NAS a aktualizaci knihovny spravuje Kodi. VOICER pracuje přes jeho [JSON-RPC](https://github.com/xbmc/xbmc/blob/Omega/xbmc/interfaces/json-rpc/schema/methods.json): nepotřebuje samostatné přihlášení na NAS ani přístup k MariaDB. Sdílená cache PLAY.ER sama nesdílí index hudby ani přehrávací frontu. Předávání do telefonu přes YATSE CONNECT zůstává samostatná funkce.
+
 ## Více přehrávačů Kodi
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 

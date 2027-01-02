@@ -153,6 +153,7 @@ public final class MainActivity extends Activity {
         shortcut(library, "Rozkoukané na Traktu", "Které filmy mám rozkoukané na Traktu?");
         shortcut(library, "Seznamy na Traktu", "Ukaž moje seznamy z Traktu.");
         shortcut(library, "Pokračovat v PLAY.ER", "Ukaž další epizody z nabídky CONTINUE v PLAY.ER.");
+        shortcut(library, "Hudební knihovna Kodi", "Ukaž mi několik alb z hudební knihovny vybraného Kodi.");
         LinearLayout television = card(shortcuts);
         title(television, "TELEVIZE A HUDBA", 15);
         shortcut(television, "Najít aktuální pořad", "Zjisti, co právě hraje v Kodi, a najdi pořad v PLAY.ER.");

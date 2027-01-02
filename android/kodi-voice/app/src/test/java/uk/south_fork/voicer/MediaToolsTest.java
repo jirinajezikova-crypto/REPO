@@ -268,6 +268,30 @@ public final class MediaToolsTest {
         }
     }
 
+    @Test public void searchesMusicAndPlaysOnlyOnTheSelectedKodi() throws Exception {
+        try (MockWebServer home = new MockWebServer(); MockWebServer bedroom = new MockWebServer()) {
+            enqueue(bedroom, obj("songs", arr(obj("songid", 11, "title", "Alive"))));
+            enqueue(bedroom, "OK");
+            Receiver receiver = new Receiver();
+            MediaTools tools = new MediaTools(List.of(
+                    new MediaTools.Player("kodi", "Obývák", kodi(home), 7),
+                    new MediaTools.Player("kodi3", "Ložnice", kodi(bedroom), 9)), null, receiver, -1);
+            assertTrue(tools.execute("prepnout_kodi", obj("cil", "kodi3")).getBoolean("ok"));
+            JSONObject result = tools.execute("najit_hudbu_v_kodi", obj("typ", "skladby", "dotaz", "Alive"));
+            assertEquals("kodi3", result.getString("kodi_cil"));
+            String choice = result.getJSONArray("vysledky").getJSONObject(0).getString("vyber");
+            assertTrue(tools.execute("prepnout_kodi", obj("cil", "kodi")).getBoolean("ok"));
+            assertFalse(tools.execute("prehrat_hudbu_v_kodi", obj("vyber", choice)).getBoolean("ok"));
+            assertTrue(tools.execute("prepnout_kodi", obj("cil", "kodi3")).getBoolean("ok"));
+            assertTrue(tools.execute("prehrat_hudbu_v_kodi", obj("vyber", choice)).getBoolean("ok"));
+            assertEquals(0, home.getRequestCount());
+            assertEquals(2, bedroom.getRequestCount());
+            assertEquals("AudioLibrary.GetSongs", request(bedroom).getString("method"));
+            assertEquals("Player.Open", request(bedroom).getString("method"));
+            assertEquals(-1, receiver.renderer);
+        }
+    }
+
     private static String audio(String origin, long expiry, String track) {
         return origin + "/tubeer-audio/00001/" + expiry + "/" + "a".repeat(64) + "/" + track + ".m4a";
     }

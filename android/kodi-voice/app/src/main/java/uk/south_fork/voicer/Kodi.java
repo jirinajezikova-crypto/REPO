@@ -78,6 +78,10 @@ final class Kodi {
     private final String authorization;
     private final Set<String> offered = new java.util.HashSet<>();
     private final Map<String, Integer> offeredChannels = new java.util.HashMap<>();
+    private static final int MUSIC_PLAYLIST = 0;
+    private final Map<String, LibraryMusicChoice> offeredLibraryMusic = new java.util.HashMap<>();
+    private record LibraryMusicChoice(String idField, int id) {}
+
     private final Map<String, ConnectItem> offeredMusic = new java.util.HashMap<>();
     private static final String CONNECT_DIRECTORY = "plugin://plugin.video.tube_er/?action=connect_music";
     record ConnectItem(String path, boolean directory) {}
@@ -152,6 +156,8 @@ final class Kodi {
                 case "seznam_play_er" -> playErList(args);
                 case "pridat_watch_later" -> addWatchLater(args);
                 case "najit_obsah" -> findContent(args);
+                case "najit_hudbu_v_kodi" -> searchLibraryMusic(args);
+                case "prehrat_hudbu_v_kodi" -> playLibraryMusic(args);
                 case "otevrit_nalezeny_obsah" -> openDiscovery(args);
                 case "posunout_prehravani" -> seek(args);
                 case "tv_program" -> tvGuide(args);
@@ -218,6 +224,103 @@ final class Kodi {
                 return true;
         }
         return false;
+    }
+
+    private JSONObject searchLibraryMusic(JSONObject args) throws IOException, JSONException {
+        offeredLibraryMusic.clear();
+        String query = args.optString("dotaz").strip();
+        String artist = args.optString("interpret").strip();
+        String kind = args.optString("typ");
+        if (query.length() > 100 || artist.length() > 100 || query.chars().anyMatch(Character::isISOControl)
+                || artist.chars().anyMatch(Character::isISOControl))
+            return fail("Zadej kratší název hudby nebo interpreta.");
+        String method;
+        String property;
+        String idField;
+        String searchField;
+        JSONArray fields;
+        switch (kind) {
+            case "skladby" -> {
+                method = "AudioLibrary.GetSongs"; property = "songs"; idField = "songid"; searchField = "title";
+                fields = arr("title", "artist", "album", "duration");
+            }
+            case "alba" -> {
+                method = "AudioLibrary.GetAlbums"; property = "albums"; idField = "albumid"; searchField = "album";
+                fields = arr("title", "artist", "year");
+            }
+            case "interpreti" -> {
+                if (!artist.isEmpty()) return fail("Při hledání interpreta zadej jméno do dotazu.");
+                method = "AudioLibrary.GetArtists"; property = "artists"; idField = "artistid"; searchField = "artist";
+                fields = arr();
+            }
+            default -> { return fail("Vyber skladby, alba nebo interprety."); }
+        }
+        JSONObject params = obj("properties", fields, "limits", obj("start", 0, "end", 12),
+                "sort", obj("method", "label", "order", "ascending"));
+        if (kind.equals("interpreti")) params.put("albumartistsonly", false);
+        if (!query.isEmpty() || !artist.isEmpty()) {
+            JSONObject byName = musicFilter(searchField, query);
+            JSONObject byArtist = musicFilter("artist", artist);
+            params.put("filter", query.isEmpty() ? byArtist : artist.isEmpty() ? byName : obj("and", arr(byName, byArtist)));
+        }
+        JSONObject response = (JSONObject) call(method, params);
+        JSONArray rows = response.optJSONArray(property);
+        JSONArray visible = arr();
+        String generation = java.util.UUID.randomUUID().toString();
+        for (int n = 0; rows != null && n < Math.min(rows.length(), 12); n++) {
+            JSONObject row = rows.optJSONObject(n);
+            if (row == null || row.optInt(idField, -1) <= 0) continue;
+            String title = cleanLabel(row.optString(kind.equals("interpreti") ? "artist" : "title"));
+            if (title.isEmpty()) title = cleanLabel(row.optString("label"));
+            if (title.isEmpty()) continue;
+            String choice = "hudba:" + generation + ":" + visible.length();
+            JSONObject item = obj("vyber", choice, "nazev", title, "typ", kind);
+            addMusicDetails(item, row);
+            int year = row.optInt("year", -1);
+            int duration = row.optInt("duration", -1);
+            if (year > 1800 && year < 2200) item.put("rok", year);
+            if (duration > 0) item.put("delka_sekundy", duration);
+            offeredLibraryMusic.put(choice, new LibraryMusicChoice(idField, row.getInt(idField)));
+            visible.put(item);
+        }
+        return obj("ok", true, "zdroj", "hudební knihovna vybraného Kodi", "vysledky", visible,
+                "poznamka", "Hledání zahrnuje hudbu přidanou do knihovny tohoto Kodi. Dostupnost souborů při přehrávání zatím není ověřená.");
+    }
+
+    private static JSONObject musicFilter(String field, String value) {
+        return obj("field", field, "operator", "contains", "value", value);
+    }
+
+    private static void addMusicDetails(JSONObject visible, JSONObject row) throws JSONException {
+        JSONArray artists = row.optJSONArray("artist");
+        JSONArray names = arr();
+        for (int n = 0; artists != null && n < Math.min(artists.length(), 6); n++) {
+            String name = cleanLabel(artists.optString(n), 100);
+            if (!name.isEmpty()) names.put(name);
+        }
+        if (names.length() > 0) visible.put("interpreti", names);
+        String album = cleanLabel(row.optString("album"));
+        if (!album.isEmpty()) visible.put("album", album);
+    }
+
+    private JSONObject playLibraryMusic(JSONObject args) throws IOException, JSONException {
+        LibraryMusicChoice choice = offeredLibraryMusic.get(args.optString("vyber"));
+        if (choice == null) return fail("Nejdřív vyhledej hudbu v knihovně tohoto Kodi.");
+        JSONObject item = obj(choice.idField(), choice.id());
+        String action = args.optString("akce", "prehrat");
+        return switch (action) {
+            case "prehrat" -> {
+                if (!"OK".equals(call("Player.Open", obj("item", item))))
+                    yield fail("Kodi nepotvrdilo přijetí požadavku na přehrání.");
+                yield accepted();
+            }
+            case "pridat_do_fronty" -> {
+                if (!"OK".equals(call("Playlist.Add", obj("playlistid", MUSIC_PLAYLIST, "item", item))))
+                    yield fail("Kodi nepotvrdilo přijetí požadavku na přidání do fronty.");
+                yield obj("ok", true, "stav", "Kodi přijalo požadavek na přidání do hudební fronty.");
+            }
+            default -> fail("Vyber přehrání nebo přidání do fronty.");
+        };
     }
 
     ConnectItem musicChoice(String id) { return offeredMusic.get(id); }
@@ -1069,11 +1172,14 @@ final class Kodi {
             call("Player.PlayPause", obj("playerid", id, "play", action.equals("pokracovat")));
             return accepted();
         }
-        JSONObject item = ((JSONObject) call("Player.GetItem", obj("playerid", id, "properties", arr("title", "showtitle", "season", "episode", "year")))).getJSONObject("item");
+        boolean audio = chosen.optString("type").equals("audio");
+        JSONArray fields = audio ? arr("title", "artist", "album") : arr("title", "showtitle", "season", "episode", "year");
+        JSONObject item = ((JSONObject) call("Player.GetItem", obj("playerid", id, "properties", fields))).getJSONObject("item");
         JSONObject properties = (JSONObject) call("Player.GetProperties",
                 obj("playerid", id, "properties", arr("speed")));
         JSONObject status = obj("ok", true, "stav", properties.optInt("speed", 0) == 0 ? "pozastaveno" : "přehrává se",
                 "nazev", cleanLabel(item.optString("title", item.optString("label"))));
+        if (audio) addMusicDetails(status, item);
         if (!item.optString("showtitle").isBlank()) status.put("serial", cleanLabel(item.getString("showtitle")));
         for (String name : List.of("season", "episode", "year")) {
             Object value = item.opt(name);

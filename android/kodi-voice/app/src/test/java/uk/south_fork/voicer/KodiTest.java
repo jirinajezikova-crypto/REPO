@@ -482,6 +482,62 @@ public class KodiTest {
         }
     }
 
+    @Test public void searchesIndexedSongsAndAppendsOnlyAnOfferedItemWithoutExposingItsPath() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(rpc(obj("songs", arr(obj("songid", 9, "title", "Around the World",
+                    "artist", arr("Daft Punk"), "album", "Homework", "duration", 430,
+                    "file", "smb://example.test/music/track.flac")))));
+            server.enqueue(rpc("OK"));
+            Kodi kodi = new Kodi(loopback(server), "", "");
+            assertFalse(kodi.execute("prehrat_hudbu_v_kodi", obj("vyber", "smb://example.test/file")).getBoolean("ok"));
+            JSONObject found = kodi.execute("najit_hudbu_v_kodi",
+                    obj("typ", "skladby", "dotaz", "Around", "interpret", "Daft Punk"));
+            assertFalse(found.toString().contains("smb://"));
+            JSONObject track = found.getJSONArray("vysledky").getJSONObject(0);
+            assertEquals("Daft Punk", track.getJSONArray("interpreti").getString(0));
+            assertEquals("Homework", track.getString("album"));
+            JSONObject request = take(server);
+            assertEquals("AudioLibrary.GetSongs", request.getString("method"));
+            JSONArray rules = request.getJSONObject("params").getJSONObject("filter").getJSONArray("and");
+            assertEquals("title", rules.getJSONObject(0).getString("field"));
+            assertEquals("artist", rules.getJSONObject(1).getString("field"));
+            assertTrue(kodi.execute("prehrat_hudbu_v_kodi",
+                    obj("vyber", track.getString("vyber"), "akce", "pridat_do_fronty")).getBoolean("ok"));
+            JSONObject write = take(server);
+            assertEquals("Playlist.Add", write.getString("method"));
+            JSONObject params = write.getJSONObject("params");
+            assertEquals(0, params.getInt("playlistid"));
+            assertEquals(9, params.getJSONObject("item").getInt("songid"));
+            assertEquals(2, server.getRequestCount());
+        }
+    }
+
+    @Test public void usesKodiAlbumAndArtistIdentifiersInsteadOfReusingAnOldMusicChoice() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(rpc(obj("albums", arr(obj("albumid", 3, "label", "Discovery")))));
+            server.enqueue(rpc("OK"));
+            server.enqueue(rpc(obj("artists", arr(obj("artistid", 7, "artist", "Daft Punk")))));
+            server.enqueue(rpc("OK"));
+            Kodi kodi = new Kodi(loopback(server), "", "");
+            String album = kodi.execute("najit_hudbu_v_kodi", obj("typ", "alba", "dotaz", "Discovery"))
+                    .getJSONArray("vysledky").getJSONObject(0).getString("vyber");
+            assertEquals("album", take(server).getJSONObject("params").getJSONObject("filter").getString("field"));
+            assertTrue(kodi.execute("prehrat_hudbu_v_kodi", obj("vyber", album)).getBoolean("ok"));
+            assertEquals(3, take(server).getJSONObject("params").getJSONObject("item").getInt("albumid"));
+            String artist = kodi.execute("najit_hudbu_v_kodi", obj("typ", "interpreti", "dotaz", "Daft"))
+                    .getJSONArray("vysledky").getJSONObject(0).getString("vyber");
+            JSONObject artistSearch = take(server);
+            assertEquals("AudioLibrary.GetArtists", artistSearch.getString("method"));
+            assertFalse(artistSearch.getJSONObject("params").getBoolean("albumartistsonly"));
+            assertFalse(kodi.execute("prehrat_hudbu_v_kodi", obj("vyber", album)).getBoolean("ok"));
+            assertTrue(kodi.execute("prehrat_hudbu_v_kodi", obj("vyber", artist)).getBoolean("ok"));
+            JSONObject play = take(server);
+            assertEquals("Player.Open", play.getString("method"));
+            assertEquals(7, play.getJSONObject("params").getJSONObject("item").getInt("artistid"));
+            assertEquals(4, server.getRequestCount());
+        }
+    }
+
     private static JSONObject requestJson(RecordedRequest request) {
         try {
             return new JSONObject(request.getBody().clone().readUtf8());

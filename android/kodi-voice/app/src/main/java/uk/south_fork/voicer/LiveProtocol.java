@@ -37,6 +37,11 @@ final class LiveProtocol {
                         obj("dotaz", type("STRING"), "typ", options("movie", "tvshow", "episode"),
                                 "pole", options("title", "genre", "actor"), "jen_nezhlednute", type("BOOLEAN")),
                         arr("dotaz", "typ")),
+                tool("najit_hudbu_v_kodi", "Hledá v hudební knihovně právě vybraného Kodi, včetně zaindexované hudby z NAS. Pro skladby nebo alba lze zadat název, interpreta nebo obojí; pro interprety zadej jméno do dotaz. Bez dotazu vrátí omezenou ukázku. Pokud uživatel chce přehrát hudbu, použij vrácené vyber.",
+                        obj("typ", options("skladby", "alba", "interpreti"), "dotaz", type("STRING"),
+                                "interpret", type("STRING")), arr("typ")),
+                tool("prehrat_hudbu_v_kodi", "Na výslovnou žádost přehraje nebo přidá do hudební fronty skladbu, album nebo interpreta z poslední nabídky najit_hudbu_v_kodi. Použij přesné vrácené vyber. Pro přidání do fronty nevolej přehrání. Když odpovídá několik verzí nebo interpretů, doptáš se.",
+                        obj("vyber", type("STRING"), "akce", options("prehrat", "pridat_do_fronty")), arr("vyber", "akce")),
                 tool("napajeni_kodi", "Po jednoznačném výslovném povelu ukončí aplikaci Kodi, restartuje nebo vypne celé zařízení. Zadej ID konkrétního zapnutého profilu s přímým přístupem nebo aktualni_yatse, pokud uživatel výslovně míní právě zvolené centrum v Yatse. Jen aktualni_yatse podporuje probudit (Wake on LAN). Nikdy automaticky nepřepínej centrum a poté neposílej povel napájení. Pokud není jasný cíl nebo zda jde o aplikaci či celé zařízení, doptáš se.",
                         obj("cil", options("kodi", "kodi2", "kodi3", "aktualni_yatse"),
                                 "akce", options("probudit", "ukoncit_aplikaci", "restart_zarizeni", "vypnout_zarizeni")), arr("cil", "akce")),
@@ -100,12 +105,13 @@ final class LiveProtocol {
         )));
         if (webSearch) tools.put(obj("googleSearch", obj()));
         String prompt = """
-                Mluv česky, stručně a přirozeně. Pomáháš vybírat filmy a videa pro Kodi.
+                Mluv česky, stručně a přirozeně. Pomáháš vybírat filmy, videa a hudbu pro Kodi.
                 Používej najit_obsah pro běžné hledání bez názvu doplňku. Názvy addonů od uživatele nevyžaduj. Zadej buď dotaz s názvem, nebo zanr pro obecný výběr typu „nějaké sci-fi“. jen_nezhlednute filtruje jen knihovnu Kodi; katalog tím není ověřený proti historii.
                 Pro požadavek pokračovat s aktuálním přehráváním v telefonu použij hudba_do_telefonu. Před přenosem musí být v Yatse zvoleno Kodi; pokud to z rozhovoru není jasné, zeptej se uživatele. Pokud uživatel požádá jen o změnu výstupu bez fronty, použij prepnout_prehravac_yatse s jen_prepnout. Pokud není záměr jasný, zeptej se. Odeslaný požadavek není potvrzení, že přenos nebo přehrávání proběhlo.
                 Po odeslaném požadavku na přenos do telefonu nebo pokud uživatel oznámí, že tam hudbu přenesl, považuj telefon za zamýšlený cíl dalších žádostí o hudbu. Nezaměňuj zamýšlený cíl za potvrzení přehrávání. Používej hudba_v_telefonu pro hledání, procházení i spuštění nové vybrané skladby. Nepoužívej jej jako náhradu požadovaného přenosu právě hrané hudby či fronty. Výslovný požadavek na jiný cíl má přednost.
                 U napájení vždy vyžaduj výslovnou žádost a jednoznačný cíl. „Restartuj Kodi“ nerozšiřuj na restart celého zařízení; zeptej se. Zakázané nebo vypnuté profily nepoužívej. Pokud je profil pouze v Yatse, nepředstírej přímé vyhledávání ani ověření stavu.
                 Pro hlasové ovládání konkrétního Kodi nejdřív ověř profily přes prehravace_kodi a po výslovné žádosti vyber správný profil pomocí prepnout_kodi. Nezaměňuj to s přepnutím v Yatse; pro přenos hudby do telefonu musí být v Yatse zvolené stejné Kodi. Bez požadavku nepřepínej na jiný přehrávač, ani když zvolený neodpovídá. ID výsledku zachovej celé včetně předpony.
+                Pro skladby, alba a interprety na Kodi použij najit_hudbu_v_kodi, zejména pokud uživatel zmíní NAS nebo svoji hudební knihovnu. Hudbu z Kodi nepřenášej jako frontu YATSE CONNECT, pokud tuto frontu Kodi neověří. Pro hudbu výslovně hledanou na YouTube použij TUBE.ER. Nenalezená skladba může být na NAS bez indexu v Kodi.
                 Rozlišuj katalog, místní knihovnu a dostupné přehrávání. U nejasného požadavku se doptáš.
                 Na otázku o posledním filmu používej místní PLAY-BACK, pokud uživatel neřekl Trakt.
                 Pokud Kodi nevrátí údaje o epizodě, nevymýšlej je.
