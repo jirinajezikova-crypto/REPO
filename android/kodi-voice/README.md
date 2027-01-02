@@ -113,7 +113,13 @@ Pro experimentální hlasové probuzení otevři VOICER a klepni na **Čekat na 
 
 ## Rozhovor, Volby a Nastavení
 
-V **Volby → Ovládání bez Gemini** vyber Kodi a klepni na **Hlasový povel bez Gemini**. Zkus „co se přehrává“, „pauza“, „pokračuj“, „zastav“, „zesil“, „uber hlasitost“, „ztlum“, „zpět“ nebo „domů“. VOICER používá místní rozpoznávač Androidu s češtinou. Pokud na telefonu chybí, použij tlačítka ve stejné nabídce. Hlasové povely bez Gemini fungují jednotlivě po klepnutí; Kodi musí být dostupné v síti.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e2da6c5c7844eeebd0e9670eceb39185ae59dff75a39f370b3b34725fe4437d0 -->
+
+V **Rozhovoru** klepni na **Ovládání bez Gemini** a ve **Volbách** vyber Kodi. Klepni na **Hlasový povel bez Gemini** nebo povel napiš a vyber **Provést napsaný povel**. Zkus „nastav hlasitost na 30“, „posuň o dvě minuty zpět“, „zapni zvuk“, „vlevo“, „stiskni OK“ nebo „otevři doplňky“. Fungují i základní povely jako „pauza“ a „co se přehrává“. Mluvené povely vyžadují místní rozpoznávání češtiny v Androidu. Psané povely a tlačítka fungují i bez něj. Kodi musí být dostupné v místní síti.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

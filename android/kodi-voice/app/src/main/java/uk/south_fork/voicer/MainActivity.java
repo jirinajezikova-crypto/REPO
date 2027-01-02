@@ -59,13 +59,13 @@ public final class MainActivity extends Activity {
     private static final int MAX_GAIN = 45;
 
     private SettingsStore settings;
-    private EditText apiKey, message, prompt;
+    private EditText apiKey, message, prompt, localCommand;
     private final ProfileFields[] profiles = new ProfileFields[KodiProfile.COUNT];
     private EditText samsungAddress, samsungCenter;
     private Spinner voiceChoice, thinking, responseLength, directPlayer, modelChoice;
     private final java.util.List<Button> directButtons = new java.util.ArrayList<>();
     private TextView directStatus;
-    private Button localVoice;
+    private Button localVoice, sendLocalCommand;
     private SpeechRecognizer localRecognition;
     private boolean directBusy;
     private int directGeneration;
@@ -164,6 +164,7 @@ public final class MainActivity extends Activity {
         end = button(console, "Ukončit rozhovor", () -> {
             if (conversation != null) conversation.end("Rozhovor ukončen.");
         });
+        button(console, "Ovládání bez Gemini", () -> showTab(1));
         LinearLayout dialog = card(talk);
         title(dialog, "ZPRÁVY", 15);
         message = field(dialog, "Napsat Gemini…", InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
@@ -186,6 +187,16 @@ public final class MainActivity extends Activity {
         directPlayer = spinner(direct, java.util.Arrays.stream(PLAYER_SLOTS)
                 .map(slot -> "KODI PLAYER  ::  " + slot).toArray(String[]::new));
         localVoice = button(direct, "Hlasový povel bez Gemini", this::requestLocalVoice);
+        localCommand = field(direct, "Např. nastav hlasitost na 30", InputType.TYPE_TEXT_VARIATION_NORMAL);
+        localCommand.setFilters(new InputFilter[]{new InputFilter.LengthFilter(100)});
+        localCommand.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
+        localCommand.setOnEditorActionListener((v, id, event) -> {
+            if (id != android.view.inputmethod.EditorInfo.IME_ACTION_SEND) return false;
+            submitLocalCommand(localCommand.getText().toString(), true);
+            return true;
+        });
+        sendLocalCommand = button(direct, "Provést napsaný povel",
+                () -> submitLocalCommand(localCommand.getText().toString(), true));
         directStatus = label(direct, "");
         directStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         directButton(direct, "Co se přehrává?", DirectControl.Action.STATUS);
@@ -195,6 +206,7 @@ public final class MainActivity extends Activity {
         directButton(direct, "Hlasitost +5", DirectControl.Action.VOLUME_UP);
         directButton(direct, "Hlasitost −5", DirectControl.Action.VOLUME_DOWN);
         directButton(direct, "Ztlumit", DirectControl.Action.MUTE);
+        directButton(direct, "Zapnout zvuk", DirectControl.Action.UNMUTE);
         directButton(direct, "Zpět v Kodi", DirectControl.Action.BACK);
         directButton(direct, "Domů v Kodi", DirectControl.Action.HOME);
         LinearLayout library = card(shortcuts);
@@ -396,18 +408,27 @@ public final class MainActivity extends Activity {
     }
 
     private void directButton(LinearLayout parent, String label, DirectControl.Action action) {
-        directButtons.add(button(parent, label, () -> directCommand(action)));
+        directButtons.add(button(parent, label, () -> directCommand(DirectControl.request(action))));
     }
 
-    private void directCommand(DirectControl.Action action) {
+    private void submitLocalCommand(String phrase, boolean typed) {
         if (directBusy || localRecognition != null || !visible) return;
+        DirectControl.Request request = DirectControl.fromPhrase(phrase);
+        if (request == null) {
+            directStatus.setText("Neznámý povel. Zkus „nastav hlasitost na 30“ nebo „posuň o 2 minuty zpět“.");
+            return;
+        }
+        if (directCommand(request) && typed) localCommand.setText("");
+    }
+
+    private boolean directCommand(DirectControl.Request request) {
+        if (directBusy || localRecognition != null || !visible) return false;
         int selected = directPlayer.getSelectedItemPosition();
-        if (selected < 0 || selected >= profiles.length) return;
+        if (selected < 0 || selected >= profiles.length) return false;
         KodiProfile profile = profiles[selected].value();
         Kodi endpoint;
         try { endpoint = profile.client(); }
-        catch (IllegalArgumentException e) { directStatus.setText(e.getMessage()); return; }
-        DirectControl.Request request = DirectControl.request(action);
+        catch (IllegalArgumentException e) { directStatus.setText(e.getMessage()); return false; }
         int current = ++directGeneration;
         directBusy = true;
         refresh();
@@ -425,6 +446,7 @@ public final class MainActivity extends Activity {
                 directStatus.setText(DirectControl.describe(result));
             });
         }, "VOICER direct control").start();
+        return true;
     }
 
     private void requestLocalVoice() {
@@ -469,12 +491,11 @@ public final class MainActivity extends Activity {
                 @Override public void onResults(Bundle results) {
                     if (!finishLocalVoice(recognizer)) return;
                     var phrases = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                    var action = phrases == null || phrases.isEmpty() ? null : DirectControl.fromSpeech(phrases.get(0));
-                    if (action == null) {
-                        directStatus.setText("Neznámý povel. Zkus „co se přehrává“, „pauza“, „pokračuj“ nebo „ztlum“.");
+                    if (phrases == null || phrases.isEmpty()) {
+                        directStatus.setText("Povel jsem nerozpoznal. Zkus to znovu.");
                         return;
                     }
-                    directCommand(action);
+                    submitLocalCommand(phrases.get(0), false);
                 }
             });
             recognizer.startListening(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -765,6 +786,7 @@ public final class MainActivity extends Activity {
                 samsungCenter, webSearch, keepScreen, background, idleTimeout, rearmWake, save}) view.setEnabled(!active);
         boolean canStart = conversation != null && !active && localRecognition == null;
         localVoice.setEnabled(canStart && !directBusy);
+        sendLocalCommand.setEnabled(localRecognition == null && !directBusy);
         voice.setEnabled(canStart);
         type.setEnabled(canStart);
         wake.setEnabled(canStart);

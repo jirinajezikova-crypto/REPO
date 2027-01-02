@@ -16,7 +16,7 @@ final class HelpContent {
             https://ai.google.dev/gemini-api/docs/pricing
             https://ai.google.dev/gemini-api/docs/rate-limits
 
-            Po chybě limitu chvíli počkej nebo zkontroluj kvótu projektu. Ve Volbách funguje Ovládání bez Gemini pro základní povely přímo na vybraném Kodi. Nevyžaduje Gemini API, telefon a Kodi ale musí být propojené. Nový klíč ve stejném projektu nezvyšuje kvótu. V nastavení lze zapnout ukončení rozhovoru po dvou minutách bez rozpoznané řeči a odpovědi. Aktivní hlasové spojení může účtovat i ticho; samotné čekání na oslovení Gemini nepoužívá.
+            Po chybě limitu chvíli počkej nebo zkontroluj kvótu projektu. Tlačítko Ovládání bez Gemini v Rozhovoru otevře místní povely. Na vybraném Kodi můžeš říct či napsat „nastav hlasitost na 30“ nebo „posuň o 2 minuty zpět“. Mluvené povely vyžadují místní rozpoznávání češtiny v Androidu. Nevyžaduje Gemini API, telefon a Kodi ale musí být propojené. Nový klíč ve stejném projektu nezvyšuje kvótu. V nastavení lze zapnout ukončení rozhovoru po dvou minutách bez rozpoznané řeči a odpovědi. Aktivní hlasové spojení může účtovat i ticho; samotné čekání na oslovení Gemini nepoužívá.
 
             ZAPLACENÉ SLUŽBY A SOUKROMÍ
 
