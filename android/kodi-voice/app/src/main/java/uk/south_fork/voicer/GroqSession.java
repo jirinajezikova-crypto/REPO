@@ -93,7 +93,7 @@ final class GroqSession implements AutoCloseable {
                     if (text.isBlank()) { busy.set(false); view.working("Nerozpoznal jsem řeč. Zkus to znovu."); return; }
                     if (text.length() > 2000) text = text.substring(0, 2000);
                     view.transcript("Ty", text); conversation(text);
-                } catch (GroqClient.Failure e) { fail(GroqClient.error(e.code)); }
+                } catch (GroqClient.Failure e) { fail(e.getMessage()); }
                 catch (Exception e) { fail(GroqClient.error(0)); }
             });
         }
@@ -114,7 +114,7 @@ final class GroqSession implements AutoCloseable {
             view.transcript("Groq", result.answer()); view.activity();
             if (speechReady) speak(result.answer());
             else { busy.set(false); view.working("Připraveno pro text."); }
-        } catch (GroqClient.Failure e) { fail(GroqClient.error(e.code)); }
+        } catch (GroqClient.Failure e) { fail(e.getMessage()); }
         catch (Exception e) { fail("Groq nedokončil odpověď. Zkontroluj připojení a model."); }
     }
 

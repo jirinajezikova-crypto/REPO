@@ -4,8 +4,6 @@ import static uk.south_fork.voicer.Json.arr;
 import static uk.south_fork.voicer.Json.obj;
 
 import java.io.IOException;
-import java.util.HashSet;
-import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import okhttp3.Call;
 import okhttp3.HttpUrl;
@@ -21,7 +19,7 @@ import org.json.JSONObject;
 
 /** Groq transcription and chat protocol. Only caller-supplied test clients may override the endpoint. */
 final class GroqClient implements AutoCloseable {
-    static final String[] CHAT_MODELS = {"llama-3.3-70b-versatile", "llama-3.1-8b-instant"};
+    static final String[] CHAT_MODELS = {"openai/gpt-oss-120b", "openai/gpt-oss-20b"};
     static final String[] SPEECH_MODELS = {"whisper-large-v3", "whisper-large-v3-turbo"};
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
     private final HttpUrl base;
@@ -74,7 +72,7 @@ final class GroqClient implements AutoCloseable {
 
     JSONObject chat(JSONArray messages, GrokProtocol.Setup setup) throws IOException, JSONException {
         JSONObject body = obj("model", options.chatModel(), "messages", messages,
-                "tools", tools(setup), "tool_choice", "auto", "parallel_tool_calls", false,
+                "tools", tools(setup), "tool_choice", "auto", "reasoning_effort", "low",
                 "max_completion_tokens", 1024);
         return request("chat/completions", RequestBody.create(body.toString(), JSON));
     }
@@ -88,7 +86,15 @@ final class GroqClient implements AutoCloseable {
             current = call;
         }
         try (Response response = call.execute()) {
-            if (!response.isSuccessful()) throw new Failure(response.code());
+            if (!response.isSuccessful()) {
+                boolean speech = path.equals("audio/transcriptions");
+                String code = "";
+                try {
+                    JSONObject error = new JSONObject(response.peekBody(4096).string()).optJSONObject("error");
+                    if (error != null) code = error.optString("code");
+                } catch (IOException | JSONException ignored) { /* Use the HTTP status when the body is unavailable. */ }
+                throw new Failure(response.code(), code, speech, speech ? options.speechModel() : options.chatModel());
+            }
             if (response.body() == null) throw new IOException("empty response");
             var source = response.body().source();
             if (source.request(512 * 1024 + 1)) throw new IOException("response too large");
@@ -115,12 +121,21 @@ final class GroqClient implements AutoCloseable {
         if (code == 401 || code == 403) return "Groq odmítl klíč nebo přístup k modelu. Zkontroluj klíč Groq.";
         if (code == 402) return "Groq vyžaduje kredit nebo aktivní fakturaci.";
         if (code == 429) return "Groq hlásí vyčerpaný limit. Zkontroluj kvótu svého projektu.";
-        if (code == 400 || code == 404) return "Groq nepřijal požadavek nebo vybraný model není dostupný.";
         return "Groq neodpověděl. Zkontroluj připojení a stav projektu.";
     }
     static final class Failure extends IOException {
         final int code;
-        Failure(int code) { super("Groq HTTP " + code); this.code = code; }
+        Failure(int code, String apiCode, boolean speech, String model) {
+            super("Groq · " + (speech ? "přepis" : "rozhovor") + " (" + model + ", HTTP " + code + "): "
+                    + switch (apiCode) {
+                case "model_not_found", "model_decommissioned" -> "Model v projektu není dostupný.";
+                case "tool_use_failed" -> "Model nevytvořil platný povel Kodi. Zkus dotaz přeformulovat.";
+                case "context_length_exceeded" -> "Rozhovor je příliš dlouhý. Začni nový.";
+                default -> code == 400 ? "Služba odmítla požadavek."
+                        : code == 404 ? "Služba nenašla model nebo rozhraní." : error(code);
+            });
+            this.code = code;
+        }
     }
     @Override public synchronized void close() { closed = true; if (current != null) current.cancel(); }
 }

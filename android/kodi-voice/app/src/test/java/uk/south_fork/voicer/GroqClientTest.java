@@ -34,8 +34,9 @@ public class GroqClientTest {
                 request = server.takeRequest();
                 assertEquals("/openai/v1/chat/completions", request.getPath());
                 var payload = new JSONObject(request.getBody().readUtf8());
-                assertEquals("llama-3.3-70b-versatile", payload.getString("model"));
-                assertFalse(payload.getBoolean("parallel_tool_calls"));
+                assertEquals("openai/gpt-oss-120b", payload.getString("model"));
+                assertFalse(payload.has("parallel_tool_calls"));
+                assertEquals("low", payload.getString("reasoning_effort"));
                 assertTrue(payload.getJSONArray("tools").toString().contains("ovladat_kodi"));
                 assertEquals("function", payload.getJSONArray("tools").getJSONObject(0).getString("type"));
                 assertEquals("object", payload.getJSONArray("tools").getJSONObject(0).getJSONObject("function")
@@ -54,6 +55,28 @@ public class GroqClientTest {
             try { client.transcribe(new byte[16]); fail(); }
             catch (java.io.IOException expected) { assertFalse(expected.getMessage().contains("synthetic-key")); }
             assertEquals(1, server.getRequestCount());
+        }
+    }
+
+    @Test public void distinguishesRetiredChatModelFromBadWhisperRequest() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.enqueue(new MockResponse().setResponseCode(400)
+                    .setBody(obj("error", obj("code", "model_decommissioned", "message", "private detail")).toString()));
+            server.enqueue(new MockResponse().setResponseCode(400).setBody("not JSON"));
+            try (var client = new GroqClient(server.url("/"), "synthetic-key",
+                    new GroqClient.Options(1, 0), new OkHttpClient())) {
+                try { client.chat(arr(), GroqClient.setup("", 0)); fail(); }
+                catch (GroqClient.Failure e) {
+                    assertTrue(e.getMessage().contains("rozhovor (openai/gpt-oss-20b, HTTP 400)"));
+                    assertTrue(e.getMessage().contains("Model v projektu není dostupný"));
+                    assertFalse(e.getMessage().contains("private detail"));
+                }
+                try { client.transcribe(new byte[16]); fail(); }
+                catch (GroqClient.Failure e) {
+                    assertTrue(e.getMessage().contains("přepis (whisper-large-v3, HTTP 400)"));
+                    assertTrue(e.getMessage().contains("Služba odmítla požadavek"));
+                }
+            }
         }
     }
 
