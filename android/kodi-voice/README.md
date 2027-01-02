@@ -89,7 +89,13 @@ Displej ve výchozím nastavení zůstává při hlasovém rozhovoru v aplikaci 
 
 <!-- coderabbit-ai-generated-section:v1:ccdb2c61781b3cbe53ac158639d62ad76b70afe2415aba4c78b290c2526d12a7 -->
 
-Pro experimentální hlasové probuzení otevři VOICER a klepni na **Čekat na „Hey Jarvis“**. Po povolení mikrofonu a oznámení můžeš telefon zamknout. Fráze se rozpoznává místně; po zachycení počkej na pípnutí a pak řekni svůj požadavek česky. V Nastavení můžeš zapnout **Po 2 minutách nečinnosti znovu čekat na Hey Jarvis**. Čekání zastavíš v aplikaci nebo v oznámení. Při chybě spojení se čekání znovu nespustí a VOICER zobrazí oznámení. Nepřetržité poslouchání zvyšuje spotřebu baterie. Na různých telefonech a během přehrávání může být rozpoznání nepřesné.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:d5a0a49f97ef23cd2819782cc27ddbc136621102c3419c039f13ec247929201e -->
+
+Pro experimentální hlasové probuzení otevři VOICER a klepni na **Čekat na „Hey Jarvis“**. Po povolení mikrofonu a oznámení můžeš telefon zamknout. Fráze se rozpoznává místně; po zachycení počkej na pípnutí a pak řekni svůj požadavek česky. V Nastavení můžeš zapnout **Po 2 minutách nečinnosti znovu čekat na Hey Jarvis**. Čekání pokračuje i po odebrání VOICERu z přehledu aplikací. Zastavíš ho v aplikaci nebo tlačítkem **Ukončit** v oznámení. Po vynuceném zastavení Androidem je třeba čekání zapnout znovu. Při chybě spojení se čekání znovu nespustí a VOICER zobrazí oznámení. Nepřetržité poslouchání zvyšuje spotřebu baterie. Na různých telefonech a během přehrávání může být rozpoznání nepřesné.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

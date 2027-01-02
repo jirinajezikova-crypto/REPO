@@ -313,7 +313,8 @@ public final class ConversationService extends Service {
     }
 
     @Override public void onTaskRemoved(Intent intent) {
-        end("Rozhovor ukončen.");
+        // Wake mode was explicitly started and can be stopped from its notification.
+        if (!wakeOrigin) end("Rozhovor ukončen.");
         super.onTaskRemoved(intent);
     }
 
