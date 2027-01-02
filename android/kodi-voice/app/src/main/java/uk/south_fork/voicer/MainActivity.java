@@ -244,8 +244,8 @@ public final class MainActivity extends Activity {
         LinearLayout options = card(panels[2]);
         settingsStatus = label(options, "PŘIPOJENÍ  :  Připraveno");
         settingsStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        label(options, "Poskytovatel rozhovoru");
         providerChoice = spinner(options, new String[]{"Gemini Live", "Grok (xAI)"});
+        providerChoice.setContentDescription("Poskytovatel rozhovoru");
         apiKey = field(options, "Klíč Gemini API", InputType.TYPE_TEXT_VARIATION_PASSWORD);
         grokApiKey = field(options, "Klíč xAI API", InputType.TYPE_TEXT_VARIATION_PASSWORD);
         for (int i = 0; i < profiles.length; i++) profiles[i] = new ProfileFields(panels[2], i);
