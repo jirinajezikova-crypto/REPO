@@ -61,15 +61,15 @@ public final class MainActivity extends Activity {
     private static final int MAX_GAIN = 45;
 
     private SettingsStore settings;
-    private EditText apiKey, grokApiKey, message, prompt, localCommand;
+    private EditText apiKey, grokApiKey, groqApiKey, message, prompt, localCommand;
     private final ProfileFields[] profiles = new ProfileFields[KodiProfile.COUNT];
     private EditText samsungAddress, samsungCenter;
     private Spinner voiceChoice, thinking, responseLength, directPlayer, modelChoice;
     private final java.util.List<Button> directButtons = new java.util.ArrayList<>();
     private TextView directStatus;
     private Button localVoice, sendLocalCommand;
-    private Spinner providerChoice, grokModel, grokVoice, grokSpeed;
-    private LinearLayout grokSettings;
+    private Spinner providerChoice, grokModel, grokVoice, grokSpeed, groqModel, groqSpeech;
+    private LinearLayout grokSettings, groqSettings;
     private CheckBox grokReasoning;
     private TextView geminiThinkingLabel;
     private SpeechRecognizer localRecognition;
@@ -247,10 +247,11 @@ public final class MainActivity extends Activity {
         LinearLayout options = card(panels[2]);
         settingsStatus = label(options, "PŘIPOJENÍ  :  Připraveno");
         settingsStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        providerChoice = spinner(options, new String[]{"Gemini Live", "Grok (xAI)"});
+        providerChoice = spinner(options, new String[]{"Gemini Live", "Grok (xAI)", "Groq"});
         providerChoice.setContentDescription("Poskytovatel rozhovoru");
         apiKey = field(options, "Klíč Gemini API", InputType.TYPE_TEXT_VARIATION_PASSWORD);
         grokApiKey = field(options, "Klíč xAI API", InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        groqApiKey = field(options, "Klíč Groq API", InputType.TYPE_TEXT_VARIATION_PASSWORD);
         for (int i = 0; i < profiles.length; i++) profiles[i] = new ProfileFields(panels[2], i);
         options = card(panels[2]);
         title(options, "YATSE A SAMSUNG", 15);
@@ -275,6 +276,14 @@ public final class MainActivity extends Activity {
         grokSpeed = spinner(grokSettings, GrokProtocol.SPEED_LABELS);
         grokSpeed.setSelection(2);
         grokReasoning = checkbox(grokSettings, "Zapnout přemýšlení Groku");
+        groqSettings = column();
+        options.addView(groqSettings, new LinearLayout.LayoutParams(-1, -2));
+        groqSettings.setVisibility(View.GONE);
+        label(groqSettings, "Model rozhovoru Groq");
+        groqModel = spinner(groqSettings, GroqClient.CHAT_MODELS);
+        label(groqSettings, "Model přepisu řeči Groq");
+        groqSpeech = spinner(groqSettings, GroqClient.SPEECH_MODELS);
+        label(groqSettings, "Odpověď čte český hlas Androidu.");
         TextView gainLabel = label(options, "Zesílení hlasu v telefonu  :  +0 %");
         gain = new SeekBar(this);
         gain.setContentDescription("Zesílení hlasu v telefonu v procentech");
@@ -705,30 +714,57 @@ public final class MainActivity extends Activity {
     }
 
     private VoiceProvider selectedProvider() {
-        return providerChoice.getSelectedItemPosition() == 1 ? VoiceProvider.GROK : VoiceProvider.GEMINI;
+        return switch (providerChoice.getSelectedItemPosition()) {
+            case 1 -> VoiceProvider.GROK;
+            case 2 -> VoiceProvider.GROQ;
+            default -> VoiceProvider.GEMINI;
+        };
     }
 
     private String selectedKey() {
-        return (selectedProvider() == VoiceProvider.GROK ? grokApiKey : apiKey).getText().toString().trim();
+        return switch (selectedProvider()) {
+            case GROK -> grokApiKey.getText().toString().trim();
+            case GROQ -> groqApiKey.getText().toString().trim();
+            case GEMINI -> apiKey.getText().toString().trim();
+        };
     }
 
     private void refreshProviderSettings(boolean editable) {
         boolean gemini = selectedProvider() == VoiceProvider.GEMINI;
         apiKey.setEnabled(editable && gemini);
-        grokApiKey.setEnabled(editable && !gemini);
+        boolean grok = selectedProvider() == VoiceProvider.GROK;
+        boolean groq = selectedProvider() == VoiceProvider.GROQ;
+        grokApiKey.setEnabled(editable && grok);
+        groqApiKey.setEnabled(editable && groq);
         voiceChoice.setEnabled(editable && gemini);
         modelChoice.setEnabled(editable && gemini);
         webSearch.setEnabled(editable && gemini);
         geminiThinkingLabel.setVisibility(gemini ? View.VISIBLE : View.GONE);
         thinking.setVisibility(gemini ? View.VISIBLE : View.GONE);
-        grokSettings.setVisibility(gemini ? View.GONE : View.VISIBLE);
+        grokSettings.setVisibility(grok ? View.VISIBLE : View.GONE);
+        groqSettings.setVisibility(groq ? View.VISIBLE : View.GONE);
+        groqModel.setEnabled(editable && groq);
+        groqSpeech.setEnabled(editable && groq);
+        gain.setEnabled(editable && !groq);
         for (View option : new View[]{grokModel, grokVoice, grokSpeed, grokReasoning})
-            option.setEnabled(editable && !gemini);
+            option.setEnabled(editable && grok);
     }
 
     private GrokProtocol.Options grokOptions() {
         return new GrokProtocol.Options(grokModel.getSelectedItemPosition(), grokVoice.getSelectedItemPosition(),
                 grokSpeed.getSelectedItemPosition(), grokReasoning.isChecked());
+    }
+
+    private GroqClient.Options groqOptions() {
+        return new GroqClient.Options(groqModel.getSelectedItemPosition(), groqSpeech.getSelectedItemPosition());
+    }
+
+    private static String missingKey(VoiceProvider provider) {
+        return switch (provider) {
+            case GROK -> "Zadej vlastní klíč xAI API v nastavení.";
+            case GROQ -> "Zadej vlastní klíč Groq API v nastavení.";
+            case GEMINI -> "Zadej vlastní klíč Gemini API v nastavení.";
+        };
     }
 
     private void start(boolean microphone, boolean keepBackground) {
@@ -740,8 +776,7 @@ public final class MainActivity extends Activity {
         VoiceProvider provider = selectedProvider();
         String key = selectedKey();
         if (!LiveSession.validKey(key)) {
-            setStatus(provider == VoiceProvider.GROK ? "Zadej vlastní klíč xAI API v nastavení."
-                    : "Zadej vlastní klíč Gemini API v nastavení.");
+            setStatus(missingKey(provider));
             return;
         }
         MediaTools media;
@@ -764,11 +799,11 @@ public final class MainActivity extends Activity {
         if (wakeMode) {
             conversation.waitForWake(media, key, webSearch.isChecked(), (String) voiceChoice.getSelectedItem(),
                     prompt.getText().toString(), gain.getProgress(), thinking.getSelectedItemPosition(),
-                    responseLength.getSelectedItemPosition(), idleTimeout.isChecked(), modelChoice.getSelectedItemPosition(), rearmWake.isChecked(), provider, grokOptions());
+                    responseLength.getSelectedItemPosition(), idleTimeout.isChecked(), modelChoice.getSelectedItemPosition(), rearmWake.isChecked(), provider, grokOptions(), groqOptions());
         } else {
             conversation.begin(media, key, microphone, webSearch.isChecked(),
                     (String) voiceChoice.getSelectedItem(), prompt.getText().toString(),
-                    gain.getProgress(), thinking.getSelectedItemPosition(), responseLength.getSelectedItemPosition(), keepBackground, idleTimeout.isChecked(), modelChoice.getSelectedItemPosition(), provider, grokOptions());
+                    gain.getProgress(), thinking.getSelectedItemPosition(), responseLength.getSelectedItemPosition(), keepBackground, idleTimeout.isChecked(), modelChoice.getSelectedItemPosition(), provider, grokOptions(), groqOptions());
         }
     }
 
@@ -781,13 +816,12 @@ public final class MainActivity extends Activity {
         if (conversation.state().active()) return;
         VoiceProvider provider = selectedProvider();
         String key = selectedKey();
-        if (!LiveSession.validKey(key)) {
-            setStatus(provider == VoiceProvider.GROK ? "Zadej vlastní klíč xAI API v nastavení."
-                    : "Zadej vlastní klíč Gemini API v nastavení.");
+        if (provider != VoiceProvider.GROQ && !LiveSession.validKey(key)) {
+            setStatus(missingKey(provider));
             return;
         }
         conversation.preview(key, (String) voiceChoice.getSelectedItem(), prompt.getText().toString(),
-                gain.getProgress(), thinking.getSelectedItemPosition(), responseLength.getSelectedItemPosition(), modelChoice.getSelectedItemPosition(), provider, grokOptions());
+                gain.getProgress(), thinking.getSelectedItemPosition(), responseLength.getSelectedItemPosition(), modelChoice.getSelectedItemPosition(), provider, grokOptions(), groqOptions());
     }
 
     private void sendText() {
@@ -801,13 +835,14 @@ public final class MainActivity extends Activity {
             for (ProfileFields fields : profiles) savedProfiles.put(fields.value().save());
             var grok = grokOptions();
             settings.save(obj("kodiProfiles", savedProfiles, "apiKey", apiKey.getText().toString(),
-                    "grokApiKey", grokApiKey.getText().toString(), "voiceProvider", selectedProvider().name(),
+                    "grokApiKey", grokApiKey.getText().toString(), "groqApiKey", groqApiKey.getText().toString(), "voiceProvider", selectedProvider().name(),
                     "samsungAddress", samsungAddress.getText().toString(),
                     "samsungCenter", samsungCenter.getText().toString(),
                     "prompt", prompt.getText().toString(), "voice", voiceChoice.getSelectedItemPosition(),
                     "model", modelChoice.getSelectedItemPosition(),
                     "grokModel", grok.model(), "grokVoice", grok.voice(), "grokSpeed", grok.speed(),
                     "grokReasoning", grok.reasoning(),
+                    "groqModel", groqOptions().chat(), "groqSpeech", groqOptions().speech(),
                     "gainPercent", gain.getProgress(), "thinking", thinking.getSelectedItemPosition(),
                     "responseLength", responseLength.getSelectedItemPosition(), "web", webSearch.isChecked(),
                     "screen", keepScreen.isChecked(), "background", background.isChecked(),
@@ -830,7 +865,12 @@ public final class MainActivity extends Activity {
             for (int i = 0; i < profiles.length; i++) profiles[i].restore(KodiProfile.read(config, i, defaults));
             apiKey.setText(ConnectionDefaults.value(config, "apiKey", BuildConfig.DEFAULT_GEMINI_API_KEY));
             grokApiKey.setText(config.optString("grokApiKey"));
-            providerChoice.setSelection(VoiceProvider.read(config.optString("voiceProvider")) == VoiceProvider.GROK ? 1 : 0);
+            groqApiKey.setText(config.optString("groqApiKey"));
+            providerChoice.setSelection(switch (VoiceProvider.read(config.optString("voiceProvider"))) {
+                case GROK -> 1;
+                case GROQ -> 2;
+                case GEMINI -> 0;
+            });
             samsungAddress.setText(config.optString("samsungAddress"));
             samsungCenter.setText(config.optString("samsungCenter"));
             prompt.setText(config.optString("prompt"));
@@ -845,6 +885,9 @@ public final class MainActivity extends Activity {
             grokVoice.setSelection(grok.voice());
             grokSpeed.setSelection(grok.speed());
             grokReasoning.setChecked(grok.reasoning());
+            var groq = new GroqClient.Options(config.optInt("groqModel", 0), config.optInt("groqSpeech", 0));
+            groqModel.setSelection(groq.chat());
+            groqSpeech.setSelection(groq.speech());
             responseLength.setSelection(Math.max(0, Math.min(config.optInt("responseLength"), RESPONSE_LABELS.length - 1)));
             webSearch.setChecked(config.optBoolean("web"));
             keepScreen.setChecked(config.optBoolean("screen", true));

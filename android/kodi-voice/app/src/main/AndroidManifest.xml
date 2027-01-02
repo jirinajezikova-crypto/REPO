@@ -9,6 +9,7 @@
     <uses-feature android:name="android.hardware.microphone" android:required="true" />
     <queries>
         <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <package android:name="org.leetzone.android.yatsewidgetfree" />
     </queries>
     <application

@@ -38,6 +38,12 @@ final class LiveSession implements AutoCloseable {
     private static final OkHttpClient HTTP = new OkHttpClient.Builder()
             .followRedirects(false).followSslRedirects(false).pingInterval(20, TimeUnit.SECONDS).build();
 
+    private GroqSession groqSession;
+    private final android.content.Context context;
+    private final GroqClient.Options groqOptions;
+    private final String style;
+    private final int responseLength;
+    private final boolean previewOnly;
     private final MediaTools media;
     private final View view;
     private final boolean microphone;
@@ -60,13 +66,15 @@ final class LiveSession implements AutoCloseable {
     private volatile boolean ready;
     private volatile WebSocket socket;
 
-    LiveSession(MediaTools media, View view, boolean microphone, boolean webSearch, String voice, String style,
-                int boost, int thinking, int responseLength, boolean previewOnly, int model, VoiceProvider provider, GrokProtocol.Options grokOptions) {
+    LiveSession(android.content.Context context, MediaTools media, View view, boolean microphone, boolean webSearch, String voice, String style,
+                int boost, int thinking, int responseLength, boolean previewOnly, int model, VoiceProvider provider, GrokProtocol.Options grokOptions, GroqClient.Options groqOptions) {
         this.media = media;
         this.view = view;
         this.microphone = microphone;
         this.provider = provider;
         this.grokOptions = grokOptions;
+        this.context = context; this.groqOptions = groqOptions; this.style = style;
+        this.responseLength = responseLength; this.previewOnly = previewOnly;
         if (provider == VoiceProvider.GROK) {
             GrokProtocol.Setup configuration = GrokProtocol.setup(microphone, previewOnly, style, grokOptions, responseLength);
             setup = configuration.event();
@@ -87,6 +95,11 @@ final class LiveSession implements AutoCloseable {
 
     synchronized void start(String key) {
         if (!active) return;
+        if (provider == VoiceProvider.GROQ) {
+            groqSession = new GroqSession(context, media, view, microphone, previewOnly, key, style, responseLength, groqOptions);
+            groqSession.start();
+            return;
+        }
         if (provider == VoiceProvider.GEMINI) {
             HttpUrl url = HttpUrl.get(ENDPOINT).newBuilder().addQueryParameter("key", key).build();
             open(new Request.Builder().url(url).build());
@@ -128,6 +141,7 @@ final class LiveSession implements AutoCloseable {
     }
 
     boolean sendText(String text) {
+        if (provider == VoiceProvider.GROQ) return groqSession != null && groqSession.sendText(text);
         if (!ready || !active || text.isBlank()) return false;
         if (provider == VoiceProvider.GROK) {
             if (send(GrokProtocol.text(text))) send(GrokProtocol.continueResponse());
@@ -413,6 +427,7 @@ final class LiveSession implements AutoCloseable {
     private synchronized void finish(String message, boolean abort) {
         if (!active) return;
         active = false;
+        if (groqSession != null) groqSession.close();
         audio.close();
         tools.shutdownNow();
         WebSocket ws = socket;
@@ -425,7 +440,7 @@ final class LiveSession implements AutoCloseable {
     }
 
     boolean awaitMicrophoneRelease(long timeoutMillis) {
-        return audio.awaitMicrophoneRelease(timeoutMillis);
+        return groqSession != null ? groqSession.awaitMicrophoneRelease(timeoutMillis) : audio.awaitMicrophoneRelease(timeoutMillis);
     }
 
     @Override public void close() {

@@ -81,7 +81,7 @@ final class GrokProtocol {
         return new Setup(obj("type", "session.update", "session", session), Set.copyOf(names));
     }
 
-    private static JSONObject schema(JSONObject original) throws JSONException {
+    static JSONObject schema(JSONObject original) throws JSONException {
         JSONObject result = new JSONObject();
         for (Iterator<String> it = original.keys(); it.hasNext();) {
             String key = it.next();

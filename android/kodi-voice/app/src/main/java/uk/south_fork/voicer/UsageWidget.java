@@ -12,7 +12,7 @@ import android.widget.RemoteViews;
 import java.text.DateFormat;
 import java.util.Date;
 
-/** Shows the last token report actually received from Gemini. */
+/** Shows the last token report actually received from a conversation provider. */
 public class UsageWidget extends AppWidgetProvider {
     public static final class Detailed extends UsageWidget {}
 

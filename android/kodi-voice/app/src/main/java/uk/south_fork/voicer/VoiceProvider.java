@@ -2,14 +2,17 @@ package uk.south_fork.voicer;
 
 enum VoiceProvider {
     GEMINI("Gemini"),
-    GROK("Grok");
+    GROK("Grok"),
+    GROQ("Groq");
 
     final String title;
 
     VoiceProvider(String title) { this.title = title; }
 
     static VoiceProvider read(String value) {
-        return GROK.name().equals(value) ? GROK : GEMINI;
+        if (GROK.name().equals(value)) return GROK;
+        if (GROQ.name().equals(value)) return GROQ;
+        return GEMINI;
     }
 
 }

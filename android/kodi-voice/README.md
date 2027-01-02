@@ -127,6 +127,18 @@ V **Rozhovoru** klepni na **Místní ovládání Kodi** a ve **Volbách** vyber 
 
 <!-- coderabbit-ai-generated-section:v1:0355436216477ce8acbafc77b54d3e41c5cf875dd65612ef72423b753428ebb2 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a5834e0553eda63080c3632677f7121d646818ad8d7d8879b87b02aa11e0da18 -->
+
+### Groq (klíč z console.groq.com)
+
+V **Nastavení** vyber **Groq** a vlož klíč do pole **Klíč Groq API**, pak nastavení ulož. Pokud jsi ho předtím zadal do pole xAI, přesuň ho do pole Groq. Vyzkoušej nejdřív textový rozhovor: „Co se právě přehrává?“
+
+Hlasový rozhovor Groq běží po jednotlivých větách: Whisper (`whisper-large-v3` nebo `whisper-large-v3-turbo`) přepíše zvuk a jazykový model zpracuje dotaz a nástroje Kodi. Odpověď čte český hlas Androidu; v telefonu musí být nainstalovaný. Ukázka tohoto hlasu nevolá Groq API a nepoužívá klíč. Zesílení VOICERu se na hlas Androidu nevztahuje, použij hlasitost telefonu. Čekání na „Hey Jarvis“ je místní; po oslovení běží rozhovor Groq až do ukončení nebo nastaveného návratu k čekání. Kvalitu rozpoznávání a chování při zamčení je nutné ověřit na zařízení.
+
+Zvuk povelu, text rozhovoru a výsledky potřebné pro odpověď se odesílají Groq. Groq má samostatnou kvótu; nabídku a aktuální limity zjistíš ve svém účtu. [Přepis řeči](https://console.groq.com/docs/speech-to-text) · [Limity](https://console.groq.com/docs/rate-limits)
+
 ### Grok (xAI)
 
 V **Nastavení** vyber **Grok (xAI)** a zadej klíč z projektu xAI s přístupem k hlasovému API. Výchozí `grok-voice-latest` podle dokumentace používá Grok Voice 3.0; stejnou verzi můžeš zvolit napevno. Můžeš také nastavit hlas (Eve, Ara, Leo, Rex nebo Sal), rychlost řeči a zapnout přemýšlení. Nastavení se použijí v dalším rozhovoru. Zkus nejprve napsat „Co se přehrává?“. Grok má přednastavenou nápovědu pro český přepis; podpora češtiny zůstává experimentální.
@@ -147,6 +159,8 @@ VOICER posílá klíč přímo xAI při navázání šifrovaného spojení. Při
 | TUBE.ER 11.02.64 + TUBEHAUS | „Ulož tohle video na později“ nebo „Co mám v TUBE.ER na později?“. | TUBEHAUS a pro uložení konkrétní vybrané video. |
 
 Potvrzení od Kodi znamená, že doplněk dostal požadavek. Úspěšný zápis ani skutečné přehrávání tím ještě nejsou potvrzené. Přidání do oblíbených v TUBE.ER, mazání a úpravy playlistů zůstávají v doplňku.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
