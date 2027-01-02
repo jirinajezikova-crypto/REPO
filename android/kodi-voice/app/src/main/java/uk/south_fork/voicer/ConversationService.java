@@ -200,7 +200,11 @@ public final class ConversationService extends Service {
                 if (current == generation) lastActivity = SystemClock.elapsedRealtime();
             }
             @Override public void usage(String report) {
-                update(current, () -> usage = report);
+                update(current, () -> {
+                    if (report.equals(usage)) return;
+                    usage = report;
+                    UsageWidget.record(ConversationService.this, report, LiveProtocol.MODELS[model]);
+                });
             }
             @Override public void ended(String text) {
                 update(current, () -> {

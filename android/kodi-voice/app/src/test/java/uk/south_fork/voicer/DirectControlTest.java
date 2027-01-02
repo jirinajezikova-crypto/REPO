@@ -6,6 +6,15 @@ import static uk.south_fork.voicer.Json.obj;
 import org.junit.Test;
 
 public class DirectControlTest {
+    @Test public void matchesWholeCzechCommandsOnly() {
+        assertEquals(DirectControl.Action.PAUSE, DirectControl.fromSpeech("  Pozastav   přehrávání! "));
+        assertEquals(DirectControl.Action.STATUS, DirectControl.fromSpeech("co se prehrava?"));
+        assertEquals(DirectControl.Action.VOLUME_UP, DirectControl.fromSpeech("Zvyš hlasitost."));
+        org.junit.Assert.assertNull(DirectControl.fromSpeech("neříkej pauza"));
+        org.junit.Assert.assertNull(DirectControl.fromSpeech("pauza a zase pokračuj"));
+        org.junit.Assert.assertNull(DirectControl.fromSpeech(null));
+    }
+
     @Test public void basicFallbackUsesOnlyKnownKodiToolsAndExpectedRelativeVolume() throws Exception {
         DirectControl.Request louder = DirectControl.request(DirectControl.Action.VOLUME_UP);
         assertEquals("hlasitost_kodi", louder.tool());

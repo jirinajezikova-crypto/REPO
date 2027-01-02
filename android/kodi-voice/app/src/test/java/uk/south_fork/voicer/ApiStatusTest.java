@@ -16,9 +16,11 @@ public class ApiStatusTest {
 
     @Test public void reportsOnlyActualValidUsageMetadata() {
         assertEquals("", ApiStatus.usage(obj()));
-        assertEquals("Gemini uvedlo tokeny: vstup 100, výstup 6, přemýšlení 3, celkem 109. Není to zbývající kvóta.",
+        assertEquals("VSTUP  :  00100   |   VÝSTUP  :  00006\nTHINK  :  00003   |   CELKEM  :  00109",
                 ApiStatus.usage(obj("promptTokenCount", 100, "responseTokenCount", 6,
                         "thoughtsTokenCount", 3, "totalTokenCount", 109)));
         assertEquals("", ApiStatus.usage(obj("promptTokenCount", -1, "totalTokenCount", "123")));
+        assertEquals("VSTUP  :  —   |   VÝSTUP  :  00000\nTHINK  :  —   |   CELKEM  :  123456",
+                ApiStatus.usage(obj("responseTokenCount", 0, "totalTokenCount", 123456)));
     }
 }

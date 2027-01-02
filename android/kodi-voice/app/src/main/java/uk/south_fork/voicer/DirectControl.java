@@ -12,6 +12,25 @@ final class DirectControl {
 
     private DirectControl() {}
 
+    static Action fromSpeech(String phrase) {
+        if (phrase == null) return null;
+        String normalized = java.text.Normalizer.normalize(phrase, java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "").toLowerCase(java.util.Locale.ROOT)
+                .strip().replaceAll("[.!?]+$", "").strip().replaceAll("\\s+", " ");
+        return switch (normalized) {
+            case "co se prehrava", "co hraje" -> Action.STATUS;
+            case "pauza", "pozastav", "pozastav prehravani" -> Action.PAUSE;
+            case "pokracuj", "pokracuj v prehravani" -> Action.RESUME;
+            case "zastav", "zastav prehravani", "stop" -> Action.STOP;
+            case "zesil", "pridej hlasitost", "zvys hlasitost" -> Action.VOLUME_UP;
+            case "ztis", "uber hlasitost", "sniz hlasitost" -> Action.VOLUME_DOWN;
+            case "ztlum", "ztlum zvuk", "vypni zvuk" -> Action.MUTE;
+            case "zpet", "jdi zpet" -> Action.BACK;
+            case "domu", "jdi domu" -> Action.HOME;
+            default -> null;
+        };
+    }
+
     static Request request(Action action) {
         return switch (action) {
             case STATUS -> new Request("ovladat_kodi", obj("akce", "stav"));

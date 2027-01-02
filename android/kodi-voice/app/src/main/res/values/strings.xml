@@ -6,4 +6,10 @@
     <string name="shortcut_voice">Mluvit</string>
     <string name="shortcut_text">Napsat</string>
     <string name="shortcut_text_long">Napsat VOICERu</string>
+    <string name="widget_tokens">VOICER · Tokeny</string>
+    <string name="widget_tokens_detail">VOICER · Tokeny a model</string>
+    <string name="widget_usage_title">TOKENY · POSLEDNÍ HLÁŠENÍ</string>
+    <string name="widget_usage_description">Zobrazí poslední hlášení o tokenech z Gemini</string>
+    <string name="widget_last_model">Model: %1$s</string>
+    <string name="widget_no_report">Zatím bez hlášení</string>
 </resources>

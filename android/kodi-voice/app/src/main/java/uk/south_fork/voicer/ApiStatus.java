@@ -20,21 +20,28 @@ final class ApiStatus {
         return "Spojení s Gemini skončilo (kód " + code + "). Zkontroluj model, klíč a kvótu.";
     }
 
+    static final String EMPTY_USAGE = layout("—", "—", "—", "—");
+
     static String usage(JSONObject data) {
-        StringBuilder result = new StringBuilder();
-        add(result, data, "promptTokenCount", "vstup");
-        add(result, data, "responseTokenCount", "výstup");
-        add(result, data, "thoughtsTokenCount", "přemýšlení");
-        add(result, data, "totalTokenCount", "celkem");
-        return result.length() == 0 ? "" : "Gemini uvedlo tokeny: " + result + ". Není to zbývající kvóta.";
+        String input = count(data, "promptTokenCount");
+        String output = count(data, "responseTokenCount");
+        String thinking = count(data, "thoughtsTokenCount");
+        String total = count(data, "totalTokenCount");
+        return input == null && output == null && thinking == null && total == null
+                ? "" : layout(input, output, thinking, total);
     }
 
-    private static void add(StringBuilder result, JSONObject data, String key, String label) {
-        Object value = data.opt(key);
-        if (!(value instanceof Number)) return;
-        long count = ((Number) value).longValue();
-        if (count < 0 || count > Integer.MAX_VALUE) return;
-        if (result.length() > 0) result.append(", ");
-        result.append(label).append(' ').append(count);
+    private static String layout(String input, String output, String thinking, String total) {
+        return "VSTUP  :  " + value(input) + "   |   VÝSTUP  :  " + value(output)
+                + "\nTHINK  :  " + value(thinking) + "   |   CELKEM  :  " + value(total);
+    }
+
+    private static String value(String count) { return count == null ? "—" : count; }
+
+    private static String count(JSONObject data, String key) {
+        if (!(data.opt(key) instanceof Number value)) return null;
+        long count = value.longValue();
+        if (count < 0 || count > Integer.MAX_VALUE || count != value.doubleValue()) return null;
+        return String.format(Locale.ROOT, "%05d", count);
     }
 }
