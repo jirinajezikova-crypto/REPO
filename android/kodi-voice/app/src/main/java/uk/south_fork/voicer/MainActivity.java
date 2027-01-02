@@ -35,7 +35,9 @@ import android.widget.TextView;
 import org.json.JSONObject;
 
 public final class MainActivity extends Activity {
-    private static final int BACKGROUND = 0xFF171615, SURFACE = 0xFF272523, SURFACE_HIGH = 0xFF39322B;
+    private static final int BACKGROUND = 0xFF171615, SURFACE = 0xFF272523;
+    private static final int BUTTON = 0xFF51443A, BUTTON_BORDER = 0xFFB89A79;
+    private static final int BUTTON_DISABLED = 0xFF38312C, BUTTON_DISABLED_BORDER = 0xFF827464;
     private static final int AMBER = 0xFFFFB65F, INK = 0xFF21170D, TEXT = 0xFFF7EEE6, MUTED = 0xFFC9B9A9;
     private static final int MICROPHONE = 1;
     private static final int NOTIFICATIONS = 2;
@@ -625,11 +627,14 @@ public final class MainActivity extends Activity {
 
     private void styleButton(Button button, boolean strong) {
         int[][] states = {new int[]{-android.R.attr.state_enabled}, new int[]{}};
-        int bg = strong ? AMBER : SURFACE_HIGH;
-        button.setTextColor(new ColorStateList(states, new int[]{0xFFADA293, strong ? INK : TEXT}));
+        button.setTextColor(new ColorStateList(states, new int[]{0xFFC0B3A7, strong ? INK : TEXT}));
+        GradientDrawable disabled = rounded(BUTTON_DISABLED, 22);
+        disabled.setStroke(dp(1), BUTTON_DISABLED_BORDER);
+        GradientDrawable enabled = rounded(strong ? AMBER : BUTTON, 22);
+        enabled.setStroke(dp(1), strong ? 0xFFFFD3A1 : BUTTON_BORDER);
         android.graphics.drawable.StateListDrawable colors = new android.graphics.drawable.StateListDrawable();
-        colors.addState(states[0], rounded(0xFF342F2B, 22));
-        colors.addState(states[1], rounded(bg, 22));
+        colors.addState(states[0], disabled);
+        colors.addState(states[1], enabled);
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x38FFFFFF), colors, null));
     }
 
