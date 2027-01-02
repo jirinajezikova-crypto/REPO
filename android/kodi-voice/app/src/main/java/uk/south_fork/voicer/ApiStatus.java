@@ -31,6 +31,11 @@ final class ApiStatus {
                 ? "" : layout(input, output, thinking, total);
     }
 
+    static String inlineUsage(String report) {
+        return report.replace("\n", "    ").replace("   |   ", "    ")
+                .replace("CELKEM", "TOTAL").replace("—", "----");
+    }
+
     private static String layout(String input, String output, String thinking, String total) {
         return "VSTUP  :  " + value(input) + "   |   VÝSTUP  :  " + value(output)
                 + "\nTHINK  :  " + value(thinking) + "   |   CELKEM  :  " + value(total);

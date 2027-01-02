@@ -37,6 +37,7 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Spinner;
@@ -154,9 +155,6 @@ public final class MainActivity extends Activity {
         status = label(console, "[   PŘIPRAVENO   ]");
         status.setGravity(Gravity.CENTER);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        usage = label(console, ApiStatus.EMPTY_USAGE);
-        usage.setGravity(Gravity.CENTER);
-        usage.setTextSize(13);
         voice = button(console, "Začít hlasový rozhovor", this::requestVoice);
         styleButton(voice, true);
         wake = button(console, "Čekat na „Hey Jarvis“", this::requestWake);
@@ -164,6 +162,24 @@ public final class MainActivity extends Activity {
         end = button(console, "Ukončit rozhovor", () -> {
             if (conversation != null) conversation.end("Rozhovor ukončen.");
         });
+        HorizontalScrollView usageRow = new HorizontalScrollView(this);
+        usageRow.setFillViewport(true);
+        usageRow.setHorizontalScrollBarEnabled(true);
+        usage = new TextView(this);
+        usage.setText(ApiStatus.inlineUsage(ApiStatus.EMPTY_USAGE));
+        usage.setSingleLine(true);
+        usage.setGravity(Gravity.CENTER);
+        usage.setTextSize(11);
+        usage.setTextColor(MUTED);
+        usage.setPadding(dp(8), dp(7), dp(8), dp(7));
+        GradientDrawable usageBackground = rounded(BACKGROUND, 12);
+        usageBackground.setStroke(dp(1), BUTTON_BORDER);
+        usage.setBackground(usageBackground);
+        usageRow.addView(usage, new android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams usageParams = new LinearLayout.LayoutParams(-1, -2);
+        usageParams.topMargin = dp(7);
+        console.addView(usageRow, usageParams);
         button(console, "Ovládání bez Gemini", () -> showTab(1));
         LinearLayout dialog = card(talk);
         title(dialog, "ZPRÁVY", 15);
@@ -778,7 +794,7 @@ public final class MainActivity extends Activity {
         if (state != null) {
             setStatus(state.message());
             transcript.setText(state.transcript());
-            usage.setText(state.usage().isEmpty() ? ApiStatus.EMPTY_USAGE : state.usage());
+            usage.setText(ApiStatus.inlineUsage(state.usage().isEmpty() ? ApiStatus.EMPTY_USAGE : state.usage()));
         }
         beacon.update(active, ready && state.microphone());
         for (ProfileFields fields : profiles) fields.editable(!active);

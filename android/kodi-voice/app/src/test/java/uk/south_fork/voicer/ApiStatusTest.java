@@ -14,6 +14,16 @@ public class ApiStatusTest {
         assertFalse(ApiStatus.error(1008, "Session timed out").contains("vyčerpaný limit"));
     }
 
+    @Test public void inlineUsagePreservesCountsAndShowsMissingValues() {
+        assertEquals("VSTUP  :  ----    VÝSTUP  :  ----    THINK  :  ----    TOTAL  :  ----",
+                ApiStatus.inlineUsage(ApiStatus.EMPTY_USAGE));
+        String report = ApiStatus.usage(obj("promptTokenCount", 0, "totalTokenCount", 123456));
+        assertEquals("VSTUP  :  00000    VÝSTUP  :  ----    THINK  :  ----    TOTAL  :  123456",
+                ApiStatus.inlineUsage(report));
+        assertTrue(report.contains("\nTHINK"));
+        assertTrue(report.contains("CELKEM"));
+    }
+
     @Test public void reportsOnlyActualValidUsageMetadata() {
         assertEquals("", ApiStatus.usage(obj()));
         assertEquals("VSTUP  :  00100   |   VÝSTUP  :  00006\nTHINK  :  00003   |   CELKEM  :  00109",
