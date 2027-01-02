@@ -4,9 +4,26 @@
 
 Přebalením originálního balíku `tubehaus-next` pro amd64 vznikne varianta s češtinou. Nástroj používá [slovník ze serveru 3.1.1](../cs.js), vlastní [doplněk pro desktop](desktop-cs.js) a běžný systém jazyků TubeHaus. Pro testovaný `4.0.0~dev` pokrývá všech 1 042 položek anglického slovníku. Názvy videí, titulky, volný text ze serveru a hlášky mimo systém překladů se tím nemění.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:730ab5813c32db4abf6ca3cbe35d30d2cafe1e6f5c524e95e595b570aafb16fe -->
+
+## Stažení
+
+- [Český instalační balík pro Linux x64](releases/TubeHaus-desktop-4.0.0-dev-linux-x64-cs.deb)
+- [Nástroj pro další aktualizace](releases/TubeHaus-cs-nastroj.zip)
+
 ## Instalace a další aktualizace
 
-Z kořene tohoto repozitáře na Debianu nebo Ubuntu (Python 3.11+, `dpkg-deb`, bez dalších knihoven pro sestavení):
+Stažený český balík nainstalujete na Debianu nebo Ubuntu příkazem:
+
+```sh
+sudo apt install ./TubeHaus-desktop-4.0.0-dev-linux-x64-cs.deb
+```
+
+Případně vytvořte český balík z originálu. Z kořene tohoto repozitáře nebo rozbaleného archivu nástroje (Python 3.11+, `dpkg-deb`, bez dalších knihoven pro sestavení):
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ```sh
 python3 tubehaus-cs/build.py ./TubeHaus-desktop-4.0.0-dev-linux-x64.deb
