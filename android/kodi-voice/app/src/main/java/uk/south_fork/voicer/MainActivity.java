@@ -61,7 +61,10 @@ public final class MainActivity extends Activity {
     private static final int MAX_GAIN = 45;
 
     private SettingsStore settings;
-    private EditText apiKey, grokApiKey, groqApiKey, message, prompt, localCommand;
+    private final EditText[] geminiKeys = new EditText[GeminiProfiles.COUNT];
+    private Spinner geminiProfile;
+    private LinearLayout geminiProfilesPanel;
+    private EditText grokApiKey, groqApiKey, message, prompt, localCommand;
     private final ProfileFields[] profiles = new ProfileFields[KodiProfile.COUNT];
     private EditText samsungAddress, samsungCenter;
     private Spinner voiceChoice, thinking, responseLength, directPlayer, modelChoice;
@@ -249,7 +252,15 @@ public final class MainActivity extends Activity {
         settingsStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         providerChoice = spinner(options, new String[]{"Gemini Live", "Grok (xAI)", "Groq"});
         providerChoice.setContentDescription("Poskytovatel rozhovoru");
-        apiKey = field(options, "Klíč Gemini API", InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        geminiProfilesPanel = column();
+        options.addView(geminiProfilesPanel);
+        label(geminiProfilesPanel, "Aktivní profil Gemini");
+        geminiProfile = spinner(geminiProfilesPanel, new String[]{"Hlavní", "Profil 2", "Profil 3", "Profil 4"});
+        geminiProfile.setContentDescription("Aktivní profil Gemini");
+        for (int i = 0; i < geminiKeys.length; i++) {
+            String profile = i == 0 ? "hlavní" : "profil " + (i + 1);
+            geminiKeys[i] = field(geminiProfilesPanel, "Klíč Gemini API · " + profile, InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        }
         grokApiKey = field(options, "Klíč xAI API", InputType.TYPE_TEXT_VARIATION_PASSWORD);
         groqApiKey = field(options, "Klíč Groq API", InputType.TYPE_TEXT_VARIATION_PASSWORD);
         for (int i = 0; i < profiles.length; i++) profiles[i] = new ProfileFields(panels[2], i);
@@ -725,13 +736,15 @@ public final class MainActivity extends Activity {
         return switch (selectedProvider()) {
             case GROK -> grokApiKey.getText().toString().trim();
             case GROQ -> groqApiKey.getText().toString().trim();
-            case GEMINI -> apiKey.getText().toString().trim();
+            case GEMINI -> geminiKeys[GeminiProfiles.slot(geminiProfile.getSelectedItemPosition())].getText().toString().trim();
         };
     }
 
     private void refreshProviderSettings(boolean editable) {
         boolean gemini = selectedProvider() == VoiceProvider.GEMINI;
-        apiKey.setEnabled(editable && gemini);
+        geminiProfilesPanel.setVisibility(gemini ? View.VISIBLE : View.GONE);
+        geminiProfile.setEnabled(editable && gemini);
+        for (EditText key : geminiKeys) key.setEnabled(editable && gemini);
         boolean grok = selectedProvider() == VoiceProvider.GROK;
         boolean groq = selectedProvider() == VoiceProvider.GROQ;
         grokApiKey.setEnabled(editable && grok);
@@ -763,7 +776,7 @@ public final class MainActivity extends Activity {
         return switch (provider) {
             case GROK -> "Zadej vlastní klíč xAI API v nastavení.";
             case GROQ -> "Zadej vlastní klíč Groq API v nastavení.";
-            case GEMINI -> "Zadej vlastní klíč Gemini API v nastavení.";
+            case GEMINI -> "Zadej vlastní klíč API vybraného profilu Gemini v nastavení.";
         };
     }
 
@@ -834,7 +847,7 @@ public final class MainActivity extends Activity {
             var savedProfiles = arr();
             for (ProfileFields fields : profiles) savedProfiles.put(fields.value().save());
             var grok = grokOptions();
-            settings.save(obj("kodiProfiles", savedProfiles, "apiKey", apiKey.getText().toString(),
+            JSONObject config = obj("kodiProfiles", savedProfiles,
                     "grokApiKey", grokApiKey.getText().toString(), "groqApiKey", groqApiKey.getText().toString(), "voiceProvider", selectedProvider().name(),
                     "samsungAddress", samsungAddress.getText().toString(),
                     "samsungCenter", samsungCenter.getText().toString(),
@@ -846,7 +859,11 @@ public final class MainActivity extends Activity {
                     "gainPercent", gain.getProgress(), "thinking", thinking.getSelectedItemPosition(),
                     "responseLength", responseLength.getSelectedItemPosition(), "web", webSearch.isChecked(),
                     "screen", keepScreen.isChecked(), "background", background.isChecked(),
-                    "idleTimeout", idleTimeout.isChecked(), "rearmWake", rearmWake.isChecked()));
+                    "idleTimeout", idleTimeout.isChecked(), "rearmWake", rearmWake.isChecked());
+            String[] keys = new String[geminiKeys.length];
+            for (int i = 0; i < keys.length; i++) keys[i] = geminiKeys[i].getText().toString();
+            GeminiProfiles.write(config, keys, geminiProfile.getSelectedItemPosition());
+            settings.save(config);
             return true;
         } catch (Exception e) {
             setStatus("Nastavení nelze bezpečně uložit na tomto zařízení.");
@@ -863,7 +880,10 @@ public final class MainActivity extends Activity {
         try {
             JSONObject config = settings.read();
             for (int i = 0; i < profiles.length; i++) profiles[i].restore(KodiProfile.read(config, i, defaults));
-            apiKey.setText(ConnectionDefaults.value(config, "apiKey", BuildConfig.DEFAULT_GEMINI_API_KEY));
+            for (int i = 0; i < geminiKeys.length; i++) {
+                geminiKeys[i].setText(GeminiProfiles.key(config, i, BuildConfig.DEFAULT_GEMINI_API_KEY));
+            }
+            geminiProfile.setSelection(GeminiProfiles.selected(config));
             grokApiKey.setText(config.optString("grokApiKey"));
             groqApiKey.setText(config.optString("groqApiKey"));
             providerChoice.setSelection(switch (VoiceProvider.read(config.optString("voiceProvider"))) {
