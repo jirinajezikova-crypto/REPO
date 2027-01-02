@@ -278,6 +278,10 @@ final class LiveSession implements AutoCloseable {
         view.ended(message);
     }
 
+    boolean awaitMicrophoneRelease(long timeoutMillis) {
+        return audio.awaitMicrophoneRelease(timeoutMillis);
+    }
+
     @Override public void close() {
         finish("Rozhovor ukončen.", false);
     }

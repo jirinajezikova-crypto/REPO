@@ -26,7 +26,7 @@ final class HelpContent {
 
             V Nastavení vyber hlas, hlasitost, délku odpovědi a styl. „Vyzkoušet hlas“ přehraje ukázku přes Gemini a spotřebuje API. Dlaždice, widget nebo zkratka umí spustit rozhovor. Pro pokračování po zamčení zapni režim na pozadí a povol oznámení.
 
-            Experimentální „Čekat na Hey Jarvis“ spusť v otevřené aplikaci. Fráze se rozpoznává v telefonu; po pípnutí řekni požadavek. Rozhovor pak běží až do ukončení. Před aktivací neodchází zvuk do Gemini. Trvalé poslouchání a běh na pozadí mohou znatelně vybíjet baterii. Probuzení a přenos mikrofonu závisejí na zařízení.
+            Experimentální „Čekat na Hey Jarvis“ spusť v otevřené aplikaci. Fráze se rozpoznává v telefonu; po pípnutí řekni požadavek. Rozhovor pak běží až do ukončení. V Nastavení lze zapnout opětovné čekání po dvou minutách bez řeči a odpovědi. Po chybě spojení se čekání samo znovu nezapíná; oznámení zobrazí důvod. Před aktivací neodchází zvuk do Gemini. Trvalé poslouchání a běh na pozadí mohou znatelně vybíjet baterii. Probuzení a přenos mikrofonu závisejí na zařízení.
 
             KODI, YATSE A DOPLŇKY
 

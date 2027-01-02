@@ -63,7 +63,7 @@ public final class MainActivity extends Activity {
     private boolean directBusy;
     private int directGeneration;
     private SeekBar gain;
-    private CheckBox webSearch, keepScreen, background, idleTimeout;
+    private CheckBox webSearch, keepScreen, background, idleTimeout, rearmWake;
     private Button voice, type, end, send, save, previewVoice, wake;
     private TextView status, settingsStatus, transcript, usage;
     private VoiceBeacon beacon;
@@ -253,6 +253,8 @@ public final class MainActivity extends Activity {
         keepScreen = checkbox(options, "Nezhasínat displej při hlasovém rozhovoru");
         background = checkbox(options, "Pokračovat na pozadí i po zamčení (s oznámením)");
         idleTimeout = checkbox(options, "Ukončit rozhovor po 2 minutách bez řeči a odpovědi");
+        rearmWake = checkbox(options, "Po 2 minutách nečinnosti znovu čekat na Hey Jarvis");
+        label(options, "Platí pro rozhovor spuštěný oslovením. Čekání používá mikrofon a baterii.");
         save = button(options, "Uložit nastavení", () -> {
             if (persist()) setStatus("Nastavení uloženo v telefonu.");
         });
@@ -586,7 +588,7 @@ public final class MainActivity extends Activity {
         if (wakeMode) {
             conversation.waitForWake(media, key, webSearch.isChecked(), (String) voiceChoice.getSelectedItem(),
                     prompt.getText().toString(), gain.getProgress(), thinking.getSelectedItemPosition(),
-                    responseLength.getSelectedItemPosition(), idleTimeout.isChecked(), modelChoice.getSelectedItemPosition());
+                    responseLength.getSelectedItemPosition(), idleTimeout.isChecked(), modelChoice.getSelectedItemPosition(), rearmWake.isChecked());
         } else {
             conversation.begin(media, key, microphone, webSearch.isChecked(),
                     (String) voiceChoice.getSelectedItem(), prompt.getText().toString(),
@@ -627,7 +629,7 @@ public final class MainActivity extends Activity {
                     "gainPercent", gain.getProgress(), "thinking", thinking.getSelectedItemPosition(),
                     "responseLength", responseLength.getSelectedItemPosition(), "web", webSearch.isChecked(),
                     "screen", keepScreen.isChecked(), "background", background.isChecked(),
-                    "idleTimeout", idleTimeout.isChecked()));
+                    "idleTimeout", idleTimeout.isChecked(), "rearmWake", rearmWake.isChecked()));
             return true;
         } catch (Exception e) {
             setStatus("Nastavení nelze bezpečně uložit na tomto zařízení.");
@@ -658,6 +660,7 @@ public final class MainActivity extends Activity {
             keepScreen.setChecked(config.optBoolean("screen", true));
             background.setChecked(config.optBoolean("background"));
             idleTimeout.setChecked(config.optBoolean("idleTimeout"));
+            rearmWake.setChecked(config.optBoolean("rearmWake"));
         } catch (Exception e) {
             setStatus("Uložené nastavení nelze načíst. Vyplň ho znovu.");
         }
@@ -675,7 +678,7 @@ public final class MainActivity extends Activity {
         beacon.update(active, ready && state.microphone());
         for (ProfileFields fields : profiles) fields.editable(!active);
         for (View view : new View[]{apiKey, prompt, voiceChoice, modelChoice, gain, thinking, responseLength, samsungAddress,
-                samsungCenter, webSearch, keepScreen, background, idleTimeout, save}) view.setEnabled(!active);
+                samsungCenter, webSearch, keepScreen, background, idleTimeout, rearmWake, save}) view.setEnabled(!active);
         voice.setEnabled(conversation != null && !active);
         type.setEnabled(conversation != null && !active);
         wake.setEnabled(conversation != null && !active);

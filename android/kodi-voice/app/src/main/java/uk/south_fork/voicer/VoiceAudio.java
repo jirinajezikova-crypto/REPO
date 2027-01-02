@@ -164,6 +164,10 @@ final class VoiceAudio implements AutoCloseable {
         }
     }
 
+    boolean awaitMicrophoneRelease(long timeoutMillis) {
+        return CaptureWait.await(input, timeoutMillis);
+    }
+
     @Override public void close() {
         running = false;
         output.clear();

@@ -81,7 +81,19 @@ Displej ve výchozím nastavení zůstává při hlasovém rozhovoru v aplikaci 
 
 <!-- coderabbit-ai-generated-section:v1:e415b794173f8ebfc7db1b8f6dbefc33bc6db9705e1d6176e673b9e5b65684f3 -->
 
-Pro experimentální hlasové probuzení otevři VOICER a klepni na **Čekat na „Hey Jarvis“**. Po povolení mikrofonu a oznámení můžeš telefon zamknout. Fráze se rozpoznává místně; po zachycení počkej na pípnutí a pak řekni svůj požadavek česky. Po probuzení zůstane rozhovor otevřený, dokud ho neukončíš. Čekání se zapíná ručně a můžeš ho zastavit v aplikaci nebo v oznámení. Nepřetržité poslouchání zvyšuje spotřebu baterie. Na různých telefonech a během přehrávání může být rozpoznání nepřesné.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:d8665b238630e96e86da257f905929ca199bef9695e6fb229c96c1d83b9c13b0 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ccdb2c61781b3cbe53ac158639d62ad76b70afe2415aba4c78b290c2526d12a7 -->
+
+Pro experimentální hlasové probuzení otevři VOICER a klepni na **Čekat na „Hey Jarvis“**. Po povolení mikrofonu a oznámení můžeš telefon zamknout. Fráze se rozpoznává místně; po zachycení počkej na pípnutí a pak řekni svůj požadavek česky. V Nastavení můžeš zapnout **Po 2 minutách nečinnosti znovu čekat na Hey Jarvis**. Čekání zastavíš v aplikaci nebo v oznámení. Při chybě spojení se čekání znovu nespustí a VOICER zobrazí oznámení. Nepřetržité poslouchání zvyšuje spotřebu baterie. Na různých telefonech a během přehrávání může být rozpoznání nepřesné.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
