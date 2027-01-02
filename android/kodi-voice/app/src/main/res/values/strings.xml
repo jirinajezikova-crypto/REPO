@@ -9,7 +9,7 @@
     <string name="widget_tokens">VOICER · Tokeny</string>
     <string name="widget_tokens_detail">VOICER · Tokeny a model</string>
     <string name="widget_usage_title">TOKENY · POSLEDNÍ HLÁŠENÍ</string>
-    <string name="widget_usage_placeholder">VSTUP  :  —   |   VÝSTUP  :  —\nTHINK  :  —   |   CELKEM  :  —</string>
+    <string name="widget_usage_placeholder">"VSTUP  :  ----    VÝSTUP  :  ----    THINK  :  ----    TOTAL  :  ----"</string>
     <string name="widget_usage_description">Zobrazí poslední hlášení o tokenech z Gemini</string>
     <string name="widget_last_model">Model: %1$s</string>
     <string name="widget_no_report">Zatím bez hlášení</string>

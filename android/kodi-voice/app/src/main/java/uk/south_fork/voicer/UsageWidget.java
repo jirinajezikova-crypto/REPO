@@ -40,7 +40,8 @@ public class UsageWidget extends AppWidgetProvider {
     private static void update(Context context, AppWidgetManager manager, int[] ids, boolean detailed) {
         SharedPreferences values = storage(context);
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.usage_widget);
-        views.setTextViewText(R.id.widget_usage, values.getString("report", ApiStatus.EMPTY_USAGE));
+        views.setTextViewText(R.id.widget_usage,
+                ApiStatus.inlineUsage(values.getString("report", ApiStatus.EMPTY_USAGE)));
         views.setViewVisibility(R.id.widget_details, detailed ? View.VISIBLE : View.GONE);
         long updated = values.getLong("updated", 0L);
         views.setTextViewText(R.id.widget_model, context.getString(R.string.widget_last_model,
