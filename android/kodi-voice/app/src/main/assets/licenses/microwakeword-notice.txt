@@ -1,0 +1,10 @@
+MicroWakeWord Android native engine is adapted from Home Assistant Companion for Android,
+commit 9bd332d2b2c34bfcc403f7c705e9e70cc5877556, under the Apache License 2.0.
+https://github.com/home-assistant/android/tree/9bd332d2b2c34bfcc403f7c705e9e70cc5877556/microwakeword
+
+Changes: JNI class binding renamed for VOICER; debug-only HWASan flags removed.
+The pinned build dependencies and their SHA-256 hashes are listed in CMakeLists.txt.
+
+The Hey Jarvis microWakeWord model manifest credits Kevin Ahrendt. The model is distributed
+under Apache License 2.0 by ESPHome micro-wake-word-models:
+https://github.com/esphome/micro-wake-word-models

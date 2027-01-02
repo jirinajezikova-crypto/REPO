@@ -5,13 +5,23 @@ plugins {
 android {
     namespace 'uk.south_fork.voicer'
     compileSdk 35
+    ndkVersion '29.0.14206865'
+    externalNativeBuild {
+        cmake {
+            path file('src/main/cpp/CMakeLists.txt')
+            version '3.22.1'
+        }
+    }
 
     defaultConfig {
         applicationId 'uk.south_fork.voicer'
         minSdk 33
         targetSdk 35
-        versionCode 16
-        versionName '0.7.4'
+        externalNativeBuild {
+            cmake { arguments '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON' }
+        }
+        versionCode 17
+        versionName '0.8.0'
         buildConfigField 'String', 'DEFAULT_KODI_ADDRESS', '""'
         buildConfigField 'String', 'DEFAULT_KODI_USER', '""'
         buildConfigField 'String', 'DEFAULT_KODI_PASSWORD', '""'

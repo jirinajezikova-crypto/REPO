@@ -5,6 +5,7 @@ import static uk.south_fork.voicer.Json.obj;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.appwidget.AppWidgetManager;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
@@ -21,6 +22,8 @@ import android.os.Bundle;
 import android.os.IBinder;
 import android.provider.Settings;
 import android.text.InputFilter;
+import android.text.util.Linkify;
+import android.text.method.LinkMovementMethod;
 import android.text.InputType;
 import android.view.View;
 import android.view.Gravity;
@@ -44,6 +47,8 @@ public final class MainActivity extends Activity {
     private static final int AMBER = 0xFFFFB65F, INK = 0xFF21170D, TEXT = 0xFFF7EEE6, MUTED = 0xFFC9B9A9;
     private static final int MICROPHONE = 1;
     private static final int NOTIFICATIONS = 2;
+    private static final int WAKE_MICROPHONE = 3;
+    private static final int WAKE_NOTIFICATIONS = 4;
     private static final String[] THINKING_LABELS = {"Rychlé (výchozí)", "Nízké", "Střední", "Vysoké"};
     private static final String[] RESPONSE_LABELS = {"Přirozená", "Stručná", "Podrobná"};
     private static final int MAX_GAIN = 45;
@@ -52,11 +57,15 @@ public final class MainActivity extends Activity {
     private EditText apiKey, message, prompt;
     private final ProfileFields[] profiles = new ProfileFields[KodiProfile.COUNT];
     private EditText samsungAddress, samsungCenter;
-    private Spinner voiceChoice, thinking, responseLength;
+    private Spinner voiceChoice, thinking, responseLength, directPlayer, modelChoice;
+    private final java.util.List<Button> directButtons = new java.util.ArrayList<>();
+    private TextView directStatus;
+    private boolean directBusy;
+    private int directGeneration;
     private SeekBar gain;
-    private CheckBox webSearch, keepScreen, background;
-    private Button voice, type, end, send, save, previewVoice;
-    private TextView status, settingsStatus, transcript;
+    private CheckBox webSearch, keepScreen, background, idleTimeout;
+    private Button voice, type, end, send, save, previewVoice, wake;
+    private TextView status, settingsStatus, transcript, usage;
     private VoiceBeacon beacon;
     private ScrollView scroll;
     private final LinearLayout[] panels = new LinearLayout[3];
@@ -107,12 +116,20 @@ public final class MainActivity extends Activity {
         brand.addView(mark, new LinearLayout.LayoutParams(dp(40), dp(40)));
         LinearLayout brandText = column();
         brandText.setPadding(dp(12), 0, 0, 0);
-        brand.addView(brandText);
+        brand.addView(brandText, new LinearLayout.LayoutParams(0, -2, 1));
         title(brandText, getString(R.string.app_name), 22);
         TextView subtitle = label(brandText, "KODI • GEMINI LIVE");
         subtitle.setTextColor(AMBER);
         subtitle.setTextSize(11);
         subtitle.setLetterSpacing(.09f);
+        Button help = new Button(this);
+        help.setText("?");
+        help.setContentDescription("Nápověda k VOICERu");
+        help.setMinWidth(dp(48));
+        help.setPadding(0, 0, 0, 0);
+        styleButton(help, false);
+        help.setOnClickListener(view -> showHelp());
+        brand.addView(help, new LinearLayout.LayoutParams(dp(48), dp(48)));
         page.addView(brand);
         for (int i = 0; i < panels.length; i++) {
             panels[i] = column();
@@ -130,8 +147,13 @@ public final class MainActivity extends Activity {
         status = label(console, "Připraveno");
         status.setGravity(Gravity.CENTER);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        usage = label(console, "Údaje o tokenech zatím nejsou k dispozici.");
+        usage.setTextSize(13);
         voice = button(console, "Začít hlasový rozhovor", this::requestVoice);
         styleButton(voice, true);
+        wake = button(console, "Čekat na „Hey Jarvis“", this::requestWake);
+        TextView wakeHint = label(console, "Oslovení se rozpoznává v telefonu. Čekání využívá mikrofon a baterii.");
+        wakeHint.setTextSize(13);
         type = button(console, "Začít textový rozhovor", () -> start(false, false));
         end = button(console, "Ukončit rozhovor", () -> {
             if (conversation != null) conversation.end("Rozhovor ukončen.");
@@ -153,6 +175,21 @@ public final class MainActivity extends Activity {
         LinearLayout shortcuts = panels[1];
         title(shortcuts, "RYCHLÉ VOLBY", 26);
         label(shortcuts, "Připraví zprávu k odeslání v rozhovoru.");
+        LinearLayout direct = card(shortcuts);
+        title(direct, "OVLÁDÁNÍ BEZ GEMINI", 15);
+        label(direct, "Vyber profil Kodi. Tyto povely fungují bez API Gemini.");
+        directPlayer = spinner(direct, new String[]{"Hlavní Kodi", "Kodi 2", "Kodi 3"});
+        directStatus = label(direct, "Připraveno.");
+        directStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        directButton(direct, "Co se přehrává?", DirectControl.Action.STATUS);
+        directButton(direct, "Pozastavit", DirectControl.Action.PAUSE);
+        directButton(direct, "Pokračovat", DirectControl.Action.RESUME);
+        directButton(direct, "Zastavit", DirectControl.Action.STOP);
+        directButton(direct, "Hlasitost +5", DirectControl.Action.VOLUME_UP);
+        directButton(direct, "Hlasitost −5", DirectControl.Action.VOLUME_DOWN);
+        directButton(direct, "Ztlumit", DirectControl.Action.MUTE);
+        directButton(direct, "Zpět v Kodi", DirectControl.Action.BACK);
+        directButton(direct, "Domů v Kodi", DirectControl.Action.HOME);
         LinearLayout library = card(shortcuts);
         title(library, "MOJE KNIHOVNA", 15);
         shortcut(library, "Rozkoukané na Traktu", "Které filmy mám rozkoukané na Traktu?");
@@ -184,6 +221,8 @@ public final class MainActivity extends Activity {
                 InputType.TYPE_TEXT_VARIATION_URI);
         options = card(panels[2]);
         title(options, "HLAS A ODPOVĚDI", 15);
+        label(options, "Model Gemini Live (dostupnost a kvóty závisí na projektu)");
+        modelChoice = spinner(options, LiveProtocol.MODELS);
         label(options, "Hlas Gemini (použije se od nového rozhovoru)");
         voiceChoice = spinner(options, LiveProtocol.VOICES);
         TextView gainLabel = label(options, "Zesílení hlasu v telefonu: +30 %");
@@ -213,6 +252,7 @@ public final class MainActivity extends Activity {
         webSearch = checkbox(options, "Povolit vyhledávání přes Google");
         keepScreen = checkbox(options, "Nezhasínat displej při hlasovém rozhovoru");
         background = checkbox(options, "Pokračovat na pozadí i po zamčení (s oznámením)");
+        idleTimeout = checkbox(options, "Ukončit rozhovor po 2 minutách bez řeči a odpovědi");
         save = button(options, "Uložit nastavení", () -> {
             if (persist()) setStatus("Nastavení uloženo v telefonu.");
         });
@@ -327,6 +367,10 @@ public final class MainActivity extends Activity {
 
     @Override protected void onStop() {
         visible = false;
+        ++directGeneration;
+        directBusy = false;
+        directPlayer.setEnabled(true);
+        for (Button button : directButtons) button.setEnabled(true);
         for (ProfileFields fields : profiles) {
             ++fields.checkGeneration;
             fields.feedback.setText("");
@@ -342,6 +386,52 @@ public final class MainActivity extends Activity {
         super.onStop();
     }
 
+    private void directButton(LinearLayout parent, String label, DirectControl.Action action) {
+        directButtons.add(button(parent, label, () -> directCommand(action)));
+    }
+
+    private void directCommand(DirectControl.Action action) {
+        if (directBusy || !visible) return;
+        int selected = directPlayer.getSelectedItemPosition();
+        if (selected < 0 || selected >= profiles.length) return;
+        KodiProfile profile = profiles[selected].value();
+        Kodi endpoint;
+        try { endpoint = profile.client(); }
+        catch (IllegalArgumentException e) { directStatus.setText(e.getMessage()); return; }
+        DirectControl.Request request = DirectControl.request(action);
+        int current = ++directGeneration;
+        directBusy = true;
+        directPlayer.setEnabled(false);
+        for (Button button : directButtons) button.setEnabled(false);
+        directStatus.setText("Komunikuji s Kodi…");
+        new Thread(() -> {
+            JSONObject result = endpoint.execute(request.tool(), request.args());
+            runOnUiThread(() -> {
+                if (!visible || current != directGeneration) return;
+                directBusy = false;
+                directPlayer.setEnabled(true);
+                for (Button button : directButtons) button.setEnabled(true);
+                directStatus.setText(DirectControl.describe(result));
+            });
+        }, "VOICER direct control").start();
+    }
+
+    private void showHelp() {
+        TextView content = new TextView(this);
+        content.setText(HelpContent.TEXT);
+        content.setTextColor(TEXT);
+        content.setLinkTextColor(AMBER);
+        content.setTextSize(15);
+        content.setTextIsSelectable(true);
+        content.setPadding(dp(18), dp(12), dp(18), dp(18));
+        Linkify.addLinks(content, Linkify.WEB_URLS);
+        content.setMovementMethod(LinkMovementMethod.getInstance());
+        ScrollView body = new ScrollView(this);
+        body.addView(content);
+        new AlertDialog.Builder(this).setTitle("Nápověda VOICER")
+                .setView(body).setPositiveButton("Zavřít", null).show();
+    }
+
     private void requestVoice() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MICROPHONE);
@@ -350,6 +440,16 @@ public final class MainActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATIONS);
         } else {
             start(true, background.isChecked());
+        }
+    }
+
+    private void requestWake() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, WAKE_MICROPHONE);
+        } else if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, WAKE_NOTIFICATIONS);
+        } else {
+            start(true, true, true);
         }
     }
 
@@ -362,6 +462,9 @@ public final class MainActivity extends Activity {
         } else if (requestCode == NOTIFICATIONS) {
             if (results[0] == PackageManager.PERMISSION_GRANTED) start(true, background.isChecked());
             else setStatus("Pro režim na pozadí povol oznámení, nebo vypni režim na pozadí v nastavení.");
+        } else if (requestCode == WAKE_MICROPHONE || requestCode == WAKE_NOTIFICATIONS) {
+            if (results[0] == PackageManager.PERMISSION_GRANTED) requestWake();
+            else setStatus("Pro čekání na oslovení povol mikrofon a oznámení.");
         }
     }
 
@@ -453,6 +556,10 @@ public final class MainActivity extends Activity {
     }
 
     private void start(boolean microphone, boolean keepBackground) {
+        start(microphone, keepBackground, false);
+    }
+
+    private void start(boolean microphone, boolean keepBackground, boolean wakeMode) {
         if (!visible || conversation == null || conversation.state().active()) return;
         String key = apiKey.getText().toString().trim();
         if (!LiveSession.validKey(key)) {
@@ -476,9 +583,15 @@ public final class MainActivity extends Activity {
                     KodiProfile.centerId(samsungCenter.getText().toString()));
         } catch (IllegalArgumentException e) { setStatus(e.getMessage()); return; }
         persist();
-        conversation.begin(media, key, microphone, webSearch.isChecked(),
-                (String) voiceChoice.getSelectedItem(), prompt.getText().toString(),
-                gain.getProgress(), thinking.getSelectedItemPosition(), responseLength.getSelectedItemPosition(), keepBackground);
+        if (wakeMode) {
+            conversation.waitForWake(media, key, webSearch.isChecked(), (String) voiceChoice.getSelectedItem(),
+                    prompt.getText().toString(), gain.getProgress(), thinking.getSelectedItemPosition(),
+                    responseLength.getSelectedItemPosition(), idleTimeout.isChecked(), modelChoice.getSelectedItemPosition());
+        } else {
+            conversation.begin(media, key, microphone, webSearch.isChecked(),
+                    (String) voiceChoice.getSelectedItem(), prompt.getText().toString(),
+                    gain.getProgress(), thinking.getSelectedItemPosition(), responseLength.getSelectedItemPosition(), keepBackground, idleTimeout.isChecked(), modelChoice.getSelectedItemPosition());
+        }
     }
 
     private void previewVoice() {
@@ -494,7 +607,7 @@ public final class MainActivity extends Activity {
             return;
         }
         conversation.preview(key, (String) voiceChoice.getSelectedItem(), prompt.getText().toString(),
-                gain.getProgress(), thinking.getSelectedItemPosition(), responseLength.getSelectedItemPosition());
+                gain.getProgress(), thinking.getSelectedItemPosition(), responseLength.getSelectedItemPosition(), modelChoice.getSelectedItemPosition());
     }
 
     private void sendText() {
@@ -510,9 +623,11 @@ public final class MainActivity extends Activity {
                     "samsungAddress", samsungAddress.getText().toString(),
                     "samsungCenter", samsungCenter.getText().toString(),
                     "prompt", prompt.getText().toString(), "voice", voiceChoice.getSelectedItemPosition(),
+                    "model", modelChoice.getSelectedItemPosition(),
                     "gainPercent", gain.getProgress(), "thinking", thinking.getSelectedItemPosition(),
                     "responseLength", responseLength.getSelectedItemPosition(), "web", webSearch.isChecked(),
-                    "screen", keepScreen.isChecked(), "background", background.isChecked()));
+                    "screen", keepScreen.isChecked(), "background", background.isChecked(),
+                    "idleTimeout", idleTimeout.isChecked()));
             return true;
         } catch (Exception e) {
             setStatus("Nastavení nelze bezpečně uložit na tomto zařízení.");
@@ -534,6 +649,7 @@ public final class MainActivity extends Activity {
             samsungCenter.setText(config.optString("samsungCenter"));
             prompt.setText(config.optString("prompt"));
             voiceChoice.setSelection(Math.max(0, Math.min(config.optInt("voice", 0), LiveProtocol.VOICES.length - 1)));
+            modelChoice.setSelection(Math.max(0, Math.min(config.optInt("model", 0), LiveProtocol.MODELS.length - 1)));
             int legacyGain = Math.max(0, Math.min(config.optInt("gain", 2), 3)) * 15;
             gain.setProgress(Math.max(0, Math.min(config.optInt("gainPercent", legacyGain), MAX_GAIN)));
             thinking.setSelection(Math.max(0, Math.min(config.optInt("thinking"), THINKING_LABELS.length - 1)));
@@ -541,6 +657,7 @@ public final class MainActivity extends Activity {
             webSearch.setChecked(config.optBoolean("web"));
             keepScreen.setChecked(config.optBoolean("screen", true));
             background.setChecked(config.optBoolean("background"));
+            idleTimeout.setChecked(config.optBoolean("idleTimeout"));
         } catch (Exception e) {
             setStatus("Uložené nastavení nelze načíst. Vyplň ho znovu.");
         }
@@ -553,13 +670,16 @@ public final class MainActivity extends Activity {
         if (state != null) {
             setStatus(state.message());
             transcript.setText(state.transcript());
+            usage.setText(state.usage().isEmpty() ? "Údaje o tokenech zatím nejsou k dispozici." : state.usage());
         }
         beacon.update(active, ready && state.microphone());
         for (ProfileFields fields : profiles) fields.editable(!active);
-        for (View view : new View[]{apiKey, prompt, voiceChoice, gain, thinking, responseLength, samsungAddress,
-                samsungCenter, webSearch, keepScreen, background, save}) view.setEnabled(!active);
+        for (View view : new View[]{apiKey, prompt, voiceChoice, modelChoice, gain, thinking, responseLength, samsungAddress,
+                samsungCenter, webSearch, keepScreen, background, idleTimeout, save}) view.setEnabled(!active);
         voice.setEnabled(conversation != null && !active);
         type.setEnabled(conversation != null && !active);
+        wake.setEnabled(conversation != null && !active);
+        end.setText(active && state.waitingForWake() ? "Ukončit čekání" : "Ukončit rozhovor");
         boolean previewing = active && state.preview();
         previewVoice.setText(previewing ? "Zastavit ukázku" : "Vyzkoušet hlas");
         previewVoice.setEnabled(conversation != null && (!active || previewing));

@@ -9,6 +9,7 @@ import org.json.JSONObject;
 
 final class LiveProtocol {
     static final String MODEL = "gemini-live-1";
+    static final String[] MODELS = {MODEL, "gemini-4-live"};
 
     static final String[] VOICES = {"Výchozí", "Kore", "Puck", "Aoede", "Zephyr", "Charon",
             "Achernar", "Achird", "Algenib", "Algieba", "Alnilam", "Autonoe", "Callirrhoe", "Despina",
@@ -28,6 +29,11 @@ final class LiveProtocol {
     }
 
     static JSONObject setup(boolean webSearch, String voice, String style, int thinking, int responseLength) {
+        return setup(webSearch, voice, style, thinking, responseLength, 0);
+    }
+
+    static JSONObject setup(boolean webSearch, String voice, String style, int thinking, int responseLength, int model) {
+        if (model < 0 || model >= MODELS.length) throw new IllegalArgumentException("Neznámý model Gemini.");
         JSONArray tools = arr(obj("functionDeclarations", arr(
                 tool("prehravace_kodi", "Vypíše zapnuté profily Kodi, jejich názvy, ID a právě aktivní profil pro hlasové povely. Nepřipojuje se k nim.", obj(), arr()),
                 tool("prepnout_kodi", "Po výslovné žádosti přesměruje následující povely VOICERu na vybraný Kodi. Nepřesouvá přehrávání a nemění Yatse. Pro pojmenované přehrávače nejprve použij prehravace_kodi.",
@@ -150,14 +156,18 @@ final class LiveProtocol {
         if (!userStyle.isEmpty()) instructions.put(obj("text", "Preference stylu uživatele: " + userStyle));
         if (responseLength == 1) instructions.put(obj("text", "Preferovaná délka: obvykle stačí jedna až dvě věty."));
         if (responseLength == 2) instructions.put(obj("text", "Preferovaná délka: při složitější otázce přidej užitečné podrobnosti; u jednoduchých povelů stačí krátké potvrzení."));
-        return obj("setup", obj("model", "models/" + MODEL,
+        return obj("setup", obj("model", "models/" + MODELS[model],
                 "generationConfig", config,
                 "systemInstruction", obj("parts", instructions),
                 "inputAudioTranscription", obj(), "outputAudioTranscription", obj(), "tools", tools));
     }
 
     static JSONObject previewSetup(String voice, String style, int thinking, int responseLength) {
-        JSONObject envelope = setup(false, voice, style, thinking, responseLength);
+        return previewSetup(voice, style, thinking, responseLength, 0);
+    }
+
+    static JSONObject previewSetup(String voice, String style, int thinking, int responseLength, int model) {
+        JSONObject envelope = setup(false, voice, style, thinking, responseLength, model);
         try {
             JSONObject setup = envelope.getJSONObject("setup");
             setup.remove("tools");

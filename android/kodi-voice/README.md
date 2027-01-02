@@ -77,7 +77,13 @@ V nastavení můžeš mít až tři profily. Každému dej název pro hlasové p
 
 <!-- /coderabbit-ai-generated:v1 -->
 
-Displej ve výchozím nastavení zůstává při hlasovém rozhovoru v aplikaci rozsvícený. Pro pokračování po zamčení či přechodu do jiné aplikace zapni **Pokračovat na pozadí** a povol oznámení. Už spuštěný rozhovor ukončíš v aplikaci nebo v oznámení. Aplikace ve vypnutém stavu nečeká na povel k probuzení.
+Displej ve výchozím nastavení zůstává při hlasovém rozhovoru v aplikaci rozsvícený. Pro pokračování po zamčení či přechodu do jiné aplikace zapni **Pokračovat na pozadí** a povol oznámení. Už spuštěný rozhovor ukončíš v aplikaci nebo v oznámení. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e415b794173f8ebfc7db1b8f6dbefc33bc6db9705e1d6176e673b9e5b65684f3 -->
+
+Pro experimentální hlasové probuzení otevři VOICER a klepni na **Čekat na „Hey Jarvis“**. Po povolení mikrofonu a oznámení můžeš telefon zamknout. Fráze se rozpoznává místně; po zachycení počkej na pípnutí a pak řekni svůj požadavek česky. Po probuzení zůstane rozhovor otevřený, dokud ho neukončíš. Čekání se zapíná ručně a můžeš ho zastavit v aplikaci nebo v oznámení. Nepřetržité poslouchání zvyšuje spotřebu baterie. Na různých telefonech a během přehrávání může být rozpoznání nepřesné.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 

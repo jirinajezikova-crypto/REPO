@@ -25,6 +25,8 @@ final class LiveSession implements AutoCloseable {
         void ready(boolean microphone);
         void transcript(String role, String text);
         void working(String message);
+        void usage(String report);
+        void activity();
         void ended(String message);
     }
 
@@ -54,12 +56,12 @@ final class LiveSession implements AutoCloseable {
     private volatile WebSocket socket;
 
     LiveSession(MediaTools media, View view, boolean microphone, boolean webSearch, String voice, String style,
-                int boost, int thinking, int responseLength, boolean previewOnly) {
+                int boost, int thinking, int responseLength, boolean previewOnly, int model) {
         this.media = media;
         this.view = view;
         this.microphone = microphone;
-        this.setup = previewOnly ? LiveProtocol.previewSetup(voice, style, thinking, responseLength)
-                : LiveProtocol.setup(webSearch, voice, style, thinking, responseLength);
+        this.setup = previewOnly ? LiveProtocol.previewSetup(voice, style, thinking, responseLength, model)
+                : LiveProtocol.setup(webSearch, voice, style, thinking, responseLength, model);
         this.backgroundThinking = thinking > 0;
         this.preview = previewOnly ? new PreviewTurn(backgroundThinking) : null;
         audio = new VoiceAudio(this::sendAudio, this::fail, boost);
@@ -86,14 +88,12 @@ final class LiveSession implements AutoCloseable {
             }
 
             @Override public void onClosing(WebSocket ws, int code, String reason) {
-                finish(code == 1000 ? "Spojení s Gemini skončilo."
-                        : "Gemini ukončilo spojení (kód " + code + "). Zkontroluj model, klíč a kvótu.", false);
+                finish(code == 1000 ? "Spojení s Gemini skončilo." : ApiStatus.error(code, reason), false);
             }
 
             @Override public void onFailure(WebSocket ws, Throwable t, Response response) {
                 int code = response == null ? 0 : response.code();
-                fail(code == 0 ? "Gemini se nepodařilo připojit. Zkontroluj internet a nastavení API."
-                        : "Gemini odmítlo připojení (HTTP " + code + "). Zkontroluj klíč a kvótu.");
+                fail(ApiStatus.error(code, ""));
             }
         });
     }
@@ -123,6 +123,16 @@ final class LiveSession implements AutoCloseable {
         }
         try {
             JSONObject m = new JSONObject(raw);
+            JSONObject error = m.optJSONObject("error");
+            if (error != null) {
+                fail(ApiStatus.error(error.optInt("code", 0), error.optString("status") + " " + error.optString("message")));
+                return;
+            }
+            JSONObject usage = m.optJSONObject("usageMetadata");
+            if (usage != null) {
+                String report = ApiStatus.usage(usage);
+                if (!report.isEmpty()) view.usage(report);
+            }
             if (m.has("setupComplete")) started();
             if (m.has("goAway")) {
                 finish("Gemini ukončuje tuto relaci. Začni nový rozhovor.", false);
@@ -141,6 +151,7 @@ final class LiveSession implements AutoCloseable {
             if (list != null && preview != null) {
                 fail("Ukázku hlasu se nepodařilo přehrát.");
             } else if (list != null) {
+                view.activity();
                 if (list.length() > 10) fail("Gemini požádalo o příliš mnoho akcí najednou.");
                 else synchronized (this) {
                     if (active) tools.execute(() -> handleTools(list));
@@ -157,9 +168,13 @@ final class LiveSession implements AutoCloseable {
             emit(outputText, "Gemini");
         }
         JSONObject input = content.optJSONObject("inputTranscription");
-        if (input != null) append(inputText, input.optString("text"));
+        if (input != null) {
+            if (!input.optString("text").isBlank()) view.activity();
+            append(inputText, input.optString("text"));
+        }
         JSONObject output = content.optJSONObject("outputTranscription");
         if (output != null) {
+            if (!output.optString("text").isBlank()) view.activity();
             emit(inputText, "Ty");
             append(outputText, output.optString("text"));
         }
@@ -171,6 +186,7 @@ final class LiveSession implements AutoCloseable {
             if (data != null && data.optString("mimeType").startsWith("audio/pcm")) {
                 byte[] pcm = Base64.decode(data.optString("data"), Base64.DEFAULT);
                 if (pcm.length > 0 && pcm.length % 2 == 0) {
+                    view.activity();
                     if (preview != null) preview.audioReceived();
                     audio.enqueue(pcm);
                 }
@@ -214,10 +230,12 @@ final class LiveSession implements AutoCloseable {
     private synchronized void started() {
         if (active && !ready) {
             ready = true;
-            audio.start(microphone);
-            view.ready(microphone);
-            if (preview != null && !sendText(PREVIEW_REQUEST))
-                fail("Ukázku hlasu se nepodařilo odeslat.");
+            audio.start(microphone, () -> {
+                if (!active) return;
+                view.ready(microphone);
+                if (preview != null && !sendText(PREVIEW_REQUEST))
+                    fail("Ukázku hlasu se nepodařilo odeslat.");
+            });
 
         }
     }

@@ -7,6 +7,18 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 public class LiveProtocolTest {
+    @Test public void selectedLiveModelIsUsedForConversationAndPreview() throws Exception {
+        JSONObject selected = LiveProtocol.setup(true, "", "", 2, 0, 1).getJSONObject("setup");
+        assertEquals("models/gemini-4-live", selected.getString("model"));
+        assertTrue(selected.has("tools"));
+        assertEquals("NON_BLOCKING", selected.getJSONArray("tools").getJSONObject(0)
+                .getJSONArray("functionDeclarations").getJSONObject(0).getString("behavior"));
+        assertEquals("models/gemini-4-live", LiveProtocol.previewSetup("", "", 0, 0, 1)
+                .getJSONObject("setup").getString("model"));
+        assertEquals("models/gemini-live-1", LiveProtocol.setup(false).getJSONObject("setup").getString("model"));
+        assertThrows(IllegalArgumentException.class, () -> LiveProtocol.setup(false, "", "", 0, 0, 5));
+    }
+
     @Test public void exposesSeparateExplicitModesForTheYatseRenderer() throws Exception {
         var tools = LiveProtocol.setup(false).getJSONObject("setup").getJSONArray("tools")
                 .getJSONObject(0).getJSONArray("functionDeclarations");

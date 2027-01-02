@@ -1,5 +1,6 @@
 package uk.south_fork.voicer;
 
+import android.annotation.SuppressLint;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -7,10 +8,14 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.media.AudioManager;
+import android.media.ToneGenerator;
 import android.os.Binder;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
 
 public final class ConversationService extends Service {
     private static final String CHANNEL = "voicer_conversation";
@@ -18,17 +23,29 @@ public final class ConversationService extends Service {
     private static final int NOTIFICATION = 301;
     private final Handler main = new Handler(Looper.getMainLooper());
     private LiveSession session;
-    private int generation;
+    private WakeListener wakeListener;
+    private PowerManager.WakeLock wakeLock;
+    private boolean wakeStopping;
+    private boolean wakingConversation;
+    private String wakeStopReason;
+    private WakeRequest wakeRequest;
+
+    private record WakeRequest(MediaTools media, String key, boolean web, String voice, String prompt,
+                               int boost, int thinking, int responseLength, boolean idleTimeout, int model) {}
+    private volatile int generation;
+    private volatile long lastActivity;
     private boolean ready;
     private boolean microphone;
     private boolean background;
     private boolean preview;
     private String message = "Připraveno";
     private String transcript = "";
+    private String usage = "";
     private Runnable listener;
     private final Connection connection = new Connection();
 
-    record State(boolean active, boolean ready, boolean microphone, boolean preview, String message, String transcript) {}
+    record State(boolean active, boolean ready, boolean microphone, boolean preview, boolean waitingForWake,
+                 String message, String transcript, String usage) {}
 
     final class Connection extends Binder {
         ConversationService service() { return ConversationService.this; }
@@ -42,7 +59,8 @@ public final class ConversationService extends Service {
     }
 
     State state() {
-        return new State(session != null, ready, microphone, preview, message, transcript);
+        return new State(session != null || wakeListener != null, ready, microphone, preview,
+                wakeListener != null, message, transcript, usage);
     }
 
     void listen(Runnable callback) {
@@ -55,24 +73,74 @@ public final class ConversationService extends Service {
     }
 
     void begin(MediaTools media, String key, boolean mic, boolean web, String voice, String prompt,
-               int boost, int thinking, int responseLength, boolean keepBackground) {
-        startSession(media, key, mic, web, voice, prompt, boost, thinking, responseLength, keepBackground, false);
+               int boost, int thinking, int responseLength, boolean keepBackground, boolean idleTimeout, int model) {
+        startSession(media, key, mic, web, voice, prompt, boost, thinking, responseLength, keepBackground, false, idleTimeout, model);
     }
 
-    void preview(String key, String voice, String prompt, int boost, int thinking, int responseLength) {
-        startSession(null, key, false, false, voice, prompt, boost, thinking, responseLength, false, true);
+    void preview(String key, String voice, String prompt, int boost, int thinking, int responseLength, int model) {
+        startSession(null, key, false, false, voice, prompt, boost, thinking, responseLength, false, true, false, model);
+    }
+
+    @SuppressLint("WakelockTimeout")
+    // The user explicitly starts the mode. The lock is released in end after recording stops.
+    void waitForWake(MediaTools media, String key, boolean web, String voice, String prompt,
+                     int boost, int thinking, int responseLength, boolean idleTimeout, int model) {
+        if (session != null || wakeListener != null) return;
+        background = true;
+        try {
+            startService(new Intent(this, ConversationService.class));
+            startForeground(NOTIFICATION, notification(true), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+            PowerManager power = getSystemService(PowerManager.class);
+            wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "voicer:wakeword");
+            wakeLock.acquire();
+        } catch (RuntimeException e) {
+            end("Čekání na oslovení se nepodařilo spustit. Zkontroluj oprávnění.");
+            return;
+        }
+        wakeRequest = new WakeRequest(media, key, web, voice, prompt, boost, thinking, responseLength, idleTimeout, model);
+        wakeStopping = false;
+        preview = false;
+        ready = false;
+        microphone = false;
+        transcript = "";
+        message = "Čekám na „Hey Jarvis“…";
+        int run = ++generation;
+        wakeListener = new WakeListener(this, (detected, error) -> main.post(() -> wakeFinished(run, detected, error)));
+        wakeListener.start();
+        publish();
+    }
+
+    private void wakeFinished(int run, boolean detected, String error) {
+        if (wakeListener == null) return;
+        wakeListener = null; // The recorder has been released before this callback.
+        WakeRequest request = wakeRequest;
+        wakeRequest = null;
+        if (run == generation && detected && !wakeStopping && request != null) {
+            wakingConversation = true;
+            startSession(request.media(), request.key(), true, request.web(), request.voice(), request.prompt(),
+                    request.boost(), request.thinking(), request.responseLength(), true, false, request.idleTimeout(), request.model());
+        } else {
+            String reason = wakeStopping ? wakeStopReason : error.isEmpty() ? "Čekání na oslovení ukončeno." : error;
+            wakeStopping = false;
+            end(reason);
+        }
     }
 
     private void startSession(MediaTools media, String key, boolean mic, boolean web, String voice, String prompt,
-                              int boost, int thinking, int responseLength, boolean keepBackground, boolean previewOnly) {
-        if (session != null) return;
+                              int boost, int thinking, int responseLength, boolean keepBackground, boolean previewOnly, boolean idleTimeout, int model) {
+        if (session != null || wakeListener != null) return;
+        boolean foregroundAlreadyRunning = background && wakeLock != null;
         preview = previewOnly;
         microphone = mic;
         background = mic && keepBackground;
         if (background) {
             try {
-                startService(new Intent(this, ConversationService.class));
-                startForeground(NOTIFICATION, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+                if (!foregroundAlreadyRunning) {
+                    startService(new Intent(this, ConversationService.class));
+                    startForeground(NOTIFICATION, notification(false), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+                } else {
+                    getSystemService(NotificationManager.class).notify(NOTIFICATION, notification(false));
+                }
             } catch (RuntimeException e) {
                 end("Rozhovor na pozadí se nepodařilo spustit. Zkus vypnout režim na pozadí.");
                 return;
@@ -80,14 +148,21 @@ public final class ConversationService extends Service {
         }
         ready = false;
         if (!previewOnly) transcript = "";
+        usage = "";
         message = previewOnly ? "Připravuji ukázku hlasu…" : "Připojuji se ke Gemini…";
         int current = ++generation;
+        lastActivity = SystemClock.elapsedRealtime();
         session = new LiveSession(media, new LiveSession.View() {
             @Override public void ready(boolean withMic) {
                 update(current, () -> {
+                    lastActivity = SystemClock.elapsedRealtime();
                     ready = true;
                     message = previewOnly ? "Přehrávám ukázku hlasu…"
                             : withMic ? "Poslouchám…" : "Připraveno pro text.";
+                    if (wakingConversation && withMic) {
+                        wakingConversation = false;
+                        readyTone();
+                    }
                 });
             }
             @Override public void transcript(String role, String text) {
@@ -96,12 +171,19 @@ public final class ConversationService extends Service {
             @Override public void working(String text) {
                 update(current, () -> message = text);
             }
+            @Override public void activity() {
+                if (current == generation) lastActivity = SystemClock.elapsedRealtime();
+            }
+            @Override public void usage(String report) {
+                update(current, () -> usage = report);
+            }
             @Override public void ended(String text) {
                 update(current, () -> end(text));
             }
-        }, mic, web, voice, prompt, boost, thinking, responseLength, previewOnly);
+        }, mic, web, voice, prompt, boost, thinking, responseLength, previewOnly, model);
         publish();
         session.start(key);
+        if (idleTimeout && !previewOnly) scheduleIdleCheck(current);
         main.postDelayed(() -> {
             if (current == generation && session != null && !ready)
                 end("Gemini neodpovědělo včas. Zkontroluj síť, klíč a kvótu.");
@@ -112,8 +194,18 @@ public final class ConversationService extends Service {
         }, 90_000);
     }
 
+    private void scheduleIdleCheck(int current) {
+        main.postDelayed(() -> {
+            if (current != generation || session == null) return;
+            if (ready && SystemClock.elapsedRealtime() - lastActivity >= 120_000)
+                end("Rozhovor ukončen po 2 minutách bez aktivity.");
+            else scheduleIdleCheck(current);
+        }, 10_000);
+    }
+
     boolean sendText(String text) {
         if (preview || session == null || !session.sendText(text)) return false;
+        lastActivity = SystemClock.elapsedRealtime();
         addTranscript("Ty", text);
         publish();
         return true;
@@ -125,13 +217,27 @@ public final class ConversationService extends Service {
 
     void end(String reason) {
         ++generation;
+        if (wakeListener != null) {
+            wakeStopping = true;
+            wakeStopReason = reason;
+            wakeRequest = null;
+            message = "Ukončuji čekání na oslovení…";
+            wakeListener.stop();
+            publish();
+            return;
+        }
         LiveSession old = session;
         session = null;
         if (old != null) old.close();
         ready = false;
         microphone = false;
         preview = false;
+        wakingConversation = false;
         message = reason;
+        if (wakeLock != null) {
+            if (wakeLock.isHeld()) wakeLock.release();
+            wakeLock = null;
+        }
         if (background) {
             background = false;
             stopForeground(STOP_FOREGROUND_REMOVE);
@@ -147,12 +253,27 @@ public final class ConversationService extends Service {
 
     @Override public void onDestroy() {
         listener = null;
+        if (wakeListener != null) {
+            wakeListener.stop();
+            wakeListener = null;
+            wakeRequest = null;
+        }
         end("Rozhovor ukončen.");
         main.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
 
-    private Notification notification() {
+    private void readyTone() {
+        try {
+            ToneGenerator tone = new ToneGenerator(AudioManager.STREAM_MUSIC, 80);
+            tone.startTone(ToneGenerator.TONE_PROP_BEEP, 120);
+            new Handler(Looper.getMainLooper()).postDelayed(tone::release, 300);
+        } catch (RuntimeException ignored) {
+            // The conversation can still proceed if the device does not provide a tone.
+        }
+    }
+
+    private Notification notification(boolean waiting) {
         NotificationManager manager = getSystemService(NotificationManager.class);
         manager.createNotificationChannel(new NotificationChannel(CHANNEL, "Hlasový rozhovor VOICER",
                 NotificationManager.IMPORTANCE_LOW));
@@ -163,7 +284,7 @@ public final class ConversationService extends Service {
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setContentTitle("VOICER")
-                .setContentText("Hlasový rozhovor je aktivní")
+                .setContentText(waiting ? "Čekám na „Hey Jarvis“" : "Hlasový rozhovor je aktivní")
                 .setContentIntent(open)
                 .addAction(new Notification.Action.Builder(null, "Ukončit", stop).build())
                 .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)

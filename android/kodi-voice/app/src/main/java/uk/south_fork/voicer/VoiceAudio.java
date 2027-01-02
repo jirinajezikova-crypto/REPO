@@ -21,6 +21,7 @@ final class VoiceAudio implements AutoCloseable {
     private final Thread input;
     private final Thread speaker;
     private final int boost;
+    private Runnable captureReady = () -> {};
     private volatile boolean running = true;
 
     VoiceAudio(BiConsumer<byte[], Integer> send, Consumer<String> error, int boost) {
@@ -29,9 +30,11 @@ final class VoiceAudio implements AutoCloseable {
         speaker = new Thread(() -> speak(error), "VOICER speaker");
     }
 
-    void start(boolean microphone) {
+    void start(boolean microphone, Runnable ready) {
+        captureReady = ready;
         speaker.start();
         if (microphone) input.start();
+        else if (running) ready.run();
     }
 
     void enqueue(byte[] data) {
@@ -85,6 +88,7 @@ final class VoiceAudio implements AutoCloseable {
             record.startRecording();
             if (record.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING)
                 throw new IllegalStateException();
+            if (running) captureReady.run();
             byte[] buffer = new byte[1280];
             while (running) {
                 int length = record.read(buffer, 0, buffer.length);

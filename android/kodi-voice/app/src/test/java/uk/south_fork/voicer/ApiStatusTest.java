@@ -1,0 +1,24 @@
+package uk.south_fork.voicer;
+
+import static org.junit.Assert.*;
+import static uk.south_fork.voicer.Json.obj;
+import org.junit.Test;
+
+public class ApiStatusTest {
+    @Test public void identifiesQuotaWithoutLeakingServerErrorText() {
+        assertTrue(ApiStatus.quota(429, null));
+        assertTrue(ApiStatus.quota(1008, "RESOURCE_EXHAUSTED private detail"));
+        assertTrue(ApiStatus.error(429, "secret").contains("limit"));
+        assertFalse(ApiStatus.error(429, "secret").contains("secret"));
+        assertFalse(ApiStatus.quota(1008, "Session timed out"));
+        assertFalse(ApiStatus.error(1008, "Session timed out").contains("vyčerpaný limit"));
+    }
+
+    @Test public void reportsOnlyActualValidUsageMetadata() {
+        assertEquals("", ApiStatus.usage(obj()));
+        assertEquals("Gemini uvedlo tokeny: vstup 100, výstup 6, přemýšlení 3, celkem 109. Není to zbývající kvóta.",
+                ApiStatus.usage(obj("promptTokenCount", 100, "responseTokenCount", 6,
+                        "thoughtsTokenCount", 3, "totalTokenCount", 109)));
+        assertEquals("", ApiStatus.usage(obj("promptTokenCount", -1, "totalTokenCount", "123")));
+    }
+}

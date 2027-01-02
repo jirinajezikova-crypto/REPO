@@ -1,0 +1,40 @@
+package uk.south_fork.voicer;
+
+final class HelpContent {
+    private HelpContent() {}
+
+    static final String TEXT = """
+            ZAČÍNÁME
+
+            Telefon a Kodi připoj ke stejné domácí síti. V Kodi zapni vzdálené ovládání přes HTTP. V Nastavení VOICERu vyplň klíč Gemini API a u každého používaného Kodi adresu a případné přihlášení; spojení můžeš jednotlivě ověřit. Nepoužívané profily vypni.
+
+            GEMINI A KVÓTY
+
+            Klíč získáš v Google AI Studiu. Na výběr jsou Gemini Live 1 a Gemini 4 Live; Google u obou uvádí bezplatnou úroveň, dostupnost a skutečné limity závisejí na projektu. Modely se nepřepínají automaticky a jiný model nemusí mít dostupnou samostatnou kvótu. Gemini Live používá kvótu projektu: limity se liší podle modelu a účtu. Hlas, text, historie rozhovoru, nástroje a vyšší úroveň přemýšlení spotřebovávají prostředky. Vyhledávání Google může mít samostatné limity. Aktuální limit a využití zjistíš v AI Studiu; číslo zobrazené v rozhovoru je poslední údaj od Gemini, nikoliv zbývající kvóta.
+
+            https://aistudio.google.com/rate-limit
+            https://ai.google.dev/gemini-api/docs/pricing
+            https://ai.google.dev/gemini-api/docs/rate-limits
+
+            Po chybě limitu chvíli počkej nebo zkontroluj kvótu projektu. Ve Volbách funguje Ovládání bez Gemini pro základní povely přímo na vybraném Kodi. Nevyžaduje Gemini API, telefon a Kodi ale musí být propojené. Nový klíč ve stejném projektu nezvyšuje kvótu. V nastavení lze zapnout ukončení rozhovoru po dvou minutách bez rozpoznané řeči a odpovědi. Aktivní hlasové spojení může účtovat i ticho; samotné čekání na oslovení Gemini nepoužívá.
+
+            ZAPLACENÉ SLUŽBY A SOUKROMÍ
+
+            Gemini API a aplikace Gemini jsou oddělené služby. Předplatné aplikace automaticky nezaručuje kvótu API. Ceník a limity závisejí na projektu. Při rozhovoru posílá VOICER Gemini hlas, text a výsledky potřebných dotazů. Neodesílej svůj API klíč jiným lidem.
+
+            HLAS A PROBUZENÍ
+
+            V Nastavení vyber hlas, hlasitost, délku odpovědi a styl. „Vyzkoušet hlas“ přehraje ukázku přes Gemini a spotřebuje API. Dlaždice, widget nebo zkratka umí spustit rozhovor. Pro pokračování po zamčení zapni režim na pozadí a povol oznámení.
+
+            Experimentální „Čekat na Hey Jarvis“ spusť v otevřené aplikaci. Fráze se rozpoznává v telefonu; po pípnutí řekni požadavek. Rozhovor pak běží až do ukončení. Před aktivací neodchází zvuk do Gemini. Trvalé poslouchání a běh na pozadí mohou znatelně vybíjet baterii. Probuzení a přenos mikrofonu závisejí na zařízení.
+
+            KODI, YATSE A DOPLŇKY
+
+            Pro hledání a přehrávání musí být na Kodi nainstalované a nastavené příslušné doplňky PLAY.ER, TUBE.ER nebo IPTV.ER. Osobní nabídky Traktu vyžadují přihlášení v PLAY.ER. NAS hudbu musí mít vybrané Kodi ve své hudební knihovně.
+
+            Pro přepínání center Yatse zadej v profilech jejich číselná ID z Yatse. Přenos hudby do telefonu je určen pro ověřenou frontu YATSE CONNECT; předem zvol stejné Kodi v Yatse i VOICERu. Úspěšné odeslání povelu nemusí potvrdit přehrávání.
+
+            Údaje o funkcích a příklady najdeš také v README projektu:
+            https://github.com/jirinajezikova-crypto/REPO/tree/coderabbit/gemini-kodi-voice-integration/3ef5b4bf/android/kodi-voice
+            """;
+}
