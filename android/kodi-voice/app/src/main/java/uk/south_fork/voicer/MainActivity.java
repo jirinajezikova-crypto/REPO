@@ -157,13 +157,6 @@ public final class MainActivity extends Activity {
         status = label(console, "[   PŘIPRAVENO   ]");
         status.setGravity(Gravity.CENTER);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        voice = button(console, "Začít hlasový rozhovor", this::requestVoice);
-        styleButton(voice, true);
-        wake = button(console, "Čekat na „Hey Jarvis“", this::requestWake);
-        type = button(console, "Začít textový rozhovor", () -> start(false, false));
-        end = button(console, "Ukončit rozhovor", () -> {
-            if (conversation != null) conversation.end("Rozhovor ukončen.");
-        });
         HorizontalScrollView usageRow = new HorizontalScrollView(this);
         usageRow.setFillViewport(true);
         usageRow.setHorizontalScrollBarEnabled(true);
@@ -182,7 +175,14 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams usageParams = new LinearLayout.LayoutParams(-1, -2);
         usageParams.topMargin = dp(7);
         console.addView(usageRow, usageParams);
+        voice = button(console, "Začít hlasový rozhovor", this::requestVoice);
+        styleButton(voice, true);
+        wake = button(console, "Čekat na „Hey Jarvis“", this::requestWake);
+        type = button(console, "Začít textový rozhovor", () -> start(false, false));
         button(console, "Místní ovládání Kodi", () -> showTab(1));
+        end = button(console, "Ukončit rozhovor", () -> {
+            if (conversation != null) conversation.end("Rozhovor ukončen.");
+        });
         LinearLayout dialog = card(talk);
         title(dialog, "ZPRÁVY", 15);
         message = field(dialog, "Napsat zprávu…", InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
@@ -248,7 +248,6 @@ public final class MainActivity extends Activity {
         providerChoice = spinner(options, new String[]{"Gemini Live", "Grok (xAI)"});
         apiKey = field(options, "Klíč Gemini API", InputType.TYPE_TEXT_VARIATION_PASSWORD);
         grokApiKey = field(options, "Klíč xAI API", InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        label(options, "Pro Grok je potřeba klíč xAI. Hlasové API může být zpoplatněné.");
         for (int i = 0; i < profiles.length; i++) profiles[i] = new ProfileFields(panels[2], i);
         options = card(panels[2]);
         title(options, "YATSE A SAMSUNG", 15);
