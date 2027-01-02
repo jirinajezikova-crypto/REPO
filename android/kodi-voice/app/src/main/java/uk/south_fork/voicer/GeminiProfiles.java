@@ -6,7 +6,7 @@ import org.json.JSONObject;
 
 /** Persist profile choices with the existing encrypted settings, without automatic switching. */
 final class GeminiProfiles {
-    static final int COUNT = 4;
+    static final int COUNT = 5;
     private GeminiProfiles() {}
 
     static int slot(int index) { return index >= 0 && index < COUNT ? index : 0; }

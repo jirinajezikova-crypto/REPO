@@ -36,6 +36,10 @@ final class ApiStatus {
                 .replace("CELKEM", "TOTAL").replace("—", "----");
     }
 
+    static String compactInlineUsage(String report) {
+        return inlineUsage(report).replace("  :  ", ": ").replace("    ", "  ");
+    }
+
     private static String layout(String input, String output, String thinking, String total) {
         return "VSTUP  :  " + value(input) + "   |   VÝSTUP  :  " + value(output)
                 + "\nTHINK  :  " + value(thinking) + "   |   CELKEM  :  " + value(total);

@@ -167,7 +167,7 @@ public final class MainActivity extends Activity {
         usageRow.setFillViewport(true);
         usageRow.setHorizontalScrollBarEnabled(true);
         usage = new TextView(this);
-        usage.setText(ApiStatus.inlineUsage(ApiStatus.EMPTY_USAGE));
+        usage.setText(ApiStatus.compactInlineUsage(ApiStatus.EMPTY_USAGE));
         usage.setSingleLine(true);
         usage.setGravity(Gravity.CENTER);
         usage.setTextSize(11);
@@ -255,7 +255,7 @@ public final class MainActivity extends Activity {
         geminiProfilesPanel = column();
         options.addView(geminiProfilesPanel);
         label(geminiProfilesPanel, "Aktivní profil Gemini");
-        geminiProfile = spinner(geminiProfilesPanel, new String[]{"Hlavní", "Profil 2", "Profil 3", "Profil 4"});
+        geminiProfile = spinner(geminiProfilesPanel, new String[]{"Hlavní", "Profil 2", "Profil 3", "Profil 4", "Profil 5"});
         geminiProfile.setContentDescription("Aktivní profil Gemini");
         for (int i = 0; i < geminiKeys.length; i++) {
             String profile = i == 0 ? "hlavní" : "profil " + (i + 1);
@@ -926,7 +926,7 @@ public final class MainActivity extends Activity {
         if (state != null) {
             setStatus(state.message());
             transcript.setText(state.transcript());
-            usage.setText(ApiStatus.inlineUsage(state.usage().isEmpty() ? ApiStatus.EMPTY_USAGE : state.usage()));
+            usage.setText(ApiStatus.compactInlineUsage(state.usage().isEmpty() ? ApiStatus.EMPTY_USAGE : state.usage()));
         }
         beacon.update(active, ready && state.microphone());
         for (ProfileFields fields : profiles) fields.editable(!active);

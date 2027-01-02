@@ -20,6 +20,8 @@ public class ApiStatusTest {
         String report = ApiStatus.usage(obj("promptTokenCount", 0, "totalTokenCount", 123456));
         assertEquals("VSTUP  :  00000    VÝSTUP  :  ----    THINK  :  ----    TOTAL  :  123456",
                 ApiStatus.inlineUsage(report));
+        assertEquals("VSTUP: 00000  VÝSTUP: ----  THINK: ----  TOTAL: 123456",
+                ApiStatus.compactInlineUsage(report));
         assertTrue(report.contains("\nTHINK"));
         assertTrue(report.contains("CELKEM"));
     }

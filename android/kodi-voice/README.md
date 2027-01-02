@@ -27,7 +27,13 @@ Aplikace pro přirozený český rozhovor s Gemini Live. V místní knihovně Ko
 
 4. Zadej vlastní klíč pro [Gemini API](https://aistudio.google.com/apikey). Nastavení ulož v části **Nastavení připojení a hlasu**; přihlašovací údaje jsou šifrovaně uložené v telefonu. Klíč Gemini se neposílá do Kodi. Po odinstalaci bude třeba údaje zadat znovu. Zkontroluj dostupnost modelu `gemini-live-1`, [podmínky Developer API](https://aistudio.google.com/docs/terms) a [kvóty](https://aistudio.google.com/docs/pricing#gemini-live-1) pro svůj účet.
 
-Pro více členů rodiny jsou v **Nastavení → Aktivní profil Gemini** čtyři profily. Dosavadní klíč je v profilu **Hlavní**. Každý člen může na tomto telefonu zadat klíč svého projektu do dalšího profilu. Před novým rozhovorem vyber svůj profil a ulož nastavení. Klíče jsou uložené v šifrovaném nastavení telefonu; profily neslouží jako přihlašovací zámek. Při vyčerpání kvóty aplikace ukáže chybu pro vybraný projekt. [Limity Gemini](https://ai.google.dev/gemini-api/docs/rate-limits) se počítají na projekt, takže více klíčů ke stejnému projektu limit nezvýší.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8d5fd52d7ecbfe4aac7b0e7f5fe570a9d1ee5240b018eed48fc1e52c0fd1d2a0 -->
+
+Pro více členů rodiny je v **Nastavení → Aktivní profil Gemini** pět profilů. Dosavadní klíč je v profilu **Hlavní**. Každý člen může na tomto telefonu zadat klíč svého projektu do dalšího profilu. Před novým rozhovorem vyber svůj profil a ulož nastavení. Klíče jsou uložené v šifrovaném nastavení telefonu; profily neslouží jako přihlašovací zámek. Při vyčerpání kvóty aplikace ukáže chybu pro vybraný projekt. [Limity Gemini](https://ai.google.dev/gemini-api/docs/rate-limits) se počítají na projekt, takže více klíčů ke stejnému projektu limit nezvýší.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 5. Stiskni **Začít hlasový rozhovor** a povol mikrofon. Aplikace posílá Gemini zvuk a výsledky dotazů potřebné pro rozhovor. Pro ověření bez mikrofonu použij textový režim.
