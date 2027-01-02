@@ -34,7 +34,7 @@ final class HelpContent {
 
             KODI, YATSE A DOPLŇKY
 
-            Pro hledání a přehrávání musí být na Kodi nainstalované a nastavené příslušné doplňky PLAY.ER, TUBE.ER nebo IPTV.ER. Osobní nabídky Traktu vyžadují přihlášení v PLAY.ER. PLAY.ER umí číst i seznamy přihlášeného účtu TMDb. V TUBE.ER zkus „ukaž místní playlisty“ nebo „co mám na později v TUBE.ER“ (TUBEHAUS). NAS hudbu musí mít vybrané Kodi ve své hudební knihovně.
+            Pro hledání a přehrávání musí být na Kodi nainstalované a nastavené příslušné doplňky PLAY.ER, TUBE.ER nebo IPTV.ER. Osobní nabídky Traktu vyžadují přihlášení v PLAY.ER. V PLAY.ER můžeš požádat o trailer k vybranému filmu, další filmy z kolekce nebo o přidání filmu do oblíbených na TMDb. V TUBE.ER zkus „ukaž místní playlisty“ nebo „přehraj první playlist náhodně“. Povel „ulož to na později v TUBE.ER“ potřebuje vybrané video a TUBEHAUS. NAS hudbu musí mít vybrané Kodi ve své hudební knihovně.
 
             Pro přepínání center Yatse zadej v profilech jejich číselná ID z Yatse. Přenos hudby do telefonu je určen pro ověřenou frontu YATSE CONNECT; předem zvol stejné Kodi v Yatse i VOICERu. Úspěšné odeslání povelu nemusí potvrdit přehrávání.
 

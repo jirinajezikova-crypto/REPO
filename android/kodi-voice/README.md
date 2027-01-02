@@ -133,10 +133,22 @@ V **Nastavení** vyber **Grok (xAI)** a zadej klíč z projektu xAI s přístupe
 
 VOICER posílá klíč přímo xAI při navázání šifrovaného spojení. Při rozhovoru odesílá zvuk, text a výsledky potřebné pro odpověď. Chybu přístupu, fakturace nebo kvóty aplikace zobrazí zvlášť, pokud ji lze rozpoznat z odpovědi xAI. Hlasové API může být zpoplatněné. [Dokumentace Grok Voice](https://docs.grok.com/developers/model-capabilities/audio/voice-agent) · [Modely a ceny](https://docs.grok.com/developers/models)
 
-### Seznamy z PLAY.ER a TUBE.ER
+<!-- coderabbit-ai-generated:v1 -->
 
-- **PLAY.ER 25.70.72:** „Ukaž oblíbené filmy na TMDb“, „Co mi doporučuje TMDb?“ nebo „Otevři můj seznam TMDb“. Tyto povely čtou účet TMDb jen přes přihlášený PLAY.ER. Samostatný WATCH-LATER a účty Trakt fungují zvlášť.
-- **TUBE.ER 11.02.64:** „Co jsem sledoval v TUBE.ER?“, „Ukaž mi hudební trendy“, „Co mám na později v TUBE.ER?“ nebo „Otevři moje místní playlisty v TUBE.ER“. Na později vyžaduje backend TUBEHAUS; Oblíbené vyžadují nastavený playlist. VOICER umí otevřít vrácený seznam a na pokyn přehrát dostupnou položku. Úpravy playlistů zůstávají v doplňku.
+<!-- coderabbit-ai-generated-section:v1:89964a39da0da4fc1825f1e0c4e5042a2fce4d25758daa3643f1ac3c43e00d47 -->
+
+### Pokračování od vybraného výsledku v PLAY.ER a TUBE.ER
+
+| Doplněk | Co zkusit | Co doplněk potřebuje |
+| --- | --- | --- |
+| PLAY.ER 25.70.72 | „Najdi Matrix v PLAY.ER.“ Potom „Jaké jsou další filmy z téhle kolekce?“, „Najdi podobné tituly“ nebo „Pusť trailer.“ | Výsledek s ID filmu nebo seriálu. Kolekce je jen pro filmy. |
+| PLAY.ER 25.70.72 + TMDb | „Ukaž oblíbené filmy na TMDb“ nebo „Přidej vybraný film do mého Watchlistu na TMDb“. | Přihlášení k TMDb uvnitř PLAY.ER. Trakt a místní WATCH-LATER jsou samostatné seznamy. |
+| TUBE.ER 11.02.64 | „Ukaž mi místní playlisty.“ Potom „Přehraj první celý“ nebo „Pusť druhý náhodně“. | Podle výběru se přehraje místní playlist nebo playlist přímo ze serveru. |
+| TUBE.ER 11.02.64 + TUBEHAUS | „Ulož tohle video na později“ nebo „Co mám v TUBE.ER na později?“. | TUBEHAUS a pro uložení konkrétní vybrané video. |
+
+Potvrzení od Kodi znamená, že doplněk dostal požadavek. Úspěšný zápis ani skutečné přehrávání tím ještě nejsou potvrzené. Přidání do oblíbených v TUBE.ER, mazání a úpravy playlistů zůstávají v doplňku.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

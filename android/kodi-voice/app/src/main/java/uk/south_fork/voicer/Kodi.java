@@ -157,6 +157,10 @@ final class Kodi {
                 case "otevrit_video_addon" -> openVideoAddon(args);
                 case "seznam_play_er" -> playErList(args);
                 case "pridat_watch_later" -> addWatchLater(args);
+                case "pridat_do_tmdb" -> addToTmdb(args);
+                case "navazat_na_titul_play_er" -> followPlayErTitle(args);
+                case "pridat_na_pozdeji_tube_er" -> addTubeErWatchLater(args);
+                case "prehrat_playlist_tube_er" -> playTubeErPlaylist(args);
                 case "najit_obsah" -> findContent(args);
                 case "najit_hudbu_v_kodi" -> searchLibraryMusic(args);
                 case "prehrat_hudbu_v_kodi" -> playLibraryMusic(args);
@@ -896,23 +900,108 @@ final class Kodi {
                 list.equals("posledni_film"));
     }
 
-    private JSONObject addWatchLater(JSONObject args) throws IOException, JSONException {
+    private AddonItem selectedAddonItem(JSONObject args) {
         String id = args.optString("vyber");
         DiscoveryChoice choice = discoveryChoice(id);
-        AddonItem item = choice == null ? addonItems.get(id) : choice.addon();
+        return choice == null ? addonItems.get(id) : choice.addon();
+    }
+
+    private record TmdbTitle(String id, String type) {}
+
+    private static TmdbTitle tmdbTitle(AddonItem item) {
+        if (item == null || !item.addon().equals("PLAY_ER")) return null;
+        String id = routeField(item.path(), "tmdb_id");
+        String type = routeField(item.path(), "tmdb_type");
+        return id.matches("[1-9][0-9]{0,10}") && Set.of("movie", "tv").contains(type)
+                && routeField(item.path(), "episode").isEmpty() && routeField(item.path(), "season").isEmpty()
+                ? new TmdbTitle(id, type) : null;
+    }
+
+    private JSONObject addWatchLater(JSONObject args) throws IOException, JSONException {
+        AddonItem item = selectedAddonItem(args);
         if (item == null || !item.addon().equals("PLAY_ER"))
             return fail("Nejdřív najdi a vyber titul v katalogu PLAY.ER.");
-        String tmdbId = routeField(item.path(), "tmdb_id");
-        String type = routeField(item.path(), "tmdb_type");
-        if (!tmdbId.matches("[1-9][0-9]{0,10}") || !Set.of("movie", "tv").contains(type)
-                || !routeField(item.path(), "episode").isEmpty()
-                || !routeField(item.path(), "season").isEmpty())
-            return fail("Výsledek nemá ověřené TMDB ID filmu nebo celého seriálu.");
-        JSONObject meta = obj("tmdb_id", Long.parseLong(tmdbId), "media_type", type, "title", item.title());
+        TmdbTitle title = tmdbTitle(item);
+        if (title == null) return fail("Výsledek nemá ověřené TMDB ID filmu nebo celého seriálu.");
+        JSONObject meta = obj("tmdb_id", Long.parseLong(title.id()), "media_type", title.type(), "title", item.title());
         if (item.year() > 1800 && item.year() < 2200) meta.put("year", item.year());
-        String params = "?action=add_to_watch_later&meta=" + URLEncoder.encode(meta.toString(), StandardCharsets.UTF_8);
-        call("Addons.ExecuteAddon", obj("addonid", ADDONS.get("PLAY_ER"), "params", params, "wait", false));
+        executeAddon("PLAY_ER", "add_to_watch_later&meta=" + URLEncoder.encode(meta.toString(), StandardCharsets.UTF_8));
         return obj("ok", true, "stav", "Požadavek na přidání do WATCH-LATER odeslán; zápis nebyl ověřen.");
+    }
+
+    private JSONObject addToTmdb(JSONObject args) throws IOException, JSONException {
+        TmdbTitle title = tmdbTitle(selectedAddonItem(args));
+        if (title == null) return fail("Nejdřív vyber film nebo celý seriál z výsledků PLAY.ER.");
+        String action = switch (args.optString("seznam")) {
+            case "oblibene" -> "tmdb_add_favorite";
+            case "watchlist" -> "tmdb_add_watchlist";
+            default -> null;
+        };
+        if (action == null) return fail("Vyber Oblíbené nebo Watchlist účtu TMDb.");
+        executeAddon("PLAY_ER", action + "&tmdb_id=" + title.id() + "&media_type=" + title.type());
+        return obj("ok", true, "stav", "PLAY.ER dostal požadavek na přidání do účtu TMDb; zápis nebyl ověřen.");
+    }
+
+    private JSONObject followPlayErTitle(JSONObject args) throws IOException, JSONException {
+        TmdbTitle title = tmdbTitle(selectedAddonItem(args));
+        if (title == null) return fail("Nejdřív vyber film nebo celý seriál z výsledků PLAY.ER.");
+        return switch (args.optString("akce")) {
+            case "podobne" -> addonDirectory("plugin://plugin.video.play_er/?action=show_similar_results"
+                    + "&tmdb_id=" + title.id() + "&media_type=" + title.type(), "PLAY_ER",
+                    "Podobné tituly podle PLAY.ER.");
+            case "kolekce" -> title.type().equals("movie")
+                    ? addonDirectory("plugin://plugin.video.play_er/?action=tmdb_movie_collection"
+                    + "&tmdb_id=" + title.id(), "PLAY_ER",
+                    "Filmy ze stejné kolekce TMDb; ne každý film patří do kolekce.")
+                    : fail("Kolekce TMDb vyžaduje vybraný film.");
+            case "trailer" -> {
+                executeAddon("PLAY_ER", "play_trailer&tmdb_id=" + title.id() + "&media_type=" + title.type());
+                yield obj("ok", true, "stav", "PLAY.ER dostal požadavek na trailer; přehrávání nebylo ověřeno.");
+            }
+            default -> fail("Vyber podobné tituly, kolekci nebo trailer.");
+        };
+    }
+
+    private JSONObject addTubeErWatchLater(JSONObject args) throws IOException, JSONException {
+        AddonItem item = selectedAddonItem(args);
+        if (item == null || !item.addon().equals("TUBE_ER") || item.directory()
+                || !routeField(item.path(), "action").equals("play"))
+            return fail("Nejdřív vyber konkrétní video z výsledků TUBE.ER.");
+        String video = routeField(item.path(), "videoId");
+        if (!video.matches("[A-Za-z0-9_-]{11}")) return fail("Výsledek nemá ověřené ID videa.");
+        executeAddon("TUBE_ER", "server_manage&op=watch_later&videoId=" + video);
+        return obj("ok", true, "stav", "TUBE.ER dostal požadavek na uložení Na později (TUBEHAUS); zápis nebyl ověřen.");
+    }
+
+    private JSONObject playTubeErPlaylist(JSONObject args) throws IOException, JSONException {
+        AddonItem item = selectedAddonItem(args);
+        if (item == null || !item.addon().equals("TUBE_ER") || !item.directory())
+            return fail("Nejdřív vyber playlist z nabídky TUBE.ER.");
+        String action = routeField(item.path(), "action");
+        String playlist = routeField(item.path(), "playlistId");
+        boolean shuffle;
+        switch (args.optString("poradi", "poporade")) {
+            case "poporade" -> shuffle = false;
+            case "nahodne" -> shuffle = true;
+            default -> { return fail("Vyber přehrání po pořadě nebo náhodně."); }
+        }
+        if (action.equals("local_playlist") && playlist.matches("[A-Za-z0-9_-]{10,160}")) {
+            executeAddon("TUBE_ER", "library_manage&op=" + (shuffle ? "play_random" : "play_all")
+                    + "&playlistId=" + playlist);
+        } else if (action.equals("playlist") && validTubePlaylist(playlist)) {
+            String path = "plugin://plugin.video.tube_er/?action=play_playlist&playlistId=" + playlist
+                    + "&shuffle=" + shuffle;
+            call("Player.Open", obj("item", obj("file", path)));
+        } else return fail("Výsledek nemá ověřené ID playlistu TUBE.ER.");
+        return obj("ok", true, "stav", "Kodi dostalo požadavek na přehrání playlistu; přehrávání nebylo ověřeno.");
+    }
+
+    private static boolean validTubePlaylist(String id) {
+        return id.equals("wl") || id.matches("[A-Za-z0-9_-]{10,160}");
+    }
+
+    private void executeAddon(String addon, String actionQuery) throws IOException, JSONException {
+        call("Addons.ExecuteAddon", obj("addonid", ADDONS.get(addon), "params", "?action=" + actionQuery, "wait", false));
     }
 
     private static String routeField(String path, String name) {
@@ -1105,7 +1194,7 @@ final class Kodi {
                 String playlist = routeField(path, "playlistId");
                 if (action.equals("playlist"))
                     return keys.equals(Set.of("action", "playlistId"))
-                            && (playlist.equals("wl") || playlist.matches("[A-Za-z0-9_-]{10,160}"));
+                            && validTubePlaylist(playlist);
                 if (!action.equals("local_playlist") || !playlist.matches("[A-Za-z0-9_-]{10,160}")
                         || playlist.startsWith("RD")
                         || !Set.of("action", "playlistId", "page", "widgets").containsAll(keys)) return false;

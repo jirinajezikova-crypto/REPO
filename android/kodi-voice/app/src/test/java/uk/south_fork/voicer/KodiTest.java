@@ -386,6 +386,78 @@ public class KodiTest {
         }
     }
 
+    @Test public void followsPlayErFilmUsingItsReturnedIdentity() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            String film = "plugin://plugin.video.play_er/?action=find_sources&tmdb_type=movie&tmdb_id=603";
+            server.enqueue(rpc(obj("files", arr(obj("filetype", "directory", "label", "Matrix", "file", film)))));
+            server.enqueue(rpc("OK"));
+            server.enqueue(rpc("OK"));
+            server.enqueue(rpc(obj("files", arr())));
+            Kodi kodi = new Kodi(loopback(server), "", "");
+            assertFalse(kodi.execute("pridat_do_tmdb", obj("seznam", "oblibene", "tmdb_id", 7)).getBoolean("ok"));
+
+            String id = kodi.execute("hledat_v_addonu", obj("addon", "PLAY_ER", "typ", "filmy", "dotaz", "Matrix"))
+                    .getJSONArray("vysledky").getJSONObject(0).getString("vyber");
+            assertEquals("Files.GetDirectory", take(server).getString("method"));
+            assertFalse(kodi.execute("pridat_do_tmdb", obj("seznam", "tmdb_remove_favorite", "vyber", id)).getBoolean("ok"));
+            assertTrue(kodi.execute("pridat_do_tmdb", obj("seznam", "oblibene", "vyber", id, "tmdb_id", 7)).getBoolean("ok"));
+            var add = take(server);
+            assertEquals("Addons.ExecuteAddon", add.getString("method"));
+            assertEquals("?action=tmdb_add_favorite&tmdb_id=603&media_type=movie", add.getJSONObject("params").getString("params"));
+
+            assertTrue(kodi.execute("navazat_na_titul_play_er", obj("akce", "trailer", "vyber", id)).getBoolean("ok"));
+            var trailer = take(server);
+            assertEquals("Addons.ExecuteAddon", trailer.getString("method"));
+            assertEquals("?action=play_trailer&tmdb_id=603&media_type=movie", trailer.getJSONObject("params").getString("params"));
+
+            assertTrue(kodi.execute("navazat_na_titul_play_er", obj("akce", "kolekce", "vyber", id)).getBoolean("ok"));
+            var collection = take(server);
+            assertEquals("Files.GetDirectory", collection.getString("method"));
+            assertEquals("plugin://plugin.video.play_er/?action=tmdb_movie_collection&tmdb_id=603",
+                    collection.getJSONObject("params").getString("directory"));
+            assertEquals(4, server.getRequestCount());
+        }
+    }
+
+    @Test public void separatesTubeErVideoSavesFromPlaylistPlayback() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            String video = "plugin://plugin.video.tube_er/?action=play&videoId=abcdefghijk";
+            String remote = "plugin://plugin.video.tube_er/?action=playlist&playlistId=PLabcdefghijk";
+            String local = "plugin://plugin.video.tube_er/?action=local_playlist&playlistId=PL9876543210&widgets=true";
+            server.enqueue(rpc(obj("files", arr(
+                    obj("filetype", "file", "label", "Video", "file", video),
+                    obj("filetype", "directory", "label", "Seznam", "file", remote),
+                    obj("filetype", "directory", "label", "Místní seznam", "file", local)))));
+            server.enqueue(rpc("OK"));
+            server.enqueue(rpc("OK"));
+            server.enqueue(rpc("OK"));
+            Kodi kodi = new Kodi(loopback(server), "", "");
+            var rows = kodi.execute("seznam_tube_er", obj("seznam", "playlisty")).getJSONArray("vysledky");
+            assertEquals("Files.GetDirectory", take(server).getString("method"));
+            String videoId = rows.getJSONObject(0).getString("vyber");
+            String remoteId = rows.getJSONObject(1).getString("vyber");
+            String localId = rows.getJSONObject(2).getString("vyber");
+            assertFalse(kodi.execute("prehrat_playlist_tube_er", obj("vyber", videoId)).getBoolean("ok"));
+            assertFalse(kodi.execute("pridat_na_pozdeji_tube_er", obj("vyber", remoteId)).getBoolean("ok"));
+            assertTrue(kodi.execute("pridat_na_pozdeji_tube_er", obj("vyber", videoId, "videoId", "WRONG000000")).getBoolean("ok"));
+            var save = take(server);
+            assertEquals("Addons.ExecuteAddon", save.getString("method"));
+            assertEquals("?action=server_manage&op=watch_later&videoId=abcdefghijk", save.getJSONObject("params").getString("params"));
+
+            assertTrue(kodi.execute("prehrat_playlist_tube_er", obj("vyber", remoteId, "poradi", "nahodne")).getBoolean("ok"));
+            var playRemote = take(server);
+            assertEquals("Player.Open", playRemote.getString("method"));
+            assertEquals("plugin://plugin.video.tube_er/?action=play_playlist&playlistId=PLabcdefghijk&shuffle=true",
+                    playRemote.getJSONObject("params").getJSONObject("item").getString("file"));
+            assertTrue(kodi.execute("prehrat_playlist_tube_er", obj("vyber", localId)).getBoolean("ok"));
+            var playLocal = take(server);
+            assertEquals("Addons.ExecuteAddon", playLocal.getString("method"));
+            assertEquals("?action=library_manage&op=play_all&playlistId=PL9876543210",
+                    playLocal.getJSONObject("params").getString("params"));
+            assertEquals(4, server.getRequestCount());
+        }
+    }
+
     @Test public void readsLastFilmAndWritesWatchLaterOnlyByReturnedTmdbIdentity() throws Exception {
         try (MockWebServer server = new MockWebServer()) {
             server.enqueue(rpc(obj("files", arr(
