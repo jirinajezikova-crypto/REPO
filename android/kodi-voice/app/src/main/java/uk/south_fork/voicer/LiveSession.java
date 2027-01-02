@@ -3,12 +3,7 @@ package uk.south_fork.voicer;
 import static uk.south_fork.voicer.Json.obj;
 
 import android.util.Base64;
-import java.io.IOException;
 import java.util.List;
-import okhttp3.Call;
-import okhttp3.Callback;
-import okhttp3.MediaType;
-import okhttp3.RequestBody;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -40,7 +35,6 @@ final class LiveSession implements AutoCloseable {
             + "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
     private static final int MAX_FRAME = 512 * 1024;
     private static final Pattern KEY = Pattern.compile("[A-Za-z0-9_-]{16,160}");
-    private static final Pattern REALTIME_TOKEN = Pattern.compile("[A-Za-z0-9_.~+/=-]{16,2048}");
     private static final OkHttpClient HTTP = new OkHttpClient.Builder()
             .followRedirects(false).followSslRedirects(false).pingInterval(20, TimeUnit.SECONDS).build();
 
@@ -51,7 +45,7 @@ final class LiveSession implements AutoCloseable {
     private final VoiceProvider provider;
     private final Set<String> grokFunctions;
     private final GrokProtocol.Turns grokTurns = new GrokProtocol.Turns();
-    private Call clientSecretCall;
+    private final GrokProtocol.Options grokOptions;
     private final VoiceAudio audio;
     private final boolean backgroundThinking;
     private final PreviewTurn preview;
@@ -67,13 +61,14 @@ final class LiveSession implements AutoCloseable {
     private volatile WebSocket socket;
 
     LiveSession(MediaTools media, View view, boolean microphone, boolean webSearch, String voice, String style,
-                int boost, int thinking, int responseLength, boolean previewOnly, int model, VoiceProvider provider) {
+                int boost, int thinking, int responseLength, boolean previewOnly, int model, VoiceProvider provider, GrokProtocol.Options grokOptions) {
         this.media = media;
         this.view = view;
         this.microphone = microphone;
         this.provider = provider;
+        this.grokOptions = grokOptions;
         if (provider == VoiceProvider.GROK) {
-            GrokProtocol.Setup configuration = GrokProtocol.setup(microphone, previewOnly, style, thinking, responseLength);
+            GrokProtocol.Setup configuration = GrokProtocol.setup(microphone, previewOnly, style, grokOptions, responseLength);
             setup = configuration.event();
             grokFunctions = configuration.functions();
         } else {
@@ -97,35 +92,8 @@ final class LiveSession implements AutoCloseable {
             open(new Request.Builder().url(url).build());
             return;
         }
-        Request request = new Request.Builder().url(GrokProtocol.CLIENT_SECRETS)
-                .header("Authorization", "Bearer " + key)
-                .post(RequestBody.create(obj("expires_after", obj("seconds", 300)).toString(),
-                        MediaType.get("application/json"))).build();
-        clientSecretCall = HTTP.newCall(request);
-        clientSecretCall.enqueue(new Callback() {
-            @Override public void onFailure(Call call, IOException error) {
-                fail(GrokProtocol.error(0, ""));
-            }
-
-            @Override public void onResponse(Call call, Response response) {
-                try (response) {
-                    if (!active) return;
-                    if (!response.isSuccessful()) {
-                        fail(GrokProtocol.error(response.code(), ""));
-                        return;
-                    }
-                    String token = new JSONObject(response.peekBody(4096).string()).optString("value");
-                    if (!REALTIME_TOKEN.matcher(token).matches()) {
-                        fail("Grok neposkytl platný přístup k hlasové relaci.");
-                        return;
-                    }
-                    open(new Request.Builder().url(GrokProtocol.ENDPOINT)
-                            .header("Authorization", "Bearer " + token).build());
-                } catch (IOException | JSONException | IllegalArgumentException e) {
-                    fail("Grok neposkytl platný přístup k hlasové relaci.");
-                }
-            }
-        });
+        open(new Request.Builder().url(grokOptions.endpoint())
+                .header("Authorization", "Bearer " + key).build());
     }
 
     private synchronized void open(Request request) {
@@ -149,7 +117,12 @@ final class LiveSession implements AutoCloseable {
 
             @Override public void onFailure(WebSocket ws, Throwable t, Response response) {
                 int code = response == null ? 0 : response.code();
-                fail(connectionError(code, ""));
+                String detail = "";
+                if (provider == VoiceProvider.GROK && response != null) {
+                    try { detail = response.peekBody(512).string(); }
+                    catch (java.io.IOException ignored) { /* HTTP status is sufficient. */ }
+                }
+                fail(connectionError(code, detail));
             }
         });
     }
@@ -442,7 +415,6 @@ final class LiveSession implements AutoCloseable {
         active = false;
         audio.close();
         tools.shutdownNow();
-        if (clientSecretCall != null) clientSecretCall.cancel();
         WebSocket ws = socket;
         socket = null;
         if (ws != null) {

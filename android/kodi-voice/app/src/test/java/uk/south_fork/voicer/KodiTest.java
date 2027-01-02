@@ -341,6 +341,51 @@ public class KodiTest {
         }
     }
 
+    @Test public void browsesTubeErLocalPlaylistWithoutExposingManagementOrOtherAddons() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            String folder = "plugin://plugin.video.tube_er/?action=local_playlist&playlistId=PL0123456789&widgets=true";
+            String video = "plugin://plugin.video.tube_er/?action=play&videoId=abcdefghijk";
+            server.enqueue(rpc(obj("files", arr(
+                    obj("filetype", "directory", "label", "Mix", "file", folder),
+                    obj("filetype", "directory", "label", "Správa", "file",
+                            "plugin://plugin.video.tube_er/?action=library_manage&op=remove"),
+                    obj("filetype", "directory", "label", "Jiný doplněk", "file",
+                            "plugin://plugin.video.play_er/?action=local_playlist&playlistId=PL0123456789")))));
+            server.enqueue(rpc(obj("files", arr(obj("filetype", "file", "label", "Skladba", "file", video)))));
+            server.enqueue(rpc("OK"));
+            Kodi kodi = new Kodi(loopback(server), "", "");
+            var rows = kodi.execute("seznam_tube_er", obj("seznam", "mistni_playlisty"))
+                    .getJSONArray("vysledky");
+            assertTrue(take(server).getJSONObject("params").getString("directory").endsWith("action=local_playlists&widgets=true"));
+            assertEquals(1, rows.length());
+            var tracks = kodi.execute("otevrit_vyber_addonu", obj("vyber", rows.getJSONObject(0).getString("vyber")))
+                    .getJSONArray("vysledky");
+            assertEquals(folder, take(server).getJSONObject("params").getString("directory"));
+            assertTrue(kodi.execute("otevrit_vyber_addonu", obj("vyber", tracks.getJSONObject(0).getString("vyber"))).getBoolean("ok"));
+            var play = take(server);
+            assertEquals("Player.Open", play.getString("method"));
+            assertEquals(video, play.getJSONObject("params").getJSONObject("item").getString("file"));
+        }
+    }
+
+    @Test public void readsTmdbAccountListsWithoutAcceptingAnArbitraryRouteOrPage() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            String folder = "plugin://plugin.video.play_er/?action=tmdb_user_list_items&list_id=123&page=1";
+            server.enqueue(rpc(obj("files", arr(obj("filetype", "directory", "label", "Moje filmy", "file", folder)))));
+            server.enqueue(rpc(obj("files", arr())));
+            Kodi kodi = new Kodi(loopback(server), "", "");
+            assertFalse(kodi.execute("seznam_tmdb_play_er", obj("seznam", "tmdb_login")).getBoolean("ok"));
+            assertFalse(kodi.execute("seznam_tmdb_play_er", obj("seznam", "moje_seznamy", "strana", 21)).getBoolean("ok"));
+            var rows = kodi.execute("seznam_tmdb_play_er", obj("seznam", "moje_seznamy", "strana", 2))
+                    .getJSONArray("vysledky");
+            assertEquals("plugin://plugin.video.play_er/?action=tmdb_user_lists&page=2",
+                    take(server).getJSONObject("params").getString("directory"));
+            assertTrue(kodi.execute("otevrit_vyber_addonu", obj("vyber", rows.getJSONObject(0).getString("vyber"))).getBoolean("ok"));
+            assertEquals(folder, take(server).getJSONObject("params").getString("directory"));
+            assertEquals(2, server.getRequestCount());
+        }
+    }
+
     @Test public void readsLastFilmAndWritesWatchLaterOnlyByReturnedTmdbIdentity() throws Exception {
         try (MockWebServer server = new MockWebServer()) {
             server.enqueue(rpc(obj("files", arr(

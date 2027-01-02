@@ -123,9 +123,22 @@ Pro experimentální hlasové probuzení otevři VOICER a klepni na **Čekat na 
 
 V **Rozhovoru** klepni na **Místní ovládání Kodi** a ve **Volbách** vyber Kodi. Klepni na **Místní hlasový povel** nebo povel napiš a vyber **Provést napsaný povel**. Zkus „nastav hlasitost na 30“, „posuň o dvě minuty zpět“, „zapni zvuk“, „vlevo“, „stiskni OK“ nebo „otevři doplňky“. Fungují i základní povely jako „pauza“ a „co se přehrává“. Mluvené povely vyžadují místní rozpoznávání češtiny v Androidu. Psané povely a tlačítka fungují i bez něj. Kodi musí být dostupné v místní síti.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0355436216477ce8acbafc77b54d3e41c5cf875dd65612ef72423b753428ebb2 -->
+
 ### Grok (xAI)
 
-V **Nastavení → Poskytovatel rozhovoru** zvol **Grok (xAI)**, vyplň vlastní klíč xAI a klepni na **Uložit nastavení**. Zkus napsat „Co se přehrává?“ nebo stejný dotaz vyslovit. Grok používá hlas Eve; hlasová čeština je experimentální. Údaje z rozhovoru a výsledky povelů pro odpověď posílá VOICER vybranému poskytovateli. Grok má samostatný účet a hlasové API může být zpoplatněné. [Dokumentace Grok Voice](https://docs.x.ai/developers/model-capabilities/audio/voice-agent) · [Modely a ceny](https://docs.x.ai/developers/models)
+V **Nastavení** vyber **Grok (xAI)** a zadej klíč z projektu xAI s přístupem k hlasovému API. Výchozí `grok-voice-latest` podle dokumentace používá Grok Voice 3.0; stejnou verzi můžeš zvolit napevno. Můžeš také nastavit hlas (Eve, Ara, Leo, Rex nebo Sal), rychlost řeči a zapnout přemýšlení. Nastavení se použijí v dalším rozhovoru. Zkus nejprve napsat „Co se přehrává?“. Grok má přednastavenou nápovědu pro český přepis; podpora češtiny zůstává experimentální.
+
+VOICER posílá klíč přímo xAI při navázání šifrovaného spojení. Při rozhovoru odesílá zvuk, text a výsledky potřebné pro odpověď. Chybu přístupu, fakturace nebo kvóty aplikace zobrazí zvlášť, pokud ji lze rozpoznat z odpovědi xAI. Hlasové API může být zpoplatněné. [Dokumentace Grok Voice](https://docs.grok.com/developers/model-capabilities/audio/voice-agent) · [Modely a ceny](https://docs.grok.com/developers/models)
+
+### Seznamy z PLAY.ER a TUBE.ER
+
+- **PLAY.ER 25.70.72:** „Ukaž oblíbené filmy na TMDb“, „Co mi doporučuje TMDb?“ nebo „Otevři můj seznam TMDb“. Tyto povely čtou účet TMDb jen přes přihlášený PLAY.ER. Samostatný WATCH-LATER a účty Trakt fungují zvlášť.
+- **TUBE.ER 11.02.64:** „Co jsem sledoval v TUBE.ER?“, „Ukaž mi hudební trendy“, „Co mám na později v TUBE.ER?“ nebo „Otevři moje místní playlisty v TUBE.ER“. Na později vyžaduje backend TUBEHAUS; Oblíbené vyžadují nastavený playlist. VOICER umí otevřít vrácený seznam a na pokyn přehrát dostupnou položku. Úpravy playlistů zůstávají v doplňku.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

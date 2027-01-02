@@ -20,7 +20,7 @@ final class HelpContent {
 
             GROK (xAI)
 
-            V Nastavení vyber Grok (xAI), vyplň vlastní klíč xAI API a ulož nastavení. Při použití Groku se zvuk, text a výsledky potřebné pro odpověď posílají xAI. Grok používá hlas Eve a může být zpoplatněný. Čeština u hlasu Grok není zaručená; můžeš poslat text česky. Přehled tokenů zobrazuje pomlčky, pokud poskytovatel počty nedodá.
+            V Nastavení vyber Grok (xAI), vyplň vlastní klíč xAI API a ulož nastavení. Při použití Groku se zvuk, text a výsledky potřebné pro odpověď posílají xAI. U Groku můžeš zvolit model, hlas, rychlost řeči a přemýšlení. Hlasové API může být zpoplatněné. Čeština u hlasu Grok není zaručená; můžeš poslat text česky. Přehled tokenů zobrazuje pomlčky, pokud poskytovatel počty nedodá.
 
             ZAPLACENÉ SLUŽBY A SOUKROMÍ
 
@@ -28,13 +28,13 @@ final class HelpContent {
 
             HLAS A PROBUZENÍ
 
-            V Nastavení vyber hlas, hlasitost, délku odpovědi a styl. „Vyzkoušet hlas“ přehraje ukázku přes Gemini a spotřebuje API. Dlaždice, widget nebo zkratka umí spustit rozhovor. Pro pokračování po zamčení zapni režim na pozadí a povol oznámení.
+            V Nastavení vyber hlas, hlasitost, délku odpovědi a styl. „Vyzkoušet hlas“ přehraje ukázku přes vybraného poskytovatele a spotřebuje API. Dlaždice, widget nebo zkratka umí spustit rozhovor. Pro pokračování po zamčení zapni režim na pozadí a povol oznámení.
 
             Experimentální „Čekat na Hey Jarvis“ spusť v otevřené aplikaci. Čekání pokračuje i po odebrání VOICERu z přehledu aplikací. Zastavíš ho tlačítkem Ukončit v oznámení. Po vynuceném zastavení Androidem je třeba čekání zapnout znovu. Fráze se rozpoznává v telefonu; po pípnutí řekni požadavek. Rozhovor pak běží až do ukončení. V Nastavení lze zapnout opětovné čekání po dvou minutách bez řeči a odpovědi. Po chybě spojení se čekání samo znovu nezapíná; oznámení zobrazí důvod. Před aktivací neodchází zvuk do Gemini. Trvalé poslouchání a běh na pozadí mohou znatelně vybíjet baterii. Probuzení a přenos mikrofonu závisejí na zařízení.
 
             KODI, YATSE A DOPLŇKY
 
-            Pro hledání a přehrávání musí být na Kodi nainstalované a nastavené příslušné doplňky PLAY.ER, TUBE.ER nebo IPTV.ER. Osobní nabídky Traktu vyžadují přihlášení v PLAY.ER. NAS hudbu musí mít vybrané Kodi ve své hudební knihovně.
+            Pro hledání a přehrávání musí být na Kodi nainstalované a nastavené příslušné doplňky PLAY.ER, TUBE.ER nebo IPTV.ER. Osobní nabídky Traktu vyžadují přihlášení v PLAY.ER. PLAY.ER umí číst i seznamy přihlášeného účtu TMDb. V TUBE.ER zkus „ukaž místní playlisty“ nebo „co mám na později v TUBE.ER“ (TUBEHAUS). NAS hudbu musí mít vybrané Kodi ve své hudební knihovně.
 
             Pro přepínání center Yatse zadej v profilech jejich číselná ID z Yatse. Přenos hudby do telefonu je určen pro ověřenou frontu YATSE CONNECT; předem zvol stejné Kodi v Yatse i VOICERu. Úspěšné odeslání povelu nemusí potvrdit přehrávání.
 

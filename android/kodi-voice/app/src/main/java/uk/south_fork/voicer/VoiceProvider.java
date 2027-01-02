@@ -12,7 +12,4 @@ enum VoiceProvider {
         return GROK.name().equals(value) ? GROK : GEMINI;
     }
 
-    String modelName(int geminiModel) {
-        return this == GROK ? GrokProtocol.MODEL : LiveProtocol.MODELS[geminiModel];
-    }
 }

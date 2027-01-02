@@ -68,7 +68,10 @@ public final class MainActivity extends Activity {
     private final java.util.List<Button> directButtons = new java.util.ArrayList<>();
     private TextView directStatus;
     private Button localVoice, sendLocalCommand;
-    private Spinner providerChoice;
+    private Spinner providerChoice, grokModel, grokVoice, grokSpeed;
+    private LinearLayout grokSettings;
+    private CheckBox grokReasoning;
+    private TextView geminiThinkingLabel;
     private SpeechRecognizer localRecognition;
     private boolean directBusy;
     private int directGeneration;
@@ -261,6 +264,17 @@ public final class MainActivity extends Activity {
         modelChoice = spinner(options, LiveProtocol.MODELS);
         label(options, "Hlas Gemini (použije se od příštího rozhovoru)");
         voiceChoice = spinner(options, LiveProtocol.VOICES);
+        grokSettings = column();
+        options.addView(grokSettings, new LinearLayout.LayoutParams(-1, -2));
+        grokSettings.setVisibility(View.GONE);
+        label(grokSettings, "Model Grok Voice");
+        grokModel = spinner(grokSettings, GrokProtocol.MODELS);
+        label(grokSettings, "Hlas Groku");
+        grokVoice = spinner(grokSettings, GrokProtocol.VOICES);
+        label(grokSettings, "Rychlost řeči Groku");
+        grokSpeed = spinner(grokSettings, GrokProtocol.SPEED_LABELS);
+        grokSpeed.setSelection(2);
+        grokReasoning = checkbox(grokSettings, "Zapnout přemýšlení Groku");
         TextView gainLabel = label(options, "Zesílení hlasu v telefonu  :  +0 %");
         gain = new SeekBar(this);
         gain.setContentDescription("Zesílení hlasu v telefonu v procentech");
@@ -278,7 +292,7 @@ public final class MainActivity extends Activity {
         });
         label(options, "Délka odpovědi modelu");
         responseLength = spinner(options, RESPONSE_LABELS);
-        label(options, "Hloubka přemýšlení modelu");
+        geminiThinkingLabel = label(options, "Hloubka přemýšlení modelu");
         thinking = spinner(options, THINKING_LABELS);
         prompt = field(options, "Vlastní styl, např. Odpovídej stručně a tykej mi", InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         prompt.setSingleLine(false);
@@ -705,6 +719,16 @@ public final class MainActivity extends Activity {
         voiceChoice.setEnabled(editable && gemini);
         modelChoice.setEnabled(editable && gemini);
         webSearch.setEnabled(editable && gemini);
+        geminiThinkingLabel.setVisibility(gemini ? View.VISIBLE : View.GONE);
+        thinking.setVisibility(gemini ? View.VISIBLE : View.GONE);
+        grokSettings.setVisibility(gemini ? View.GONE : View.VISIBLE);
+        for (View option : new View[]{grokModel, grokVoice, grokSpeed, grokReasoning})
+            option.setEnabled(editable && !gemini);
+    }
+
+    private GrokProtocol.Options grokOptions() {
+        return new GrokProtocol.Options(grokModel.getSelectedItemPosition(), grokVoice.getSelectedItemPosition(),
+                grokSpeed.getSelectedItemPosition(), grokReasoning.isChecked());
     }
 
     private void start(boolean microphone, boolean keepBackground) {
@@ -740,11 +764,11 @@ public final class MainActivity extends Activity {
         if (wakeMode) {
             conversation.waitForWake(media, key, webSearch.isChecked(), (String) voiceChoice.getSelectedItem(),
                     prompt.getText().toString(), gain.getProgress(), thinking.getSelectedItemPosition(),
-                    responseLength.getSelectedItemPosition(), idleTimeout.isChecked(), modelChoice.getSelectedItemPosition(), rearmWake.isChecked(), provider);
+                    responseLength.getSelectedItemPosition(), idleTimeout.isChecked(), modelChoice.getSelectedItemPosition(), rearmWake.isChecked(), provider, grokOptions());
         } else {
             conversation.begin(media, key, microphone, webSearch.isChecked(),
                     (String) voiceChoice.getSelectedItem(), prompt.getText().toString(),
-                    gain.getProgress(), thinking.getSelectedItemPosition(), responseLength.getSelectedItemPosition(), keepBackground, idleTimeout.isChecked(), modelChoice.getSelectedItemPosition(), provider);
+                    gain.getProgress(), thinking.getSelectedItemPosition(), responseLength.getSelectedItemPosition(), keepBackground, idleTimeout.isChecked(), modelChoice.getSelectedItemPosition(), provider, grokOptions());
         }
     }
 
@@ -763,7 +787,7 @@ public final class MainActivity extends Activity {
             return;
         }
         conversation.preview(key, (String) voiceChoice.getSelectedItem(), prompt.getText().toString(),
-                gain.getProgress(), thinking.getSelectedItemPosition(), responseLength.getSelectedItemPosition(), modelChoice.getSelectedItemPosition(), provider);
+                gain.getProgress(), thinking.getSelectedItemPosition(), responseLength.getSelectedItemPosition(), modelChoice.getSelectedItemPosition(), provider, grokOptions());
     }
 
     private void sendText() {
@@ -775,12 +799,15 @@ public final class MainActivity extends Activity {
         try {
             var savedProfiles = arr();
             for (ProfileFields fields : profiles) savedProfiles.put(fields.value().save());
+            var grok = grokOptions();
             settings.save(obj("kodiProfiles", savedProfiles, "apiKey", apiKey.getText().toString(),
                     "grokApiKey", grokApiKey.getText().toString(), "voiceProvider", selectedProvider().name(),
                     "samsungAddress", samsungAddress.getText().toString(),
                     "samsungCenter", samsungCenter.getText().toString(),
                     "prompt", prompt.getText().toString(), "voice", voiceChoice.getSelectedItemPosition(),
                     "model", modelChoice.getSelectedItemPosition(),
+                    "grokModel", grok.model(), "grokVoice", grok.voice(), "grokSpeed", grok.speed(),
+                    "grokReasoning", grok.reasoning(),
                     "gainPercent", gain.getProgress(), "thinking", thinking.getSelectedItemPosition(),
                     "responseLength", responseLength.getSelectedItemPosition(), "web", webSearch.isChecked(),
                     "screen", keepScreen.isChecked(), "background", background.isChecked(),
@@ -812,6 +839,12 @@ public final class MainActivity extends Activity {
             int legacyGain = Math.max(0, Math.min(config.optInt("gain", 2), 3)) * 15;
             gain.setProgress(Math.max(0, Math.min(config.optInt("gainPercent", legacyGain), MAX_GAIN)));
             thinking.setSelection(Math.max(0, Math.min(config.optInt("thinking"), THINKING_LABELS.length - 1)));
+            var grok = new GrokProtocol.Options(config.optInt("grokModel", 0), config.optInt("grokVoice", 0),
+                    config.optInt("grokSpeed", 2), config.optBoolean("grokReasoning", config.optInt("thinking", 0) > 0));
+            grokModel.setSelection(grok.model());
+            grokVoice.setSelection(grok.voice());
+            grokSpeed.setSelection(grok.speed());
+            grokReasoning.setChecked(grok.reasoning());
             responseLength.setSelection(Math.max(0, Math.min(config.optInt("responseLength"), RESPONSE_LABELS.length - 1)));
             webSearch.setChecked(config.optBoolean("web"));
             keepScreen.setChecked(config.optBoolean("screen", true));

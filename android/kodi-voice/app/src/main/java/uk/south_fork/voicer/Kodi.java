@@ -144,6 +144,8 @@ final class Kodi {
                 case "hledat_v_kodi" -> search(args);
                 case "hledat_v_addonu" -> searchAddon(args);
                 case "zobrazit_trakt" -> traktList(args);
+                case "seznam_tmdb_play_er" -> tmdbAccountList(args);
+                case "seznam_tube_er" -> tubeErList(args);
                 case "otevrit_vyber_addonu" -> openAddonChoice(args);
                 case "prehrat_z_knihovny" -> playLibrary(args);
                 case "otevrit_odkaz" -> openLink(args);
@@ -926,6 +928,46 @@ final class Kodi {
         return result == null ? "" : result;
     }
 
+    private JSONObject tmdbAccountList(JSONObject args) throws IOException, JSONException {
+        String list = args.optString("seznam");
+        String type = args.optString("typ", "filmy");
+        Object requestedPage = args.opt("strana");
+        int page = args.optInt("strana", 1);
+        if (!Set.of("filmy", "serialy").contains(type) || page < 1 || page > 20
+                || (requestedPage != null && (!(requestedPage instanceof Number n) || n.doubleValue() != page)))
+            return fail("Vyber filmy nebo seriály a stránku od 1 do 20.");
+        String section = switch (list) {
+            case "oblibene" -> "favorites";
+            case "watchlist" -> "watchlist";
+            case "hodnocene" -> "rated";
+            case "doporucene" -> "recommendations";
+            case "moje_seznamy" -> "user_lists";
+            default -> null;
+        };
+        if (section == null) return fail("Neznámý seznam účtu TMDb.");
+        String action = "tmdb_" + section + (list.equals("moje_seznamy") ? ""
+                : type.equals("serialy") ? "_tv" : "_movies");
+        return addonDirectory("plugin://plugin.video.play_er/?action=" + action + "&page=" + page,
+                "PLAY_ER", "Stránka " + page + " účtu TMDb přes PLAY.ER. Vyžaduje přihlášení k TMDb.");
+    }
+
+    private JSONObject tubeErList(JSONObject args) throws IOException, JSONException {
+        String list = args.optString("seznam");
+        String route = switch (list) {
+            case "historie" -> "watch_history";
+            case "oblibene" -> "liked_playlist";
+            case "na_pozdeji" -> "playlist&playlistId=wl";
+            case "playlisty" -> "user_playlists";
+            case "mistni_playlisty" -> "local_playlists&widgets=true";
+            case "popularni" -> "popular";
+            case "hudebni_trendy" -> "trending&type=music";
+            default -> null;
+        };
+        if (route == null) return fail("Neznámý seznam TUBE.ER.");
+        return addonDirectory("plugin://plugin.video.tube_er/?action=" + route, "TUBE_ER",
+                "Seznam TUBE.ER: " + list + ". Oblíbené vyžadují nastavený playlist, Na později vyžaduje TUBEHAUS.");
+    }
+
     private JSONObject traktList(JSONObject args) throws IOException, JSONException {
         String list = args.optString("seznam");
         String category = args.optString("typ", "filmy");
@@ -1058,7 +1100,18 @@ final class Kodi {
                 }
             }
             if (action == null) return false;
-            if (source.equals("TUBE_ER")) return !directory && action.equals("play");
+            if (source.equals("TUBE_ER")) {
+                if (!directory) return action.equals("play");
+                String playlist = routeField(path, "playlistId");
+                if (action.equals("playlist"))
+                    return keys.equals(Set.of("action", "playlistId"))
+                            && (playlist.equals("wl") || playlist.matches("[A-Za-z0-9_-]{10,160}"));
+                if (!action.equals("local_playlist") || !playlist.matches("[A-Za-z0-9_-]{10,160}")
+                        || playlist.startsWith("RD")
+                        || !Set.of("action", "playlistId", "page", "widgets").containsAll(keys)) return false;
+                return (!keys.contains("page") || routeField(path, "page").matches("[1-9][0-9]{0,2}"))
+                        && (!keys.contains("widgets") || routeField(path, "widgets").equals("true"));
+            }
             if (source.equals("IPTV_ER")) return !directory && action.equals("play");
             if (action.equals("continue_quick_play_action"))
                 return !directory && keys.equals(Set.of("action", "meta")) && !routeField(path, "meta").isEmpty();
@@ -1066,6 +1119,10 @@ final class Kodi {
                 return directory && routeField(path, "list_id").matches("[1-9][0-9]{0,11}");
             if (action.equals("trakt_popular_lists"))
                 return directory && routeField(path, "list_id").matches("[1-9][0-9]{0,11}");
+            if (action.equals("tmdb_user_list_items"))
+                return directory && Set.of("action", "list_id", "page").containsAll(keys)
+                        && routeField(path, "list_id").matches("[1-9][0-9]{0,11}")
+                        && (!keys.contains("page") || routeField(path, "page").matches("[1-9][0-9]{0,2}"));
             if (action.equals("actor_detail"))
                 return directory && keys.equals(Set.of("action", "id")) && routeField(path, "id").matches("[1-9][0-9]{0,11}");
             return directory ? Set.of("find_sources", "listing_search", "listing_tmdb_tv", "tmdb_tv_season", "playback_show_history").contains(action)

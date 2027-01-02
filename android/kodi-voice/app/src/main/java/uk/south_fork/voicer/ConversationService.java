@@ -35,7 +35,7 @@ public final class ConversationService extends Service {
     private WakeRequest wakeRequest;
 
     private record WakeRequest(MediaTools media, String key, boolean web, String voice, String prompt,
-                               int boost, int thinking, int responseLength, boolean idleTimeout, int model, boolean repeatWake, VoiceProvider provider) {}
+                               int boost, int thinking, int responseLength, boolean idleTimeout, int model, boolean repeatWake, VoiceProvider provider, GrokProtocol.Options grokOptions) {}
     private volatile int generation;
     private volatile long lastActivity;
     private boolean ready;
@@ -77,21 +77,21 @@ public final class ConversationService extends Service {
     }
 
     void begin(MediaTools media, String key, boolean mic, boolean web, String voice, String prompt,
-               int boost, int thinking, int responseLength, boolean keepBackground, boolean idleTimeout, int model, VoiceProvider provider) {
+               int boost, int thinking, int responseLength, boolean keepBackground, boolean idleTimeout, int model, VoiceProvider provider, GrokProtocol.Options grokOptions) {
         if (state().active()) return;
         wakeOrigin = false;
         rearmRequest = null;
-        startSession(media, key, mic, web, voice, prompt, boost, thinking, responseLength, keepBackground, false, idleTimeout, model, provider);
+        startSession(media, key, mic, web, voice, prompt, boost, thinking, responseLength, keepBackground, false, idleTimeout, model, provider, grokOptions);
     }
 
-    void preview(String key, String voice, String prompt, int boost, int thinking, int responseLength, int model, VoiceProvider provider) {
-        startSession(null, key, false, false, voice, prompt, boost, thinking, responseLength, false, true, false, model, provider);
+    void preview(String key, String voice, String prompt, int boost, int thinking, int responseLength, int model, VoiceProvider provider, GrokProtocol.Options grokOptions) {
+        startSession(null, key, false, false, voice, prompt, boost, thinking, responseLength, false, true, false, model, provider, grokOptions);
     }
 
     void waitForWake(MediaTools media, String key, boolean web, String voice, String prompt,
-                     int boost, int thinking, int responseLength, boolean idleTimeout, int model, boolean repeatWake, VoiceProvider provider) {
+                     int boost, int thinking, int responseLength, boolean idleTimeout, int model, boolean repeatWake, VoiceProvider provider, GrokProtocol.Options grokOptions) {
         startWake(new WakeRequest(media, key, web, voice, prompt, boost, thinking, responseLength,
-                idleTimeout, model, repeatWake, provider), false);
+                idleTimeout, model, repeatWake, provider, grokOptions), false);
     }
 
     @SuppressLint("WakelockTimeout")
@@ -141,7 +141,7 @@ public final class ConversationService extends Service {
             wakingConversation = true;
             rearmRequest = request.repeatWake() ? request : null;
             startSession(request.media(), request.key(), true, request.web(), request.voice(), request.prompt(),
-                    request.boost(), request.thinking(), request.responseLength(), true, false, request.idleTimeout() || request.repeatWake(), request.model(), request.provider());
+                    request.boost(), request.thinking(), request.responseLength(), true, false, request.idleTimeout() || request.repeatWake(), request.model(), request.provider(), request.grokOptions());
         } else {
             String reason = wakeStopping ? wakeStopReason : error.isEmpty() ? "Čekání na oslovení ukončeno." : error;
             boolean notify = !wakeStopping && wakeOrigin && listener == null;
@@ -152,7 +152,7 @@ public final class ConversationService extends Service {
     }
 
     private void startSession(MediaTools media, String key, boolean mic, boolean web, String voice, String prompt,
-                              int boost, int thinking, int responseLength, boolean keepBackground, boolean previewOnly, boolean idleTimeout, int model, VoiceProvider provider) {
+                              int boost, int thinking, int responseLength, boolean keepBackground, boolean previewOnly, boolean idleTimeout, int model, VoiceProvider provider, GrokProtocol.Options grokOptions) {
         if (session != null || wakeListener != null || rearming) return;
         boolean foregroundAlreadyRunning = background && wakeLock != null;
         preview = previewOnly;
@@ -203,7 +203,7 @@ public final class ConversationService extends Service {
                 update(current, () -> {
                     if (report.equals(usage)) return;
                     usage = report;
-                    UsageWidget.record(ConversationService.this, report, provider.modelName(model));
+                    UsageWidget.record(ConversationService.this, report, provider == VoiceProvider.GROK ? grokOptions.modelName() : LiveProtocol.MODELS[model]);
                 });
             }
             @Override public void ended(String text) {
@@ -213,7 +213,7 @@ public final class ConversationService extends Service {
                     if (notify) wakeEndedNotification(text);
                 });
             }
-        }, mic, web, voice, prompt, boost, thinking, responseLength, previewOnly, model, provider);
+        }, mic, web, voice, prompt, boost, thinking, responseLength, previewOnly, model, provider, grokOptions);
         publish();
         session.start(key);
         if (idleTimeout && !previewOnly) scheduleIdleCheck(current);

@@ -15,23 +15,42 @@ import org.json.JSONObject;
 
 /** xAI Realtime envelopes and the existing Kodi function allowlist. */
 final class GrokProtocol {
-    static final String MODEL = "grok-voice-latest";
-    static final String ENDPOINT = "https://api.grok.com/v1/realtime?model=" + MODEL;
-    static final String CLIENT_SECRETS = "https://api.grok.com/v1/realtime/client_secrets";
+    static final String[] MODELS = {"grok-voice-latest", "grok-voice-3.0"};
+    static final String[] VOICES = {"Eve", "Ara", "Leo", "Rex", "Sal"};
+    static final String[] SPEED_LABELS = {"0,7×", "0,85×", "1,0×", "1,15×", "1,3×", "1,5×"};
+    private static final double[] SPEEDS = {0.7, 0.85, 1.0, 1.15, 1.3, 1.5};
+    private static final String ENDPOINT = "https://api.grok.com/v1/realtime";
+
+    record Options(int model, int voice, int speed, boolean reasoning) {
+        Options {
+            model = bounded(model, MODELS.length, 0);
+            voice = bounded(voice, VOICES.length, 0);
+            speed = bounded(speed, SPEEDS.length, 2);
+        }
+
+        String modelName() { return MODELS[model]; }
+        String endpoint() { return ENDPOINT + "?model=" + modelName(); }
+        String voiceId() { return VOICES[voice].toLowerCase(Locale.ROOT); }
+        double audioSpeed() { return SPEEDS[speed]; }
+
+        private static int bounded(int value, int length, int fallback) {
+            return value >= 0 && value < length ? value : fallback;
+        }
+    }
 
     private GrokProtocol() {}
 
     record Setup(JSONObject event, Set<String> functions) {}
 
-    static Setup setup(boolean microphone, boolean preview, String style, int thinking, int length) {
+    static Setup setup(boolean microphone, boolean preview, String style, Options options, int length) {
         try {
-            return buildSetup(microphone, preview, style, thinking, length);
+            return buildSetup(microphone, preview, style, options, length);
         } catch (JSONException e) {
             throw new IllegalArgumentException("Neplatná konfigurace Grok.", e);
         }
     }
 
-    private static Setup buildSetup(boolean microphone, boolean preview, String style, int thinking, int length)
+    private static Setup buildSetup(boolean microphone, boolean preview, String style, Options options, int length)
             throws JSONException {
         JSONObject gemini = (preview ? LiveProtocol.previewSetup("Výchozí", style, 0, length)
                 : LiveProtocol.setup(false, "Výchozí", style, 0, length)).getJSONObject("setup");
@@ -52,11 +71,13 @@ final class GrokProtocol {
             }
         }
         JSONObject input = obj("format", obj("type", "audio/pcm", "rate", 16000));
-        if (microphone) input.put("transcription", obj("model", "grok-transcribe"));
-        JSONObject session = obj("voice", "eve", "instructions", prompt.toString(), "tools", tools,
-                "reasoning", obj("effort", thinking > 0 && !preview ? "high" : "none"),
+        if (microphone) input.put("transcription", obj("language_hint", "cs-CZ",
+                "keyterms", arr("Kodi", "PLAY.ER", "TUBE.ER", "Yatse", "Trakt", "TMDb")));
+        JSONObject session = obj("voice", options.voiceId(), "instructions", prompt.toString(), "tools", tools,
+                "reasoning", obj("effort", options.reasoning() && !preview ? "high" : "none"),
                 "turn_detection", microphone ? obj("type", "server_vad") : JSONObject.NULL,
-                "audio", obj("input", input, "output", obj("format", obj("type", "audio/pcm", "rate", 24000))));
+                "audio", obj("input", input, "output", obj("format", obj("type", "audio/pcm", "rate", 24000),
+                        "speed", options.audioSpeed())));
         return new Setup(obj("type", "session.update", "session", session), Set.copyOf(names));
     }
 
@@ -157,12 +178,20 @@ final class GrokProtocol {
     }
 
     static String error(int status, String detail) {
-        if (status == 401 || status == 403)
+        String reason = detail == null ? "" : detail.substring(0, Math.min(512, detail.length()))
+                .toLowerCase(Locale.ROOT);
+        if (status == 402 || reason.contains("billing") || reason.contains("credits")
+                || reason.contains("payment_required"))
+            return "Grok vyžaduje kredit nebo aktivní fakturaci. Můžeš použít Místní ovládání Kodi.";
+        if (status == 401 || status == 403 || reason.contains("invalid_api_key")
+                || reason.contains("unauthorized") || reason.contains("permission_denied"))
             return "Grok odmítl přístup. Zkontroluj klíč xAI a oprávnění projektu.";
-        if (status == 402)
-            return "Grok vyžaduje kredit nebo aktivní fakturaci. Můžeš použít Ovládání bez Gemini.";
         if (ApiStatus.quota(status, detail))
             return "Grok hlásí vyčerpaný limit. Zkontroluj projekt xAI nebo použij místní ovládání.";
+        if (status == 400 || status == 404 || reason.contains("invalid_request") || reason.contains("invalid_model"))
+            return "Grok nepřijal nastavení relace nebo model. Zkus grok-voice-latest.";
+        if (status >= 400 && status <= 599)
+            return "Grok odmítl spojení (HTTP " + status + "). Zkontroluj projekt xAI.";
         return "Grok se nepodařilo připojit. Zkontroluj internet a nastavení xAI API.";
     }
 }
