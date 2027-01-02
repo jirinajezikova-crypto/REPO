@@ -50,7 +50,7 @@ public final class MainActivity extends Activity {
     private Spinner voiceChoice, thinking, responseLength;
     private SeekBar gain;
     private CheckBox webSearch, keepScreen, background;
-    private Button voice, type, end, send, save;
+    private Button voice, type, end, send, save, previewVoice;
     private TextView status, settingsStatus, transcript;
     private VoiceBeacon beacon;
     private ScrollView scroll;
@@ -204,6 +204,7 @@ public final class MainActivity extends Activity {
         prompt.setSingleLine(false);
         prompt.setMinLines(2);
         prompt.setFilters(new InputFilter[]{new InputFilter.LengthFilter(1500)});
+        previewVoice = button(options, "Vyzkoušet hlas", this::previewVoice);
         webSearch = checkbox(options, "Povolit vyhledávání přes Google");
         keepScreen = checkbox(options, "Nezhasínat displej při hlasovém rozhovoru");
         background = checkbox(options, "Pokračovat na pozadí i po zamčení (s oznámením)");
@@ -448,6 +449,22 @@ public final class MainActivity extends Activity {
                 gain.getProgress(), thinking.getSelectedItemPosition(), responseLength.getSelectedItemPosition(), keepBackground);
     }
 
+    private void previewVoice() {
+        if (!visible || conversation == null) return;
+        if (conversation.state().preview()) {
+            conversation.end("Ukázka hlasu zastavena.");
+            return;
+        }
+        if (conversation.state().active()) return;
+        String key = apiKey.getText().toString().trim();
+        if (!LiveSession.validKey(key)) {
+            setStatus("Zadej vlastní klíč Gemini API v nastavení.");
+            return;
+        }
+        conversation.preview(key, (String) voiceChoice.getSelectedItem(), prompt.getText().toString(),
+                gain.getProgress(), thinking.getSelectedItemPosition(), responseLength.getSelectedItemPosition());
+    }
+
     private void sendText() {
         String value = message.getText().toString().strip();
         if (conversation != null && !value.isEmpty() && conversation.sendText(value)) message.setText("");
@@ -511,9 +528,12 @@ public final class MainActivity extends Activity {
                 samsungCenter, webSearch, keepScreen, background, save}) view.setEnabled(!active);
         voice.setEnabled(conversation != null && !active);
         type.setEnabled(conversation != null && !active);
-        end.setEnabled(active);
-        message.setEnabled(ready);
-        send.setEnabled(ready);
+        boolean previewing = active && state.preview();
+        previewVoice.setText(previewing ? "Zastavit ukázku" : "Vyzkoušet hlas");
+        previewVoice.setEnabled(conversation != null && (!active || previewing));
+        end.setEnabled(active && !previewing);
+        message.setEnabled(ready && !previewing);
+        send.setEnabled(ready && !previewing);
         if (active && state.microphone() && keepScreen.isChecked())
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);

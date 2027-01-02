@@ -41,6 +41,9 @@ final class LiveSession implements AutoCloseable {
     private final JSONObject setup;
     private final VoiceAudio audio;
     private final boolean backgroundThinking;
+    private final PreviewTurn preview;
+    private static final String PREVIEW_REQUEST =
+            "Představ se krátce česky a řekni, jak mi můžeš pomáhat s filmy a hudbou.";
     private final ExecutorService tools = Executors.newSingleThreadExecutor();
     private final Set<String> cancelled = ConcurrentHashMap.newKeySet();
     private final StringBuilder inputText = new StringBuilder();
@@ -50,12 +53,15 @@ final class LiveSession implements AutoCloseable {
     private volatile boolean ready;
     private volatile WebSocket socket;
 
-    LiveSession(MediaTools media, View view, boolean microphone, boolean webSearch, String voice, String style, int boost, int thinking, int responseLength) {
+    LiveSession(MediaTools media, View view, boolean microphone, boolean webSearch, String voice, String style,
+                int boost, int thinking, int responseLength, boolean previewOnly) {
         this.media = media;
         this.view = view;
         this.microphone = microphone;
-        this.setup = LiveProtocol.setup(webSearch, voice, style, thinking, responseLength);
+        this.setup = previewOnly ? LiveProtocol.previewSetup(voice, style, thinking, responseLength)
+                : LiveProtocol.setup(webSearch, voice, style, thinking, responseLength);
         this.backgroundThinking = thinking > 0;
+        this.preview = previewOnly ? new PreviewTurn(backgroundThinking) : null;
         audio = new VoiceAudio(this::sendAudio, this::fail, boost);
     }
 
@@ -132,7 +138,9 @@ final class LiveSession implements AutoCloseable {
             if (content != null) handleContent(content);
             JSONObject calls = m.optJSONObject("toolCall");
             JSONArray list = calls == null ? null : calls.optJSONArray("functionCalls");
-            if (list != null) {
+            if (list != null && preview != null) {
+                fail("Ukázku hlasu se nepodařilo přehrát.");
+            } else if (list != null) {
                 if (list.length() > 10) fail("Gemini požádalo o příliš mnoho akcí najednou.");
                 else synchronized (this) {
                     if (active) tools.execute(() -> handleTools(list));
@@ -162,14 +170,27 @@ final class LiveSession implements AutoCloseable {
             JSONObject data = part == null ? null : part.optJSONObject("inlineData");
             if (data != null && data.optString("mimeType").startsWith("audio/pcm")) {
                 byte[] pcm = Base64.decode(data.optString("data"), Base64.DEFAULT);
-                if (pcm.length > 0 && pcm.length % 2 == 0) audio.enqueue(pcm);
+                if (pcm.length > 0 && pcm.length % 2 == 0) {
+                    if (preview != null) preview.audioReceived();
+                    audio.enqueue(pcm);
+                }
             }
         }
         if (content.optBoolean("turnComplete")) {
             emit(inputText, "Ty");
             emit(outputText, "Gemini");
         }
-        if (backgroundThinking) {
+        if (preview != null) {
+            switch (preview.accept(content)) {
+                case DRAIN -> {
+                    if (!audio.finishAfterPlayback(() -> finish("Ukázka hlasu dokončena.", false)))
+                        fail("Ukázku hlasu se nepodařilo přehrát.");
+                }
+                case NO_AUDIO -> fail("Gemini nevrátilo zvukovou ukázku. Zkus to znovu.");
+                case WAIT -> {}
+            }
+        }
+        if (backgroundThinking && preview == null) {
             switch (content.optString("interactionStatus")) {
                 case "IN_PROGRESS" -> view.working("Gemini přemýšlí…");
                 case "IDLE" -> showReady();
@@ -195,6 +216,9 @@ final class LiveSession implements AutoCloseable {
             ready = true;
             audio.start(microphone);
             view.ready(microphone);
+            if (preview != null && !sendText(PREVIEW_REQUEST))
+                fail("Ukázku hlasu se nepodařilo odeslat.");
+
         }
     }
 

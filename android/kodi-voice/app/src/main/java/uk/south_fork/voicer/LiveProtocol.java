@@ -156,6 +156,20 @@ final class LiveProtocol {
                 "inputAudioTranscription", obj(), "outputAudioTranscription", obj(), "tools", tools));
     }
 
+    static JSONObject previewSetup(String voice, String style, int thinking, int responseLength) {
+        JSONObject envelope = setup(false, voice, style, thinking, responseLength);
+        try {
+            JSONObject setup = envelope.getJSONObject("setup");
+            setup.remove("tools");
+            setup.getJSONObject("systemInstruction").getJSONArray("parts").getJSONObject(0).put("text",
+                    "Mluv česky. Jsi VOICER, hlasový asistent pro filmy a hudbu. "
+                    + "Uživatel zkouší, jak zní tvůj hlas. Odpovídej přirozeně podle jeho stylu.");
+            return envelope;
+        } catch (JSONException e) {
+            throw new IllegalStateException("Neplatná konfigurace ukázky hlasu.", e);
+        }
+    }
+
     static JSONObject text(String text) {
         return obj("realtimeInput", obj("text", text));
     }

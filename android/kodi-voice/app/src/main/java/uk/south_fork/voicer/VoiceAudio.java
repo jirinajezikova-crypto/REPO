@@ -14,7 +14,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 final class VoiceAudio implements AutoCloseable {
-    private record Output(byte[] pcm, int turn) {}
+    private record Output(byte[] pcm, int turn, Runnable played) {}
 
     private final ArrayBlockingQueue<Output> output = new ArrayBlockingQueue<>(96);
     private final AtomicInteger turn = new AtomicInteger();
@@ -37,10 +37,14 @@ final class VoiceAudio implements AutoCloseable {
     void enqueue(byte[] data) {
         if (!running) return;
         amplifyPcm(data, boost);
-        if (!output.offer(new Output(data, turn.get()))) {
+        if (!output.offer(new Output(data, turn.get(), null))) {
             clear();
-            output.offer(new Output(data, turn.get()));
+            output.offer(new Output(data, turn.get(), null));
         }
+    }
+
+    boolean finishAfterPlayback(Runnable played) {
+        return running && output.offer(new Output(null, turn.get(), played));
     }
 
     static void amplifyPcm(byte[] data, int boost) {
@@ -115,6 +119,7 @@ final class VoiceAudio implements AutoCloseable {
             if (track.getState() != AudioTrack.STATE_INITIALIZED) throw new IllegalStateException();
             track.play();
             int playingTurn = 0;
+            long bytesWritten = 0;
             while (running) {
                 Output chunk = output.poll(30, TimeUnit.MILLISECONDS);
                 int currentTurn = turn.get();
@@ -123,14 +128,27 @@ final class VoiceAudio implements AutoCloseable {
                     track.flush();
                     track.play();
                     playingTurn = currentTurn;
+                    bytesWritten = 0;
                 }
                 if (chunk == null || chunk.turn != playingTurn) continue;
+                if (chunk.played != null) {
+                    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+                    while (running && playingTurn == turn.get()
+                            && Integer.toUnsignedLong(track.getPlaybackHeadPosition()) < bytesWritten / 2) {
+                        if (System.nanoTime() > deadline)
+                            throw new IllegalStateException("Přehrávání se nedokončilo.");
+                        Thread.sleep(20);
+                    }
+                    if (running && playingTurn == turn.get()) chunk.played.run();
+                    continue;
+                }
                 for (int pos = 0; pos < chunk.pcm.length && running && playingTurn == turn.get();) {
                     int written = track.write(chunk.pcm, pos, chunk.pcm.length - pos,
                             AudioTrack.WRITE_NON_BLOCKING);
                     if (written < 0) throw new IllegalStateException();
                     if (written == 0) Thread.sleep(10);
                     pos += written;
+                    bytesWritten += written;
                 }
             }
         } catch (InterruptedException e) {

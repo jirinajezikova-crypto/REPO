@@ -32,7 +32,15 @@ Aplikace pro přirozený český rozhovor s Gemini Live. V místní knihovně Ko
 
 V nastavení lze změnit hlas Gemini, vybrat stručné nebo podrobné odpovědi a přidat vlastní pokyny ke stylu. Posuvník upravuje zesílení hlasu v telefonu od 0 do +45 %; výchozí hodnota je +30 %. Hlasitost Kodi má vlastní povely. Nastavení se použije od nového rozhovoru.
 
-Pro běžné povely ponech **Rychlé** přemýšlení. Pro složitější dotazy můžeš vyzkoušet nízké, střední nebo vysoké přemýšlení; odpověď může trvat déle. [Gemini Live – přemýšlení](https://ai.google.dev/gemini-api/docs/live-api/thinking) · [Hlasy Gemini Live](https://ai.google.dev/gemini-api/docs/live-api/capabilities#change-voice-and-language)
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:eb0d1a9230a7a95859f7ca9af19f904501d81ee31f684981be118d5a894fd163 -->
+
+V nastavení klepni na **Vyzkoušet hlas**. Gemini přehraje krátkou ukázku s právě nastaveným hlasem, zesílením a stylem odpovědi. Ukázka používá API klíč a připojení k internetu; můžeš ji kdykoli zastavit stejným tlačítkem. Mikrofon ani připojení ke Kodi nejsou potřeba.
+
+Pro běžné povely ponech **Rychlé** přemýšlení.
+
+<!-- /coderabbit-ai-generated:v1 --> Pro složitější dotazy můžeš vyzkoušet nízké, střední nebo vysoké přemýšlení; odpověď může trvat déle. [Gemini Live – přemýšlení](https://ai.google.dev/gemini-api/docs/live-api/thinking) · [Hlasy Gemini Live](https://ai.google.dev/gemini-api/docs/live-api/capabilities#change-voice-and-language)
 
 <!-- coderabbit-ai-generated:v1 -->
 

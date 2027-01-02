@@ -87,6 +87,20 @@ public class LiveProtocolTest {
                 .getJSONObject(0).has("behavior"));
     }
 
+    @Test public void voicePreviewUsesTheSameVoiceThinkingAndStyleWithoutKodiTools() throws Exception {
+        JSONObject conversation = LiveProtocol.setup(false, "Sulafat", "Tykej mi.", 2, 1).getJSONObject("setup");
+        JSONObject preview = LiveProtocol.previewSetup("Sulafat", "Tykej mi.", 2, 1).getJSONObject("setup");
+        assertEquals(conversation.getString("model"), preview.getString("model"));
+        assertEquals(conversation.getJSONObject("generationConfig").toString(),
+                preview.getJSONObject("generationConfig").toString());
+        assertFalse(preview.has("tools"));
+        assertTrue(preview.getJSONObject("systemInstruction").getJSONArray("parts").getJSONObject(1)
+                .getString("text").contains("Tykej mi."));
+        assertTrue(preview.getJSONObject("systemInstruction").getJSONArray("parts").getJSONObject(2)
+                .getString("text").contains("jedna až dvě věty"));
+        assertTrue(conversation.has("tools"));
+    }
+
     @Test public void onlyEnablesGoogleSearchOnRequest() throws Exception {
         assertEquals(1, LiveProtocol.setup(false).getJSONObject("setup").getJSONArray("tools").length());
         assertTrue(LiveProtocol.setup(true).getJSONObject("setup").getJSONArray("tools")

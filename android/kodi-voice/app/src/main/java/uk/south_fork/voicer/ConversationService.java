@@ -22,12 +22,13 @@ public final class ConversationService extends Service {
     private boolean ready;
     private boolean microphone;
     private boolean background;
+    private boolean preview;
     private String message = "Připraveno";
     private String transcript = "";
     private Runnable listener;
     private final Connection connection = new Connection();
 
-    record State(boolean active, boolean ready, boolean microphone, String message, String transcript) {}
+    record State(boolean active, boolean ready, boolean microphone, boolean preview, String message, String transcript) {}
 
     final class Connection extends Binder {
         ConversationService service() { return ConversationService.this; }
@@ -41,7 +42,7 @@ public final class ConversationService extends Service {
     }
 
     State state() {
-        return new State(session != null, ready, microphone, message, transcript);
+        return new State(session != null, ready, microphone, preview, message, transcript);
     }
 
     void listen(Runnable callback) {
@@ -55,7 +56,17 @@ public final class ConversationService extends Service {
 
     void begin(MediaTools media, String key, boolean mic, boolean web, String voice, String prompt,
                int boost, int thinking, int responseLength, boolean keepBackground) {
+        startSession(media, key, mic, web, voice, prompt, boost, thinking, responseLength, keepBackground, false);
+    }
+
+    void preview(String key, String voice, String prompt, int boost, int thinking, int responseLength) {
+        startSession(null, key, false, false, voice, prompt, boost, thinking, responseLength, false, true);
+    }
+
+    private void startSession(MediaTools media, String key, boolean mic, boolean web, String voice, String prompt,
+                              int boost, int thinking, int responseLength, boolean keepBackground, boolean previewOnly) {
         if (session != null) return;
+        preview = previewOnly;
         microphone = mic;
         background = mic && keepBackground;
         if (background) {
@@ -68,18 +79,19 @@ public final class ConversationService extends Service {
             }
         }
         ready = false;
-        transcript = "";
-        message = "Připojuji se ke Gemini…";
+        if (!previewOnly) transcript = "";
+        message = previewOnly ? "Připravuji ukázku hlasu…" : "Připojuji se ke Gemini…";
         int current = ++generation;
         session = new LiveSession(media, new LiveSession.View() {
             @Override public void ready(boolean withMic) {
                 update(current, () -> {
                     ready = true;
-                    message = withMic ? "Poslouchám…" : "Připraveno pro text.";
+                    message = previewOnly ? "Přehrávám ukázku hlasu…"
+                            : withMic ? "Poslouchám…" : "Připraveno pro text.";
                 });
             }
             @Override public void transcript(String role, String text) {
-                update(current, () -> addTranscript(role, text));
+                if (!previewOnly) update(current, () -> addTranscript(role, text));
             }
             @Override public void working(String text) {
                 update(current, () -> message = text);
@@ -87,17 +99,21 @@ public final class ConversationService extends Service {
             @Override public void ended(String text) {
                 update(current, () -> end(text));
             }
-        }, mic, web, voice, prompt, boost, thinking, responseLength);
+        }, mic, web, voice, prompt, boost, thinking, responseLength, previewOnly);
         publish();
         session.start(key);
         main.postDelayed(() -> {
             if (current == generation && session != null && !ready)
                 end("Gemini neodpovědělo včas. Zkontroluj síť, klíč a kvótu.");
         }, 20_000);
+        if (previewOnly) main.postDelayed(() -> {
+            if (current == generation && session != null)
+                end("Ukázka hlasu trvala příliš dlouho. Zkus to znovu.");
+        }, 90_000);
     }
 
     boolean sendText(String text) {
-        if (session == null || !session.sendText(text)) return false;
+        if (preview || session == null || !session.sendText(text)) return false;
         addTranscript("Ty", text);
         publish();
         return true;
@@ -114,6 +130,7 @@ public final class ConversationService extends Service {
         if (old != null) old.close();
         ready = false;
         microphone = false;
+        preview = false;
         message = reason;
         if (background) {
             background = false;
