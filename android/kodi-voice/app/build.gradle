@@ -20,8 +20,8 @@ android {
         externalNativeBuild {
             cmake { arguments '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON' }
         }
-        versionCode 18
-        versionName '0.8.1'
+        versionCode 19
+        versionName '0.8.2'
         buildConfigField 'String', 'DEFAULT_KODI_ADDRESS', '""'
         buildConfigField 'String', 'DEFAULT_KODI_USER', '""'
         buildConfigField 'String', 'DEFAULT_KODI_PASSWORD', '""'

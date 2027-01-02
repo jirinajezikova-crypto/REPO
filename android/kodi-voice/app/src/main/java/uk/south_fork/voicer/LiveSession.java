@@ -45,7 +45,7 @@ final class LiveSession implements AutoCloseable {
     private final boolean backgroundThinking;
     private final PreviewTurn preview;
     private static final String PREVIEW_REQUEST =
-            "Představ se krátce česky a řekni, jak mi můžeš pomáhat s filmy a hudbou.";
+            "Řekni pouze: Ahoj, tady VOICER.";
     private final ExecutorService tools = Executors.newSingleThreadExecutor();
     private final Set<String> cancelled = ConcurrentHashMap.newKeySet();
     private final StringBuilder inputText = new StringBuilder();
